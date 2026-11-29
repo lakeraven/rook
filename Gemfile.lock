@@ -1,7 +1,7 @@
 GIT
   remote: https://github.com/lakeraven/rpms-rpc
-  revision: 40a93b25f2a523f307359affedd4fd42b218a386
-  ref: 40a93b25f2a523f307359affedd4fd42b218a386
+  revision: 0125cdb0ee00f6cafbc4b51737195b3d442486fc
+  ref: 0125cdb0ee00f6cafbc4b51737195b3d442486fc
   specs:
     rpms-rpc (0.4.0)
       bigdecimal (>= 3.1)
