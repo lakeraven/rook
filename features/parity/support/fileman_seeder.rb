@@ -197,13 +197,16 @@ module ParityHarness
     end
 
     # The first HOSPITAL LOCATION whose STOP CODE NUMBER (#8) is the clinic
-    # stop carrying the code and that is active on the visit's date.
+    # stop carrying the code, of TYPE C (a clinic, BSDU.m:110), and active on the
+    # visit's date.
     def location_for_clinic(code, date)
       stop = RpmsRpc::SchedulingSetup.clinic_stops.find { |s| s[:code].to_s == code && s[:inactive_date].nil? }
       raise SeedRejected, "no clinic stop #{code} on the twin" if stop.nil?
 
-      location = RpmsRpc::DdrFileman.list_all(file: HOSPITAL_LOCATION_FILE, fields: "@;.01;8;2505;2506", xref: "#")
-        .find { |e| e[:pieces][1].to_s == stop[:id].to_s && location_active?(e[:pieces][2], e[:pieces][3], fm_date(date)) }
+      location = RpmsRpc::DdrFileman.list_all(file: HOSPITAL_LOCATION_FILE, fields: "@;.01;2;8;2505;2506", xref: "#")
+        .find do |e|
+          e[:pieces][1] == "C" && e[:pieces][2].to_s == stop[:id].to_s && location_active?(e[:pieces][3], e[:pieces][4], fm_date(date))
+        end
       raise SeedRejected, "no hospital location carries clinic stop #{code}; the harness creates none" if location.nil?
 
       Integer(location[:ien])
