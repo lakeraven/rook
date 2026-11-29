@@ -160,10 +160,13 @@ class FilemanSeederTest < Minitest::Test
   # that way, so an id with case or whitespace would pass the exact-name check
   # ("ZZROOKPARITY,t10" is not on file) and then file a second chart as
   # ZZROOKPARITY,T10 under the duplicate override. The id is therefore refused
-  # unless it is already in the form AG files: upper-case letters and digits.
-  def test_an_id_that_is_not_upper_case_alphanumeric_is_refused_before_anything_is_sent
+  # unless it is already in the form AG files: upper-case letters and digits,
+  # with single hyphens between runs of them (the parity features name
+  # patients H-BASE, H-PREG, D-12; a hyphen survives strip/upcase and is legal
+  # in a .01). So /\A[A-Z0-9]+(-[A-Z0-9]+)*\z/.
+  def test_an_id_that_is_not_upper_case_alphanumeric_with_inner_hyphens_is_refused_before_anything_is_sent
     stubbed do
-      [ "t10", "T 1", "T-1", " T1", "" ].each do |id|
+      [ "t10", "T 1", " T1", "", "-T1", "T1-", "T--1", "h-base" ].each do |id|
         assert_raises(REJECTED, "id #{id.inspect} must be refused") do
           seeder.seed_patient(id: id, sex: "F", dob: Date.new(1975, 7, 1))
         end
@@ -171,6 +174,15 @@ class FilemanSeederTest < Minitest::Test
     end
 
     assert_empty twin.calls, "a malformed id is refused before any read or write"
+  end
+
+  def test_a_hyphenated_upper_case_id_is_accepted
+    stubbed do
+      seeder.seed_patient(id: "H-BASE", sex: "F", dob: Date.new(1975, 7, 1))
+      seeder.seed_patient(id: "D-12", sex: "M", dob: Date.new(1975, 7, 1))
+    end
+
+    assert_equal [ "ZZROOKPARITY,H-BASE", "ZZROOKPARITY,D-12" ], twin.calls_to(:register).map { |c| c.args.first[:name] }
   end
 
   def test_no_registration_reply_is_a_rejection_not_a_seed
@@ -218,6 +230,53 @@ class FilemanSeederTest < Minitest::Test
       assert_raises(REJECTED) { seeder.seed_visit(dfn: 5, date: Date.new(2025, 6, 10), clinic: "56") }
     end
 
+    assert_empty twin.calls_to(:save)
+  end
+
+  # A HOSPITAL LOCATION can be inactivated (2505 INACTIVATE DATE) and later
+  # reactivated (2506 REACTIVATE DATE). The stock rule, BSDU.m:111 on the
+  # pinned build (active on DATE?): 2505 blank → active; 2505 after DATE →
+  # active (a scheduled inactivation); 2506 blank → inactive; 2506 not after
+  # DATE → active again; otherwise inactive. The seeder applies it on the
+  # visit's date — the day the visit is filed at the clinic — so the read
+  # must carry both fields.
+  def test_the_location_read_carries_the_inactivation_and_reactivation_dates
+    stubbed { seeder.seed_visit(dfn: 5, date: Date.new(2025, 6, 10), clinic: "01") }
+
+    reads = twin.calls.select { |c| %i[list_all lister].include?(c.api) && c.kwargs[:file].to_s == "44" }
+    refute_empty reads
+    fields = reads.first.kwargs[:fields].to_s.split(";").map { |f| f.sub(/[IE]+\z/, "") }
+    assert_equal "@", fields.first
+    %w[8 2505 2506].each { |f| assert_includes fields, f, "the #44 read must ask for field #{f}" }
+  end
+
+  def test_an_inactivated_location_is_skipped_for_the_active_one_with_the_same_stop
+    stubbed { seeder.seed_visit(dfn: 5, date: Date.new(2025, 6, 10), clinic: "77") }
+
+    assert_equal 7, twin.calls_to(:save).first.kwargs[:location_ien].to_i,
+      "location 6 (stop 77) was inactivated 2024-01-01 with no reactivation; location 7 carries the same stop and is active"
+  end
+
+  def test_a_reactivated_location_is_used
+    stubbed { seeder.seed_visit(dfn: 5, date: Date.new(2025, 6, 10), clinic: "88") }
+
+    assert_equal 8, twin.calls_to(:save).first.kwargs[:location_ien].to_i,
+      "inactivated 2023-01-01, reactivated 2024-06-01: active again on the visit's date"
+  end
+
+  def test_a_location_with_a_future_inactivation_is_used
+    stubbed { seeder.seed_visit(dfn: 5, date: Date.new(2025, 6, 10), clinic: "66") }
+
+    assert_equal 9, twin.calls_to(:save).first.kwargs[:location_ien].to_i,
+      "2505 = 2026-12-31 is a scheduled inactivation; the clinic is active on the visit's date"
+  end
+
+  def test_a_stop_whose_only_location_is_inactivated_raises_and_saves_nothing
+    error = stubbed do
+      assert_raises(REJECTED) { seeder.seed_visit(dfn: 5, date: Date.new(2025, 6, 10), clinic: "55") }
+    end
+
+    assert_match(/55/, error.message)
     assert_empty twin.calls_to(:save)
   end
 
@@ -339,6 +398,22 @@ class FilemanSeederTest < Minitest::Test
     assert_match(/999/, error.message, "the rejection names the visit the save answered")
     assert_match(/#{FIRST_VISIT}/, error.message, "and the visit asked for")
     assert_empty twin.calls_to(:add)
+  end
+
+  # The visit ien crosses the wire as text; the comparison is Integer on both
+  # sides, so a padded " 301" is the visit 301 that was asked for.
+  def test_the_visit_comparison_is_numeric_on_both_sides
+    padded = lambda do |_dfn, diagnoses: [], **_|
+      { success: true, raw: "0", visit_ien: diagnoses.empty? ? FIRST_VISIT : " #{FIRST_VISIT}",
+        diagnoses: diagnoses.map { |d| { ien: FIRST_POV, icd: d[:icd], snomed: d[:snomed], problem_ien: FIRST_PROBLEM } } }
+    end
+
+    pov = stubbed(save: padded) do
+      visit = seeder.seed_visit(dfn: 5, date: Date.new(2025, 6, 10), clinic: "01")
+      seeder.seed_pov(visit_ien: visit.to_s, dfn: 5, icd_code: "E11.9", snomed_ct: "44054006")
+    end
+
+    assert_equal FIRST_POV, pov[:ien]
   end
 
   def test_a_pov_filed_under_another_icd_than_asked_is_a_rejection

@@ -91,7 +91,13 @@ module ParityHarness
     #   9999999.25 BENEFICIARY        .01 NAME, .02 CODE
     #   9999999.05 COMMUNITY          .01 NAME
     #   40.7       CLINIC STOP        .01 NAME, 1 CODE
-    #   44         HOSPITAL LOCATION  .01 NAME, 8 STOP CODE NUMBER (ptr 40.7)
+    #   44         HOSPITAL LOCATION  .01 NAME, 8 STOP CODE NUMBER (ptr 40.7),
+    #                                 2505 INACTIVATE DATE, 2506 REACTIVATE DATE.
+    #                                 Stop 77 has an inactivated location (6)
+    #                                 and an active one (7); stop 88's location
+    #                                 was inactivated then reactivated; stop
+    #                                 66's has a future inactivation; stop 55
+    #                                 has only an inactivated location
     #   80         ICD DIAGNOSIS      .01 CODE NUMBER — ZZZ.999 is a trap: a
     #                                 prefix match on "ZZZ.99" finds it, an
     #                                 exact match does not
@@ -104,9 +110,16 @@ module ParityHarness
         "9999999.25" => { "1" => { ".01" => "INDIAN/ALASKA NATIVE", ".02" => "01" },
                           "2" => { ".01" => "NON-INDIAN", ".02" => "99" } },
         "9999999.05" => { "12" => { ".01" => "EXAMPLE TOWN" }, "13" => { ".01" => "OTHER TOWN" } },
-        "40.7" => { "5" => { ".01" => "GENERAL", "1" => "01" }, "7" => { ".01" => "DENTAL", "1" => "56" } },
+        "40.7" => { "5" => { ".01" => "GENERAL", "1" => "01" }, "7" => { ".01" => "DENTAL", "1" => "56" },
+                    "9" => { ".01" => "PODIATRY", "1" => "77" }, "10" => { ".01" => "OPTOMETRY", "1" => "88" },
+                    "11" => { ".01" => "AUDIOLOGY", "1" => "66" }, "12" => { ".01" => "NUTRITION", "1" => "55" } },
         "44" => { "3" => { ".01" => "EXAMPLE GENERAL CLINIC", "8" => "5" },
-                  "4" => { ".01" => "EXAMPLE DENTAL CLINIC", "8" => "7" } },
+                  "4" => { ".01" => "EXAMPLE DENTAL CLINIC", "8" => "7" },
+                  "6" => { ".01" => "EXAMPLE OLD PODIATRY", "8" => "9", "2505" => "3240101" },
+                  "7" => { ".01" => "EXAMPLE PODIATRY", "8" => "9" },
+                  "8" => { ".01" => "EXAMPLE OPTOMETRY", "8" => "10", "2505" => "3230101", "2506" => "3240601" },
+                  "9" => { ".01" => "EXAMPLE AUDIOLOGY", "8" => "11", "2505" => "3261231" },
+                  "10" => { ".01" => "EXAMPLE OLD NUTRITION", "8" => "12", "2505" => "3240101", "2506" => "" } },
         "80" => { "5001" => { ".01" => "E11.9" }, "5002" => { ".01" => "I10" }, "5003" => { ".01" => "ZZZ.999" } },
         "2" => { "99" => { ".01" => "ZZROOKPARITY,T10", ".02" => "F", ".03" => "2750701" } },
         "9000001" => { "99" => { "1111" => "1" } }
@@ -174,32 +187,44 @@ module ParityHarness
       end
     end
 
-    # BEHOENPC SAVE files onto the visit that already exists for the patient at
-    # that location, date and service category, and opens one only when none
-    # does. The double keys visits the same way, so a bare save and the POV
-    # save that follows it answer the same visit ien, and only a new
-    # patient/location/date/category gets the next one.
+    # BEHOENPC SAVE finds the visit through BEHOENCX FETCH, which matches the
+    # patient's visit at that location and service category within 60 minutes
+    # of the datetime sent (FNDVIS), and opens one only when none matches. The
+    # double keys visits the same way, so a bare save and the POV save that
+    # follows it answer the same visit ien, and only a save more than an hour
+    # from any visit of the patient's at that location and category gets the
+    # next one.
+    VISIT_WINDOW = 60 * 60
+
     def self.default_save(state)
       lambda do |dfn, location_ien:, datetime:, service_category:, diagnoses: [], **_|
-        state[:visits] ||= {}
-        key = [ dfn.to_s, location_ien.to_s, save_date(datetime), service_category.to_s ]
-        visit = state[:visits][key] ||= (state[:visit] += 1) - 1
+        state[:visits] ||= []
+        at = save_time(datetime)
+        found = state[:visits].find do |v|
+          v[:dfn] == dfn.to_s && v[:location] == location_ien.to_s && v[:category] == service_category.to_s &&
+            (v[:at] - at).abs <= VISIT_WINDOW
+        end
+        found ||= { dfn: dfn.to_s, location: location_ien.to_s, category: service_category.to_s, at: at,
+                    ien: (state[:visit] += 1) - 1 }.tap { |v| state[:visits] << v }
         linked = Array(diagnoses).map do |d|
           { ien: (state[:pov] += 1) - 1, icd: d[:icd], snomed: d[:snomed], problem_ien: (state[:problem] += 1) - 1 }
         end
-        { success: true, raw: "0", visit_ien: visit, diagnoses: linked, procedures: [], health_factors: [],
+        { success: true, raw: "0", visit_ien: found[:ien], diagnoses: linked, procedures: [], health_factors: [],
           provider: { duz: PROVIDER_DUZ, primary: true, pre_existing: false }, not_filed: [], unattributed: [] }
       end
     end
 
-    # The calendar date of a save's datetime: a Time/Date, or a FileMan
-    # date-time string (3YYMMDD.HHMM).
-    def self.save_date(datetime)
+    # A save's datetime as a Time: a Time, a Date (midnight), or a FileMan
+    # date-time string 3YYMMDD.HHMM[SS].
+    def self.save_time(datetime)
       case datetime
-      when Date, Time then datetime.to_date
+      when Time then datetime
+      when Date then datetime.to_time
       else
-        m = datetime.to_s.match(/\A(\d{3})(\d{2})(\d{2})/)
-        m ? Date.new(m[1].to_i + 1700, m[2].to_i, m[3].to_i) : datetime.to_s
+        m = datetime.to_s.match(/\A(\d{3})(\d{2})(\d{2})(?:\.(\d{2})?(\d{2})?(\d{2})?)?\z/)
+        raise ArgumentError, "not a FileMan date-time: #{datetime.inspect}" unless m
+
+        Time.new(m[1].to_i + 1700, m[2].to_i, m[3].to_i, m[4].to_i, m[5].to_i, m[6].to_i)
       end
     end
 
@@ -251,9 +276,9 @@ module ParityHarness
     # entries whose xref value starts with part. The row shape is the wire's:
     # with a leading "@" in FIELDS the pieces are the requested fields alone;
     # without it LIST^DIC packs the default columns first — the indexed value
-    # (the IEN for "#") and the .01 — and the requested fields after them. A
-    # reader that omits "@" and takes piece 1 for its first field reads the
-    # wrong column, as it would on the twin.
+    # when the index is not the .01 (the IEN for "#"), then the .01 — and the
+    # requested fields after them. A reader that omits "@" and takes piece 1
+    # for its first field reads the wrong column, as it would on the twin.
     def self.entries(fm, file, fields, part, xref)
       index_field = { "B" => ".01", "C" => ".02", "#" => nil }.fetch(xref.to_s) { ".01" }
       wanted = field_list(fields)
@@ -261,9 +286,16 @@ module ParityHarness
         .select { |_ien, f| part.nil? || index_field.nil? || f[index_field].to_s.start_with?(part.to_s) }
         .map do |ien, f|
           requested = wanted.map { |w| f[w].to_s }
-          defaults = packed_fields?(fields) ? [] : [ index_field ? f[index_field].to_s : ien.to_s, f[".01"].to_s ]
-          { ien: ien.to_s, pieces: defaults + requested }
+          { ien: ien.to_s, pieces: (packed_fields?(fields) ? [] : default_columns(ien, f, index_field)) + requested }
         end
+    end
+
+    def self.default_columns(ien, f, index_field)
+      case index_field
+      when nil then [ ien.to_s, f[".01"].to_s ]
+      when ".01" then [ f[".01"].to_s ]
+      else [ f[index_field].to_s, f[".01"].to_s ]
+      end
     end
 
     def self.packed_fields?(fields) = fields.to_s.split(";").first == "@"
