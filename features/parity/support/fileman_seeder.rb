@@ -30,6 +30,7 @@ module ParityHarness
     COMMUNITY_FILE = "9999999.05"
     HOSPITAL_LOCATION_FILE = "44"
     PATIENT_FILE = "2"
+    ICD_FILE = "80"
     IHS_PATIENT_FILE = "9000001"
 
     def initialize(twin)
@@ -43,8 +44,9 @@ module ParityHarness
         # Synthetic patients carry no SSN; AG wants the reason instead
         # (N: no SSN assigned).
         attrs = { name: PATIENT_PREFIX + id, sex: sex, dob: dob, no_ssn_reason: "N",
-                  # Harness patients share a surname prefix and dates of birth, which AG's
-                  # name/DOB lookup reports as candidates; every one is synthetic.
+                  # Harness patients share a surname and dates of birth, which AG's name/DOB
+                  # lookup reports as candidates. The override stands on the exact-name review
+                  # below: an id already on the twin never reaches the add.
                   allow_duplicate: true,
                   classification: lookup_ien(BENEFICIARY_FILE, "C", beneficiary, "beneficiary code") }
         if community.to_s.empty?
@@ -53,6 +55,8 @@ module ParityHarness
           attrs[:community_ien] = lookup_ien(COMMUNITY_FILE, "B", community.to_s, "community")
           attrs[:community_since] = :birth
         end
+
+        reject_existing_patient(attrs[:name])
 
         result = RpmsRpc::Registration.register(attrs)
         raise SeedRejected, "registration of #{attrs[:name]} had no reply" if result.nil?
@@ -87,14 +91,15 @@ module ParityHarness
       raise SeedRejected, "visit #{visit_ien} belongs to patient #{visit[:dfn]}, not #{dfn}" unless visit[:dfn] == Integer(dfn)
 
       @twin.as_provider do
+        require_icd(icd_code)
         diagnosis = { icd: icd_code, snomed: snomed_ct.to_s, narrative: NARRATIVE, primary: true }
         result = save_encounter(visit, [ diagnosis ])
         raise SeedRejected, "POV #{icd_code} on visit #{visit_ien} refused: #{describe(result)}" unless result[:success]
 
         filed = Array(result[:diagnoses]).first
         raise SeedRejected, "POV #{icd_code} on visit #{visit_ien} was not read back" if filed.nil?
-        # BEHOENPC files the ICD the SNOMED concept maps to and ignores a code it
-        # cannot match, so a different code back is a POV that is not the one asked for.
+        # BEHOENPC files the ICD the SNOMED concept maps to, so a different code
+        # back is a POV that is not the one asked for.
         raise SeedRejected, "POV #{icd_code} on visit #{visit_ien} filed as #{filed[:icd]}" unless filed[:icd].to_s == icd_code
         raise SeedRejected, "POV #{icd_code} on visit #{visit_ien} has no problem-list link" if filed[:problem_ien].to_s.empty?
 
@@ -107,6 +112,7 @@ module ParityHarness
     # @return [Integer] problem IEN
     def seed_problem(dfn:, icd_code:, snomed_ct:, status: "Chronic", onset: nil)
       @twin.as_provider do |cia|
+        require_icd(icd_code)
         problem = { snomed_ct: snomed_ct.to_s, icd_code: icd_code, description: NARRATIVE,
                     location_ien: cia.division.fetch(:ien), status: status }
         problem[:onset_date] = onset.strftime("%m/%d/%Y") if onset
@@ -151,6 +157,23 @@ module ParityHarness
       RpmsRpc::Encounter.save(visit[:dfn], location_ien: visit[:location_ien], datetime: visit[:datetime],
                               service_category: visit[:service_category], provider_duz: visit[:provider_duz],
                               diagnoses: diagnoses) || raise(SeedRejected, "Encounter.save had no reply")
+    end
+
+    # The harness's own identity review: PATIENT (#2) must not already hold
+    # this exact name. A prefix read also answers longer ids (T10 for T1).
+    def reject_existing_patient(name)
+      found = RpmsRpc::DdrFileman.list_all(file: PATIENT_FILE, fields: ".01", part: name, xref: "B")
+        .find { |e| e[:pieces].first == name }
+      raise SeedRejected, "#{name} is already on the twin (patient #{found[:ien]}); not registering it again" if found
+    end
+
+    # ICD DIAGNOSIS (#80) must hold the code exactly. BEHOENPC SAVE files the
+    # SNOMED concept's own code whatever is sent, and BGOPROB SET files an
+    # unresolved one as .01 = -1, so the check comes before any write.
+    def require_icd(code)
+      found = RpmsRpc::DdrFileman.list_all(file: ICD_FILE, fields: ".01", part: code, xref: "B")
+        .find { |e| e[:pieces].first == code }
+      raise SeedRejected, "no ICD code #{code} on the twin" if found.nil?
     end
 
     # The IEN of the entry whose indexed value is exactly +value+; an unknown
