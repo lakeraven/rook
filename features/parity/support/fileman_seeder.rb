@@ -31,7 +31,7 @@ module ParityHarness
     HOSPITAL_LOCATION_FILE = "44"
     PATIENT_FILE = "2"
     ICD_FILE = "80"
-    ID_FORMAT = /\A[A-Z0-9]+\z/
+    ID_FORMAT = /\A[A-Z0-9]+(-[A-Z0-9]+)*\z/
     IHS_PATIENT_FILE = "9000001"
 
     def initialize(twin)
@@ -43,7 +43,7 @@ module ParityHarness
     def seed_patient(id:, sex:, dob:, beneficiary: "01", community: nil)
       # AG files the name stripped and upper-cased; an id in any other form would
       # pass the exact-name review and then file a second chart.
-      raise SeedRejected, "patient id #{id.inspect} must be upper-case letters and digits" unless id.to_s.match?(ID_FORMAT)
+      raise SeedRejected, "patient id #{id.inspect} must be upper-case letters and digits, with single hyphens between" unless id.to_s.match?(ID_FORMAT)
 
       @twin.as_registration do
         # Synthetic patients carry no SSN; AG wants the reason instead
@@ -76,7 +76,7 @@ module ParityHarness
     # location that carries the stop; the harness creates no locations.
     def seed_visit(dfn:, date:, service_category: "A", clinic: "01")
       @twin.as_provider do |cia|
-        visit = { dfn: Integer(dfn), location_ien: location_for_clinic(clinic.to_s), datetime: fm_datetime(date),
+        visit = { dfn: Integer(dfn), location_ien: location_for_clinic(clinic.to_s, date), datetime: fm_datetime(date),
                   service_category: service_category, provider_duz: cia.duz }
         result = save_encounter(visit, [])
         raise SeedRejected, "visit for clinic #{clinic} refused: #{describe(result)}" unless result[:success]
@@ -101,7 +101,7 @@ module ParityHarness
         result = save_encounter(visit, [ diagnosis ])
         raise SeedRejected, "POV #{icd_code} on visit #{visit_ien} refused: #{describe(result)}" unless result[:success]
 
-        unless result[:visit_ien].to_s == visit_ien.to_s
+        unless Integer(result[:visit_ien].to_s, exception: false) == Integer(visit_ien.to_s)
           raise SeedRejected, "POV #{icd_code} was saved onto visit #{result[:visit_ien].inspect}, not visit #{visit_ien}"
         end
 
@@ -197,16 +197,24 @@ module ParityHarness
     end
 
     # The first HOSPITAL LOCATION whose STOP CODE NUMBER (#8) is the clinic
-    # stop carrying the code and that has no INACTIVATE DATE (#2505).
-    def location_for_clinic(code)
+    # stop carrying the code and that is active on the visit's date.
+    def location_for_clinic(code, date)
       stop = RpmsRpc::SchedulingSetup.clinic_stops.find { |s| s[:code].to_s == code && s[:inactive_date].nil? }
       raise SeedRejected, "no clinic stop #{code} on the twin" if stop.nil?
 
-      location = RpmsRpc::DdrFileman.list_all(file: HOSPITAL_LOCATION_FILE, fields: "@;.01;8;2505", xref: "#")
-        .find { |e| e[:pieces][1].to_s == stop[:id].to_s && e[:pieces][2].to_s.empty? }
+      location = RpmsRpc::DdrFileman.list_all(file: HOSPITAL_LOCATION_FILE, fields: "@;.01;8;2505;2506", xref: "#")
+        .find { |e| e[:pieces][1].to_s == stop[:id].to_s && location_active?(e[:pieces][2], e[:pieces][3], fm_date(date)) }
       raise SeedRejected, "no hospital location carries clinic stop #{code}; the harness creates none" if location.nil?
 
       Integer(location[:ien])
+    end
+
+    # The stock rule (BSDU.m:111): no INACTIVATE DATE, or one after the date, is
+    # active; otherwise active only again from a REACTIVATE DATE not after it.
+    def location_active?(inactivated, reactivated, on)
+      return true if inactivated.to_s.empty? || inactivated.to_f > on
+
+      !reactivated.to_s.empty? && reactivated.to_f <= on
     end
 
     def gets(file, dfn, fields)
