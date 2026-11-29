@@ -2,105 +2,320 @@
 
 require "test_helper"
 require "date"
+require_relative "support/rpc_fake_twin"
 require_relative "../../features/parity/support/crs_twin"
 require_relative "../../features/parity/support/fileman_seeder"
 
-# The parity seeder drives stock FileMan, Kernel and BGP entry points only.
-# It installs no M routine on the twin: Lakeraven authors no M, so nothing
-# here may write a routine, and every M call names an entry point from
-# STOCK_ENTRY_POINTS. These tests run without a twin; the live round trip
-# stays in crs_twin_smoke_test.rb.
+# The parity seeder (rook#142) seeds the RPMS twin through rpms-rpc's
+# symbolic APIs over stock RPCs — Registration.register (AGG), Encounter.save
+# (BEHOENPC SAVE), Problem.add (BGOPROB SET) and DDR reads — and through
+# nothing else. Lakeraven authors no M and the harness runs no direct-mode M.
+#
+# These tests run without a twin. The rpms-rpc module boundary is stubbed
+# (ParityHarness::RpcDoubles), not the wire; the live round trip is
+# crs_twin_smoke_test.rb.
 class FilemanSeederTest < Minitest::Test
-  # Records the direct-mode M the seeder sends and answers from a script.
-  class FakeTwin
-    attr_reader :inputs
+  include ParityHarness::RpcDoubles
 
-    def initialize(responses = {})
-      @responses = responses
-      @inputs = []
+  SUPPORT_DIR = File.expand_path("../../features/parity/support", __dir__)
+  SEEDER = ParityHarness::FilemanSeeder
+  REJECTED = ParityHarness::FilemanSeeder::SeedRejected
+
+  def twin = (@twin ||= FakeTwin.new)
+  def seeder = (@seeder ||= SEEDER.new(twin))
+
+  def stubbed(answers = {}, &) = ParityHarness::RpcDoubles.with_rpc_stubs(twin, answers, &)
+
+  # -- no direct-mode M --------------------------------------------------------
+
+  def test_the_harness_ships_no_m_and_the_twin_client_cannot_run_or_install_any
+    refute Dir.exist?(File.join(SUPPORT_DIR, "m")), "features/parity/support/m must be gone: the harness authors no M"
+
+    %i[install_routine run_direct run_entry probe].each do |m|
+      refute ParityHarness::CrsTwin.method_defined?(m) || ParityHarness::CrsTwin.private_method_defined?(m),
+        "CrsTwin##{m} is a direct-mode M path; #142 allows none"
     end
-
-    def run_direct(m_input, allow_errors: false)
-      @inputs << m_input
-      key = @responses.keys.find { |pattern| m_input.match?(pattern) }
-      Array(key ? @responses[key] : "OK^1")
-    end
+    refute SEEDER.const_defined?(:STOCK_ENTRY_POINTS), "no M entry-point allowlist: the seeder names RPCs, not ^ROUTINEs"
+    refute SEEDER.method_defined?(:problem_list_hit?), "$$PLTAXNDR^BGPXDU micro-parity is replaced by report-level parity (rook#146)"
   end
 
-  def seeder(twin = FakeTwin.new)
-    ParityHarness::FilemanSeeder.new(twin)
-  end
-
-  def test_no_routine_ships_with_the_harness
-    refute File.exist?(File.expand_path("../../features/parity/support/m/ROOKSEED.m", __dir__)),
-      "ROOKSEED.m must be gone: the harness authors no M"
-    refute ParityHarness::CrsTwin.method_defined?(:install_routine),
-      "the twin client must not be able to install a routine"
-  end
-
-  def test_every_call_uses_only_stock_entry_points
-    twin = FakeTwin.new
-    s = seeder(twin)
-    dfn = s.seed_patient(id: "T1", sex: "F", dob: Date.new(1975, 7, 1), community: "EXAMPLE TOWN")
-    visit = s.seed_visit(dfn: dfn, date: Date.new(2025, 6, 10))
-    s.seed_pov(visit_ien: visit, dfn: dfn, icd_code: "E11.9")
-    s.seed_problem(dfn: dfn, icd_code: "E11.9", onset: Date.new(2018, 6, 15))
-    s.problem_list_hit?(dfn: dfn, taxonomy: "SURVEILLANCE DIABETES",
-      from: Date.new(2018, 1, 1), to: Date.new(2018, 12, 31))
-    s.show(dfn)
-
-    allowed = ParityHarness::FilemanSeeder::STOCK_ENTRY_POINTS
-    called = twin.inputs.flat_map { |m| m.scan(/\$?\$?[A-Z%][A-Z0-9]*\^[A-Z%][A-Z0-9]*/) }.uniq
-
-    refute_empty called
-    assert_empty called - allowed, "non-stock entry points called: #{(called - allowed).inspect}"
-    refute twin.inputs.any? { |m| m.include?("ROOKSEED") }
-  end
-
-  def test_writes_go_through_update_die_with_the_seeded_fields
-    twin = FakeTwin.new
-    seeder(twin).seed_patient(id: "T2", sex: "M", dob: Date.new(1970, 7, 1))
-
-    file2 = twin.inputs.find { |m| m.include?("FDA(2,") }
-
-    assert_includes file2, %(FDA(2,"+1,",.01)="ZZROOKPARITY,T2")
-    assert_includes file2, %(FDA(2,"+1,",.03)=2700701)
-    assert_includes file2, "UPDATE^DIE("
-  end
-
-  def test_a_fileman_rejection_raises_with_its_text
-    twin = FakeTwin.new(/FDA\(2,/ => "ERR^file2: The value is not valid")
-
-    error = assert_raises(ParityHarness::FilemanSeeder::SeedRejected) do
-      seeder(twin).seed_patient(id: "T3", sex: "X", dob: Date.new(1970, 1, 1))
-    end
-    assert_match(/not valid/, error.message)
-  end
-
-  def test_an_empty_answer_is_a_rejection_not_a_seed
-    twin = FakeTwin.new(/FDA\(2,/ => [])
-
-    assert_raises(ParityHarness::FilemanSeeder::SeedRejected) do
-      seeder(twin).seed_patient(id: "T4", sex: "F", dob: Date.new(1970, 1, 1))
+  def test_the_support_sources_carry_no_direct_mode_m
+    Dir[File.join(SUPPORT_DIR, "*.rb")].each do |path|
+      source = File.read(path).gsub(/^\s*#.*$/, "")
+      [ /yottadb/i, /\^DIE\b/, /\^DIC\b/, /\^DIQ\b/, /\^XLFDT/, /\^BGPXDU/, /IO\.popen/, /\bHALT\b/, /ydb_gbldir/ ].each do |m_sign|
+        refute_match m_sign, source, "#{File.basename(path)} still carries direct-mode M (#{m_sign.source})"
+      end
     end
   end
 
-  def test_problem_numbers_count_up_per_patient
-    twin = FakeTwin.new
-    s = seeder(twin)
-    s.seed_problem(dfn: 7, icd_code: "E11.9")
-    s.seed_problem(dfn: 7, icd_code: "I10")
-    s.seed_problem(dfn: 8, icd_code: "I10")
+  # -- seed_patient: Registration.register as the registration persona ---------
 
-    numbers = twin.inputs.grep(/FDA\(9000011,/).map { |m| m[/FDA\(9000011,"\+1,",\.07\)=(\d+)/, 1].to_i }
+  def test_seed_patient_registers_through_agg_as_the_registration_persona_with_the_bmx_lookup
+    dfn = stubbed { seeder.seed_patient(id: "T1", sex: "F", dob: Date.new(1975, 7, 1), community: "EXAMPLE TOWN") }
 
-    assert_equal [ 1, 2, 1 ], numbers
+    assert_equal FIRST_DFN, dfn
+    registers = twin.calls_to(:register)
+    assert_equal 1, registers.size, "exactly one Registration.register per seeded patient"
+    assert_equal :registration, registers.first.persona,
+      "registration runs inside twin.as_registration (PREG123 over CIA, duplicate lookup over BMX)"
+
+    attrs = registers.first.args.first
+    assert_equal "ZZROOKPARITY,T1", attrs[:name]
+    assert_equal "F", attrs[:sex]
+    assert_equal Date.new(1975, 7, 1), attrs[:dob], "dob crosses as a Date; rpms-rpc formats it"
+    assert_equal 1, attrs[:classification].to_i, "beneficiary 01 is sent as the BENEFICIARY IEN in classification:"
+    assert_equal 12, attrs[:community_ien].to_i, "community goes by COMMUNITY IEN"
+    assert_equal :birth, attrs[:community_since]
   end
 
-  def test_problem_list_hit_reads_the_bgp_answer
-    twin = FakeTwin.new(/PLTAXNDR/ => "OK^1")
+  def test_seed_patient_resolves_beneficiary_and_community_through_rpms_rpc_reads_before_registering
+    stubbed { seeder.seed_patient(id: "T2", sex: "M", dob: Date.new(1970, 7, 1), community: "EXAMPLE TOWN") }
 
-    assert seeder(twin).problem_list_hit?(dfn: 7, taxonomy: "SURVEILLANCE DIABETES",
-      from: Date.new(2018, 1, 1), to: Date.new(2018, 12, 31))
+    reads = twin.calls.select { |c| %i[list_all lister gets_entry].include?(c.api) }
+    files = reads.map { |c| c.kwargs[:file].to_s }
+    assert_includes files, "9999999.25", "the beneficiary code is looked up in BENEFICIARY (#9999999.25)"
+    assert_includes files, "9999999.05", "the community is looked up in COMMUNITY (#9999999.05)"
+    assert_operator twin.calls.index { |c| c.api == :register }, :>, twin.calls.rindex { |c| %i[list_all lister].include?(c.api) },
+      "lookups come before the add"
+    assert reads.all? { |c| c.persona == :registration }, "registration reads run as the registration persona"
+  end
+
+  def test_seed_patient_without_a_community_sends_none
+    stubbed { seeder.seed_patient(id: "T3", sex: "F", dob: Date.new(1980, 1, 2)) }
+
+    attrs = twin.calls_to(:register).first.args.first
+    refute attrs.key?(:community_ien)
+    refute attrs.key?(:community_since)
+    refute attrs.key?(:community), "free-text community: is unfiled by AG; the seeder never sends it"
+  end
+
+  def test_an_unknown_community_raises_seed_rejected_and_registers_nothing
+    error = stubbed do
+      assert_raises(REJECTED) { seeder.seed_patient(id: "T4", sex: "F", dob: Date.new(1980, 1, 2), community: "NO SUCH PLACE") }
+    end
+
+    assert_match(/NO SUCH PLACE/, error.message)
+    assert_empty twin.calls_to(:register), "a failed lookup files nothing"
+  end
+
+  def test_an_unknown_beneficiary_code_raises_seed_rejected_and_registers_nothing
+    stubbed do
+      assert_raises(REJECTED) { seeder.seed_patient(id: "T5", sex: "F", dob: Date.new(1980, 1, 2), beneficiary: "42") }
+    end
+
+    assert_empty twin.calls_to(:register)
+  end
+
+  def test_a_registration_refusal_raises_seed_rejected_naming_the_reason
+    refusal = { success: false, error: :duplicate_identity, candidate_dfns: [ 9 ],
+                message: "AG found a patient with this name and date of birth" }
+
+    error = stubbed(register: ->(_attrs) { refusal }) do
+      assert_raises(REJECTED) { seeder.seed_patient(id: "T6", sex: "F", dob: Date.new(1980, 1, 2)) }
+    end
+
+    assert_match(/duplicate_identity/, error.message)
+    assert_match(/name and date of birth/, error.message)
+  end
+
+  def test_no_registration_reply_is_a_rejection_not_a_seed
+    stubbed(register: ->(_attrs) { }) do
+      assert_raises(REJECTED) { seeder.seed_patient(id: "T7", sex: "F", dob: Date.new(1980, 1, 2)) }
+    end
+  end
+
+  # -- seed_visit: Encounter.save as the provider at the clinic's location -----
+
+  def test_seed_visit_saves_an_encounter_as_the_provider_at_the_location_with_the_clinic_stop
+    visit = stubbed do
+      dfn = seeder.seed_patient(id: "V1", sex: "F", dob: Date.new(1975, 7, 1))
+      seeder.seed_visit(dfn: dfn, date: Date.new(2025, 6, 10), service_category: "A", clinic: "01")
+    end
+
+    assert_equal FIRST_VISIT, visit
+    saves = twin.calls_to(:save)
+    assert_equal 1, saves.size, "exactly one Encounter.save (BEHOENPC SAVE) per seeded visit"
+    save = saves.first
+    assert_equal :provider, save.persona, "clinical writes run inside twin.as_provider (PROV123)"
+    assert_equal FIRST_DFN, save.args.first.to_i
+    assert_equal 3, save.kwargs[:location_ien].to_i, "clinic 01 is stop ien 5, which only location 3 carries in field 8"
+    assert_equal "A", save.kwargs[:service_category]
+    assert_equal PROVIDER_DUZ, save.kwargs[:provider_duz].to_i, "the provider on the visit is the signed-on provider persona"
+    assert_equal Date.new(2025, 6, 10), seed_date(save.kwargs[:datetime])
+    assert_empty Array(save.kwargs[:diagnoses]), "a bare visit carries no POV; seed_pov adds one"
+  end
+
+  def test_a_clinic_code_with_no_location_raises_and_saves_nothing
+    error = stubbed do
+      dfn = seeder.seed_patient(id: "V2", sex: "F", dob: Date.new(1975, 7, 1))
+      assert_raises(REJECTED) { seeder.seed_visit(dfn: dfn, date: Date.new(2025, 6, 10), clinic: "99") }
+    end
+
+    assert_match(/99/, error.message)
+    assert_empty twin.calls_to(:save), "the harness does not create locations and files no visit without one"
+  end
+
+  def test_a_clinic_stop_no_location_points_at_raises_and_saves_nothing
+    # stop 56 exists (DENTAL) but suppose no location carries it
+    without_dental = ParityHarness::RpcDoubles.fileman.tap { |fm| fm["44"].delete("4") }
+    stubbed(list_all: ParityHarness::RpcDoubles.default_list_all(without_dental),
+            lister: ParityHarness::RpcDoubles.default_lister(without_dental)) do
+      assert_raises(REJECTED) { seeder.seed_visit(dfn: 5, date: Date.new(2025, 6, 10), clinic: "56") }
+    end
+
+    assert_empty twin.calls_to(:save)
+  end
+
+  def test_an_encounter_refusal_raises_seed_rejected
+    refused = { success: false, error: :refused, raw: "-1^Visit not created", may_have_filed: false, visit_ien: nil, diagnoses: [] }
+    error = stubbed(save: ->(*_, **_) { refused }) do
+      assert_raises(REJECTED) { seeder.seed_visit(dfn: 5, date: Date.new(2025, 6, 10), clinic: "01") }
+    end
+
+    assert_match(/refused/, error.message)
+    assert_match(/Visit not created/, error.message)
+  end
+
+  # -- seed_pov: the diagnosis on the visit, and the problem it was linked to --
+
+  def test_seed_pov_saves_the_diagnosis_on_the_seeded_visit_and_reports_the_linked_problem
+    pov = stubbed do
+      dfn = seeder.seed_patient(id: "P1", sex: "F", dob: Date.new(1975, 7, 1))
+      visit = seeder.seed_visit(dfn: dfn, date: Date.new(2025, 6, 10), clinic: "01")
+      seeder.seed_pov(visit_ien: visit, dfn: dfn, icd_code: "E11.9", snomed_ct: "44054006")
+    end
+
+    assert_kind_of Hash, pov, "a POV seeded through BEHOENPC SAVE is a V POV AND a problem-list entry; both are reported"
+    assert_equal FIRST_POV, pov[:ien]
+    assert_equal FIRST_PROBLEM, pov[:problem_ien], "the problem BEHOENPC linked is reported, not hidden"
+
+    bare, with_pov = twin.calls_to(:save)
+    assert_equal :provider, with_pov.persona
+    assert_equal bare.kwargs[:location_ien], with_pov.kwargs[:location_ien], "the POV lands on the visit seeded, same location"
+    assert_equal seed_date(bare.kwargs[:datetime]), seed_date(with_pov.kwargs[:datetime]), "same date"
+    assert_equal bare.kwargs[:service_category], with_pov.kwargs[:service_category]
+    assert_equal PROVIDER_DUZ, with_pov.kwargs[:provider_duz].to_i
+
+    diagnoses = with_pov.kwargs[:diagnoses]
+    assert_equal 1, diagnoses.size
+    assert_equal "E11.9", diagnoses.first[:icd]
+    assert_equal "44054006", diagnoses.first[:snomed], "BEHOENPC subscripts on the SNOMED concept; it is required"
+    assert_equal true, diagnoses.first[:primary]
+    refute_empty diagnoses.first[:narrative].to_s
+    assert_empty twin.calls_to(:add), "the problem comes from BEHOENPC's own PROBLST, not from a second write"
+  end
+
+  def test_seed_pov_on_a_visit_the_seeder_did_not_seed_raises_before_sending
+    stubbed do
+      assert_raises(REJECTED, ArgumentError) { seeder.seed_pov(visit_ien: 4242, dfn: 5, icd_code: "E11.9", snomed_ct: "44054006") }
+    end
+
+    assert_empty twin.calls_to(:save)
+  end
+
+  def test_a_pov_refusal_raises_seed_rejected_and_sends_nothing_further
+    answers = Hash.new(0)
+    save = lambda do |dfn, diagnoses: [], **kw|
+      if diagnoses.empty?
+        ParityHarness::RpcDoubles.default_save({ visit: FIRST_VISIT, pov: FIRST_POV, problem: FIRST_PROBLEM }).call(dfn, diagnoses: [], **kw)
+      else
+        answers[:refused] += 1
+        { success: false, error: :refused, raw: "-1^ICD code ZZZ.99 not on file", may_have_filed: false,
+          visit_ien: FIRST_VISIT, diagnoses: [], not_filed: diagnoses }
+      end
+    end
+
+    error = stubbed(save: save) do
+      visit = seeder.seed_visit(dfn: 5, date: Date.new(2025, 6, 10), clinic: "01")
+      assert_raises(REJECTED) { seeder.seed_pov(visit_ien: visit, dfn: 5, icd_code: "ZZZ.99", snomed_ct: "44054006") }
+    end
+
+    assert_match(/ZZZ\.99/, error.message)
+    assert_equal 1, answers[:refused]
+    assert_empty twin.calls_to(:add)
+    assert_equal 2, twin.calls_to(:save).size, "no retry, no fallback write"
+  end
+
+  def test_a_pov_read_back_with_no_problem_link_is_a_rejection
+    unlinked = lambda do |_dfn, diagnoses: [], **_|
+      { success: diagnoses.empty?, error: (diagnoses.empty? ? nil : :partial), raw: "0", visit_ien: FIRST_VISIT,
+        diagnoses: diagnoses.map { |d| { ien: FIRST_POV, icd: d[:icd], snomed: d[:snomed], problem_ien: nil } } }
+    end
+
+    stubbed(save: unlinked) do
+      visit = seeder.seed_visit(dfn: 5, date: Date.new(2025, 6, 10), clinic: "01")
+      assert_raises(REJECTED) { seeder.seed_pov(visit_ien: visit, dfn: 5, icd_code: "E11.9", snomed_ct: "44054006") }
+    end
+  end
+
+  # -- seed_problem: Problem.add as the provider, status by name ---------------
+
+  def test_seed_problem_adds_through_bgoprob_set_as_the_provider_with_the_status_by_name
+    ien = stubbed do
+      seeder.seed_problem(dfn: 7, icd_code: "E11.9", snomed_ct: "44054006", status: "Chronic", onset: Date.new(2018, 6, 15))
+    end
+
+    assert_equal FIRST_PROBLEM, ien
+    adds = twin.calls_to(:add)
+    assert_equal 1, adds.size
+    add = adds.first
+    assert_equal :provider, add.persona
+    assert_equal 7, add.args.first.to_i
+    problem = add.args[1]
+    assert_kind_of Hash, problem
+    assert_equal "44054006", problem[:snomed_ct]
+    assert_equal "E11.9", problem[:icd_code]
+    assert_equal "Chronic", problem[:status], "status goes by the name BGOPROB SET files; a letter is filed as EPISODIC (rpms-rpc#923)"
+    assert_equal DIVISION[:ien], problem[:location_ien].to_i, "the problem is numbered under the provider session's division"
+    assert_equal "06/15/2018", problem[:onset_date], "onset crosses as MM/DD/YYYY, as Problem.add takes it"
+    refute problem.key?(:problem_number), "RPMS numbers the problem itself"
+  end
+
+  def test_seed_problem_without_an_onset_sends_none
+    stubbed { seeder.seed_problem(dfn: 7, icd_code: "I10", snomed_ct: "38341003", status: "Chronic") }
+
+    problem = twin.calls_to(:add).first.args[1]
+    refute problem.key?(:onset_date)
+  end
+
+  def test_a_problem_refusal_raises_seed_rejected_naming_the_reason
+    refused = { success: false, ien: nil, raw: "-1049^Location required", error: :refused }
+    error = stubbed(add: ->(_dfn, _problem) { refused }) do
+      assert_raises(REJECTED) { seeder.seed_problem(dfn: 7, icd_code: "E11.9", snomed_ct: "44054006", status: "Chronic") }
+    end
+
+    assert_match(/-1049|Location required/, error.message)
+  end
+
+  # -- show: read-back through DDR GETS ENTRY DATA ----------------------------
+
+  def test_show_reads_the_patient_back_through_ddr_gets
+    record = stubbed do
+      dfn = seeder.seed_patient(id: "R1", sex: "F", dob: Date.new(1975, 7, 1))
+      seeder.show(dfn)
+    end
+
+    gets = twin.calls_to(:gets_entry)
+    refute_empty gets, "read-back goes through RpmsRpc::DdrFileman.gets_entry (DDR GETS ENTRY DATA)"
+    assert gets.any? { |c| c.kwargs[:file].to_s == "2" && c.kwargs[:iens].to_s == "#{FIRST_DFN}," }, "PATIENT (#2) entry #{FIRST_DFN}"
+
+    assert_kind_of Hash, record
+    assert_equal "ZZROOKPARITY,R1", record[:name]
+    assert_equal "F", record[:sex]
+    assert_equal Date.new(1975, 7, 1), record[:dob]
+    assert_equal 1, record[:beneficiary_ien].to_i, "classification (#9000001 1111) reads back as the BENEFICIARY IEN"
+  end
+
+  private
+
+  # Encounter.save takes a Time/DateTime or a FileMan date-time string.
+  def seed_date(datetime)
+    case datetime
+    when Date, Time then datetime.to_date
+    when String
+      m = datetime.match(/\A(\d{3})(\d{2})(\d{2})/) or flunk "not a FileMan date-time: #{datetime.inspect}"
+      Date.new(m[1].to_i + 1700, m[2].to_i, m[3].to_i)
+    else flunk "datetime must be a Time, a Date or a FileMan string, got #{datetime.inspect}"
+    end
   end
 end

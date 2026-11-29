@@ -1,0 +1,234 @@
+# frozen_string_literal: true
+
+require "date"
+require "minitest/mock"
+
+# Test double for the parity harness's RPMS twin at the rpms-rpc MODULE
+# boundary (rook#142). Nothing here touches a wire: the twin double records
+# which persona each rpms-rpc call ran under, and the rpms-rpc API modules
+# the seeder drives (Registration, Encounter, Problem, DdrFileman,
+# SchedulingSetup) are stubbed with Minitest's stub to answer from a small
+# in-memory FileMan. Shared by test/parity/*_test.rb and
+# features/harness/step_definitions.
+#
+# The twin interface the seeder is written against:
+#
+#   twin.as_registration { |cia, bmx| ... }  RpmsRpc.client is the CIA session
+#                                            signed on as the REGISTRATION
+#                                            persona; Registration's duplicate
+#                                            lookup client is the BMX session
+#                                            signed on as the same user.
+#   twin.as_provider { |cia| ... }           RpmsRpc.client is the CIA session
+#                                            signed on as the PROVIDER persona.
+#
+# Each yielded client answers #duz and #division ({ ien:, name:, ... }) the way
+# RpmsRpc::Client does after sign-on.
+module ParityHarness
+  module RpcDoubles
+    # A signed-on broker client as the seeder sees it: identity only.
+    FakeClient = Struct.new(:duz, :division, :label, keyword_init: true) do
+      def authenticated? = true
+      def to_s = label
+    end
+
+    REGISTRATION_DUZ = 61
+    PROVIDER_DUZ = 77
+    DIVISION = { ien: 2, name: "EXAMPLE HEALTH CENTER", station: "999901", default: true }.freeze
+
+    # The twin double: personas and a call log.
+    class FakeTwin
+      Call = Struct.new(:api, :args, :kwargs, :persona, keyword_init: true)
+
+      attr_reader :calls, :persona, :registration_cia, :registration_bmx, :provider_cia
+
+      def initialize
+        @calls = []
+        @persona = nil
+        @registration_cia = FakeClient.new(duz: REGISTRATION_DUZ, division: DIVISION, label: "cia:registration")
+        @registration_bmx = FakeClient.new(duz: REGISTRATION_DUZ, division: DIVISION, label: "bmx:registration")
+        @provider_cia = FakeClient.new(duz: PROVIDER_DUZ, division: DIVISION, label: "cia:provider")
+      end
+
+      def as_registration
+        scoped(:registration) { yield @registration_cia, @registration_bmx }
+      end
+
+      def as_provider
+        scoped(:provider) { yield @provider_cia }
+      end
+
+      def record(api, args, kwargs)
+        @calls << Call.new(api: api, args: args, kwargs: kwargs, persona: @persona)
+      end
+
+      def calls_to(api) = @calls.select { |c| c.api == api }
+
+      private
+
+      def scoped(persona)
+        previous = @persona
+        @persona = persona
+        yield
+      ensure
+        @persona = previous
+      end
+    end
+
+    # The twin's FileMan, as the seeder may read it through rpms-rpc: file =>
+    # ien => field => internal value. Synthetic throughout.
+    #
+    #   9999999.25 BENEFICIARY        .01 NAME, .02 CODE
+    #   9999999.05 COMMUNITY          .01 NAME
+    #   40.7       CLINIC STOP        .01 NAME, 1 CODE
+    #   44         HOSPITAL LOCATION  .01 NAME, 8 STOP CODE NUMBER (ptr 40.7)
+    #   2          PATIENT            .01 NAME, .02 SEX, .03 DOB (filled by register)
+    #   9000001    IHS PATIENT        1111 CLASSIFICATION/BENEFICIARY (ptr 9999999.25)
+    def self.fileman
+      {
+        "9999999.25" => { "1" => { ".01" => "INDIAN/ALASKA NATIVE", ".02" => "01" },
+                          "2" => { ".01" => "NON-INDIAN", ".02" => "99" } },
+        "9999999.05" => { "12" => { ".01" => "EXAMPLE TOWN" }, "13" => { ".01" => "OTHER TOWN" } },
+        "40.7" => { "5" => { ".01" => "GENERAL", "1" => "01" }, "7" => { ".01" => "DENTAL", "1" => "56" } },
+        "44" => { "3" => { ".01" => "EXAMPLE GENERAL CLINIC", "8" => "5" },
+                  "4" => { ".01" => "EXAMPLE DENTAL CLINIC", "8" => "7" } },
+        "2" => {},
+        "9000001" => {}
+      }
+    end
+
+    FIRST_DFN = 101
+    FIRST_VISIT = 301
+    FIRST_POV = 501
+    FIRST_PROBLEM = 9001
+
+    # Runs the block with the rpms-rpc modules stubbed to answer from +twin+'s
+    # FileMan. Each stub records its call on the twin with the persona in
+    # force. +answers+ overrides a stubbed API with a callable (or a value).
+    #
+    # Default answers: register files the patient and answers a new DFN;
+    # Encounter.save answers success with a visit ien and, per diagnosis, a V
+    # POV ien linked to a problem ien; Problem.add answers success with a new
+    # ien; DDR reads answer from the FileMan table.
+    def self.with_rpc_stubs(twin, answers = {}, &block)
+      rpms_rpc!
+      fm = fileman
+      state = { dfn: FIRST_DFN, visit: FIRST_VISIT, pov: FIRST_POV, problem: FIRST_PROBLEM, fileman: fm }
+
+      stubs = {
+        [ RpmsRpc::Registration, :register ] => answers.fetch(:register) { default_register(state) },
+        [ RpmsRpc::Encounter, :save ] => answers.fetch(:save) { default_save(state) },
+        [ RpmsRpc::Problem, :add ] => answers.fetch(:add) { default_add(state) },
+        [ RpmsRpc::DdrFileman, :list_all ] => answers.fetch(:list_all) { default_list_all(fm) },
+        [ RpmsRpc::DdrFileman, :lister ] => answers.fetch(:lister) { default_lister(fm) },
+        [ RpmsRpc::DdrFileman, :gets_entry ] => answers.fetch(:gets_entry) { default_gets_entry(fm) },
+        [ RpmsRpc::SchedulingSetup, :clinic_stops ] => answers.fetch(:clinic_stops) { default_clinic_stops(fm) }
+      }
+
+      apply = lambda do |remaining|
+        return block.call(state) if remaining.empty?
+
+        (mod, name), answer = remaining.first
+        recorder = lambda do |*args, **kwargs|
+          twin.record(name, args, kwargs)
+          answer.respond_to?(:call) ? answer.call(*args, **kwargs) : answer
+        end
+        mod.stub(name, recorder) { apply.call(remaining.drop(1)) }
+      end
+      apply.call(stubs.to_a)
+    end
+
+    # rpms-rpc is a parity-only dependency (Gemfile group :parity). Missing
+    # from the bundle it is the first thing this spec fails on, by name.
+    def self.rpms_rpc!
+      require "rpms_rpc"
+    rescue LoadError => e
+      raise LoadError, "rpms-rpc is not in the bundle: add it to the Gemfile's :parity group (rook#142) — #{e.message}"
+    end
+
+    def self.default_register(state)
+      lambda do |attrs|
+        dfn = (state[:dfn] += 1) - 1
+        fm = state[:fileman]
+        fm["2"][dfn.to_s] = { ".01" => attrs[:name].to_s, ".02" => attrs[:sex].to_s,
+                              ".03" => fm_date(attrs[:dob]).to_s }
+        fm["9000001"][dfn.to_s] = { "1111" => attrs[:classification].to_s }
+        { success: true, dfn: dfn, created: true, hrn: dfn.to_s }
+      end
+    end
+
+    def self.default_save(state)
+      lambda do |_dfn, diagnoses: [], **_|
+        visit = state[:visit]
+        linked = Array(diagnoses).map do |d|
+          { ien: (state[:pov] += 1) - 1, icd: d[:icd], snomed: d[:snomed], problem_ien: (state[:problem] += 1) - 1 }
+        end
+        state[:visit] += 1 if linked.empty? # a bare save opens the visit; a POV save reuses it
+        { success: true, raw: "0", visit_ien: visit, diagnoses: linked, procedures: [], health_factors: [],
+          provider: { duz: PROVIDER_DUZ, primary: true, pre_existing: false }, not_filed: [], unattributed: [] }
+      end
+    end
+
+    def self.default_add(state)
+      ->(_dfn, _problem) { { success: true, ien: (state[:problem] += 1) - 1, raw: "" } }
+    end
+
+    def self.default_clinic_stops(fm)
+      -> { fm["40.7"].map { |ien, f| { id: ien.to_i, name: f[".01"], code: f["1"], inactive_date: nil } } }
+    end
+
+    def self.default_list_all(fm)
+      ->(file:, fields:, iens: nil, part: nil, xref: "B", page: 500) { entries(fm, file, fields, part, xref) }
+    end
+
+    def self.default_lister(fm)
+      lambda do |file:, fields: nil, part: nil, xref: nil, **_|
+        { entries: entries(fm, file, fields, part, xref || "B"), more: nil, error: false, data: true }
+      end
+    end
+
+    def self.default_gets_entry(fm)
+      lambda do |file:, iens:, fields:, flags: "", **_|
+        entry = fm.fetch(file.to_s, {})[iens.to_s.delete_suffix(",")]
+        return { fields: {}, error: true, malformed: false } if entry.nil?
+
+        wanted = field_list(fields)
+        got = entry.select { |field, _| wanted.include?(field) }
+        { fields: got.to_h { |field, v| [ field, { internal: v, external: external(file, field, v) } ] },
+          error: false, malformed: false }
+      end
+    end
+
+    # GETS^DIQ's external form for the fields the seeder reads back: FileMan
+    # dates as "MON DD, YYYY", the PATIENT sex set by its name, pointers by
+    # the pointed-to .01.
+    def self.external(file, field, value)
+      case [ file.to_s, field ]
+      when [ "2", ".03" ]
+        v = value.to_i
+        Date.new((v / 10_000) + 1700, (v / 100) % 100, v % 100).strftime("%b %d, %Y").upcase
+      when [ "2", ".02" ] then { "F" => "FEMALE", "M" => "MALE", "U" => "UNKNOWN" }.fetch(value, value)
+      when [ "9000001", "1111" ] then fileman.dig("9999999.25", value.to_s, ".01") || value
+      else value
+      end
+    end
+
+    # LIST^DIC "IP" packed rows: [{ ien:, pieces: [...] }] in xref order, only
+    # entries whose xref value starts with part.
+    def self.entries(fm, file, fields, part, xref)
+      index_field = { "B" => ".01", "C" => ".02", "#" => nil }.fetch(xref.to_s) { ".01" }
+      wanted = field_list(fields)
+      fm.fetch(file.to_s) { raise RpmsRpc::Client::RpcError, "DDR LISTER could not list ##{file}" }
+        .select { |_ien, f| part.nil? || index_field.nil? || f[index_field].to_s.start_with?(part.to_s) }
+        .map { |ien, f| { ien: ien.to_s, pieces: wanted.map { |w| f[w].to_s } } }
+    end
+
+    def self.field_list(fields)
+      fields.to_s.split(";").map { |f| f.sub(/[IE]+\z/, "") }.reject { |f| f.empty? || f == "@" }
+    end
+
+    def self.fm_date(date)
+      date = Date.parse(date.to_s) unless date.respond_to?(:year)
+      ((date.year - 1700) * 10_000) + (date.month * 100) + date.day
+    end
+  end
+end

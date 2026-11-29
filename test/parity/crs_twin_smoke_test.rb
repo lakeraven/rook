@@ -2,85 +2,128 @@
 
 require "test_helper"
 require "date"
+require_relative "support/rpc_fake_twin"
 require_relative "../../features/parity/support/crs_twin"
 require_relative "../../features/parity/support/fileman_seeder"
 
-# Environment gate for the #99 CRS driver: proves the parity oracle — a
-# license-free YottaDB RPMS twin with the pinned BGP build — is genuinely
-# reachable and carries what the driver needs. Skips (loudly) without
-# ROOK_CRS_TWIN_CMD; runs REAL M when configured. This is what makes the
-# DRIVER=crs pending state honest: the environment is verified, only the
-# seeding/report layers are outstanding.
+# Environment gate for the #99 CRS driver, as RPC checks (rook#142): the
+# parity oracle — an openrpms twin with the pinned BGP build — is reached
+# through rpms-rpc's brokers, both personas sign on, the server's clock
+# answers, CRS answers through RpmsRpc::Crs, and a seed round-trips. Skips
+# (loudly) without ROOK_RPMS_HOST; runs REAL RPCs when configured. Nothing
+# here runs direct-mode M.
 class CrsTwinSmokeTest < Minitest::Test
-  def twin
-    @twin ||= ParityHarness::CrsTwin.from_env
-  end
-
   def setup
-    skip "set ROOK_CRS_TWIN_CMD to run the CRS twin smoke" unless ParityHarness::CrsTwin.configured?
+    skip "set ROOK_RPMS_HOST (and the persona codes) to run the CRS twin smoke" unless ParityHarness::CrsTwin.configured?
+    ParityHarness::RpcDoubles.rpms_rpc!
   end
 
-  def test_kernel_is_alive
-    now = twin.probe("$$NOW^XLFDT").first.to_f
+  def twin = (@twin ||= ParityHarness::CrsTwin.from_env)
+  def seeder = (@seeder ||= ParityHarness::FilemanSeeder.new(twin))
+  def unique_id = "SMK#{Time.now.strftime('%H%M%S')}#{rand(100)}"
 
-    assert_operator now, :>, 3_000_000, "kernel $$NOW^XLFDT should return a FileMan date-time"
+  # -- sign-on ------------------------------------------------------------------
+
+  def test_both_personas_sign_on_through_rpms_rpc
+    twin.as_registration do |cia, bmx|
+      assert_kind_of RpmsRpc::CiaClient, cia
+      assert_kind_of RpmsRpc::BmxClient, bmx
+      assert cia.authenticated?, "registration persona must be signed on over CIA"
+      assert bmx.authenticated?, "the duplicate lookup needs a signed-on BMX session (rpms-rpc docs/REGISTRATION_SAFETY.md)"
+      assert_equal cia.duz, bmx.duz, "both sessions must be the same user, or Registration answers :identity_unverifiable"
+      assert_same cia, RpmsRpc.client
+    end
+
+    twin.as_provider do |cia|
+      assert_kind_of RpmsRpc::CiaClient, cia
+      assert cia.authenticated?, "provider persona must be signed on over CIA"
+      assert_operator cia.duz.to_i, :>, 0
+      assert_same cia, RpmsRpc.client
+    end
   end
 
-  def test_crs_measure_code_links
-    header = twin.probe('$P($T(+1^BGPXD2),";",2,3)').first.to_s
+  # -- server clock -------------------------------------------------------------
 
-    assert_match(/measure/, header, "BGPXD2 (CRS 2025 diabetes measures) must link and identify itself")
+  def test_the_server_clock_answers_through_orwu_dt
+    now = twin.as_provider { RpmsRpc::ServerClock.now }
+
+    assert_kind_of Time, now
+    assert_in_delta Time.now.to_f, now.to_f, 24 * 3600, "the twin's clock should be within a day of ours"
   end
 
-  def test_fileman_clinical_globals_exist
-    flags = twin.probe('$D(^DPT)_" "_$D(^AUPNPAT)_" "_$D(^AUPNVSIT)_" "_$D(^BGPSITE)').first.to_s
+  # -- CRS through its own RPCs -------------------------------------------------
 
-    assert_equal "10 10 10 10", flags,
-      "registration (^DPT/^AUPNPAT), visit (^AUPNVSIT), and CRS site (^BGPSITE) globals must exist"
+  def test_crs_taxonomies_are_loaded_through_the_bgpg_rpcs
+    taxonomies = twin.as_provider { RpmsRpc::Crs.taxonomies }
+
+    names = taxonomies.map { |t| t[:name] }
+    refute_empty names, "BGPG 25 GET TAXONOMY must list the CRS package taxonomies"
+    assert_includes names, "SURVEILLANCE DIABETES"
+    assert_includes names, "BGP HGBA1C LOINC CODES"
+    assert taxonomies.any? { |t| t[:kind] == "Lab" }, "the site lab taxonomies must be populated"
   end
 
-  def seeder
-    @seeder ||= ParityHarness::FilemanSeeder.new(twin)
+  def test_crs_lists_the_national_gpra_indicators
+    indicators = twin.as_provider { RpmsRpc::Crs.indicators }
+
+    refute_empty indicators
+    assert indicators.all? { |i| i[:ien].to_i.positive? && !i[:name].to_s.empty? }
   end
 
-  def unique_id
-    "SMK#{Time.now.strftime('%H%M%S')}#{rand(100)}"
-  end
+  # -- the seeding round trip ---------------------------------------------------
 
-  def test_fileman_seeding_round_trip
+  def test_rpc_seeding_round_trip
     dfn = seeder.seed_patient(id: unique_id, sex: "F", dob: Date.new(1975, 7, 1))
-    visit = seeder.seed_visit(dfn: dfn, date: Date.new(2025, 6, 10))
-    seeder.seed_pov(visit_ien: visit, dfn: dfn, icd_code: "E11.9")
+    visit = seeder.seed_visit(dfn: dfn, date: Date.new(2025, 6, 10), clinic: "28")
+    pov = seeder.seed_pov(visit_ien: visit, dfn: dfn, icd_code: "E11.9", snomed_ct: "44054006")
 
-    readback = seeder.show(dfn)
+    assert_operator dfn, :>, 0
+    assert_operator visit, :>, 0
+    assert_operator pov[:ien].to_i, :>, 0, "the V POV must be read back"
+    assert_operator pov[:problem_ien].to_i, :>, 0, "BEHOENPC links every POV to a problem; the link must be reported"
 
-    assert_match(/BEN=01/, readback, "beneficiary must read back through $$BEN^AUPNPAT")
-    assert_match(/VISITS=1/, readback, "visit must land on the patient's AC cross-reference")
+    record = seeder.show(dfn)
+    assert_match(/\AZZROOKPARITY,SMK/, record[:name])
+    assert_equal "F", record[:sex]
+    assert_equal Date.new(1975, 7, 1), record[:dob]
+    assert_operator record[:beneficiary_ien].to_i, :>, 0, "beneficiary 01 must read back as a BENEFICIARY pointer"
+
+    povs, problems = twin.as_provider { [ RpmsRpc::Pov.for_visit(visit), RpmsRpc::Problem.for_patient(dfn) ] }
+    assert_equal [ pov[:ien] ], povs.map { |p| p[:ien].to_i }, "the visit carries exactly the POV seeded"
+    assert_includes problems.map { |p| p[:ien].to_i }, pov[:problem_ien].to_i,
+      "the diabetic POV also put diabetes on the problem list — what the parity population must account for"
   end
 
-  # First live agreement check between the M oracle and a rule Rook::Crs
-  # encoded from it: the Problem List date rule (onset governs when present
-  # — PLTAXNDR^BGPXDU). The real routine runs against a seeded entry.
-  def test_micro_parity_problem_list_onset_governs
+  def test_a_problem_seeded_by_name_reads_back_with_that_status
     dfn = seeder.seed_patient(id: unique_id, sex: "M", dob: Date.new(1970, 7, 1))
-    seeder.seed_problem(dfn: dfn, icd_code: "E11.9", status: "A", onset: Date.new(2018, 6, 15))
+    ien = seeder.seed_problem(dfn: dfn, icd_code: "E11.9", snomed_ct: "44054006", status: "Chronic", onset: Date.new(2018, 6, 15))
 
-    in_2018 = seeder.problem_list_hit?(dfn: dfn, taxonomy: "SURVEILLANCE DIABETES",
-      from: Date.new(2018, 1, 1), to: Date.new(2018, 12, 31))
-    in_2025 = seeder.problem_list_hit?(dfn: dfn, taxonomy: "SURVEILLANCE DIABETES",
-      from: Date.new(2025, 1, 1), to: Date.new(2025, 12, 31))
-
-    assert in_2018, "onset 2018 must hit a 2018 window (onset governs)"
-    refute in_2025, "onset 2018 must MISS a 2025 window even though the entry was entered today — "                     "real BGP agrees with the onset-governs rule Rook::Crs encodes"
+    problem = twin.as_provider { RpmsRpc::Problem.for_patient(dfn) }.find { |p| p[:ien].to_i == ien }
+    refute_nil problem, "the problem must be on the patient's list"
+    assert_match(/\AC/i, problem[:status].to_s, "status by name: Chronic files as Chronic, not EPISODIC (rpms-rpc#923)")
   end
 
-  def test_bgp_taxonomies_are_loaded
-    flags = twin.probe(
-      '$D(^ATXAX("B","SURVEILLANCE DIABETES"))_" "_' \
-      '$D(^ATXAX("B","BGP HGBA1C LOINC CODES"))_" "_' \
-      '$D(^ATXLAB("B","DM AUDIT HGB A1C TAX"))'
-    ).first.to_s
+  # -- a failed lookup writes nothing ------------------------------------------
 
-    assert_equal "10 10 10", flags, "BGP national + site lab taxonomies must be populated"
+  def test_an_unknown_community_files_no_patient
+    id = unique_id
+    assert_raises(ParityHarness::FilemanSeeder::SeedRejected) do
+      seeder.seed_patient(id: id, sex: "F", dob: Date.new(1975, 7, 1), community: "ZZ NO SUCH COMMUNITY")
+    end
+
+    found = twin.as_registration { RpmsRpc::DdrFileman.list_all(file: "2", fields: ".01", part: "ZZROOKPARITY,#{id}", xref: "B") }
+    assert_empty found, "a rejected seed must not have registered a patient"
+  end
+
+  def test_an_unknown_icd_code_files_no_pov
+    dfn = seeder.seed_patient(id: unique_id, sex: "F", dob: Date.new(1975, 7, 1))
+    visit = seeder.seed_visit(dfn: dfn, date: Date.new(2025, 6, 10), clinic: "28")
+
+    assert_raises(ParityHarness::FilemanSeeder::SeedRejected) do
+      seeder.seed_pov(visit_ien: visit, dfn: dfn, icd_code: "ZZZ.99", snomed_ct: "44054006")
+    end
+
+    povs = twin.as_provider { RpmsRpc::Pov.for_visit(visit) }
+    assert_empty povs, "a rejected POV must leave the visit without one"
   end
 end
