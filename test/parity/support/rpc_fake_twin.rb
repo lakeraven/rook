@@ -166,7 +166,8 @@ module ParityHarness
       lambda do |attrs|
         dfn = (state[:dfn] += 1) - 1
         fm = state[:fileman]
-        fm["2"][dfn.to_s] = { ".01" => attrs[:name].to_s, ".02" => attrs[:sex].to_s,
+        # AG files PATIENT .01 stripped and upper-cased, as rpms-rpc sends it.
+        fm["2"][dfn.to_s] = { ".01" => attrs[:name].to_s.strip.upcase, ".02" => attrs[:sex].to_s,
                               ".03" => fm_date(attrs[:dob]).to_s }
         fm["9000001"][dfn.to_s] = { "1111" => attrs[:classification].to_s }
         { success: true, dfn: dfn, created: true, hrn: dfn.to_s }
@@ -230,14 +231,25 @@ module ParityHarness
     end
 
     # LIST^DIC "IP" packed rows: [{ ien:, pieces: [...] }] in xref order, only
-    # entries whose xref value starts with part.
+    # entries whose xref value starts with part. The row shape is the wire's:
+    # with a leading "@" in FIELDS the pieces are the requested fields alone;
+    # without it LIST^DIC packs the default columns first — the indexed value
+    # (the IEN for "#") and the .01 — and the requested fields after them. A
+    # reader that omits "@" and takes piece 1 for its first field reads the
+    # wrong column, as it would on the twin.
     def self.entries(fm, file, fields, part, xref)
       index_field = { "B" => ".01", "C" => ".02", "#" => nil }.fetch(xref.to_s) { ".01" }
       wanted = field_list(fields)
       fm.fetch(file.to_s) { raise RpmsRpc::Client::RpcError, "DDR LISTER could not list ##{file}" }
         .select { |_ien, f| part.nil? || index_field.nil? || f[index_field].to_s.start_with?(part.to_s) }
-        .map { |ien, f| { ien: ien.to_s, pieces: wanted.map { |w| f[w].to_s } } }
+        .map do |ien, f|
+          requested = wanted.map { |w| f[w].to_s }
+          defaults = packed_fields?(fields) ? [] : [ index_field ? f[index_field].to_s : ien.to_s, f[".01"].to_s ]
+          { ien: ien.to_s, pieces: defaults + requested }
+        end
     end
+
+    def self.packed_fields?(fields) = fields.to_s.split(";").first == "@"
 
     def self.field_list(fields)
       fields.to_s.split(";").map { |f| f.sub(/[IE]+\z/, "") }.reject { |f| f.empty? || f == "@" }

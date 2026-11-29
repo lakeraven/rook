@@ -118,15 +118,15 @@ class FilemanSeederTest < Minitest::Test
     assert_match(/name and date of birth/, error.message)
   end
 
-  # Ruling on allow_duplicate: true (builder addition). Harness patients share
-  # the ZZROOKPARITY surname and, by the vocabulary's age rule, a birth date,
-  # so AG's name/DOB lookup reports every later one as a duplicate candidate;
-  # the override is needed, and the vocabulary cannot give each patient a
-  # distinct DOB. It is permitted on ONE condition: the harness does its own
-  # identity review first — an exact-name lookup in PATIENT (#2) through
-  # rpms-rpc, before the add — so re-seeding an id that is already on the twin
-  # is refused by the harness, not waved through by AG. The match is exact:
-  # list_all(part: "ZZROOKPARITY,T1") also answers ZZROOKPARITY,T10.
+  # Why allow_duplicate: true is sent. Harness patients share the ZZROOKPARITY
+  # surname and, by the vocabulary's age rule, a birth date, so AG's name/DOB
+  # lookup reports every later one as a duplicate candidate; the override is
+  # needed, and the vocabulary cannot give each patient a distinct DOB. It is
+  # permitted on ONE condition: the harness does its own identity review first
+  # — an exact-name lookup in PATIENT (#2) through rpms-rpc, before the add —
+  # so re-seeding an id that is already on the twin is refused by the harness,
+  # not waved through by AG. The match is exact: list_all(part:
+  # "ZZROOKPARITY,T1") also answers ZZROOKPARITY,T10.
   def test_seed_patient_checks_the_exact_name_on_the_twin_before_allowing_the_duplicate_override
     stubbed { seeder.seed_patient(id: "T1", sex: "F", dob: Date.new(1975, 7, 1)) }
 
@@ -154,6 +154,23 @@ class FilemanSeederTest < Minitest::Test
     end
 
     assert_equal 1, twin.calls_to(:register).size
+  end
+
+  # AG files PATIENT .01 stripped and upper-cased, and rpms-rpc sends the name
+  # that way, so an id with case or whitespace would pass the exact-name check
+  # ("ZZROOKPARITY,t10" is not on file) and then file a second chart as
+  # ZZROOKPARITY,T10 under the duplicate override. The id is therefore refused
+  # unless it is already in the form AG files: upper-case letters and digits.
+  def test_an_id_that_is_not_upper_case_alphanumeric_is_refused_before_anything_is_sent
+    stubbed do
+      [ "t10", "T 1", "T-1", " T1", "" ].each do |id|
+        assert_raises(REJECTED, "id #{id.inspect} must be refused") do
+          seeder.seed_patient(id: id, sex: "F", dob: Date.new(1975, 7, 1))
+        end
+      end
+    end
+
+    assert_empty twin.calls, "a malformed id is refused before any read or write"
   end
 
   def test_no_registration_reply_is_a_rejection_not_a_seed
@@ -252,10 +269,10 @@ class FilemanSeederTest < Minitest::Test
   end
 
   # BEHOENPC SAVE derives the ICD from the SNOMED concept and ignores the code
-  # sent (ZZZ.99 with the diabetes concept filed a POV as E11.9, live), so a
-  # check after the save is too late: the code is looked up in ICD DIAGNOSIS
-  # (#80) through rpms-rpc before anything is sent, and it must match EXACTLY —
-  # list_all(file: "80", part: "ZZZ.99") answers ZZZ.999 on the twin.
+  # sent (ZZZ.99 with the diabetes concept files a POV as E11.9), so a check
+  # after the save is too late: the code is looked up in ICD DIAGNOSIS (#80)
+  # through rpms-rpc before anything is sent, and it must match EXACTLY —
+  # list_all(file: "80", part: "ZZZ.99") answers ZZZ.999.
   def test_an_unknown_icd_code_is_rejected_before_any_pov_is_sent
     error = stubbed do
       visit = seeder.seed_visit(dfn: 5, date: Date.new(2025, 6, 10), clinic: "01")
@@ -303,6 +320,25 @@ class FilemanSeederTest < Minitest::Test
     assert_equal 1, answers[:refused]
     assert_empty twin.calls_to(:add)
     assert_equal 2, twin.calls_to(:save).size, "no retry, no fallback write"
+  end
+
+  # BEHOENPC SAVE finds the visit by location, date and category; a save that
+  # answers another visit than the one named landed the POV elsewhere.
+  def test_a_pov_saved_onto_another_visit_than_named_is_a_rejection
+    elsewhere = lambda do |_dfn, diagnoses: [], **_|
+      visit = diagnoses.empty? ? FIRST_VISIT : 999
+      { success: true, raw: "0", visit_ien: visit,
+        diagnoses: diagnoses.map { |d| { ien: FIRST_POV, icd: d[:icd], snomed: d[:snomed], problem_ien: FIRST_PROBLEM } } }
+    end
+
+    error = stubbed(save: elsewhere) do
+      visit = seeder.seed_visit(dfn: 5, date: Date.new(2025, 6, 10), clinic: "01")
+      assert_raises(REJECTED) { seeder.seed_pov(visit_ien: visit, dfn: 5, icd_code: "E11.9", snomed_ct: "44054006") }
+    end
+
+    assert_match(/999/, error.message, "the rejection names the visit the save answered")
+    assert_match(/#{FIRST_VISIT}/, error.message, "and the visit asked for")
+    assert_empty twin.calls_to(:add)
   end
 
   def test_a_pov_filed_under_another_icd_than_asked_is_a_rejection
@@ -381,6 +417,29 @@ class FilemanSeederTest < Minitest::Test
     end
 
     assert_match(/-1049|Location required/, error.message)
+  end
+
+  # -- DDR LISTER reads: packed fields only -------------------------------------
+
+  # Without a leading "@" in FIELDS, LIST^DIC packs its default columns (the
+  # indexed value and the .01) before the requested fields, so piece 1 is not
+  # the first field asked for. Every list read the seeder sends names "@;…",
+  # as rpms-rpc's own readers do ("@;.01;1;2I").
+  def test_every_list_read_asks_for_the_packed_fields_only
+    stubbed do
+      dfn = seeder.seed_patient(id: "L1", sex: "F", dob: Date.new(1975, 7, 1), community: "EXAMPLE TOWN")
+      visit = seeder.seed_visit(dfn: dfn, date: Date.new(2025, 6, 10), clinic: "01")
+      seeder.seed_pov(visit_ien: visit, dfn: dfn, icd_code: "E11.9", snomed_ct: "44054006")
+      seeder.seed_problem(dfn: dfn, icd_code: "I10", snomed_ct: "38341003", status: "Chronic")
+    end
+
+    reads = twin.calls.select { |c| %i[list_all lister].include?(c.api) }
+    refute_empty reads
+    reads.each do |read|
+      fields = read.kwargs[:fields].to_s
+      assert_equal "@", fields.split(";").first,
+        "#{read.api}(file: #{read.kwargs[:file]}) must ask for FIELDS \"@;…\", got #{fields.inspect}"
+    end
   end
 
   # -- show: read-back through DDR GETS ENTRY DATA ----------------------------
