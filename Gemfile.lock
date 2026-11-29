@@ -1,3 +1,12 @@
+GIT
+  remote: https://github.com/lakeraven/rpms-rpc
+  revision: 40a93b25f2a523f307359affedd4fd42b218a386
+  ref: 40a93b25f2a523f307359affedd4fd42b218a386
+  specs:
+    rpms-rpc (0.4.0)
+      bigdecimal (>= 3.1)
+      rexml (~> 3.2)
+
 PATH
   remote: .
   specs:
@@ -109,6 +118,7 @@ GEM
     rainbow (3.1.1)
     rake (13.4.2)
     regexp_parser (2.12.0)
+    rexml (3.4.4)
     rubocop (1.90.0)
       json (>= 2.3)
       language_server-protocol (~> 3.17.0.2)
@@ -164,6 +174,7 @@ DEPENDENCIES
   minitest (~> 5.0)
   rake
   rook!
+  rpms-rpc!
   rubocop-rails-omakase
 
 BUNDLED WITH

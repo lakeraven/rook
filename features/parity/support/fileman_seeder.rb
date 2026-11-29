@@ -1,123 +1,125 @@
 # frozen_string_literal: true
 
+require "date"
 require_relative "crs_twin"
 
 module ParityHarness
-  # Seeds canonical RPMS records into the CRS twin (#99 P2) by driving stock
-  # FileMan, Kernel and BGP entry points in direct mode. It installs no M
-  # routine: Lakeraven authors no M, so the harness only fills FileMan's FDA
-  # arrays and calls documented entry points (STOCK_ENTRY_POINTS). Every
-  # write goes through UPDATE^DIE or FILE^DIE inside the twin, so input
-  # transforms and cross-references fire and BGP sees real PCC data.
+  # Seeds canonical RPMS records into the CRS twin (#99 P2, rook#142) through
+  # rpms-rpc's symbolic APIs over stock RPCs, and through nothing else:
+  # Registration.register (AGG ADD NEW PATIENT) as the registration persona,
+  # Encounter.save (BEHOENPC SAVE) and Problem.add (BGOPROB SET) as the
+  # provider, DDR reads for lookups and read-back. Lakeraven authors no M and
+  # the harness runs no direct-mode M, so FileMan's input transforms and
+  # cross-references fire inside RPMS's own entry points and BGP sees real PCC
+  # data.
   #
-  # Values cross in FileMan INTERNAL format; this class owns the conversion
-  # (dates → 3YYMMDD). A seeded fact that FileMan rejects raises with the
-  # DIERR text — a rejected seed must never look planted.
+  # Every seed that is refused, or that names something the twin does not
+  # have, raises SeedRejected and sends nothing after it — a rejected seed
+  # must never look planted.
+  #
+  # A purpose of visit seeded here is also a problem-list entry: BEHOENPC SAVE
+  # reuses or files the problem for the diagnosis's SNOMED concept (that is how
+  # RPMS EHR data looks), so seed_pov reports the problem it was linked to.
   class FilemanSeeder
     class SeedRejected < StandardError; end
-
-    # The only M entry points the harness may call. Each is a stock FileMan,
-    # Kernel, ICD or BGP API shipped with RPMS.
-    STOCK_ENTRY_POINTS = %w[
-      UPDATE^DIE FILE^DIE $$FIND1^DIC LIST^DIC FIND^DIC $$GET1^DIQ
-      $$ICDDX^ICDEX $$BEN^AUPNPAT $$PLTAXNDR^BGPXDU
-    ].freeze
 
     PATIENT_PREFIX = "ZZROOKPARITY,"
     NARRATIVE = "ROOK PARITY SEED"
 
-    # Kernel context any background job carries: V-file cross-references
-    # read DUZ and DUZ("AG"), and direct mode has no sign-on. DUZ(2) is the
-    # first LOCATION entry in internal-number order.
-    CONTEXT = [
-      %(S U="^" S:'$D(DUZ) DUZ=1 S:'$D(DUZ(0)) DUZ(0)="@" S:$G(DUZ("AG"))="" DUZ("AG")="I"),
-      %(D LIST^DIC(9999999.06,"","@","",1,"","","#","","","RKLOC") S RKLOC=+$G(RKLOC("DILIST",2,1)) S:'$G(DUZ(2)) DUZ(2)=RKLOC)
-    ].freeze
+    BENEFICIARY_FILE = "9999999.25"
+    COMMUNITY_FILE = "9999999.05"
+    HOSPITAL_LOCATION_FILE = "44"
+    PATIENT_FILE = "2"
+    IHS_PATIENT_FILE = "9000001"
 
     def initialize(twin)
       @twin = twin
-      @problem_numbers = Hash.new(0)
-      @beneficiary_ensured = false
+      @visits = {}
     end
 
     # @return [Integer] DFN of the created patient
     def seed_patient(id:, sex:, dob:, beneficiary: "01", community: nil)
-      ensure_beneficiary
-      lines = [ %(S RKB=$$FIND1^DIC(9999999.25,"","X",#{m_str(beneficiary)},"C")),
-                %(I 'RKB W "ERR^no beneficiary code #{beneficiary}",! Q) ]
-      lines += if community.to_s.empty?
-        [ %(S RKC="") ]
-      else
-        [ %(S RKC=$$FIND1^DIC(9999999.05,"","X",#{m_str(community.to_s)},"B")),
-          %(I 'RKC W "ERR^no community #{community}",! Q) ]
+      @twin.as_registration do
+        attrs = { name: PATIENT_PREFIX + id, sex: sex, dob: dob,
+                  classification: lookup_ien(BENEFICIARY_FILE, "C", beneficiary, "beneficiary code") }
+        if community.to_s.empty?
+          # no community, so no history entry for it
+        else
+          attrs[:community_ien] = lookup_ien(COMMUNITY_FILE, "B", community.to_s, "community")
+          attrs[:community_since] = :birth
+        end
+
+        result = RpmsRpc::Registration.register(attrs)
+        raise SeedRejected, "registration of #{attrs[:name]} had no reply" if result.nil?
+        raise SeedRejected, "registration of #{attrs[:name]} refused: #{describe(result)}" unless result[:success]
+
+        Integer(result.fetch(:dfn))
       end
-      # File 2 first, then the DINUMed IHS PATIENT entry, in one input: each
-      # twin call is a fresh M process, so the lookups must share it.
-      write(lines + [
-        %(K FDA,IENA,MSG S FDA(2,"+1,",.01)=#{m_str(PATIENT_PREFIX + id)},FDA(2,"+1,",.02)=#{m_str(sex)},FDA(2,"+1,",.03)=#{fm_date(dob)}),
-        %(D UPDATE^DIE("","FDA","IENA","MSG") I $D(MSG("DIERR")) W "ERR^file2: ",$G(MSG("DIERR",1,"TEXT",1)),! Q),
-        %(S RKD=+$G(IENA(1)) I 'RKD W "ERR^no dfn",! Q),
-        %(K FDA,IENA,MSG S IENA(1)=RKD,FDA(9000001,"+1,",.01)=RKD),
-        %(S:RKB FDA(9000001,"+1,",1111)=RKB S:RKC FDA(9000001,"+1,",1118)=RKC),
-        %(D UPDATE^DIE("","FDA","IENA","MSG") W $S($D(MSG("DIERR")):"ERR^file9000001: "_$G(MSG("DIERR",1,"TEXT",1)),1:"OK^"_RKD),!)
-      ])
     end
 
     # @return [Integer] visit IEN. service_category: "A" ambulatory, "H"
-    # hospitalization, ... (VISIT .07 set); clinic: RPMS clinic code.
+    # hospitalization, ...; clinic: RPMS clinic stop code. The visit goes at the
+    # location that carries the stop; the harness creates no locations.
     def seed_visit(dfn:, date:, service_category: "A", clinic: "01")
-      write([
-        %(I 'RKLOC W "ERR^no location on twin",! Q),
-        %(S RKK=$$FIND1^DIC(40.7,"","X",#{m_str(clinic.to_s)},"C")),
-        %(I 'RKK W "ERR^no clinic #{clinic}",! Q),
-        %(K FDA,IENA,MSG S FDA(9000010,"+1,",.01)=#{fm_datetime(date)},FDA(9000010,"+1,",.02)=#{fm_datetime(date)},FDA(9000010,"+1,",.03)="I"),
-        %(S FDA(9000010,"+1,",.05)=#{Integer(dfn)},FDA(9000010,"+1,",.06)=RKLOC,FDA(9000010,"+1,",.07)=#{m_str(service_category)},FDA(9000010,"+1,",.08)=RKK),
-        update("file9000010")
-      ])
+      @twin.as_provider do |cia|
+        visit = { dfn: Integer(dfn), location_ien: location_for_clinic(clinic.to_s), datetime: fm_datetime(date),
+                  service_category: service_category, provider_duz: cia.duz }
+        result = save_encounter(visit, [])
+        raise SeedRejected, "visit for clinic #{clinic} refused: #{describe(result)}" unless result[:success]
+
+        ien = Integer(result.fetch(:visit_ien))
+        @visits[ien] = visit
+        ien
+      end
     end
 
-    # @return [Integer] V POV IEN
-    def seed_pov(visit_ien:, dfn:, icd_code:)
-      write(icd_and_narrative(icd_code) + [
-        %(K FDA,IENA,MSG S FDA(9000010.07,"+1,",.01)=RKI,FDA(9000010.07,"+1,",.02)=#{Integer(dfn)}),
-        %(S FDA(9000010.07,"+1,",.03)=#{Integer(visit_ien)},FDA(9000010.07,"+1,",.04)=RKN),
-        update("vpov")
-      ])
+    # Adds a purpose of visit to a visit this seeder opened.
+    # @return [Hash] { ien:, problem_ien: } the V POV and the problem-list entry
+    # BEHOENPC linked it to
+    def seed_pov(visit_ien:, dfn:, icd_code:, snomed_ct:)
+      visit = @visits[Integer(visit_ien)]
+      raise SeedRejected, "visit #{visit_ien} was not seeded by this seeder" if visit.nil?
+      raise SeedRejected, "visit #{visit_ien} belongs to patient #{visit[:dfn]}, not #{dfn}" unless visit[:dfn] == Integer(dfn)
+
+      @twin.as_provider do
+        diagnosis = { icd: icd_code, snomed: snomed_ct.to_s, narrative: NARRATIVE, primary: true }
+        result = save_encounter(visit, [ diagnosis ])
+        raise SeedRejected, "POV #{icd_code} on visit #{visit_ien} refused: #{describe(result)}" unless result[:success]
+
+        filed = Array(result[:diagnoses]).first
+        raise SeedRejected, "POV #{icd_code} on visit #{visit_ien} was not read back" if filed.nil?
+        raise SeedRejected, "POV #{icd_code} on visit #{visit_ien} has no problem-list link" if filed[:problem_ien].to_s.empty?
+
+        { ien: Integer(filed.fetch(:ien)), problem_ien: Integer(filed.fetch(:problem_ien)) }
+      end
     end
 
-    # status: "A" active / "I" inactive. onset/entered nil = omit.
-    # Problem numbers count up per patient within this seeder; every seeded
-    # patient is new, so the harness is the only writer of its problems.
+    # status: a name BGOPROB SET files ("Chronic", "Inactive", "Episodic", ...).
+    # onset nil = omit. RPMS numbers the problem itself.
     # @return [Integer] problem IEN
-    def seed_problem(dfn:, icd_code:, status: "A", onset: nil, entered: nil)
-      number = @problem_numbers[Integer(dfn)] + 1
-      ien = write(icd_and_narrative(icd_code) + [
-        %(K FDA,IENA,MSG S FDA(9000011,"+1,",.01)=RKI,FDA(9000011,"+1,",.02)=#{Integer(dfn)},FDA(9000011,"+1,",.05)=RKN),
-        %(S FDA(9000011,"+1,",.06)=RKLOC,FDA(9000011,"+1,",.07)=#{number},FDA(9000011,"+1,",.12)=#{m_str(status)}),
-        (onset ? %(S FDA(9000011,"+1,",.13)=#{fm_date(onset)}) : nil),
-        (entered ? %(S FDA(9000011,"+1,",.08)=#{fm_date(entered)}) : nil),
-        update("prob")
-      ].compact)
-      @problem_numbers[Integer(dfn)] = number
-      ien
+    def seed_problem(dfn:, icd_code:, snomed_ct:, status: "Chronic", onset: nil)
+      @twin.as_provider do |cia|
+        problem = { snomed_ct: snomed_ct.to_s, icd_code: icd_code, description: NARRATIVE,
+                    location_ien: cia.division.fetch(:ien), status: status }
+        problem[:onset_date] = onset.strftime("%m/%d/%Y") if onset
+
+        result = RpmsRpc::Problem.add(Integer(dfn), problem)
+        raise SeedRejected, "problem #{icd_code} for patient #{dfn} refused: #{describe(result)}" unless result && result[:success]
+
+        Integer(result.fetch(:ien))
+      end
     end
 
-    # Runs the REAL BGP building block $$PLTAXNDR^BGPXDU against a seeded
-    # patient — live micro-parity between the M oracle and the rule
-    # Rook::Crs encodes from it (Problem List: onset governs, else entered).
-    def problem_list_hit?(dfn:, taxonomy:, from:, to:, skip_inactive: false)
-      write([
-        %(W "OK^",+$$PLTAXNDR^BGPXDU(#{Integer(dfn)},#{m_str(taxonomy)},#{fm_date(from)},#{fm_date(to)},#{skip_inactive ? 1 : 0}),!)
-      ]) == 1
-    end
-
-    # Read-back line: "LAST,FIRST^SEX^DOB|BEN=..|VISITS=n"
+    # Reads the patient back through DDR GETS ENTRY DATA.
+    # @return [Hash] { name:, sex:, dob: (Date), beneficiary_ien: }
     def show(dfn)
-      d = Integer(dfn)
-      run([
-        %(K RKV D FIND^DIC(9000010,"","@","QX",#{d},"*","AC","","","RKV")),
-        %(W $$GET1^DIQ(2,"#{d},",.01),U,$$GET1^DIQ(2,"#{d},",.02,"I"),U,$$GET1^DIQ(2,"#{d},",.03,"I"),"|BEN=",$$BEN^AUPNPAT(#{d},"C"),"|VISITS=",+$G(RKV("DILIST",0)),!)
-      ]).last
+      @twin.as_registration do
+        patient = gets(PATIENT_FILE, dfn, ".01;.02;.03")
+        ihs = gets(IHS_PATIENT_FILE, dfn, "1111")
+        { name: patient.dig(".01", :internal), sex: patient.dig(".02", :internal),
+          dob: fm_to_date(patient.dig(".03", :internal)),
+          beneficiary_ien: ihs.dig("1111", :internal).to_s.to_i }
+      end
     end
 
     # FileMan internal date: (year-1700)*10000 + month*100 + day.
@@ -125,74 +127,62 @@ module ParityHarness
       ((date.year - 1700) * 10_000) + (date.month * 100) + date.day
     end
 
-    # Visit .01 wants a date & time; noon keeps it unambiguous.
+    # Visit date-times want a time; noon keeps the day unambiguous.
     def fm_datetime(date)
       "#{fm_date(date)}.12"
     end
 
     private
 
-    # Blank-slate twins ship without the standard BENEFICIARY reference row;
-    # ensure the canonical AI/AN row (code 01) exists through FileMan, and
-    # repair its name if it exists misnamed.
-    def ensure_beneficiary
-      return if @beneficiary_ensured
-
-      name = m_str("INDIAN/ALASKA NATIVE")
-      write([
-        %(S RKB=$$FIND1^DIC(9999999.25,"","X","01","C")),
-        %(I RKB K FDA,MSG S FDA(9999999.25,RKB_",",.01)=#{name} D FILE^DIE("","FDA","MSG") W $S($D(MSG("DIERR")):"ERR^benef: "_$G(MSG("DIERR",1,"TEXT",1)),1:"OK^"_RKB),! Q),
-        %(K FDA,IENA,MSG S FDA(9999999.25,"+1,",.01)=#{name},FDA(9999999.25,"+1,",.02)="01"),
-        update("benef")
-      ])
-      @beneficiary_ensured = true
+    def fm_to_date(internal)
+      value = Integer(internal.to_s[/\A\d{7}/] || raise(SeedRejected, "not a FileMan date: #{internal.inspect}"))
+      Date.new((value / 10_000) + 1700, (value / 100) % 100, value % 100)
     end
 
-    # Resolves the ICD-10 entry through the stock ICD API and the harness
-    # provider narrative (created through FileMan on first use).
-    def icd_and_narrative(code)
-      [
-        %(S RKI=+$$ICDDX^ICDEX(#{m_str(code)},,,"E") S:RKI<1 RKI=0),
-        %(I 'RKI W "ERR^no icd #{code}",! Q),
-        %(S RKN=$$FIND1^DIC(9999999.27,"","X",#{m_str(NARRATIVE)},"B")),
-        %(I 'RKN K FDA,IENA,MSG S FDA(9999999.27,"+1,",.01)=#{m_str(NARRATIVE)} D UPDATE^DIE("","FDA","IENA","MSG") S RKN=+$G(IENA(1))),
-        %(I 'RKN W "ERR^no provider narrative",! Q)
-      ]
+    def save_encounter(visit, diagnoses)
+      RpmsRpc::Encounter.save(visit[:dfn], location_ien: visit[:location_ien], datetime: visit[:datetime],
+                              service_category: visit[:service_category], provider_duz: visit[:provider_duz],
+                              diagnoses: diagnoses) || raise(SeedRejected, "Encounter.save had no reply")
     end
 
-    # UPDATE^DIE on the current FDA, then one status line.
-    def update(label)
-      %(D UPDATE^DIE("","FDA","IENA","MSG") W $S($D(MSG("DIERR")):"ERR^#{label}: "_$G(MSG("DIERR",1,"TEXT",1)),+$G(IENA(1)):"OK^"_+$G(IENA(1)),1:"ERR^#{label}: no ien"),!)
+    # The IEN of the entry whose indexed value is exactly +value+; an unknown
+    # value raises before anything is written.
+    def lookup_ien(file, xref, value, what)
+      fields = file == BENEFICIARY_FILE ? ".02" : ".01"
+      entry = RpmsRpc::DdrFileman.list_all(file: file, fields: fields, part: value, xref: xref)
+        .find { |e| e[:pieces].first == value }
+      raise SeedRejected, "no #{what} #{value} on the twin" if entry.nil?
+
+      Integer(entry[:ien])
     end
 
-    # Runs the lines, takes the first status line, raises unless it is OK.
-    def write(lines)
-      out = run(lines)
-      line = out.find { |l| l.start_with?("OK^", "ERR^") }.to_s
-      status, detail = line.split("^", 2)
-      raise SeedRejected, (line.empty? ? "no response" : line) unless status == "OK"
+    # The first HOSPITAL LOCATION whose STOP CODE NUMBER (#8) is the clinic
+    # stop carrying the code.
+    def location_for_clinic(code)
+      stop = RpmsRpc::SchedulingSetup.clinic_stops.find { |s| s[:code].to_s == code && s[:inactive_date].nil? }
+      raise SeedRejected, "no clinic stop #{code} on the twin" if stop.nil?
 
-      Integer(detail)
+      location = RpmsRpc::DdrFileman.list_all(file: HOSPITAL_LOCATION_FILE, fields: ".01;8", xref: "#")
+        .find { |e| e[:pieces][1].to_s == stop[:id].to_s }
+      raise SeedRejected, "no hospital location carries clinic stop #{code}; the harness creates none" if location.nil?
+
+      Integer(location[:ien])
     end
 
-    # Direct-mode input: Kernel context, then the step. Each step line that
-    # can fail ends the line with Q after writing ERR^, so a later line in
-    # the same input never runs on a failed lookup's empty variable.
-    def run(lines)
-      @twin.run_direct(guard([ *CONTEXT, *lines ]).join("\n"))
+    def gets(file, dfn, fields)
+      entry = RpmsRpc::DdrFileman.gets_entry(file: file, iens: "#{Integer(dfn)},", fields: fields, flags: "I")
+      raise SeedRejected, "could not read ##{file} entry #{dfn}" if entry.nil? || entry[:error] || entry[:fields].empty?
+
+      entry[:fields]
     end
 
-    # Direct mode runs every line regardless of an earlier Q. Prefixing each
-    # step line with a flag check makes an ERR^ stop the rest.
-    def guard(lines)
-      [ %(K RKSTOP), *lines.map { |l| l.include?("ERR^") && l.include?(" Q") ? l.sub(/ Q\z/, " S RKSTOP=1") : l } ]
-        .each_with_index.map { |l, i| i.zero? ? l : %(I '$G(RKSTOP) #{l}) }
-    end
+    # One line naming why an rpms-rpc result says no.
+    def describe(result)
+      return "no reply" if result.nil?
 
-    def m_str(text)
-      raise ArgumentError, "M string cannot contain quotes: #{text.inspect}" if text.include?('"')
-
-      %("#{text}")
+      parts = result.values_at(:error, :message, :raw).compact.map(&:to_s).reject(&:empty?)
+      parts << "not filed: #{result[:not_filed].inspect}" unless Array(result[:not_filed]).empty?
+      parts.empty? ? result.inspect : parts.join(" ")
     end
   end
 end
