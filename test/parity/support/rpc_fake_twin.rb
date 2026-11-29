@@ -174,15 +174,32 @@ module ParityHarness
       end
     end
 
+    # BEHOENPC SAVE files onto the visit that already exists for the patient at
+    # that location, date and service category, and opens one only when none
+    # does. The double keys visits the same way, so a bare save and the POV
+    # save that follows it answer the same visit ien, and only a new
+    # patient/location/date/category gets the next one.
     def self.default_save(state)
-      lambda do |_dfn, diagnoses: [], **_|
-        visit = state[:visit]
+      lambda do |dfn, location_ien:, datetime:, service_category:, diagnoses: [], **_|
+        state[:visits] ||= {}
+        key = [ dfn.to_s, location_ien.to_s, save_date(datetime), service_category.to_s ]
+        visit = state[:visits][key] ||= (state[:visit] += 1) - 1
         linked = Array(diagnoses).map do |d|
           { ien: (state[:pov] += 1) - 1, icd: d[:icd], snomed: d[:snomed], problem_ien: (state[:problem] += 1) - 1 }
         end
-        state[:visit] += 1 if linked.empty? # a bare save opens the visit; a POV save reuses it
         { success: true, raw: "0", visit_ien: visit, diagnoses: linked, procedures: [], health_factors: [],
           provider: { duz: PROVIDER_DUZ, primary: true, pre_existing: false }, not_filed: [], unattributed: [] }
+      end
+    end
+
+    # The calendar date of a save's datetime: a Time/Date, or a FileMan
+    # date-time string (3YYMMDD.HHMM).
+    def self.save_date(datetime)
+      case datetime
+      when Date, Time then datetime.to_date
+      else
+        m = datetime.to_s.match(/\A(\d{3})(\d{2})(\d{2})/)
+        m ? Date.new(m[1].to_i + 1700, m[2].to_i, m[3].to_i) : datetime.to_s
       end
     end
 
