@@ -40,7 +40,12 @@ module ParityHarness
     # @return [Integer] DFN of the created patient
     def seed_patient(id:, sex:, dob:, beneficiary: "01", community: nil)
       @twin.as_registration do
-        attrs = { name: PATIENT_PREFIX + id, sex: sex, dob: dob,
+        # Synthetic patients carry no SSN; AG wants the reason instead
+        # (N: no SSN assigned).
+        attrs = { name: PATIENT_PREFIX + id, sex: sex, dob: dob, no_ssn_reason: "N",
+                  # Harness patients share a surname prefix and dates of birth, which AG's
+                  # name/DOB lookup reports as candidates; every one is synthetic.
+                  allow_duplicate: true,
                   classification: lookup_ien(BENEFICIARY_FILE, "C", beneficiary, "beneficiary code") }
         if community.to_s.empty?
           # no community, so no history entry for it
@@ -88,6 +93,9 @@ module ParityHarness
 
         filed = Array(result[:diagnoses]).first
         raise SeedRejected, "POV #{icd_code} on visit #{visit_ien} was not read back" if filed.nil?
+        # BEHOENPC files the ICD the SNOMED concept maps to and ignores a code it
+        # cannot match, so a different code back is a POV that is not the one asked for.
+        raise SeedRejected, "POV #{icd_code} on visit #{visit_ien} filed as #{filed[:icd]}" unless filed[:icd].to_s == icd_code
         raise SeedRejected, "POV #{icd_code} on visit #{visit_ien} has no problem-list link" if filed[:problem_ien].to_s.empty?
 
         { ien: Integer(filed.fetch(:ien)), problem_ien: Integer(filed.fetch(:problem_ien)) }
