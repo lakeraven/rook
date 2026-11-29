@@ -8,10 +8,15 @@ require_relative "../../features/parity/support/fileman_seeder"
 
 # Environment gate for the #99 CRS driver, as RPC checks (rook#142): the
 # parity oracle — an openrpms twin with the pinned BGP build — is reached
-# through rpms-rpc's brokers, both personas sign on, the server's clock
+# through rpms-rpc's brokers, all three personas sign on, the server's clock
 # answers, CRS answers through RpmsRpc::Crs, and a seed round-trips. Skips
 # (loudly) without ROOK_RPMS_HOST; runs REAL RPCs when configured. Nothing
 # here runs direct-mode M.
+#
+# Seeding runs as the registration and provider personas. The CRS checks run
+# as the OPERATOR over CIA: on these images BGPGRPC is held by the operator
+# alone (openrpms#1306 asks which persona should hold it), and the BGPG
+# report output is readable over CIA only (RpmsRpc::Crs).
 class CrsTwinSmokeTest < Minitest::Test
   def setup
     skip "set ROOK_RPMS_HOST (and the persona codes) to run the CRS twin smoke" unless ParityHarness::CrsTwin.configured?
@@ -40,6 +45,15 @@ class CrsTwinSmokeTest < Minitest::Test
       assert_operator cia.duz.to_i, :>, 0
       assert_same cia, RpmsRpc.client
     end
+
+    provider_duz = twin.as_provider { |cia| cia.duz }
+    twin.as_operator do |cia|
+      assert_kind_of RpmsRpc::CiaClient, cia, "the BGPG RPCs go over CIA"
+      assert cia.authenticated?, "operator persona must be signed on over CIA"
+      assert_operator cia.duz.to_i, :>, 0
+      refute_equal provider_duz, cia.duz, "the operator is a different user from the provider"
+      assert_same cia, RpmsRpc.client
+    end
   end
 
   # -- server clock -------------------------------------------------------------
@@ -51,10 +65,10 @@ class CrsTwinSmokeTest < Minitest::Test
     assert_in_delta Time.now.to_f, now.to_f, 24 * 3600, "the twin's clock should be within a day of ours"
   end
 
-  # -- CRS through its own RPCs -------------------------------------------------
+  # -- CRS through its own RPCs, as the operator (the BGPGRPC holder) ---------
 
   def test_crs_taxonomies_are_loaded_through_the_bgpg_rpcs
-    taxonomies = twin.as_provider { RpmsRpc::Crs.taxonomies }
+    taxonomies = twin.as_operator { RpmsRpc::Crs.taxonomies }
 
     names = taxonomies.map { |t| t[:name] }
     refute_empty names, "BGPG 25 GET TAXONOMY must list the CRS package taxonomies"
@@ -64,7 +78,7 @@ class CrsTwinSmokeTest < Minitest::Test
   end
 
   def test_crs_lists_the_national_gpra_indicators
-    indicators = twin.as_provider { RpmsRpc::Crs.indicators }
+    indicators = twin.as_operator { RpmsRpc::Crs.indicators }
 
     refute_empty indicators
     assert indicators.all? { |i| i[:ien].to_i.positive? && !i[:name].to_s.empty? }

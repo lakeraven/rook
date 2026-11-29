@@ -20,6 +20,11 @@ require "minitest/mock"
 #                                            signed on as the same user.
 #   twin.as_provider { |cia| ... }           RpmsRpc.client is the CIA session
 #                                            signed on as the PROVIDER persona.
+#   twin.as_operator { |cia| ... }           RpmsRpc.client is the CIA session
+#                                            signed on as the OPERATOR persona —
+#                                            the only holder of BGPGRPC on these
+#                                            images (openrpms#1306), so the CRS
+#                                            RPCs run here, over CIA.
 #
 # Each yielded client answers #duz and #division ({ ien:, name:, ... }) the way
 # RpmsRpc::Client does after sign-on.
@@ -33,13 +38,14 @@ module ParityHarness
 
     REGISTRATION_DUZ = 61
     PROVIDER_DUZ = 77
+    OPERATOR_DUZ = 1
     DIVISION = { ien: 2, name: "EXAMPLE HEALTH CENTER", station: "999901", default: true }.freeze
 
     # The twin double: personas and a call log.
     class FakeTwin
       Call = Struct.new(:api, :args, :kwargs, :persona, keyword_init: true)
 
-      attr_reader :calls, :persona, :registration_cia, :registration_bmx, :provider_cia
+      attr_reader :calls, :persona, :registration_cia, :registration_bmx, :provider_cia, :operator_cia
 
       def initialize
         @calls = []
@@ -47,6 +53,7 @@ module ParityHarness
         @registration_cia = FakeClient.new(duz: REGISTRATION_DUZ, division: DIVISION, label: "cia:registration")
         @registration_bmx = FakeClient.new(duz: REGISTRATION_DUZ, division: DIVISION, label: "bmx:registration")
         @provider_cia = FakeClient.new(duz: PROVIDER_DUZ, division: DIVISION, label: "cia:provider")
+        @operator_cia = FakeClient.new(duz: OPERATOR_DUZ, division: DIVISION, label: "cia:operator")
       end
 
       def as_registration
@@ -55,6 +62,10 @@ module ParityHarness
 
       def as_provider
         scoped(:provider) { yield @provider_cia }
+      end
+
+      def as_operator
+        scoped(:operator) { yield @operator_cia }
       end
 
       def record(api, args, kwargs)
