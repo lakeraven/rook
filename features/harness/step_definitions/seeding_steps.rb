@@ -94,18 +94,13 @@ end
 
 # -- Scenario: A failed lookup writes nothing ---------------------------------
 
+# The twin's ICD DIAGNOSIS (#80) carries ZZZ.999 and not ZZZ.99 (the double
+# mirrors that), so the unknown code must be caught by an exact-match lookup
+# BEFORE the save: BEHOENPC SAVE would otherwise file the SNOMED concept's own
+# code and ignore the one sent.
 When("a seed names an unknown community or ICD code") do
-  refuse_unknown_icd = lambda do |dfn, diagnoses: [], **kw|
-    if diagnoses.any? { |d| d[:icd] == "ZZZ.99" }
-      { success: false, error: :refused, raw: "-1^ICD code ZZZ.99 not on file", may_have_filed: false,
-        visit_ien: ParityHarness::RpcDoubles::FIRST_VISIT, diagnoses: [], not_filed: diagnoses }
-    else
-      ParityHarness::RpcDoubles.default_save(@save_state ||= { visit: 301, pov: 501, problem: 9001 }).call(dfn, diagnoses: diagnoses, **kw)
-    end
-  end
-
   @rejections = []
-  stubbed(save: refuse_unknown_icd) do |state|
+  stubbed do |state|
     @fileman = state[:fileman]
     begin
       seeder.seed_patient(id: "NEG1", sex: "F", dob: Date.new(1975, 7, 1), community: "ZZ NO SUCH COMMUNITY")
@@ -133,6 +128,8 @@ Then("no record is filed for that seed") do
   harness_assert registered == [ "ZZROOKPARITY,NEG2" ], "only the valid seed may reach Registration.register; got #{registered.inspect}"
   harness_assert @fileman["2"].values.none? { |f| f[".01"] == "ZZROOKPARITY,NEG1" }, "no PATIENT entry for the rejected seed"
   pov_saves = twin.calls_to(:save).select { |c| Array(c.kwargs[:diagnoses]).any? }
-  harness_assert pov_saves.size == 1, "the unknown ICD is sent once and never retried"
+  harness_assert pov_saves.empty?, "the unknown ICD must be refused by the #80 lookup before any POV save is sent"
+  harness_assert twin.calls.any? { |c| %i[list_all lister].include?(c.api) && c.kwargs[:file].to_s == "80" },
+    "the ICD code is checked in ICD DIAGNOSIS (#80) through rpms-rpc"
   harness_assert twin.calls_to(:add).empty?, "nothing is filed after the rejection"
 end

@@ -108,13 +108,28 @@ class CrsTwinSmokeTest < Minitest::Test
       "the diabetic POV also put diabetes on the problem list — what the parity population must account for"
   end
 
-  def test_a_problem_seeded_by_name_reads_back_with_that_status
+  # PROBLEM (#9000011) .12 STATUS is the set
+  #   A:CHRONIC; I:INACTIVE; D:DELETED; S:SUB-ACUTE; E:EPISODIC; O:SOCIAL; R:ROUTINE/ADMIN
+  # (^DD(9000011,.12,0) read on bcer-9.0-20261119-f67498c-ydb), so the code
+  # for Chronic is A. rpms-rpc#923's warning is about the VALUE SENT: BGOPROB
+  # SET takes the status by name, and a letter sent in its place is filed as
+  # EPISODIC. Sending "Chronic" must therefore read back as .12 = A, external
+  # CHRONIC — pinned independently through DDR GETS, not through the list
+  # RPC's own rendering of the same code.
+  def test_a_problem_seeded_by_name_reads_back_as_chronic
     dfn = seeder.seed_patient(id: unique_id, sex: "M", dob: Date.new(1970, 7, 1))
     ien = seeder.seed_problem(dfn: dfn, icd_code: "E11.9", snomed_ct: "44054006", status: "Chronic", onset: Date.new(2018, 6, 15))
 
-    problem = twin.as_provider { RpmsRpc::Problem.for_patient(dfn) }.find { |p| p[:ien].to_i == ien }
-    refute_nil problem, "the problem must be on the patient's list"
-    assert_match(/\AC/i, problem[:status].to_s, "status by name: Chronic files as Chronic, not EPISODIC (rpms-rpc#923)")
+    status = twin.as_provider do
+      RpmsRpc::DdrFileman.gets_entry(file: "9000011", iens: "#{ien},", fields: ".12", flags: "IE")
+    end
+    refute status[:error], "PROBLEM #{ien} .12 must be readable: #{status.inspect}"
+    assert_equal "A", status[:fields].dig(".12", :internal), "Chronic files as .12 = A (the DD's code for CHRONIC)"
+    assert_equal "CHRONIC", status[:fields].dig(".12", :external).to_s.upcase, "not EPISODIC: the name was sent, not a letter"
+
+    listed = twin.as_provider { RpmsRpc::Problem.for_patient(dfn) }.find { |p| p[:ien].to_i == ien }
+    refute_nil listed, "the problem must be on the patient's list (ORQQPL LIST)"
+    assert_equal "A", listed[:status].to_s, "ORQQPL LIST shows the same code DDR read"
   end
 
   # -- a failed lookup writes nothing ------------------------------------------
@@ -129,15 +144,21 @@ class CrsTwinSmokeTest < Minitest::Test
     assert_empty found, "a rejected seed must not have registered a patient"
   end
 
-  def test_an_unknown_icd_code_files_no_pov
+  # BEHOENPC SAVE files the SNOMED concept's own ICD and ignores the code sent,
+  # and would also put the concept on the problem list. So the unknown code
+  # must be refused by the seeder's exact-match lookup in ICD DIAGNOSIS (#80)
+  # before the save — the twin has ZZZ.999, which a prefix match would find.
+  def test_an_unknown_icd_code_files_no_pov_and_no_problem
     dfn = seeder.seed_patient(id: unique_id, sex: "F", dob: Date.new(1975, 7, 1))
     visit = seeder.seed_visit(dfn: dfn, date: Date.new(2025, 6, 10), clinic: "28")
 
-    assert_raises(ParityHarness::FilemanSeeder::SeedRejected) do
+    error = assert_raises(ParityHarness::FilemanSeeder::SeedRejected) do
       seeder.seed_pov(visit_ien: visit, dfn: dfn, icd_code: "ZZZ.99", snomed_ct: "44054006")
     end
+    assert_match(/ZZZ\.99/, error.message)
 
-    povs = twin.as_provider { RpmsRpc::Pov.for_visit(visit) }
+    povs, problems = twin.as_provider { [ RpmsRpc::Pov.for_visit(visit), RpmsRpc::Problem.for_patient(dfn) ] }
     assert_empty povs, "a rejected POV must leave the visit without one"
+    assert_empty problems, "nothing was sent, so BEHOENPC filed no problem for the concept either"
   end
 end

@@ -92,7 +92,12 @@ module ParityHarness
     #   9999999.05 COMMUNITY          .01 NAME
     #   40.7       CLINIC STOP        .01 NAME, 1 CODE
     #   44         HOSPITAL LOCATION  .01 NAME, 8 STOP CODE NUMBER (ptr 40.7)
-    #   2          PATIENT            .01 NAME, .02 SEX, .03 DOB (filled by register)
+    #   80         ICD DIAGNOSIS      .01 CODE NUMBER — ZZZ.999 is a trap: a
+    #                                 prefix match on "ZZZ.99" finds it, an
+    #                                 exact match does not
+    #   2          PATIENT            .01 NAME, .02 SEX, .03 DOB (filled by
+    #                                 register; ZZROOKPARITY,T10 is already
+    #                                 there, a trap for a prefix match on T1)
     #   9000001    IHS PATIENT        1111 CLASSIFICATION/BENEFICIARY (ptr 9999999.25)
     def self.fileman
       {
@@ -102,8 +107,9 @@ module ParityHarness
         "40.7" => { "5" => { ".01" => "GENERAL", "1" => "01" }, "7" => { ".01" => "DENTAL", "1" => "56" } },
         "44" => { "3" => { ".01" => "EXAMPLE GENERAL CLINIC", "8" => "5" },
                   "4" => { ".01" => "EXAMPLE DENTAL CLINIC", "8" => "7" } },
-        "2" => {},
-        "9000001" => {}
+        "80" => { "5001" => { ".01" => "E11.9" }, "5002" => { ".01" => "I10" }, "5003" => { ".01" => "ZZZ.999" } },
+        "2" => { "99" => { ".01" => "ZZROOKPARITY,T10", ".02" => "F", ".03" => "2750701" } },
+        "9000001" => { "99" => { "1111" => "1" } }
       }
     end
 

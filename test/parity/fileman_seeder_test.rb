@@ -118,6 +118,44 @@ class FilemanSeederTest < Minitest::Test
     assert_match(/name and date of birth/, error.message)
   end
 
+  # Ruling on allow_duplicate: true (builder addition). Harness patients share
+  # the ZZROOKPARITY surname and, by the vocabulary's age rule, a birth date,
+  # so AG's name/DOB lookup reports every later one as a duplicate candidate;
+  # the override is needed, and the vocabulary cannot give each patient a
+  # distinct DOB. It is permitted on ONE condition: the harness does its own
+  # identity review first — an exact-name lookup in PATIENT (#2) through
+  # rpms-rpc, before the add — so re-seeding an id that is already on the twin
+  # is refused by the harness, not waved through by AG. The match is exact:
+  # list_all(part: "ZZROOKPARITY,T1") also answers ZZROOKPARITY,T10.
+  def test_seed_patient_checks_the_exact_name_on_the_twin_before_allowing_the_duplicate_override
+    stubbed { seeder.seed_patient(id: "T1", sex: "F", dob: Date.new(1975, 7, 1)) }
+
+    name_reads = twin.calls.select { |c| %i[list_all lister].include?(c.api) && c.kwargs[:file].to_s == "2" }
+    refute_empty name_reads, "the exact name is looked up in PATIENT (#2) before the add"
+    assert_operator twin.calls.index(name_reads.last), :<, twin.calls.index(twin.calls_to(:register).first)
+    attrs = twin.calls_to(:register).first.args.first
+    assert_equal true, attrs[:allow_duplicate], "after the harness's own exact-name review, AG's surname/DOB candidates are overridden"
+    refute attrs.key?(:reviewed_dfns), "the review is the exact-name check, not a DFN list"
+  end
+
+  def test_an_id_already_on_the_twin_is_rejected_and_not_registered_again
+    error = stubbed do
+      assert_raises(REJECTED) { seeder.seed_patient(id: "T10", sex: "F", dob: Date.new(1975, 7, 1)) }
+    end
+
+    assert_match(/ZZROOKPARITY,T10/, error.message)
+    assert_empty twin.calls_to(:register), "a chart already exists for this id: the harness files no second one"
+  end
+
+  def test_the_same_id_cannot_be_seeded_twice
+    stubbed do
+      seeder.seed_patient(id: "T1", sex: "F", dob: Date.new(1975, 7, 1))
+      assert_raises(REJECTED) { seeder.seed_patient(id: "T1", sex: "F", dob: Date.new(1975, 7, 1)) }
+    end
+
+    assert_equal 1, twin.calls_to(:register).size
+  end
+
   def test_no_registration_reply_is_a_rejection_not_a_seed
     stubbed(register: ->(_attrs) { }) do
       assert_raises(REJECTED) { seeder.seed_patient(id: "T7", sex: "F", dob: Date.new(1980, 1, 2)) }
@@ -213,27 +251,74 @@ class FilemanSeederTest < Minitest::Test
     assert_empty twin.calls_to(:save)
   end
 
-  def test_a_pov_refusal_raises_seed_rejected_and_sends_nothing_further
+  # BEHOENPC SAVE derives the ICD from the SNOMED concept and ignores the code
+  # sent (ZZZ.99 with the diabetes concept filed a POV as E11.9, live), so a
+  # check after the save is too late: the code is looked up in ICD DIAGNOSIS
+  # (#80) through rpms-rpc before anything is sent, and it must match EXACTLY —
+  # list_all(file: "80", part: "ZZZ.99") answers ZZZ.999 on the twin.
+  def test_an_unknown_icd_code_is_rejected_before_any_pov_is_sent
+    error = stubbed do
+      visit = seeder.seed_visit(dfn: 5, date: Date.new(2025, 6, 10), clinic: "01")
+      assert_raises(REJECTED) { seeder.seed_pov(visit_ien: visit, dfn: 5, icd_code: "ZZZ.99", snomed_ct: "44054006") }
+    end
+
+    assert_match(/ZZZ\.99/, error.message)
+    icd_reads = twin.calls.select { |c| %i[list_all lister].include?(c.api) && c.kwargs[:file].to_s == "80" }
+    refute_empty icd_reads, "the ICD code is looked up in ICD DIAGNOSIS (#80) through rpms-rpc"
+    assert icd_reads.all? { |c| c.persona == :provider }
+    pov_saves = twin.calls_to(:save).select { |c| Array(c.kwargs[:diagnoses]).any? }
+    assert_empty pov_saves, "no POV save is sent for a code not on file — ZZZ.999 is not ZZZ.99"
+    assert_empty twin.calls_to(:add)
+  end
+
+  def test_a_known_icd_code_passes_the_exact_match_and_is_sent_once
+    stubbed do
+      visit = seeder.seed_visit(dfn: 5, date: Date.new(2025, 6, 10), clinic: "01")
+      seeder.seed_pov(visit_ien: visit, dfn: 5, icd_code: "E11.9", snomed_ct: "44054006")
+    end
+
+    pov_saves = twin.calls_to(:save).select { |c| Array(c.kwargs[:diagnoses]).any? }
+    assert_equal 1, pov_saves.size
+    assert_equal "E11.9", pov_saves.first.kwargs[:diagnoses].first[:icd]
+  end
+
+  def test_a_pov_the_server_refuses_raises_seed_rejected_and_sends_nothing_further
     answers = Hash.new(0)
     save = lambda do |dfn, diagnoses: [], **kw|
       if diagnoses.empty?
         ParityHarness::RpcDoubles.default_save({ visit: FIRST_VISIT, pov: FIRST_POV, problem: FIRST_PROBLEM }).call(dfn, diagnoses: [], **kw)
       else
         answers[:refused] += 1
-        { success: false, error: :refused, raw: "-1^ICD code ZZZ.99 not on file", may_have_filed: false,
+        { success: false, error: :refused, raw: "-1^Visit is locked", may_have_filed: false,
           visit_ien: FIRST_VISIT, diagnoses: [], not_filed: diagnoses }
       end
     end
 
     error = stubbed(save: save) do
       visit = seeder.seed_visit(dfn: 5, date: Date.new(2025, 6, 10), clinic: "01")
-      assert_raises(REJECTED) { seeder.seed_pov(visit_ien: visit, dfn: 5, icd_code: "ZZZ.99", snomed_ct: "44054006") }
+      assert_raises(REJECTED) { seeder.seed_pov(visit_ien: visit, dfn: 5, icd_code: "E11.9", snomed_ct: "44054006") }
     end
 
-    assert_match(/ZZZ\.99/, error.message)
+    assert_match(/Visit is locked/, error.message)
     assert_equal 1, answers[:refused]
     assert_empty twin.calls_to(:add)
     assert_equal 2, twin.calls_to(:save).size, "no retry, no fallback write"
+  end
+
+  def test_a_pov_filed_under_another_icd_than_asked_is_a_rejection
+    # BEHOENPC files the concept's code; if that is not the code asked for, the
+    # seed did not land as specified.
+    other_code = lambda do |_dfn, diagnoses: [], **_|
+      { success: true, raw: "0", visit_ien: FIRST_VISIT,
+        diagnoses: diagnoses.map { |d| { ien: FIRST_POV, icd: "E11.65", snomed: d[:snomed], problem_ien: FIRST_PROBLEM } } }
+    end
+
+    error = stubbed(save: other_code) do
+      visit = seeder.seed_visit(dfn: 5, date: Date.new(2025, 6, 10), clinic: "01")
+      assert_raises(REJECTED) { seeder.seed_pov(visit_ien: visit, dfn: 5, icd_code: "E11.9", snomed_ct: "44054006") }
+    end
+
+    assert_match(/E11\.65/, error.message, "the rejection names the code that was filed instead")
   end
 
   def test_a_pov_read_back_with_no_problem_link_is_a_rejection
@@ -276,6 +361,17 @@ class FilemanSeederTest < Minitest::Test
 
     problem = twin.calls_to(:add).first.args[1]
     refute problem.key?(:onset_date)
+  end
+
+  def test_seed_problem_with_an_unknown_icd_code_adds_nothing
+    error = stubbed do
+      assert_raises(REJECTED) { seeder.seed_problem(dfn: 7, icd_code: "ZZZ.99", snomed_ct: "44054006", status: "Chronic") }
+    end
+
+    assert_match(/ZZZ\.99/, error.message)
+    assert twin.calls.any? { |c| %i[list_all lister].include?(c.api) && c.kwargs[:file].to_s == "80" },
+      "the ICD code is checked in ICD DIAGNOSIS (#80) before BGOPROB SET, which files an unresolved code as .01 = -1"
+    assert_empty twin.calls_to(:add), "ZZZ.999 on file is not ZZZ.99: nothing is sent"
   end
 
   def test_a_problem_refusal_raises_seed_rejected_naming_the_reason
