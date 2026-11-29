@@ -205,7 +205,7 @@ class FilemanSeederTest < Minitest::Test
     save = saves.first
     assert_equal :provider, save.persona, "clinical writes run inside twin.as_provider (PROV123)"
     assert_equal FIRST_DFN, save.args.first.to_i
-    assert_equal 3, save.kwargs[:location_ien].to_i, "clinic 01 is stop ien 5, which only location 3 carries in field 8"
+    assert_equal 3, save.kwargs[:location_ien].to_i, "clinic 01 is stop ien 5; location 3 is the CLINIC carrying it (location 2 is a ward)"
     assert_equal "A", save.kwargs[:service_category]
     assert_equal PROVIDER_DUZ, save.kwargs[:provider_duz].to_i, "the provider on the visit is the signed-on provider persona"
     assert_equal Date.new(2025, 6, 10), seed_date(save.kwargs[:datetime])
@@ -240,14 +240,34 @@ class FilemanSeederTest < Minitest::Test
   # DATE → active again; otherwise inactive. The seeder applies it on the
   # visit's date — the day the visit is filed at the clinic — so the read
   # must carry both fields.
-  def test_the_location_read_carries_the_inactivation_and_reactivation_dates
+  def test_the_location_read_carries_the_type_and_the_inactivation_and_reactivation_dates
     stubbed { seeder.seed_visit(dfn: 5, date: Date.new(2025, 6, 10), clinic: "01") }
 
     reads = twin.calls.select { |c| %i[list_all lister].include?(c.api) && c.kwargs[:file].to_s == "44" }
     refute_empty reads
     fields = reads.first.kwargs[:fields].to_s.split(";").map { |f| f.sub(/[IE]+\z/, "") }
     assert_equal "@", fields.first
-    %w[8 2505 2506].each { |f| assert_includes fields, f, "the #44 read must ask for field #{f}" }
+    %w[2 8 2505 2506].each { |f| assert_includes fields, f, "the #44 read must ask for field #{f}" }
+  end
+
+  # BSDU.m:110 first: a HOSPITAL LOCATION whose TYPE (#44 field 2) is not C
+  # (CLINIC) is never an active clinic, whatever its stop code (BSDCLA.m:14
+  # screens the same way). A ward carrying the requested stop ahead of the
+  # clinic in IEN order must not take the visit.
+  def test_a_non_clinic_location_carrying_the_stop_is_skipped_for_the_clinic
+    stubbed { seeder.seed_visit(dfn: 5, date: Date.new(2025, 6, 10), clinic: "01") }
+
+    assert_equal 3, twin.calls_to(:save).first.kwargs[:location_ien].to_i,
+      "location 2 (TYPE W) carries stop 01 and sorts first; the visit belongs at location 3 (TYPE C)"
+  end
+
+  def test_a_stop_whose_only_locations_are_not_clinics_raises_and_saves_nothing
+    error = stubbed do
+      assert_raises(REJECTED) { seeder.seed_visit(dfn: 5, date: Date.new(2025, 6, 10), clinic: "44") }
+    end
+
+    assert_match(/44/, error.message)
+    assert_empty twin.calls_to(:save), "a ward (W) and a module (M) carry stop 44; neither is a clinic"
   end
 
   def test_an_inactivated_location_is_skipped_for_the_active_one_with_the_same_stop

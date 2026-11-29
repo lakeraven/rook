@@ -91,13 +91,17 @@ module ParityHarness
     #   9999999.25 BENEFICIARY        .01 NAME, .02 CODE
     #   9999999.05 COMMUNITY          .01 NAME
     #   40.7       CLINIC STOP        .01 NAME, 1 CODE
-    #   44         HOSPITAL LOCATION  .01 NAME, 8 STOP CODE NUMBER (ptr 40.7),
+    #   44         HOSPITAL LOCATION  .01 NAME, 2 TYPE (C clinic, W ward, M
+    #                                 module), 8 STOP CODE NUMBER (ptr 40.7),
     #                                 2505 INACTIVATE DATE, 2506 REACTIVATE DATE.
-    #                                 Stop 77 has an inactivated location (6)
-    #                                 and an active one (7); stop 88's location
-    #                                 was inactivated then reactivated; stop
-    #                                 66's has a future inactivation; stop 55
-    #                                 has only an inactivated location
+    #                                 Stop 01 is carried by a ward (2) ahead of
+    #                                 the clinic (3) in IEN order; stop 77 has an
+    #                                 inactivated location (6) and an active one
+    #                                 (7); stop 88's location was inactivated
+    #                                 then reactivated; stop 66's has a future
+    #                                 inactivation; stop 55 has only an
+    #                                 inactivated location; stop 44 only a ward
+    #                                 and a module
     #   80         ICD DIAGNOSIS      .01 CODE NUMBER — ZZZ.999 is a trap: a
     #                                 prefix match on "ZZZ.99" finds it, an
     #                                 exact match does not
@@ -112,14 +116,18 @@ module ParityHarness
         "9999999.05" => { "12" => { ".01" => "EXAMPLE TOWN" }, "13" => { ".01" => "OTHER TOWN" } },
         "40.7" => { "5" => { ".01" => "GENERAL", "1" => "01" }, "7" => { ".01" => "DENTAL", "1" => "56" },
                     "9" => { ".01" => "PODIATRY", "1" => "77" }, "10" => { ".01" => "OPTOMETRY", "1" => "88" },
-                    "11" => { ".01" => "AUDIOLOGY", "1" => "66" }, "12" => { ".01" => "NUTRITION", "1" => "55" } },
-        "44" => { "3" => { ".01" => "EXAMPLE GENERAL CLINIC", "8" => "5" },
-                  "4" => { ".01" => "EXAMPLE DENTAL CLINIC", "8" => "7" },
-                  "6" => { ".01" => "EXAMPLE OLD PODIATRY", "8" => "9", "2505" => "3240101" },
-                  "7" => { ".01" => "EXAMPLE PODIATRY", "8" => "9" },
-                  "8" => { ".01" => "EXAMPLE OPTOMETRY", "8" => "10", "2505" => "3230101", "2506" => "3240601" },
-                  "9" => { ".01" => "EXAMPLE AUDIOLOGY", "8" => "11", "2505" => "3261231" },
-                  "10" => { ".01" => "EXAMPLE OLD NUTRITION", "8" => "12", "2505" => "3240101", "2506" => "" } },
+                    "11" => { ".01" => "AUDIOLOGY", "1" => "66" }, "12" => { ".01" => "NUTRITION", "1" => "55" },
+                    "13" => { ".01" => "INPATIENT", "1" => "44" } },
+        "44" => { "2" => { ".01" => "EXAMPLE MEDICAL WARD", "2" => "W", "8" => "5" },
+                  "3" => { ".01" => "EXAMPLE GENERAL CLINIC", "2" => "C", "8" => "5" },
+                  "4" => { ".01" => "EXAMPLE DENTAL CLINIC", "2" => "C", "8" => "7" },
+                  "6" => { ".01" => "EXAMPLE OLD PODIATRY", "2" => "C", "8" => "9", "2505" => "3240101" },
+                  "7" => { ".01" => "EXAMPLE PODIATRY", "2" => "C", "8" => "9" },
+                  "8" => { ".01" => "EXAMPLE OPTOMETRY", "2" => "C", "8" => "10", "2505" => "3230101", "2506" => "3240601" },
+                  "9" => { ".01" => "EXAMPLE AUDIOLOGY", "2" => "C", "8" => "11", "2505" => "3261231" },
+                  "10" => { ".01" => "EXAMPLE OLD NUTRITION", "2" => "C", "8" => "12", "2505" => "3240101", "2506" => "" },
+                  "11" => { ".01" => "EXAMPLE SURGICAL WARD", "2" => "W", "8" => "13" },
+                  "12" => { ".01" => "EXAMPLE LAB MODULE", "2" => "M", "8" => "13" } },
         "80" => { "5001" => { ".01" => "E11.9" }, "5002" => { ".01" => "I10" }, "5003" => { ".01" => "ZZZ.999" } },
         "2" => { "99" => { ".01" => "ZZROOKPARITY,T10", ".02" => "F", ".03" => "2750701" } },
         "9000001" => { "99" => { "1111" => "1" } }
