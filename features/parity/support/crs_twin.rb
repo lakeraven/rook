@@ -64,7 +64,9 @@ module ParityHarness
       cia_port = Integer(ENV.fetch("ROOK_RPMS_CIA_PORT", "9100"))
       bmx_port = Integer(ENV.fetch("ROOK_RPMS_BMX_PORT", "9101"))
 
+      opened = []
       sign_on = lambda do |client, persona|
+        opened << client
         client.connect
         client.authenticate(*credentials.fetch(persona))
         client
@@ -74,6 +76,11 @@ module ParityHarness
           provider_cia: sign_on.call(RpmsRpc::CiaClient.new(host: host, port: cia_port), :provider),
           operator_cia: sign_on.call(RpmsRpc::CiaClient.new(host: host, port: cia_port), :operator))
     rescue RpmsRpc::Client::ConnectionError, RpmsRpc::Client::AuthenticationError => e
+      opened.each do |client|
+        client.disconnect
+      rescue StandardError
+        nil
+      end
       raise Unavailable, "twin sign-on failed: #{e.message}"
     end
 

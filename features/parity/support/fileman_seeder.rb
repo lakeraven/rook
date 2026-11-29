@@ -31,6 +31,7 @@ module ParityHarness
     HOSPITAL_LOCATION_FILE = "44"
     PATIENT_FILE = "2"
     ICD_FILE = "80"
+    ID_FORMAT = /\A[A-Z0-9]+\z/
     IHS_PATIENT_FILE = "9000001"
 
     def initialize(twin)
@@ -40,6 +41,10 @@ module ParityHarness
 
     # @return [Integer] DFN of the created patient
     def seed_patient(id:, sex:, dob:, beneficiary: "01", community: nil)
+      # AG files the name stripped and upper-cased; an id in any other form would
+      # pass the exact-name review and then file a second chart.
+      raise SeedRejected, "patient id #{id.inspect} must be upper-case letters and digits" unless id.to_s.match?(ID_FORMAT)
+
       @twin.as_registration do
         # Synthetic patients carry no SSN; AG wants the reason instead
         # (N: no SSN assigned).
@@ -95,6 +100,10 @@ module ParityHarness
         diagnosis = { icd: icd_code, snomed: snomed_ct.to_s, narrative: NARRATIVE, primary: true }
         result = save_encounter(visit, [ diagnosis ])
         raise SeedRejected, "POV #{icd_code} on visit #{visit_ien} refused: #{describe(result)}" unless result[:success]
+
+        unless result[:visit_ien].to_s == visit_ien.to_s
+          raise SeedRejected, "POV #{icd_code} was saved onto visit #{result[:visit_ien].inspect}, not visit #{visit_ien}"
+        end
 
         filed = Array(result[:diagnoses]).first
         raise SeedRejected, "POV #{icd_code} on visit #{visit_ien} was not read back" if filed.nil?
@@ -162,7 +171,7 @@ module ParityHarness
     # The harness's own identity review: PATIENT (#2) must not already hold
     # this exact name. A prefix read also answers longer ids (T10 for T1).
     def reject_existing_patient(name)
-      found = RpmsRpc::DdrFileman.list_all(file: PATIENT_FILE, fields: ".01", part: name, xref: "B")
+      found = RpmsRpc::DdrFileman.list_all(file: PATIENT_FILE, fields: "@;.01", part: name, xref: "B")
         .find { |e| e[:pieces].first == name }
       raise SeedRejected, "#{name} is already on the twin (patient #{found[:ien]}); not registering it again" if found
     end
@@ -171,7 +180,7 @@ module ParityHarness
     # SNOMED concept's own code whatever is sent, and BGOPROB SET files an
     # unresolved one as .01 = -1, so the check comes before any write.
     def require_icd(code)
-      found = RpmsRpc::DdrFileman.list_all(file: ICD_FILE, fields: ".01", part: code, xref: "B")
+      found = RpmsRpc::DdrFileman.list_all(file: ICD_FILE, fields: "@;.01", part: code, xref: "B")
         .find { |e| e[:pieces].first == code }
       raise SeedRejected, "no ICD code #{code} on the twin" if found.nil?
     end
@@ -179,7 +188,7 @@ module ParityHarness
     # The IEN of the entry whose indexed value is exactly +value+; an unknown
     # value raises before anything is written.
     def lookup_ien(file, xref, value, what)
-      fields = file == BENEFICIARY_FILE ? ".02" : ".01"
+      fields = file == BENEFICIARY_FILE ? "@;.02" : "@;.01"
       entry = RpmsRpc::DdrFileman.list_all(file: file, fields: fields, part: value, xref: xref)
         .find { |e| e[:pieces].first == value }
       raise SeedRejected, "no #{what} #{value} on the twin" if entry.nil?
@@ -188,13 +197,13 @@ module ParityHarness
     end
 
     # The first HOSPITAL LOCATION whose STOP CODE NUMBER (#8) is the clinic
-    # stop carrying the code.
+    # stop carrying the code and that has no INACTIVATE DATE (#2505).
     def location_for_clinic(code)
       stop = RpmsRpc::SchedulingSetup.clinic_stops.find { |s| s[:code].to_s == code && s[:inactive_date].nil? }
       raise SeedRejected, "no clinic stop #{code} on the twin" if stop.nil?
 
-      location = RpmsRpc::DdrFileman.list_all(file: HOSPITAL_LOCATION_FILE, fields: ".01;8", xref: "#")
-        .find { |e| e[:pieces][1].to_s == stop[:id].to_s }
+      location = RpmsRpc::DdrFileman.list_all(file: HOSPITAL_LOCATION_FILE, fields: "@;.01;8;2505", xref: "#")
+        .find { |e| e[:pieces][1].to_s == stop[:id].to_s && e[:pieces][2].to_s.empty? }
       raise SeedRejected, "no hospital location carries clinic stop #{code}; the harness creates none" if location.nil?
 
       Integer(location[:ien])
