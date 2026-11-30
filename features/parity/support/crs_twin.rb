@@ -1,101 +1,117 @@
 # frozen_string_literal: true
 
-require "shellwords"
-require "English"
+require "rpms_rpc"
+require "rpms_rpc/cia_client"
+require "rpms_rpc/bmx_client"
 
-# Client for the CRS parity oracle: a live, license-free YottaDB RPMS twin
-# carrying the BGP v25.1 Build 98 routine set and FileMan globals (#99 P2).
+# Handle on the CRS parity oracle (#99, rook#142): a live RPMS twin carrying
+# the BGP v25.1 Build 98 routine set, reached through rpms-rpc's brokers and
+# nothing else. It cannot run or install M: the harness authors none, and
+# every write is an RPC the seeder sends through rpms-rpc.
 #
-# Configuration is by environment — the harness never hardcodes a machine:
+# Three personas, each a signed-on session. Configuration is by environment —
+# the harness never hardcodes a machine:
 #
-#   ROOK_CRS_TWIN_CMD   command prefix that reaches a shell inside the twin,
-#                       e.g. "docker exec <container>". Unset = no twin: the
-#                       CRS driver reports pending-environment and the smoke
-#                       tests skip. Split with shell-word rules.
-#   ROOK_CRS_TWIN_GLD   global directory inside the twin
-#                       (default /data/g/rpms.gld)
-#   ROOK_CRS_TWIN_R     routine source directory (default /data/r)
+#   ROOK_RPMS_HOST                          the twin's address. Unset = no
+#                                           twin: the CRS driver reports
+#                                           unavailable and the smoke tests
+#                                           skip.
+#   ROOK_RPMS_CIA_PORT                      CIA broker (default 9100)
+#   ROOK_RPMS_BMX_PORT                      BMX broker (default 9101)
+#   ROOK_RPMS_REGISTRATION_ACCESS/_VERIFY   registration persona (CIA + BMX)
+#   ROOK_RPMS_PROVIDER_ACCESS/_VERIFY       provider persona (CIA)
+#   ROOK_RPMS_OPERATOR_ACCESS/_VERIFY       operator persona (CIA): the only
+#                                           holder of BGPGRPC on these images
+#                                           (openrpms#1306), so the CRS RPCs
+#                                           run as the operator, over CIA
 #
-# The client runs M under a UTF-8 YottaDB environment with a writable object
-# directory so routines auto-compile on first link. It offers probe-grade
-# direct-mode evaluation plus routine installation (for the FileMan seeding
-# layer, which needs real programs, not stdin fragments). An M error in the
-# output raises — a failed evaluation must never read as a successful probe.
+# Registration's duplicate lookup cannot be verified over CIA (rpms-rpc#609),
+# so the registration persona also signs on over BMX as the same user.
 module ParityHarness
   class CrsTwin
     class Unavailable < StandardError; end
 
+    PERSONAS = {
+      registration: %w[ROOK_RPMS_REGISTRATION_ACCESS ROOK_RPMS_REGISTRATION_VERIFY],
+      provider: %w[ROOK_RPMS_PROVIDER_ACCESS ROOK_RPMS_PROVIDER_VERIFY],
+      operator: %w[ROOK_RPMS_OPERATOR_ACCESS ROOK_RPMS_OPERATOR_VERIFY]
+    }.freeze
+
     def self.configured?
-      !ENV["ROOK_CRS_TWIN_CMD"].to_s.strip.empty?
+      !ENV["ROOK_RPMS_HOST"].to_s.strip.empty?
     end
 
-    def self.from_env
-      raise Unavailable, "set ROOK_CRS_TWIN_CMD to reach a twin" unless configured?
+    # { persona => [access, verify] }, read without opening a socket. A
+    # missing variable raises Unavailable naming it, so a half-configured twin
+    # never signs on as the wrong user.
+    def self.credentials_from_env
+      raise Unavailable, "set ROOK_RPMS_HOST to reach a twin" unless configured?
 
-      new(ENV.fetch("ROOK_CRS_TWIN_CMD"),
-        gld: ENV.fetch("ROOK_CRS_TWIN_GLD", "/data/g/rpms.gld"),
-        routines: ENV.fetch("ROOK_CRS_TWIN_R", "/data/r"))
-    end
+      PERSONAS.transform_values do |names|
+        names.map do |name|
+          value = ENV[name].to_s.strip
+          raise Unavailable, "set #{name} to sign on to the twin" if value.empty?
 
-    def initialize(command_prefix, gld:, routines:)
-      @command_prefix = Shellwords.split(command_prefix)
-      @gld = gld
-      @routines = routines
-    end
-
-    # Evaluates one M expression via `W <expression>` in direct mode and
-    # returns the printed output lines.
-    def probe(expression)
-      run_direct("W #{expression},!")
-    end
-
-    # Runs direct-mode M input and returns cleaned output lines, raising on
-    # any %YDB-E / %SYSTEM-E error the twin printed.
-    def run_direct(m_input, allow_errors: false)
-      script = <<~SH
-        set -eu
-        D=$(dirname $(readlink -f /usr/local/bin/yottadb))
-        mkdir -p /tmp/rook-parity /tmp/rook-parity-o
-        export ydb_chset=UTF-8 ydb_gbldir=#{Shellwords.escape(@gld)}
-        export ydb_routines="/tmp/rook-parity-o(/tmp/rook-parity #{Shellwords.escape(@routines)}) $D/utf8/libyottadbutil.so"
-        printf '%s\\nHALT\\n' #{Shellwords.escape(m_input)} | yottadb -dir 2>&1
-      SH
-      lines = run_shell(script).lines.map(&:chomp).reject { |l| l.empty? || l.start_with?("YDB>") }
-      if !allow_errors && (error = lines.find { |l| l.start_with?("%YDB-E", "%SYSTEM-E") })
-        raise Unavailable, "twin M error: #{error}"
+          value
+        end
       end
-      lines
     end
 
-    # Installs an M routine source into the twin's harness routine directory
-    # (base64 through the shell — no stdin dependence on the exec prefix).
-    # Stale objects are removed so the next link recompiles.
-    def install_routine(name, source)
-      raise ArgumentError, "invalid M routine name #{name.inspect}" unless name.match?(/\A[A-Z][A-Z0-9]{0,7}\z/)
+    # Connects and signs on every persona's session.
+    def self.from_env
+      credentials = credentials_from_env
+      host = ENV.fetch("ROOK_RPMS_HOST")
+      cia_port = Integer(ENV.fetch("ROOK_RPMS_CIA_PORT", "9100"))
+      bmx_port = Integer(ENV.fetch("ROOK_RPMS_BMX_PORT", "9101"))
 
-      encoded = [ source ].pack("m0")
-      run_shell(<<~SH)
-        set -eu
-        mkdir -p /tmp/rook-parity /tmp/rook-parity-o
-        printf '%s' #{Shellwords.escape(encoded)} | base64 -d > /tmp/rook-parity/#{name}.m
-        rm -f /tmp/rook-parity-o/#{name}.o
-      SH
-      name
+      opened = []
+      sign_on = lambda do |client, persona|
+        opened << client
+        client.connect
+        client.authenticate(*credentials.fetch(persona))
+        client
+      end
+      new(registration_cia: sign_on.call(RpmsRpc::CiaClient.new(host: host, port: cia_port), :registration),
+          registration_bmx: sign_on.call(RpmsRpc::BmxClient.new(host: host, port: bmx_port), :registration),
+          provider_cia: sign_on.call(RpmsRpc::CiaClient.new(host: host, port: cia_port), :provider),
+          operator_cia: sign_on.call(RpmsRpc::CiaClient.new(host: host, port: cia_port), :operator))
+    rescue RpmsRpc::Client::ConnectionError, RpmsRpc::Client::AuthenticationError => e
+      opened.each do |client|
+        client.disconnect
+      rescue StandardError
+        nil
+      end
+      raise Unavailable, "twin sign-on failed: #{e.message}"
     end
 
-    # Runs `D <entry>` (e.g. "^ROOKSEED" or "PT^ROOKSEED(...)") — installed
-    # routines resolve from the harness routine directory.
-    def run_entry(entry, allow_errors: false)
-      run_direct("D #{entry}", allow_errors: allow_errors)
+    def initialize(registration_cia:, registration_bmx:, provider_cia:, operator_cia:)
+      @registration_cia = registration_cia
+      @registration_bmx = registration_bmx
+      @provider_cia = provider_cia
+      @operator_cia = operator_cia
     end
 
-    private
+    # Every rpms-rpc call in the block runs on the registration CIA session;
+    # Registration.register's duplicate lookup runs on the BMX session.
+    # Yields (cia, bmx).
+    def as_registration
+      RpmsRpc.with_client(@registration_cia) do
+        RpmsRpc::Registration.with_lookup_client(@registration_bmx) { yield @registration_cia, @registration_bmx }
+      end
+    end
 
-    def run_shell(script)
-      output = IO.popen([ *@command_prefix, "sh", "-c", script ], &:read)
-      raise Unavailable, "twin command failed: #{@command_prefix.join(' ')}" unless $CHILD_STATUS.success?
+    # Clinical writes and reads, as the provider. Yields the CIA session.
+    def as_provider(&block) = RpmsRpc.with_client(@provider_cia, &block)
 
-      output
+    # CRS runs as the operator over CIA. Yields the CIA session.
+    def as_operator(&block) = RpmsRpc.with_client(@operator_cia, &block)
+
+    def close
+      [ @registration_cia, @registration_bmx, @provider_cia, @operator_cia ].each do |client|
+        client.disconnect
+      rescue StandardError
+        nil
+      end
     end
   end
 end

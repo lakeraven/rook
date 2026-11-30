@@ -46,4 +46,38 @@ class GemHygieneTest < Minitest::Test
   def test_demo_gpra_framework_is_labeled_a_preview
     assert_match(/demo preview/, Rook::Demo::Report.gpra.framework)
   end
+
+  # rook#142: the parity harness seeds the RPMS twin through rpms-rpc, so
+  # rpms-rpc is a dependency of the HARNESS — a Gemfile group, pinned to the
+  # tag of the openrpms release the twin runs — and never of the rook gem. A
+  # host that computes measures from FHIR must not pull a broker client.
+  def test_rpms_rpc_is_a_parity_only_dependency
+    refute_includes gemspec.dependencies.map(&:name), "rpms-rpc", "rpms-rpc must not be a gem dependency"
+
+    require "bundler"
+    gemfile = File.expand_path("../Gemfile", __dir__)
+    definition = Bundler::Dsl.evaluate(gemfile, nil, {})
+    dependency = definition.dependencies.find { |d| d.name == "rpms-rpc" }
+
+    refute_nil dependency, "the Gemfile must carry rpms-rpc for the parity harness (group :parity)"
+    assert_includes dependency.groups, :parity, "rpms-rpc belongs to the :parity group"
+    refute_includes dependency.groups, :default, "rpms-rpc must not be a default-group (runtime) dependency"
+    assert_kind_of Bundler::Source::Git, dependency.source, "rpms-rpc is taken from its git repository"
+    options = dependency.source.options
+    assert_nil options["branch"], "a branch is not a pin: rpms-rpc must be pinned to a tag or an exact ref"
+    pin = options["tag"] || options["ref"]
+    # The destination is the openrpms release tag the twin runs
+    # (bcer-<ver>-<date>-<sha>-ydb). Until rpms-rpc tags a build that carries
+    # RpmsRpc::Crs (rpms-rpc#920, PR #933), an exact commit ref is accepted.
+    assert_match(/\A(bcer-\d+\.\d+-\d{8}-\h{7}-ydb|\h{7,40})\z/, pin.to_s,
+      "rpms-rpc must be pinned to the openrpms release tag the twin runs (e.g. bcer-9.0-20261124-60d39b6-ydb) " \
+      "or an exact commit, got #{pin.inspect}")
+  end
+
+  def test_requiring_rook_does_not_load_rpms_rpc
+    lib = File.expand_path("../lib", __dir__)
+    loaded = IO.popen([ RbConfig.ruby, "-I#{lib}", "-e", 'require "rook"; puts(defined?(RpmsRpc) ? "loaded" : "absent")' ], &:read).strip
+
+    assert_equal "absent", loaded, "require \"rook\" must not load rpms-rpc; only the parity harness does"
+  end
 end
