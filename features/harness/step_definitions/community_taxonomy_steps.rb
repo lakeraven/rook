@@ -126,15 +126,17 @@ end
 Then("the site's GPRA community taxonomy lists every community the parity population uses") do
   tax_ien = @setup_report[:taxonomy_ien]
   members = taxonomy_member_names(tax_ien)
-  harness_assert members.sort == COMMUNITIES.sort,
-    "taxonomy members #{members.inspect} must list every parity community #{COMMUNITIES.inspect}"
-  harness_assert members.size == COMMUNITIES.size, "an empty or partial member list must not pass"
+  communities = HarnessCommunityTaxonomyWorld::COMMUNITIES
+  harness_assert members.sort == communities.sort,
+    "taxonomy members #{members.inspect} must list every parity community #{communities.inspect}"
+  harness_assert members.size == communities.size, "an empty or partial member list must not pass"
 end
 
 Then("every parity community is in the COMMUNITY file with the {string} prefix") do |prefix|
   names = community_names_on_twin
   harness_assert names.all? { |n| n.start_with?(prefix) }, "every community must carry #{prefix.inspect}"
-  harness_assert names.sort == COMMUNITIES.sort, "COMMUNITY must hold exactly the parity communities"
+  harness_assert names.sort == HarnessCommunityTaxonomyWorld::COMMUNITIES.sort,
+    "COMMUNITY must hold exactly the parity communities"
 end
 
 Then("the division has a CRS site entry pointing at the taxonomy") do
@@ -147,8 +149,10 @@ end
 Then("the taxonomy holds each community once") do
   tax_ien = @first_report[:taxonomy_ien]
   members = taxonomy_member_names(tax_ien)
-  harness_assert members.sort == COMMUNITIES.sort
-  COMMUNITIES.each do |name|
+  communities = HarnessCommunityTaxonomyWorld::COMMUNITIES
+  harness_assert members.sort == communities.sort,
+    "taxonomy members #{members.inspect} must match parity communities #{communities.inspect}"
+  communities.each do |name|
     count = members.count { |m| m == name }
     harness_assert count == 1, "#{name} must appear once in the taxonomy, not #{count} times"
   end
@@ -158,13 +162,17 @@ Then("no second site entry or community entry is filed") do
   if parity_twin.is_a?(ParityHarness::RpcDoubles::FakeTwin)
     harness_assert @filer_delta.zero?, "a second setup run must send no filer calls on the double"
   end
-  harness_assert @second_report[:created][:communities].empty?
+  harness_assert @second_report[:created][:communities].empty?,
+    "a second run must not file community entries"
   harness_assert !@second_report[:created][:taxonomy], "a second run must not file a taxonomy"
-  harness_assert @second_report[:created][:members].empty?
+  harness_assert @second_report[:created][:members].empty?,
+    "a second run must not file taxonomy members"
   harness_assert !@second_report[:created][:site], "a second run must not ADD a site entry"
   harness_assert !@second_report[:created][:site_updated], "a second run must not EDIT the site entry"
-  harness_assert @first_report[:taxonomy_ien] == @second_report[:taxonomy_ien]
-  harness_assert @first_report[:site_ien] == @second_report[:site_ien]
+  harness_assert @first_report[:taxonomy_ien] == @second_report[:taxonomy_ien],
+    "taxonomy ien must be unchanged after a second setup run"
+  harness_assert @first_report[:site_ien] == @second_report[:site_ien],
+    "site ien must be unchanged after a second setup run"
 
   community_names_on_twin
   taxonomy_named_once_on_b
