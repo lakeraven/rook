@@ -381,8 +381,14 @@ module ParityHarness
       M_ERROR_MARKERS = [ "MUMPS error", "%YDB-E-", "<UNDEFINED>" ].freeze
       # The name field is 24 columns: 23 of name, then at least one space,
       # then the HRN. A shifted HRN that starts inside that field does not
-      # match. The community may contain spaces. Sex, age, and the three
-      # mm/dd/yy dates stay fixed.
+      # match. The community may contain spaces. DOB, the last medical visit,
+      # and the last visit are fixed columns (string indexes 53, 62, and 72).
+      # DOB is required. Either visit date may be blank; a date that is present
+      # fills its eight-character column and is a calendar date.
+      DOB_COLUMN = 53
+      LAST_MEDICAL_COLUMN = 62
+      LAST_VISIT_COLUMN = 72
+      DATE_WIDTH = 8
       PATIENT_LINE = /\A
         (?<name>.{23})
         [ ]+
@@ -395,11 +401,7 @@ module ParityHarness
         (?<age>\d{1,3})
         [ ]+
         (?<dob>\d{2}\/\d{2}\/\d{2})
-        [ ]+
-        (?<med>\d{2}\/\d{2}\/\d{2})
-        [ ]+
-        (?<visit>\d{2}\/\d{2}\/\d{2})
-        [ ]*
+        [ 0-9\/]*
       \z/x
       # The denominator column is one whitespace-delimited token of
       # comma-joined letter codes, with no spaces and no empty pieces.
@@ -422,6 +424,9 @@ module ParityHarness
         @period = period
         @names = Array(measures).map(&:name).join(", ")
         @report_ended = false
+        # Indices in the header-stripped section whose line is the first line
+        # after a page header. Recorded by strip_page_headers.
+        @page_breaks = {}
       end
 
       def call
@@ -517,19 +522,28 @@ module ParityHarness
 
       # A matching N-line span is one occurrence. A repeated single line of the
       # same description, with no blank between the copies, is not one span: each
-      # copy counts, so the duplicate is still "more than once".
+      # copy counts, so the duplicate is still "more than once". A reprint of the
+      # open list directly after a stripped page header is the same occurrence.
       def occurrences(lines, description)
         target = normalize(description)
         count = 0
+        open_description = nil
         index = 0
         while index < lines.size
           span = description_span(lines, index)
           if span && span[0] == target
-            count += 1
+            unless reprinted_list?(lines, index, span[0], open_description)
+              count += 1
+              open_description = target
+            end
             index = span[1]
           elsif normalize(lines[index]) == target
             count += 1
+            open_description = target
             index += 1
+          elsif span
+            open_description = span[0]
+            index = span[1]
           else
             index += 1
           end
@@ -567,9 +581,9 @@ module ParityHarness
           return index + 1
         end
         return index + 1 if blank?(line) || end_marker?(line) || dashes?(line) || measure_heading?(line)
-        return skip_preamble(lines, index) if in_list? && legend?(line)
 
         span = description_span(lines, index)
+        return continue_list(lines, span) if span && reprinted_list?(lines, index, span[0], open_description)
         return open_list(lines, span) if span
         return mark_zero(index) if explicit_zero?(line)
         return open_patient(line, index) if patient_row(line)
@@ -581,6 +595,33 @@ module ParityHarness
         close_list
         @current = { description: span[0], patients: [], saw_zero: false, pending: nil }
         skip_preamble(lines, span[1])
+      end
+
+      # The list keeps its patients. The reprinted preamble supplies the column
+      # again, including NUMERATOR.
+      def continue_list(lines, span)
+        skip_preamble(lines, span[1])
+      end
+
+      # While a list is open, CRS reprints that list's description at column 1
+      # immediately after the page header (only blank lines may sit between).
+      def reprinted_list?(lines, index, description, open_description)
+        description == open_description && directly_after_page_header?(lines, index)
+      end
+
+      def directly_after_page_header?(lines, index)
+        return true if @page_breaks[index]
+
+        cursor = index
+        while cursor.positive? && blank?(lines[cursor - 1])
+          cursor -= 1
+          return true if @page_breaks[cursor]
+        end
+        false
+      end
+
+      def open_description
+        @current[:description] if in_list?
       end
 
       def mark_zero(index)
@@ -686,14 +727,19 @@ module ParityHarness
 
       def strip_page_headers(lines)
         out = []
+        @page_breaks = {}
         index = 0
+        follows_header = false
         while index < lines.size
           line = lines[index]
           if glued_form_feed?(line)
             output_error!("page header has a form feed sharing a line with other text")
           elsif bare_form_feed?(line)
             index = consume_header(lines, index)
+            follows_header = true
           else
+            @page_breaks[out.size] = true if follows_header
+            follows_header = false
             out << line
             index += 1
           end
@@ -912,14 +958,55 @@ module ParityHarness
       end
 
       def patient_row(line)
-        match = PATIENT_LINE.match(line.to_s)
+        text = line.to_s
+        match = PATIENT_LINE.match(text)
         return nil unless match
-        return nil unless [ match[:dob], match[:med], match[:visit] ].all? { |text| calendar_date?(text) }
+        return nil unless date_field(text, DOB_COLUMN) == match[:dob]
+        return nil unless required_date?(match[:dob])
+        return nil unless optional_date?(date_field(text, LAST_MEDICAL_COLUMN))
+        return nil unless optional_date?(date_field(text, LAST_VISIT_COLUMN))
+        return nil unless visit_columns_hold_the_tail?(text)
 
         name = match[:name].strip
         return nil if name.empty?
 
         { name: name, hrn: match[:hrn] }
+      end
+
+      def date_field(text, column)
+        text[column, DATE_WIDTH].to_s
+      end
+
+      def required_date?(field)
+        date_token?(field) && calendar_date?(field)
+      end
+
+      # A visit column is either all spaces or a calendar mm/dd/yy date filling
+      # its 8 columns.
+      def optional_date?(field)
+        return calendar_date?(field) if date_token?(field)
+
+        field == " " * DATE_WIDTH
+      end
+
+      def date_token?(field) = field.match?(/\A\d{2}\/\d{2}\/\d{2}\z/)
+
+      # Characters after DOB are spaces, or they fall inside a visit column.
+      def visit_columns_hold_the_tail?(text)
+        text.each_char.with_index.all? { |char, index| tail_char?(char, index) }
+      end
+
+      def tail_char?(char, index)
+        return true if index < DOB_COLUMN + DATE_WIDTH
+        return true if char == " "
+        return true if column_holds?(index, LAST_MEDICAL_COLUMN)
+        return true if column_holds?(index, LAST_VISIT_COLUMN)
+
+        false
+      end
+
+      def column_holds?(index, column)
+        index >= column && index < column + DATE_WIDTH
       end
 
       def calendar_date?(text)
