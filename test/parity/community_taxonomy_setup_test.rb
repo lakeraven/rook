@@ -425,6 +425,106 @@ class CommunityTaxonomySetupTest < Minitest::Test
     end
   end
 
+  def test_an_existing_taxonomy_with_a_non_parity_member_raises_before_any_write
+    stubbed do |state|
+      fm = state[:fileman]
+      COMMUNITIES.each_with_index do |name, i|
+        code = (901 + i).to_s
+        fm["9999999.05"][(20 + i).to_s] = {
+          ".01" => name,
+          ".02" => fm.dig("9999999.05", UNKNOWN, ".02"),
+          ".03" => fm.dig("9999999.05", UNKNOWN, ".03"),
+          ".07" => code,
+          ".08" => "9999#{code}"
+        }
+      end
+      tax_ien = "5"
+      fm["9002226"][tax_ien] = { ".01" => TAXONOMY_NAME, ".02" => "parity", ".05" => OPERATOR_DUZ.to_s, ".15" => "9999999.05" }
+      fm["9002226.02101"]["1,#{tax_ien},"] = { ".01" => COMMUNITIES.first, ".02" => COMMUNITIES.first }
+      fm["9002226.02101"]["2,#{tax_ien},"] = { ".01" => COMMUNITIES.last, ".02" => COMMUNITIES.last }
+      fm["9002226.02101"]["3,#{tax_ien},"] = { ".01" => "EXAMPLE TOWN", ".02" => "EXAMPLE TOWN" }
+
+      error = assert_raises(FAILED) { setup_obj.run }
+      assert_match(/EXAMPLE TOWN|member|taxonomy/i, error.message)
+      assert_empty filer_calls, "a non-parity taxonomy member is refused before any write"
+    end
+  end
+
+  def test_a_duplicate_parity_taxonomy_member_raises_before_any_write
+    stubbed do |state|
+      fm = state[:fileman]
+      COMMUNITIES.each_with_index do |name, i|
+        code = (901 + i).to_s
+        fm["9999999.05"][(20 + i).to_s] = {
+          ".01" => name,
+          ".02" => fm.dig("9999999.05", UNKNOWN, ".02"),
+          ".03" => fm.dig("9999999.05", UNKNOWN, ".03"),
+          ".07" => code,
+          ".08" => "9999#{code}"
+        }
+      end
+      tax_ien = "5"
+      fm["9002226"][tax_ien] = { ".01" => TAXONOMY_NAME, ".02" => "parity", ".05" => OPERATOR_DUZ.to_s, ".15" => "9999999.05" }
+      fm["9002226.02101"]["1,#{tax_ien},"] = { ".01" => COMMUNITIES.first, ".02" => COMMUNITIES.first }
+      fm["9002226.02101"]["2,#{tax_ien},"] = { ".01" => COMMUNITIES.first, ".02" => COMMUNITIES.first }
+      fm["9002226.02101"]["3,#{tax_ien},"] = { ".01" => COMMUNITIES.last, ".02" => COMMUNITIES.last }
+
+      error = assert_raises(FAILED) { setup_obj.run }
+      assert_match(/#{Regexp.escape(COMMUNITIES.first)}|member|duplicate/i, error.message)
+      assert_empty filer_calls
+    end
+  end
+
+  def test_two_community_entries_with_the_same_parity_name_raise_before_any_write
+    stubbed do |state|
+      fm = state[:fileman]
+      fm["9999999.05"]["20"] = {
+        ".01" => "ZZROOKPARITY ALPHA",
+        ".02" => fm.dig("9999999.05", UNKNOWN, ".02"),
+        ".03" => fm.dig("9999999.05", UNKNOWN, ".03"),
+        ".07" => "901", ".08" => "9999901"
+      }
+      fm["9999999.05"]["21"] = {
+        ".01" => "ZZROOKPARITY ALPHA",
+        ".02" => fm.dig("9999999.05", UNKNOWN, ".02"),
+        ".03" => fm.dig("9999999.05", UNKNOWN, ".03"),
+        ".07" => "902", ".08" => "9999902"
+      }
+
+      error = assert_raises(FAILED) { setup_obj.run }
+      assert_match(/ZZROOKPARITY ALPHA|community|duplicate/i, error.message)
+      assert_empty filer_calls
+    end
+  end
+
+  def test_two_taxonomy_entries_with_the_parity_name_raise_before_any_write
+    stubbed do |state|
+      fm = state[:fileman]
+      fm["9002226"]["8"] = { ".01" => TAXONOMY_NAME, ".15" => "9999999.05" }
+      fm["9002226"]["9"] = { ".01" => TAXONOMY_NAME, ".15" => "9999999.05" }
+
+      error = assert_raises(FAILED) { setup_obj.run }
+      assert_match(/taxonomy|#{Regexp.escape(TAXONOMY_NAME)}|duplicate/i, error.message)
+      assert_empty filer_calls
+    end
+  end
+
+  def test_two_unknown_communities_on_the_b_index_raise_before_any_write
+    stubbed do |state|
+      fm = state[:fileman]
+      fm["9999999.05"]["99"] = {
+        ".01" => "UNKNOWN",
+        ".02" => fm.dig("9999999.05", UNKNOWN, ".02"),
+        ".03" => fm.dig("9999999.05", UNKNOWN, ".03"),
+        ".07" => "998", ".08" => "9999998"
+      }
+
+      error = assert_raises(FAILED) { setup_obj.run }
+      assert_match(/UNKNOWN|community|duplicate/i, error.message)
+      assert_empty filer_calls
+    end
+  end
+
   def test_an_existing_taxonomy_member_whose_high_value_differs_raises_before_any_write
     stubbed do |state|
       fm = state[:fileman]
@@ -475,6 +575,61 @@ class CommunityTaxonomySetupTest < Minitest::Test
     end
   end
 
+  def test_a_taxonomy_filer_that_omits_the_brief_description_raises_on_read_back
+    holder = {}
+    filer = lambda do |**kwargs|
+      filer_without_rows(holder.fetch(:state)) { |r| r[:file].to_s == "9002226" && r[:field].to_s == ".02" }.call(**kwargs)
+    end
+    stubbed(filer: filer) do |state|
+      holder[:state] = state
+      error = assert_raises(FAILED) { setup_obj.run }
+      assert_match(/taxonomy|\.02|description/i, error.message)
+    end
+  end
+
+  def test_a_taxonomy_filer_that_omits_the_creator_raises_on_read_back
+    holder = {}
+    filer = lambda do |**kwargs|
+      filer_without_rows(holder.fetch(:state)) { |r| r[:file].to_s == "9002226" && r[:field].to_s == ".05" }.call(**kwargs)
+    end
+    stubbed(filer: filer) do |state|
+      holder[:state] = state
+      error = assert_raises(FAILED) { setup_obj.run }
+      assert_match(/taxonomy|\.05|creator/i, error.message)
+    end
+  end
+
+  def test_a_taxonomy_filer_that_omits_the_date_created_raises_on_read_back
+    holder = {}
+    filer = lambda do |**kwargs|
+      filer_without_rows(holder.fetch(:state)) { |r| r[:file].to_s == "9002226" && r[:field].to_s == ".09" }.call(**kwargs)
+    end
+    stubbed(filer: filer) do |state|
+      holder[:state] = state
+      error = assert_raises(FAILED) { setup_obj.run }
+      assert_match(/taxonomy|\.09|date/i, error.message)
+    end
+  end
+
+  def test_a_community_filer_that_files_a_wrong_name_raises_on_read_back
+    holder = {}
+    filer = lambda do |**kwargs|
+      base = ParityHarness::RpcDoubles.default_filer(holder.fetch(:state))
+      rows = kwargs.fetch(:rows).map do |row|
+        next row unless row[:file].to_s == "9999999.05" && row[:field].to_s == ".01"
+
+        row.merge(value: "#{row[:value]}X")
+      end
+      base.call(**kwargs.merge(rows: rows))
+    end
+    stubbed(filer: filer) do |state|
+      holder[:state] = state
+      error = assert_raises(FAILED) { setup_obj.run }
+      assert_match(/community|\.01|ZZROOKPARITY/i, error.message)
+      refute_match(/read back on the B index/i, error.message)
+    end
+  end
+
   def test_a_site_filer_that_omits_the_web_inclusion_field_raises_on_read_back
     holder = {}
     filer = lambda do |**kwargs|
@@ -497,21 +652,40 @@ class CommunityTaxonomySetupTest < Minitest::Test
   # -- DINUM site ADD must not clobber an existing entry ------------------------
 
   def test_adding_a_site_entry_onto_an_existing_division_ien_is_refused
-    gets_base = {}
-    absent_site_gets = lambda do |**kwargs|
-      if kwargs[:file].to_s == "90241.02"
-        { fields: {}, error: false, malformed: false }
-      else
-        gets_base.fetch(:gets).call(**kwargs)
-      end
+    list_base = {}
+    stale_site_list = lambda do |**kwargs|
+      return [] if kwargs[:file].to_s == "90241.02"
+
+      list_base.fetch(:list_all).call(**kwargs)
     end
-    stubbed(gets_entry: absent_site_gets) do |state|
-      gets_base[:gets] = ParityHarness::RpcDoubles.default_gets_entry(state[:fileman])
+    stubbed(list_all: stale_site_list) do |state|
+      list_base[:list_all] = ParityHarness::RpcDoubles.default_list_all(state[:fileman])
       fm = state[:fileman]
+      COMMUNITIES.each_with_index do |name, i|
+        code = (901 + i).to_s
+        fm["9999999.05"][(20 + i).to_s] = {
+          ".01" => name,
+          ".02" => fm.dig("9999999.05", UNKNOWN, ".02"),
+          ".03" => fm.dig("9999999.05", UNKNOWN, ".03"),
+          ".07" => code,
+          ".08" => "9999#{code}"
+        }
+      end
+      tax_ien = "6"
+      fm["9002226"][tax_ien] = {
+        ".01" => TAXONOMY_NAME, ".02" => "parity", ".05" => OPERATOR_DUZ.to_s,
+        ".09" => fm_date.to_s, ".15" => "9999999.05"
+      }
+      COMMUNITIES.each_with_index do |name, i|
+        fm["9002226.02101"]["#{i + 1},#{tax_ien},"] = { ".01" => name, ".02" => name }
+      end
       fm["90241.02"][DIVISION[:ien].to_s] = { ".01" => DIVISION[:ien].to_s, ".04" => "Y", ".05" => "8" }
 
       error = assert_raises(FAILED) { setup_obj.run }
-      assert_match(/site|filer|refused|existing/i, error.message)
+      assert_match(/site|filer|refused|existing|ADD/i, error.message)
+      site_calls = filer_calls.select { |c| c.kwargs[:rows].any? { |r| r[:file].to_s == "90241.02" } }
+      assert_equal 1, site_calls.size, "a stale site list must still reach one DINUM site ADD"
+      assert_equal "ADD", site_calls.first.kwargs[:mode]
       assert_equal "Y", site_entry(fm)[".04"], "a refused DINUM ADD must leave the existing site row intact"
       assert_equal "8", site_entry(fm)[".05"]
     end

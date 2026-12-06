@@ -391,7 +391,7 @@ module ParityHarness
         parent = "#{iens_parts[1..].join(',')},"
         siblings = table.keys.select { |k| k.end_with?(parent) }
         next_n = siblings.map { |k| k.split(",").first.to_i }.max.to_i + 1
-        "#{next_n},#{parent}"
+        next_n.to_s
       else
         numeric = table.keys.map { |k| k.to_s.delete_suffix(",").split(",").first.to_i }.select(&:positive?)
         (numeric.max || 0) + 1

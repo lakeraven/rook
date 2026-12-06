@@ -58,4 +58,18 @@ class RpcFakeTwinTest < Minitest::Test
     assert rows.one?
     assert_equal "UNKNOWN", rows.first[:pieces].first
   end
+
+  def test_filer_add_on_subfile_stores_at_sub_comma_parent_comma
+    fm = { "9002226.02101" => {} }
+    state = { fileman: fm }
+    rows = [
+      { file: "9002226.02101", field: ".01", iens: "+1,7,", value: "SYNTHETIC MEMBER" },
+      { file: "9002226.02101", field: ".02", iens: "+1,7,", value: "SYNTHETIC MEMBER" }
+    ]
+    result = ParityHarness::RpcDoubles.apply_filer(state, mode: "ADD", rows: rows, iens: {})
+    assert result[:success]
+    assert fm["9002226.02101"].key?("1,7,"), "subfile row key must be sub,parent,"
+    refute fm["9002226.02101"].key?("1,7,,7,")
+    assert_equal "SYNTHETIC MEMBER", fm.dig("9002226.02101", "1,7,", ".01")
+  end
 end
