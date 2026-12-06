@@ -34,7 +34,7 @@ module Rook
   class SourceDescriptor
     # EHR platforms with planned adapters. Not a closed set — any lowercase
     # token is accepted so a new platform doesn't require a Rook release.
-    KNOWN_PLATFORMS = %i[rpms epic nextgen greenway ecw].freeze
+    KNOWN_PLATFORMS = %i[rpms epic nextgen greenway ecw cerner].freeze
 
     CHANNELS = %i[primary_fhir supplemental].freeze
 

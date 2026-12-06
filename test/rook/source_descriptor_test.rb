@@ -18,7 +18,7 @@ class Rook::SourceDescriptorTest < Minitest::Test
   end
 
   def test_vocabulary
-    assert_equal %i[rpms epic nextgen greenway ecw], Rook::SourceDescriptor::KNOWN_PLATFORMS
+    assert_equal %i[rpms epic nextgen greenway ecw cerner], Rook::SourceDescriptor::KNOWN_PLATFORMS
     assert_equal %i[primary_fhir supplemental], Rook::SourceDescriptor::CHANNELS
   end
 
