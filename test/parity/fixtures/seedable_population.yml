@@ -13,7 +13,7 @@ communities:
 
 patients:
   - parity_id: RP801
-    name: "ZZROOKPARITY,ALVA"
+    name: "ZZROOKPARITY,ECHO"
     sex: F
     dob: 1975-07-01
     beneficiary: "01"
@@ -28,7 +28,7 @@ patients:
     vitals: []
 
   - parity_id: RP802
-    name: "ZZROOKPARITY,BRAM"
+    name: "ZZROOKPARITY,FERN"
     sex: M
     dob: 1963-07-01
     beneficiary: "07"
@@ -42,7 +42,7 @@ patients:
     vitals: []
 
   - parity_id: RP803
-    name: "ZZROOKPARITY,CORA"
+    name: "ZZROOKPARITY,GALE"
     sex: F
     dob: 2011-07-01
     beneficiary: "01"
@@ -56,7 +56,7 @@ patients:
     vitals: []
 
   - parity_id: RP804
-    name: "ZZROOKPARITY,DAX"
+    name: "ZZROOKPARITY,HOLT"
     sex: M
     dob: 2007-12-31
     beneficiary: "07"

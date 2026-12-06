@@ -12,6 +12,10 @@ class SeedRendererTest < Minitest::Test
   SEEDER = ParityHarness::FilemanSeeder
   RENDERER = ParityHarness::SeedRenderer
   SEEDABLE_PATH = File.expand_path("fixtures/seedable_population.yml", __dir__).freeze
+  SHIPPED_PATH = POP::DEFAULT_PATH
+  # Matches SeedRenderer::SEEDING iteration order for facts with a refusal reason.
+  UNSEEDABLE_FACT_ORDER = %w[povs problems labs vitals deceased].freeze
+  FIELD_DISPOSITIONS = %i[rendered refused label].freeze
 
   def setup
     @seedable = POP.load(SEEDABLE_PATH)
@@ -36,7 +40,8 @@ class SeedRendererTest < Minitest::Test
       call = calls.find { |row| row.fetch(:method) == :seed_patient && row.fetch(:parity_id) == patient.parity_id }
       refute_nil call, "missing seed_patient for #{patient.parity_id}"
       id = call.fetch(:args).fetch(:id)
-      assert_equal patient.name, "#{POP::NAME_PREFIX}#{id}"
+      assert_equal patient.name, "#{SEEDER::PATIENT_PREFIX}#{id}"
+      assert_match SEEDER::ID_FORMAT, id
       assert_equal patient.parity_id, call.fetch(:ref)
     end
   end
@@ -52,7 +57,7 @@ class SeedRendererTest < Minitest::Test
       assert_equal patient.community, args.fetch(:community)
 
       patient.visits.each do |visit|
-        ref = "#{patient.parity_id}/#{visit.fetch('key')}"
+        ref = "#{patient.parity_id}/#{visit.fetch("key")}"
         visit_call = calls.find { |row| row.fetch(:ref) == ref }
         refute_nil visit_call, "missing seed_visit #{ref}"
         vargs = visit_call.fetch(:args)
@@ -77,6 +82,19 @@ class SeedRendererTest < Minitest::Test
       missing = required - arg_keys
       assert_empty missing, "call #{call.fetch(:ref)} omits required keywords #{missing.inspect} for ##{method}"
     end
+  end
+
+  def test_every_call_names_a_public_seed_method_only
+    calls = render(@seedable)
+    allowed = seed_public_methods
+    calls.each do |call|
+      method = call.fetch(:method)
+      assert_includes allowed, method,
+        "call #{call.fetch(:ref)} method #{method.inspect} is not a public seed_* method on FilemanSeeder"
+    end
+    refute_includes allowed, :show
+    refute_includes allowed, :fm_date
+    refute_includes allowed, :fm_datetime
   end
 
   def test_one_seed_patient_per_parity_id_and_visit_count_per_patient
@@ -140,32 +158,135 @@ class SeedRendererTest < Minitest::Test
     assert_operator error.facts.size, :>=, 2
   end
 
-  def test_empty_fact_lists_are_not_reported
-    population = with_patient_fact("RP801", "labs", sample_lab)
-    error = assert_raises(RENDERER::UnseedableFact) { render(population) }
-    refute(error.facts.any? { |(_id, fact)| fact == "cohorts" })
-    seedable_with_only_empty_lists = POP.new(seedable_document)
-    assert_operator render(seedable_with_only_empty_lists).size, :positive?
+  def test_omitted_fact_keys_render_without_unseedable_error
+    data = seedable_document
+    data.fetch("patients").each do |patient|
+      %w[povs problems labs vitals deceased].each { |key| patient.delete(key) }
+    end
+    population = POP.new(data)
+    calls = render(population)
+    patient_calls = calls.select { |call| call.fetch(:method) == :seed_patient }
+    assert_equal population.parity_ids.sort, patient_calls.map { |call| call.fetch(:parity_id) }.sort
+  end
+
+  def test_explicit_empty_fact_lists_render_without_unseedable_error
+    population = POP.new(seedable_document)
+    calls = render(population)
+    patient_calls = calls.select { |call| call.fetch(:method) == :seed_patient }
+    assert_equal population.parity_ids.sort, patient_calls.map { |call| call.fetch(:parity_id) }.sort
   end
 
   def test_shipped_population_raises_unseedable_fact_with_expected_pairs
-    population = POP.load
+    population = POP.load(SHIPPED_PATH)
     error = assert_raises(RENDERER::UnseedableFact) { render(population) }
-    expected = [
-      [ "RP001", "labs" ],
-      [ "RP002", "vitals" ],
-      [ "RP001", "povs" ],
-      [ "RP001", "problems" ],
-      [ "RP010", "deceased" ]
-    ]
-    expected.each do |pair|
-      assert_includes error.facts, pair, "missing #{pair.inspect} in #{error.facts.inspect}"
+    expected = unseedable_pairs_from_shipped_yaml(SHIPPED_PATH)
+    assert_equal expected, error.facts
+  end
+
+  def test_gpra_taxonomy_false_raises_unseedable_fact_per_bravo_patient
+    data = Marshal.load(Marshal.dump(seedable_document))
+    bravo = data.fetch("communities").find { |row| row["name"] == "ZZROOKPARITY BRAVO" }
+    bravo["gpra_taxonomy"] = false
+    population = POP.new(data)
+    error = assert_raises(RENDERER::UnseedableFact) { render(population) }
+    bravo_ids = population.patients.select { |p| p.community == "ZZROOKPARITY BRAVO" }.map(&:parity_id)
+    alpha_ids = population.patients.select { |p| p.community == "ZZROOKPARITY ALPHA" }.map(&:parity_id)
+    bravo_ids.each do |parity_id|
+      assert_includes error.facts, [ parity_id, "gpra_taxonomy" ]
+      assert_match(/#{parity_id}/, error.message)
+      assert_match(/gpra_taxonomy/, error.message)
+    end
+    alpha_ids.each do |parity_id|
+      refute error.facts.include?([ parity_id, "gpra_taxonomy" ])
+    end
+  end
+
+  def test_duplicate_visit_refs_raise_argument_error
+    data = Marshal.load(Marshal.dump(seedable_document))
+    patient = data.fetch("patients").find { |row| row["parity_id"] == "RP801" }
+    patient.fetch("visits") << {
+      "key" => 1,
+      "date" => Date.new(2025, 5, 1),
+      "service_category" => "A",
+      "clinic" => "01"
+    }
+    patient.fetch("visits") << {
+      "key" => "1",
+      "date" => Date.new(2025, 5, 2),
+      "service_category" => "A",
+      "clinic" => "01"
+    }
+    population = POP.new(data)
+    error = assert_raises(ArgumentError) { render(population) }
+    assert_match(/RP801/, error.message)
+    assert_match(/RP801\/1/, error.message)
+  end
+
+  def test_patient_and_visit_field_dispositions_are_pinned
+    patient_members = POP::Patient.members.map(&:to_s)
+    assert_equal patient_members.sort, RENDERER::PATIENT_FIELDS.keys.sort
+    RENDERER::PATIENT_FIELDS.each_value do |disposition|
+      assert_includes FIELD_DISPOSITIONS, disposition
+    end
+    assert_equal :label, RENDERER::PATIENT_FIELDS.fetch("parity_id")
+    assert_equal :label, RENDERER::PATIENT_FIELDS.fetch("cohorts")
+    %w[name sex dob beneficiary community visits].each do |field|
+      assert_equal :rendered, RENDERER::PATIENT_FIELDS.fetch(field)
+    end
+    %w[povs problems labs vitals deceased].each do |field|
+      assert_equal :refused, RENDERER::PATIENT_FIELDS.fetch(field)
+    end
+
+    assert_equal POP::VISIT_KEYS.sort, RENDERER::VISIT_FIELDS.keys.sort
+    RENDERER::VISIT_FIELDS.each_value do |disposition|
+      assert_includes FIELD_DISPOSITIONS, disposition
+    end
+    assert_equal :label, RENDERER::VISIT_FIELDS.fetch("key")
+    %w[date service_category clinic].each do |field|
+      assert_equal :rendered, RENDERER::VISIT_FIELDS.fetch(field)
+    end
+  end
+
+  def test_every_string_in_call_args_and_ref_links_is_frozen
+    calls = render(@seedable)
+    calls.each do |call|
+      assert_frozen_strings(call.fetch(:ref), "ref")
+      assert_frozen_strings(call.fetch(:parity_id), "parity_id")
+      assert_frozen_strings_in_value(call.fetch(:args), "args for #{call.fetch(:ref)}")
     end
   end
 
   private
 
   def render(population) = RENDERER.new(population).render
+
+  def seed_public_methods
+    SEEDER.public_instance_methods(false).select { |name| name.to_s.start_with?("seed_") }
+  end
+
+  def unseedable_pairs_from_shipped_yaml(path)
+    data = YAML.safe_load_file(path, permitted_classes: [ Date ], aliases: false)
+    data.fetch("patients").flat_map { |raw|
+      parity_id = raw.fetch("parity_id")
+      UNSEEDABLE_FACT_ORDER.filter_map { |fact|
+        next unless unseedable_fact_carried_in_yaml?(raw, fact)
+
+        [ parity_id, fact ]
+      }
+    }
+  end
+
+  def unseedable_fact_carried_in_yaml?(raw, fact)
+    case fact
+    when "povs", "problems", "labs", "vitals"
+      list = raw[fact]
+      !list.nil? && list.is_a?(Array) && !list.empty?
+    when "deceased"
+      raw.key?("deceased") && !raw["deceased"].nil?
+    else
+      raise ArgumentError, "unknown unseedable fact #{fact.inspect}"
+    end
+  end
 
   def seedable_document
     @seedable_document ||= YAML.safe_load_file(SEEDABLE_PATH, permitted_classes: [ Date ], aliases: false)
@@ -234,7 +355,7 @@ class SeedRendererTest < Minitest::Test
     @seedable.patients.each do |patient|
       patient_index = positions.fetch(patient.parity_id)
       patient.visits.each do |visit|
-        ref = "#{patient.parity_id}/#{visit.fetch('key')}"
+        ref = "#{patient.parity_id}/#{visit.fetch("key")}"
         assert_operator positions.fetch(ref), :>, patient_index
       end
     end
@@ -258,5 +379,20 @@ class SeedRendererTest < Minitest::Test
     else
       false
     end
+  end
+
+  def assert_frozen_strings_in_value(value, label)
+    case value
+    when String
+      assert_frozen_strings(value, label)
+    when Hash
+      value.each { |key, child| assert_frozen_strings_in_value(child, "#{label}.#{key}") }
+    when Array
+      value.each_with_index { |child, index| assert_frozen_strings_in_value(child, "#{label}[#{index}]") }
+    end
+  end
+
+  def assert_frozen_strings(string, label)
+    assert string.frozen?, "#{label} string #{string.inspect} must be frozen"
   end
 end

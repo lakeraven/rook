@@ -61,9 +61,15 @@ Then("every parity id has exactly one seed_patient call") do
   seed_assert(@seed_render_error.nil?, "render raised #{@seed_render_error.inspect}")
   calls = seed_calls
   seed_assert(calls.is_a?(Array) && calls.any?, "expected seed calls")
+  population = @seed_population || seed_population
+  allowed_ids = population.parity_ids
   by_id = calls.select { |call| call.fetch(:method) == :seed_patient }
     .group_by { |call| call.fetch(:parity_id) }
-  seed_population.parity_ids.each do |parity_id|
+  by_id.each_key do |parity_id|
+    seed_assert(allowed_ids.include?(parity_id),
+      "seed_patient call names parity id #{parity_id.inspect} not in the population")
+  end
+  allowed_ids.each do |parity_id|
     patient_calls = by_id[parity_id]
     seed_assert(patient_calls&.size == 1,
       "expected exactly one seed_patient for #{parity_id}, got #{patient_calls&.size.inspect}")
@@ -72,11 +78,12 @@ end
 
 Then("every call names a public method of FilemanSeeder") do
   seed_assert(@seed_render_error.nil?, "render raised #{@seed_render_error.inspect}")
-  public_methods = SeedRenderingHarnessWorld::SEEDER.public_instance_methods(false)
+  seed_methods = SeedRenderingHarnessWorld::SEEDER.public_instance_methods(false)
+    .select { |name| name.to_s.start_with?("seed_") }
   seed_calls.each do |call|
     method = call.fetch(:method)
-    seed_assert(public_methods.include?(method),
-      "call #{call.fetch(:ref)} method #{method.inspect} is not public on FilemanSeeder")
+    seed_assert(seed_methods.include?(method),
+      "call #{call.fetch(:ref)} method #{method.inspect} is not a public seed_* method on FilemanSeeder")
   end
 end
 
