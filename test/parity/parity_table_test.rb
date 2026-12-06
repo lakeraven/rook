@@ -1,0 +1,561 @@
+# frozen_string_literal: true
+
+require "test_helper"
+require "date"
+require "fileutils"
+require "json"
+require "tmpdir"
+require "yaml"
+require_relative "../../features/parity/support/parity_population"
+require_relative "../../features/parity/support/population_renderer"
+require_relative "../../features/parity/support/parity_table"
+
+class ParityTableTest < Minitest::Test
+  POP = ParityHarness::ParityPopulation
+  RENDERER = ParityHarness::PopulationRenderer
+  TABLE = ParityHarness::ParityTable
+  REPO_FIXTURE = File.expand_path("../../features/parity/golden_master/fixture.yml", __dir__)
+
+  RPMS_COUNTS = {
+    "Poor Glycemic Control" => { denominator: 4, numerator: 1 },
+    "Good Glycemic Control" => { denominator: 4, numerator: 1 },
+    "Controlling High Blood Pressure" => { denominator: 3, numerator: 2 },
+    "Depression Screening 12-17" => { denominator: 2, numerator: 2 },
+    "Depression Screening 18+" => { denominator: 12, numerator: 1 }
+  }.freeze
+
+  COMMERCIAL = (RENDERER::PLATFORMS - %w[rpms]).freeze
+
+  SUPPLEMENTAL_NOTE =
+    "Beneficiary class and GPRA community reach parity only on the supplemental feed; " \
+    "Rook::Crs::Population does not ingest it yet."
+
+  def setup
+    @population = POP.load
+    @renderer = RENDERER.new(@population)
+  end
+
+  def test_measures_match_each_distinct_national_gpra_report_measure_id_once
+    report = Rook::Crs::NationalGpraReport::MEASURES
+    expected_ids = report.values.map { |factory| factory.call.id }.uniq.sort
+    table_ids = TABLE::MEASURES.map { |label| report.fetch(label).call.id }
+    assert_equal TABLE::MEASURES.size, table_ids.uniq.size
+    assert_equal expected_ids, table_ids.sort.uniq
+  end
+
+  def test_platforms_equal_population_renderer_platforms
+    assert_equal RENDERER::PLATFORMS, TABLE::PLATFORMS
+  end
+
+  def test_causes_constant_lists_the_four_allowed_causes
+    assert_equal %w[supplemental-fact rook-bug crs-bug intentional-modernization], TABLE::CAUSES
+  end
+
+  def test_committed_fixture_golden_master_loads_with_fixture_source_and_every_measure
+    golden = TABLE.load_golden_master(REPO_FIXTURE, population: @population)
+    assert_equal "fixture", golden.source
+    TABLE::MEASURES.each do |label|
+      assert_includes golden.measures.keys, label, "fixture golden master missing #{label.inspect}"
+    end
+  end
+
+  # -- golden master loader: ArgumentError -------------------------------------
+
+  def test_golden_master_unknown_top_level_key_raises_argument_error
+    data = fixture_golden_master
+    data["extra"] = "x"
+    assert_golden_master_loader_error(data, /unknown/i)
+  end
+
+  def test_golden_master_unknown_measure_field_raises_argument_error
+    data = fixture_golden_master
+    data["measures"]["Poor Glycemic Control"]["extra"] = []
+    assert_golden_master_loader_error(data, /unknown/i)
+  end
+
+  def test_golden_master_invalid_source_raises_argument_error
+    data = fixture_golden_master.merge("source" => "live-crs")
+    assert_golden_master_loader_error(data, /source/i)
+  end
+
+  def test_golden_master_period_mismatch_raises_argument_error
+    data = fixture_golden_master
+    data["period"] = { "start" => "2024-01-01", "end" => "2024-12-31" }
+    assert_golden_master_loader_error(data, /period/i)
+  end
+
+  def test_golden_master_unknown_parity_id_raises_argument_error
+    data = fixture_golden_master
+    data["measures"]["Poor Glycemic Control"]["denominator"] << "RP999"
+    assert_golden_master_loader_error(data, /parity|RP999/i)
+  end
+
+  def test_golden_master_repeated_parity_id_in_list_raises_argument_error
+    data = fixture_golden_master
+    data["measures"]["Poor Glycemic Control"]["denominator"] = %w[RP001 RP001]
+    assert_golden_master_loader_error(data, /repeat/i)
+  end
+
+  def test_golden_master_numerator_not_in_denominator_raises_argument_error
+    data = fixture_golden_master
+    data["measures"]["Poor Glycemic Control"]["numerator"] = %w[RP002]
+    assert_golden_master_loader_error(data, /numerator|denominator/i)
+  end
+
+  def test_golden_master_exclusion_on_measure_without_exclusion_raises_argument_error
+    data = fixture_golden_master
+    data["measures"]["Poor Glycemic Control"]["exclusion"] = []
+    assert_golden_master_loader_error(data, /exclusion/i)
+  end
+
+  def test_golden_master_unknown_measure_label_raises_argument_error
+    data = fixture_golden_master
+    data["measures"]["Not A Measure"] = { "denominator" => [], "numerator" => [] }
+    assert_golden_master_loader_error(data, /measure/i)
+  end
+
+  def test_golden_master_omitted_implemented_measure_is_not_an_error
+    data = fixture_golden_master
+    data["measures"].delete("Poor Glycemic Control")
+    golden = load_golden_from_hash(data)
+    refute_includes golden.measures.keys, "Poor Glycemic Control"
+  end
+
+  # -- causes loader: ArgumentError / StaleCause -------------------------------
+
+  def test_causes_unknown_entry_key_raises_argument_error
+    yaml = { "causes" => [ valid_cause_entry.merge("extra" => "x") ] }
+    assert_causes_loader_error(yaml, /unknown/i)
+  end
+
+  def test_causes_unknown_measure_raises_argument_error
+    yaml = { "causes" => [ valid_cause_entry.merge("measure" => "Not A Measure") ] }
+    assert_causes_loader_error(yaml, /measure/i)
+  end
+
+  def test_causes_unknown_platform_raises_argument_error
+    yaml = { "causes" => [ valid_cause_entry.merge("platform" => "not-a-platform") ] }
+    assert_causes_loader_error(yaml, /platform/i)
+  end
+
+  def test_causes_unknown_cause_token_raises_argument_error
+    yaml = { "causes" => [ valid_cause_entry.merge("cause" => "unknown-cause") ] }
+    assert_causes_loader_error(yaml, /cause/i)
+  end
+
+  def test_causes_empty_note_raises_argument_error
+    yaml = { "causes" => [ valid_cause_entry.merge("note" => "") ] }
+    assert_causes_loader_error(yaml, /note/i)
+  end
+
+  def test_causes_missing_note_raises_argument_error
+    entry = valid_cause_entry
+    entry.delete("note")
+    yaml = { "causes" => [ entry ] }
+    assert_causes_loader_error(yaml, /note/i)
+  end
+
+  def test_causes_empty_parity_ids_raises_argument_error
+    yaml = { "causes" => [ valid_cause_entry.merge("parity_ids" => []) ] }
+    assert_causes_loader_error(yaml, /parity/i)
+  end
+
+  def test_causes_unknown_parity_id_raises_argument_error
+    yaml = { "causes" => [ valid_cause_entry.merge("parity_ids" => [ "RP999" ]) ] }
+    assert_causes_loader_error(yaml, /parity|RP999/i)
+  end
+
+  def test_causes_duplicate_measure_platform_parity_id_raises_argument_error
+    entry = valid_cause_entry
+    yaml = { "causes" => [ entry, entry.merge("note" => "second copy") ] }
+    assert_causes_loader_error(yaml, /twice|duplicate|repeat/i)
+  end
+
+  # -- generation --------------------------------------------------------------
+
+  def test_rpms_only_renderings_yield_determined_rpms_cells_and_not_determined_elsewhere
+    Dir.mktmpdir do |root|
+      @renderer.render("rpms", root: root)
+      table = generate_table(renderings_root: root, causes_path: empty_causes_path(root))
+
+      TABLE::MEASURES.each do |measure|
+        rpms = table.cell(measure, "rpms")
+        assert_equal "determined", rpms.fetch("status"), measure
+        counts = RPMS_COUNTS.fetch(measure)
+        assert_equal counts.fetch(:denominator), rpms.fetch("denominator")
+        assert_equal counts.fetch(:numerator), rpms.fetch("numerator")
+        assert_nil rpms.fetch("exclusion")
+        assert_equal 0, rpms.fetch("mismatch_count")
+        assert_empty rpms.fetch("mismatches")
+
+        COMMERCIAL.each do |platform|
+          cell = table.cell(measure, platform)
+          assert_equal "not determined", cell.fetch("status"), "#{measure} #{platform}"
+          assert_match(/rendering|missing/i, cell.fetch("reason"))
+        end
+      end
+
+      refute table.complete?
+      assert table.incomplete_reasons.any? { |r| r.match?(/fixture|CRS/i) }
+    end
+  end
+
+  def test_full_renderings_with_commercial_causes_succeed_with_expected_shape
+    Dir.mktmpdir do |root|
+      render_all_platforms(root)
+      causes_path = write_causes(root, commercial_causes_yaml)
+      table = generate_table(renderings_root: root, causes_path: causes_path)
+
+      TABLE::MEASURES.each do |measure|
+        COMMERCIAL.each do |platform|
+          cell = table.cell(measure, platform)
+          assert_equal "determined", cell.fetch("status")
+          assert_equal 0, cell.fetch("denominator")
+          assert_equal 0, cell.fetch("numerator")
+          assert_nil cell.fetch("exclusion")
+          expected_ids = golden_parity_ids_for_measure(measure).sort
+          assert_equal expected_ids.size, cell.fetch("mismatch_count")
+          mismatches = cell.fetch("mismatches")
+          assert mismatches.all? { |row| row.fetch("cause") == "supplemental-fact" }
+          assert mismatches.all? { |row| row.fetch("note") == SUPPLEMENTAL_NOTE }
+          assert_equal expected_ids.sort, mismatches.map { |r| r.fetch("parity_id") }.uniq.sort
+        end
+      end
+
+      assert_equal TABLE::MEASURES.size, table.to_h.fetch("measures").size
+      assert_equal TABLE::PLATFORMS, table.to_h.fetch("platforms")
+    end
+  end
+
+  def test_unexplained_mismatch_raises_and_writes_nothing
+    Dir.mktmpdir do |root|
+      @renderer.render("rpms", root: root)
+      golden = fixture_golden_master
+      dep = golden["measures"]["Depression Screening 18+"]
+      dep["numerator"] = (dep["numerator"] + [ "RP009" ]).uniq
+      golden_path = write_yaml(root, "golden.yml", golden)
+      causes_path = empty_causes_path(root)
+
+      error = assert_raises(TABLE::UnexplainedMismatch) {
+        TABLE.generate(
+          population: @population, renderings_root: root,
+          golden_master_path: golden_path, causes_path: causes_path
+        )
+      }
+      message = error.message
+      assert_includes message, "Depression Screening 18+"
+      assert_includes message, "rpms"
+      assert_includes message, "RP009"
+      assert_empty Dir.glob(File.join(root, "**", "parity_table.*"))
+    end
+  end
+
+  def test_causes_on_not_rendered_platform_are_ignored_and_generation_succeeds
+    Dir.mktmpdir do |root|
+      RENDERER::PLATFORMS.each do |platform|
+        next if platform == "cerner"
+
+        @renderer.render(platform, root: root)
+      end
+      causes_path = write_causes(root, commercial_causes_yaml)
+
+      table = generate_table(renderings_root: root, causes_path: causes_path)
+
+      TABLE::MEASURES.each do |measure|
+        cell = table.cell(measure, "cerner")
+        assert_equal "not determined", cell.fetch("status"), "#{measure} cerner"
+        assert_match(/rendering|missing/i, cell.fetch("reason"))
+      end
+    end
+  end
+
+  def test_stale_cause_raises_naming_measure_platform_and_parity_id
+    Dir.mktmpdir do |root|
+      render_all_platforms(root)
+      yaml = commercial_causes_yaml
+      yaml["causes"] << {
+        "measure" => "Poor Glycemic Control",
+        "platform" => "rpms",
+        "parity_ids" => [ "RP001" ],
+        "cause" => "rook-bug",
+        "note" => "Recorded against a matching rpms cell with no mismatch."
+      }
+      causes_path = write_causes(root, yaml)
+
+      error = assert_raises(TABLE::StaleCause) {
+        generate_table(renderings_root: root, causes_path: causes_path)
+      }
+      assert_includes error.message, "Poor Glycemic Control"
+      assert_includes error.message, "rpms"
+      assert_includes error.message, "RP001"
+    end
+  end
+
+  def test_missing_golden_master_path_marks_every_cell_not_determined
+    Dir.mktmpdir do |root|
+      render_all_platforms(root)
+      missing = File.join(root, "no-golden-master.yml")
+      table = generate_table(
+        renderings_root: root, golden_master_path: missing, causes_path: empty_causes_path(root)
+      )
+
+      TABLE::MEASURES.each do |measure|
+        TABLE::PLATFORMS.each do |platform|
+          cell = table.cell(measure, platform)
+          assert_equal "not determined", cell.fetch("status")
+          assert_match(/golden master/i, cell.fetch("reason"))
+        end
+        row = table.to_h.fetch("measures").find { |entry| entry.fetch("measure") == measure }
+        assert_nil row.fetch("crs")
+      end
+      refute table.complete?
+    end
+  end
+
+  def test_fixture_source_marks_table_incomplete_even_when_all_cells_determined
+    Dir.mktmpdir do |root|
+      render_all_platforms(root)
+      table = generate_table(renderings_root: root, causes_path: write_causes(root, commercial_causes_yaml))
+
+      TABLE::MEASURES.each do |measure|
+        TABLE::PLATFORMS.each do |platform|
+          assert_equal "determined", table.cell(measure, platform).fetch("status")
+        end
+      end
+      refute table.complete?
+      assert table.incomplete_reasons.any? { |r| r.match?(/hand-written fixture|not CRS output/i) }
+    end
+  end
+
+  def test_determined_cells_and_crs_exclusion_are_nil_never_zero
+    Dir.mktmpdir do |root|
+      render_all_platforms(root)
+      table = generate_table(renderings_root: root, causes_path: write_causes(root, commercial_causes_yaml))
+
+      table.to_h.fetch("measures").each do |row|
+        refute_nil row.fetch("crs"), "expected crs for #{row.fetch('measure')} with fixture golden master"
+        assert_nil row.fetch("crs").fetch("exclusion")
+        row.fetch("cells").each_value do |cell|
+          next unless cell.fetch("status") == "determined"
+
+          assert_nil cell.fetch("exclusion")
+        end
+      end
+    end
+  end
+
+  def test_golden_master_omitting_one_measure_marks_that_row_not_determined
+    Dir.mktmpdir do |root|
+      render_all_platforms(root)
+      golden = fixture_golden_master
+      golden["measures"].delete("Good Glycemic Control")
+      golden_path = write_yaml(root, "golden.yml", golden)
+      causes_path = write_causes(root, commercial_causes_yaml)
+
+      table = generate_table(
+        renderings_root: root, golden_master_path: golden_path, causes_path: causes_path
+      )
+
+      row = table.to_h.fetch("measures").find { |entry| entry.fetch("measure") == "Good Glycemic Control" }
+      assert_nil row.fetch("crs")
+      TABLE::PLATFORMS.each do |platform|
+        cell = table.cell("Good Glycemic Control", platform)
+        assert_equal "not determined", cell.fetch("status"), platform
+        assert_match(/golden master/i, cell.fetch("reason"))
+      end
+
+      (TABLE::MEASURES - [ "Good Glycemic Control" ]).each do |measure|
+        crs = table.to_h.fetch("measures").find { |entry| entry.fetch("measure") == measure }.fetch("crs")
+        refute_nil crs, measure
+        TABLE::PLATFORMS.each do |platform|
+          assert_equal "determined", table.cell(measure, platform).fetch("status"), "#{measure}/#{platform}"
+        end
+      end
+    end
+  end
+
+  def test_markdown_states_fixture_source_complete_flag_and_mismatch_lines
+    Dir.mktmpdir do |root|
+      render_all_platforms(root)
+      table = generate_table(renderings_root: root, causes_path: write_causes(root, commercial_causes_yaml))
+      md = table.to_markdown
+
+      TABLE::PLATFORMS.each { |platform| assert_includes md, platform }
+      assert_includes md, "hand-written fixture"
+      assert_includes md, "not CRS output"
+      refute_match(/\bCRS output\b/, md.gsub("not CRS output", ""))
+      assert_includes md, "Complete: no"
+
+      sample = table.cell("Poor Glycemic Control", "epic").fetch("mismatches").first
+      assert_includes md, "Poor Glycemic Control"
+      assert_includes md, "epic"
+      assert_includes md, sample.fetch("parity_id")
+      assert_includes md, "supplemental-fact"
+    end
+
+    Dir.mktmpdir do |root|
+      @renderer.render("rpms", root: root)
+      partial = generate_table(renderings_root: root, causes_path: empty_causes_path(root))
+      assert_includes partial.to_markdown, "not determined"
+    end
+  end
+
+  def test_to_h_round_trips_through_json_and_generation_is_byte_stable
+    Dir.mktmpdir do |root|
+      render_all_platforms(root)
+      causes_path = write_causes(root, commercial_causes_yaml)
+      first = generate_table(renderings_root: root, causes_path: causes_path)
+      second = generate_table(renderings_root: root, causes_path: causes_path)
+
+      hash = first.to_h
+      assert_equal hash, JSON.parse(JSON.generate(hash))
+      assert_equal first.to_markdown, second.to_markdown
+      assert_equal JSON.pretty_generate(hash) + "\n", JSON.pretty_generate(second.to_h) + "\n"
+    end
+  end
+
+  def test_write_emits_markdown_and_json_under_dir
+    Dir.mktmpdir do |root|
+      render_all_platforms(root)
+      table = generate_table(renderings_root: root, causes_path: write_causes(root, commercial_causes_yaml))
+      out = File.join(root, "report")
+      table.write(out)
+
+      json_path = File.join(out, "parity_table.json")
+      md_path = File.join(out, "parity_table.md")
+      assert_path_exists json_path
+      assert_path_exists md_path
+      assert_equal JSON.pretty_generate(table.to_h) + "\n", File.read(json_path)
+      assert_equal table.to_markdown, File.read(md_path)
+    end
+  end
+
+  def test_compare_names_measure_and_platform_for_one_changed_cell
+    base = { "measure" => "Poor Glycemic Control", "platform" => "rpms", "status" => "determined",
+             "denominator" => 4, "numerator" => 1 }
+    left = { "measures" => [ { "measure" => "Poor Glycemic Control",
+                               "cells" => { "rpms" => base.dup } } ] }
+    changed = base.merge("numerator" => 2)
+    right = { "measures" => [ { "measure" => "Poor Glycemic Control",
+                                "cells" => { "rpms" => changed } } ] }
+    diffs = TABLE.compare(left, right)
+    refute_empty diffs
+    assert diffs.any? { |line| line.include?("Poor Glycemic Control") && line.include?("rpms") }
+  end
+
+  def test_check_raises_drift_when_committed_json_differs_or_file_is_missing
+    Dir.mktmpdir do |root|
+      render_all_platforms(root)
+      causes_path = write_causes(root, commercial_causes_yaml)
+      gen_args = {
+        population: @population, renderings_root: root,
+        golden_master_path: REPO_FIXTURE, causes_path: causes_path
+      }
+      table = TABLE.generate(**gen_args)
+      committed = File.join(root, "committed")
+      table.write(committed)
+
+      json_path = File.join(committed, "parity_table.json")
+      committed_hash = JSON.parse(File.read(json_path))
+      committed_hash["measures"].first["cells"].values.first["numerator"] = 0
+      File.write(json_path, "#{JSON.pretty_generate(committed_hash)}\n")
+
+      assert_raises(TABLE::Drift) { TABLE.check!(committed_dir: committed, **gen_args) }
+
+      File.delete(File.join(committed, "parity_table.md"))
+      assert_raises(TABLE::Drift) { TABLE.check!(committed_dir: committed, **gen_args) }
+    end
+  end
+
+  private
+
+  def fixture_golden_master
+    YAML.safe_load_file(REPO_FIXTURE, permitted_classes: [ Date ], aliases: false)
+  end
+
+  def load_golden_from_hash(data)
+    Dir.mktmpdir do |dir|
+      path = write_yaml(dir, "golden.yml", data)
+      return TABLE.load_golden_master(path, population: @population)
+    end
+  end
+
+  def assert_golden_master_loader_error(data, message_pattern)
+    Dir.mktmpdir do |dir|
+      path = write_yaml(dir, "golden.yml", data)
+      error = assert_raises(ArgumentError) {
+        TABLE.load_golden_master(path, population: @population)
+      }
+      assert_match message_pattern, error.message
+      assert_includes error.message, "golden.yml"
+    end
+  end
+
+  def assert_causes_loader_error(yaml, message_pattern)
+    Dir.mktmpdir do |dir|
+      path = write_yaml(dir, "causes.yml", yaml)
+      error = assert_raises(ArgumentError) {
+        TABLE.load_causes(path, population: @population)
+      }
+      assert_match message_pattern, error.message
+      assert_includes error.message, "causes.yml"
+    end
+  end
+
+  def valid_cause_entry
+    {
+      "measure" => "Poor Glycemic Control",
+      "platform" => "epic",
+      "parity_ids" => [ "RP001" ],
+      "cause" => "supplemental-fact",
+      "note" => SUPPLEMENTAL_NOTE
+    }
+  end
+
+  def commercial_causes_yaml
+    entries = TABLE::MEASURES.product(COMMERCIAL).map do |measure, platform|
+      {
+        "measure" => measure,
+        "platform" => platform,
+        "parity_ids" => golden_parity_ids_for_measure(measure).sort,
+        "cause" => "supplemental-fact",
+        "note" => SUPPLEMENTAL_NOTE
+      }
+    end
+    { "causes" => entries }
+  end
+
+  def golden_parity_ids_for_measure(measure)
+    data = fixture_golden_master
+    row = data.fetch("measures").fetch(measure)
+    (row.fetch("denominator") + row.fetch("numerator")).uniq
+  end
+
+  def render_all_platforms(root)
+    RENDERER::PLATFORMS.each { |platform| @renderer.render(platform, root: root) }
+    root
+  end
+
+  def generate_table(renderings_root:, causes_path:, golden_master_path: REPO_FIXTURE)
+    TABLE.generate(
+      population: @population,
+      renderings_root: renderings_root,
+      golden_master_path: golden_master_path,
+      causes_path: causes_path
+    )
+  end
+
+  def empty_causes_path(root)
+    write_yaml(root, "causes.yml", { "causes" => [] })
+  end
+
+  def write_causes(root, yaml)
+    write_yaml(root, "causes.yml", yaml)
+  end
+
+  def write_yaml(dir, name, data)
+    path = File.join(dir, name)
+    File.write(path, YAML.dump(data))
+    path
+  end
+end

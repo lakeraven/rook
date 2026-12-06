@@ -1,0 +1,35 @@
+# Hand-written golden master for parity table generator tests (rook#149).
+# Fixture only — not CRS output.
+source: fixture
+description: Hand-written fixture for building the parity table generator. Not CRS output.
+period:
+  start: 2025-01-01
+  end: 2025-12-31
+measures:
+  "Poor Glycemic Control":
+    denominator: [RP001, RP008, RP014, RP015]
+    numerator: [RP001]
+  "Good Glycemic Control":
+    denominator: [RP001, RP008, RP014, RP015]
+    numerator: [RP008]
+  "Controlling High Blood Pressure":
+    denominator: [RP002, RP006, RP011]
+    numerator: [RP002, RP011]
+  "Depression Screening 12-17":
+    denominator: [RP003, RP005]
+    numerator: [RP003, RP005]
+  "Depression Screening 18+":
+    denominator:
+      - RP001
+      - RP002
+      - RP004
+      - RP006
+      - RP008
+      - RP009
+      - RP011
+      - RP013
+      - RP014
+      - RP015
+      - RP016
+      - RP017
+    numerator: [RP004]
