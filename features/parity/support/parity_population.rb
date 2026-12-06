@@ -1,7 +1,6 @@
 # frozen_string_literal: true
 
 require "date"
-require "time"
 require "yaml"
 
 module ParityHarness
@@ -17,7 +16,8 @@ module ParityHarness
     CLINIC = /\A[0-9A-Z]{2}\z/
     ICD_CODE = /\A[A-Z]\d{2}(\.[0-9A-Z]{1,4})?\z/
     LOINC = /\A\d{1,7}-\d\z/
-    RESULTED = /\A\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})\z/
+    RESULTED = /\A(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})\z/
+    GIVEN_NAME = /\A[A-Z]+\z/
     LAB_UNITS = [ "%", "mmol/mol" ].freeze
     COHORTS = %w[
       baseline age-boundary taxonomy-edge mid-period-change visit-window-boundary beneficiary-fence
@@ -32,11 +32,12 @@ module ParityHarness
     POV_KEYS = %w[code visit].freeze
     PROBLEM_KEYS = %w[code status entered onset].freeze
     LAB_KEYS = %w[loinc value unit resulted].freeze
-    VITAL_KEYS = %w[type visit systolic diastolic score].freeze
     LIST_KEYS = %w[povs problems labs vitals cohorts].freeze
     SEXES = %w[F M].freeze
     SERVICE_CATEGORIES = %w[A H].freeze
     VITAL_TYPES = %w[BP PHQ9].freeze
+    BP_VITAL_KEYS = %w[type visit systolic diastolic].freeze
+    PHQ9_VITAL_KEYS = %w[type visit score].freeze
     PROBLEM_STATUSES = %w[active inactive].freeze
 
     Patient = Data.define(
@@ -46,10 +47,12 @@ module ParityHarness
     attr_reader :period, :patients, :communities, :gpra_communities
 
     def self.load(path = DEFAULT_PATH)
-      data = YAML.safe_load_file(path, permitted_classes: [ Date ])
+      data = YAML.safe_load_file(path, permitted_classes: [ Date ], aliases: false)
       raise ArgumentError, "population #{path} did not contain a document" unless data.is_a?(Hash)
 
       new(data)
+    rescue Psych::AliasesNotEnabled, Psych::BadAlias, Psych::DisallowedClass, Psych::SyntaxError => error
+      raise ArgumentError, "population file #{path} YAML problem: #{error.message}"
     end
 
     def initialize(data)
@@ -111,6 +114,7 @@ module ParityHarness
       raise ArgumentError, "population is missing patients" unless rows.is_a?(Array)
 
       seen = {}
+      names = {}
       rows.each_with_index.map { |raw, index|
         id = raw.is_a?(Hash) ? (raw["parity_id"] || raw["name"] || "patient #{index + 1}") : "patient #{index + 1}"
         if raw.is_a?(Hash)
@@ -122,8 +126,10 @@ module ParityHarness
         end
         patient = build_patient(raw, id)
         raise ArgumentError, "#{patient.parity_id} repeats a parity id" if seen[patient.parity_id]
+        raise ArgumentError, "#{patient.parity_id} repeats patient name #{patient.name}" if names[patient.name]
 
         seen[patient.parity_id] = true
+        names[patient.name] = true
         patient
       }.freeze
     end
@@ -133,12 +139,7 @@ module ParityHarness
       name = raw["name"].to_s.freeze
       sex = raw["sex"].to_s.freeze
       community = raw["community"].to_s.freeze
-      unless name.start_with?(NAME_PREFIX)
-        raise ArgumentError, "#{id} name #{name.inspect} lacks the #{NAME_PREFIX.inspect} prefix"
-      end
-      if name[NAME_PREFIX.length..].empty?
-        raise ArgumentError, "#{id} name #{name.inspect} lacks a non-empty given name"
-      end
+      check_name(name, id)
       raise ArgumentError, "#{id} sex #{sex.inspect} is not F or M" unless SEXES.include?(sex)
 
       beneficiary = string_matching(raw["beneficiary"], BENEFICIARY, id, "beneficiary")
@@ -150,14 +151,41 @@ module ParityHarness
       end
       visits = build_visits(raw["visits"], id)
       keys = visits.map { |visit| visit["key"] }
+      dob = date_of(raw["dob"], id, "dob")
+      deceased = (date_of(raw["deceased"], id, "deceased") if raw.key?("deceased") && !raw["deceased"].nil?)
+      check_dates(id, dob, deceased, visits)
       Patient.new(
         parity_id: parity_id, name: name, sex: sex,
-        dob: date_of(raw["dob"], id, "dob"), beneficiary: beneficiary,
+        dob: dob, beneficiary: beneficiary,
         community: community, cohorts: string_list(raw["cohorts"], id), visits: visits,
         povs: facts(raw, "povs", id, keys), problems: facts(raw, "problems", id, keys),
         labs: facts(raw, "labs", id, keys), vitals: facts(raw, "vitals", id, keys),
-        deceased: (date_of(raw["deceased"], id, "deceased") if raw.key?("deceased") && !raw["deceased"].nil?)
+        deceased: deceased
       )
+    end
+
+    def check_name(name, id)
+      unless name.start_with?(NAME_PREFIX)
+        raise ArgumentError, "#{id} name #{name.inspect} lacks the #{NAME_PREFIX.inspect} prefix"
+      end
+
+      given = name[NAME_PREFIX.length..]
+      if given.empty?
+        raise ArgumentError, "#{id} name #{name.inspect} lacks a non-empty given name"
+      end
+      return if given.match?(GIVEN_NAME)
+
+      raise ArgumentError, "#{id} given name #{given.inspect} has characters outside A-Z"
+    end
+
+    def check_dates(id, dob, deceased, visits)
+      return if deceased.nil?
+      raise ArgumentError, "#{id} deceased #{deceased} is before dob #{dob}" if deceased < dob
+
+      late = visits.find { |visit| visit["date"] > deceased }
+      return if late.nil?
+
+      raise ArgumentError, "#{id} visit #{late["key"]} date is after deceased #{deceased}"
     end
 
     def build_visits(list, id)
@@ -210,7 +238,6 @@ module ParityHarness
         reject_unknown_keys(row, LAB_KEYS, "#{id} lab")
         check_lab(row, id)
       else
-        reject_unknown_keys(row, VITAL_KEYS, "#{id} vital")
         check_vital(row, id, visit_keys)
       end
     end
@@ -229,8 +256,12 @@ module ParityHarness
       unless loinc.is_a?(String) && loinc.match?(LOINC)
         raise ArgumentError, "#{id} lab loinc #{loinc.inspect} is not a LOINC code"
       end
-      if row.key?("value") && !row["value"].nil? && !row["value"].is_a?(Numeric)
-        raise ArgumentError, "#{id} lab value #{row["value"].inspect} is not numeric"
+      if row.key?("value") && !row["value"].nil?
+        unless row["value"].is_a?(Numeric)
+          raise ArgumentError, "#{id} lab value #{row["value"].inspect} is not numeric"
+        end
+
+        check_finite_non_negative(row["value"], id, "lab value")
       end
 
       unit = row["unit"]
@@ -249,15 +280,31 @@ module ParityHarness
       type = row["type"].to_s
       raise ArgumentError, "#{id} has unknown vital type #{row["type"].inspect}" unless VITAL_TYPES.include?(type)
 
+      allowed = type == "BP" ? BP_VITAL_KEYS : PHQ9_VITAL_KEYS
+      reject_unknown_keys(row, allowed, "#{id} #{type} vital")
       if type == "BP"
         missing = %w[systolic diastolic].reject { |part| row[part].is_a?(Integer) }
         raise ArgumentError, "#{id} BP vital lacks integer #{missing.join(" and ")}" if missing.any?
-      elsif !row["score"].is_a?(Numeric)
-        raise ArgumentError, "#{id} PHQ9 vital score #{row["score"].inspect} is not numeric"
+
+        %w[systolic diastolic].each { |part| check_finite_non_negative(row[part], id, "BP vital #{part}") }
+      else
+        score = row["score"]
+        unless score.is_a?(Numeric)
+          raise ArgumentError, "#{id} PHQ9 vital score #{score.inspect} is not numeric"
+        end
+
+        check_finite_non_negative(score, id, "PHQ9 vital score")
       end
       unless visit_keys.include?(row["visit"])
         raise ArgumentError, "#{id} vital references missing visit #{row["visit"].inspect}"
       end
+    end
+
+    def check_finite_non_negative(value, id, field)
+      return if value.finite? && !value.negative?
+
+      why = value.finite? ? "negative" : "not finite"
+      raise ArgumentError, "#{id} #{field} #{value.inspect} is #{why}"
     end
 
     def check_clinic(visit, id, key)
@@ -321,16 +368,25 @@ module ParityHarness
 
     # Result timestamps stay the string that was written, offset included.
     # safe_load permits Date and rejects Time, so a resulted value arrives as text.
+    # DateTime rejects an impossible calendar day. The written digits must still
+    # equal the parsed civil time, so 24:00 and second 60 are not normalised.
     def time_of(value, id, what)
-      unless value.is_a?(String) && value.match?(RESULTED)
+      match = value.is_a?(String) ? RESULTED.match(value) : nil
+      unless match
         raise ArgumentError, "#{id} #{what} #{value.inspect} lacks a UTC offset"
       end
 
       begin
-        Time.iso8601(value)
+        parsed = DateTime.iso8601(value)
       rescue ArgumentError
         raise ArgumentError, "#{id} has unparseable #{what}: #{value.inspect}"
       end
+      written = match.captures.map(&:to_i)
+      civil = [ parsed.year, parsed.month, parsed.day, parsed.hour, parsed.min, parsed.sec ]
+      unless civil == written
+        raise ArgumentError, "#{id} has unparseable #{what}: #{value.inspect}"
+      end
+
       value
     end
   end

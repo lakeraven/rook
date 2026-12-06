@@ -240,7 +240,7 @@ patients:
       - { code: E11.9, visit: v1 }
       - { code: E11.9, visit: v2 }
     problems:
-      - { code: E11.9, status: active, onset: 2025-07-01, entered: 2025-07-15 }
+      - { code: E11.9, status: active, onset: 2024-11-01, entered: 2025-07-15 }
     labs:
       - { loinc: "4548-4", unit: "%", resulted: "2025-10-15T08:00:00Z" }
     vitals: []
@@ -263,3 +263,38 @@ patients:
     labs:
       - { loinc: "59261-8", value: 64, unit: "mmol/mol", resulted: "2025-09-05T09:00:00Z" }
     vitals: []
+
+  - parity_id: RP016
+    name: "ZZROOKPARITY,PELL"
+    sex: F
+    dob: 1982-07-01
+    beneficiary: "01"
+    community: ZZROOKPARITY ALPHA
+    cohorts: [mid-period-change]
+    visits:
+      - { key: v1, date: 2025-06-01, service_category: A, clinic: "01" }
+      - { key: v2, date: 2025-09-01, service_category: A, clinic: "01" }
+    povs:
+      - { code: E11.9, visit: v1 }
+      - { code: E11.9, visit: v2 }
+    problems:
+      - { code: E11.9, status: active, entered: 2025-06-01 }
+    labs: []
+    vitals: []
+
+  - parity_id: RP017
+    name: "ZZROOKPARITY,QUILL"
+    sex: M
+    dob: 1939-12-31
+    beneficiary: "01"
+    community: ZZROOKPARITY BRAVO
+    cohorts: [age-boundary]
+    visits:
+      - { key: v1, date: 2025-02-01, service_category: A, clinic: "01" }
+      - { key: v2, date: 2025-10-01, service_category: A, clinic: "01" }
+    povs:
+      - { code: I10, visit: v1 }
+    problems: []
+    labs: []
+    vitals:
+      - { type: BP, systolic: 130, diastolic: 80, visit: v2 }
