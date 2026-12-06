@@ -49,9 +49,9 @@ end
 When("the parity population is rendered as RPMS seeds") do
   population = @seed_population || seed_population
   begin
-    @seed_calls = RENDERER.new(population).render
+    @seed_calls = SeedRenderingHarnessWorld::RENDERER.new(population).render
     @seed_render_error = nil
-  rescue RENDERER::UnseedableFact => error
+  rescue SeedRenderingHarnessWorld::RENDERER::UnseedableFact => error
     @seed_render_error = error
     @seed_calls = nil
   end
@@ -72,7 +72,7 @@ end
 
 Then("every call names a public method of FilemanSeeder") do
   seed_assert(@seed_render_error.nil?, "render raised #{@seed_render_error.inspect}")
-  public_methods = SEEDER.public_instance_methods(false)
+  public_methods = SeedRenderingHarnessWorld::SEEDER.public_instance_methods(false)
   seed_calls.each do |call|
     method = call.fetch(:method)
     seed_assert(public_methods.include?(method),
@@ -82,7 +82,8 @@ end
 
 Then("rendering fails naming the fact and its parity id") do
   error = @seed_render_error
-  seed_assert(error.is_a?(RENDERER::UnseedableFact), "expected UnseedableFact, got #{error.inspect}")
+  seed_assert(error.is_a?(SeedRenderingHarnessWorld::RENDERER::UnseedableFact),
+    "expected UnseedableFact, got #{error.inspect}")
   seed_assert(@seed_calls.nil?, "render must not return calls when a fact is unseedable")
   parity_id = @expected_unseedable_parity_id
   fact = @expected_unseedable_fact
