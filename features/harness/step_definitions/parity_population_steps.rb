@@ -135,7 +135,7 @@ Then("the fact appears in the supplemental feed with its source") do
   loaded = supplemental_feed.each_resource.to_a
   matches = loaded.select do |r|
     r["resourceType"] == "Observation" &&
-      r.dig("code", "coding")&.any? { |c| c["system"] == SUPPLEMENTAL_FACT_SYSTEM && c["code"] == fact }
+      r.dig("code", "coding")&.any? { |c| c["system"] == ParityPopulationHarnessWorld::SUPPLEMENTAL_FACT_SYSTEM && c["code"] == fact }
   end
   parity_pop_assert(!matches.empty?, "no supplemental Observation for fact #{fact}")
   expected_source = "urn:lakeraven:source:parity-#{platform}-supplemental"
@@ -156,14 +156,14 @@ Then("not as an invented FHIR extension in the primary feed") do
   patients = primary.select { |r| r["resourceType"] == "Patient" }
   patients.each do |patient|
     patient.fetch("extension", []).each do |ext|
-      parity_pop_assert(!ext["url"].to_s.start_with?(LAKE_RAVEN_PREFIX),
+      parity_pop_assert(!ext["url"].to_s.start_with?(ParityPopulationHarnessWorld::LAKE_RAVEN_PREFIX),
         "primary Patient #{patient['id']} carries lakeraven extension #{ext['url']}")
     end
   end
   primary.each do |resource|
-    parity_pop_assert(!resource_has_coding?(resource, SUPPLEMENTAL_FACT_SYSTEM),
+    parity_pop_assert(!resource_has_coding?(resource, ParityPopulationHarnessWorld::SUPPLEMENTAL_FACT_SYSTEM),
       "primary #{resource['resourceType']}/#{resource['id']} carries supplemental-fact coding")
-    parity_pop_assert(!resource_has_coding?(resource, T::CLINIC_CODE_SYSTEM),
+    parity_pop_assert(!resource_has_coding?(resource, Rook::Crs::Terminology::CLINIC_CODE_SYSTEM),
       "primary #{resource['resourceType']}/#{resource['id']} carries clinic-code coding")
   end
 end
