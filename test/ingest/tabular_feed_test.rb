@@ -344,7 +344,207 @@ class Rook::Ingest::TabularFeedTest < Minitest::Test
     assert_equal %w[Condition Coverage Encounter], types
   end
 
+  FHIR_ID_PATTERN = /\A[A-Za-z0-9\-.]{1,64}\z/
+
+  def test_visit_grain_shared_key_produces_one_encounter_two_conditions
+    rows = [
+      data_row(patient_id: "pt-0001", visit_date: "2025-01-05", department_code: "D1", dx_code: "E11.9"),
+      data_row(patient_id: "pt-0001", visit_date: "2025-01-05", department_code: "D1", dx_code: "I10")
+    ]
+    resources = with_extract(rows) { |feed| feed.each_resource.to_a }
+    encounters = resources.select { |r| r["resourceType"] == "Encounter" }
+    conditions = resources.select { |r| r["resourceType"] == "Condition" }
+    assert_equal 1, encounters.size
+    assert_equal 2, conditions.size
+    refs = conditions.map { |c| c.dig("encounter", "reference") }.uniq
+    assert_equal 1, refs.size
+    assert_equal "Encounter/#{encounters.first["id"]}", refs.first
+    assert_equal 1, Rook::Ingest::TabularFeed.lineage(encounters.first)[:row]
+    condition_rows = conditions.map { |c| Rook::Ingest::TabularFeed.lineage(c)[:row] }.sort
+    assert_equal [ 1, 2 ], condition_rows
+  end
+
+  def test_visit_grain_different_department_produces_separate_encounters
+    rows = [
+      data_row(patient_id: "pt-0001", visit_date: "2025-01-05", department_code: "D1"),
+      data_row(patient_id: "pt-0001", visit_date: "2025-01-05", department_code: "D2")
+    ]
+    resources = with_extract(rows) { |feed| feed.each_resource.to_a }
+    encounters = resources.select { |r| r["resourceType"] == "Encounter" }
+    assert_equal 2, encounters.size
+    refute_equal encounters[0]["id"], encounters[1]["id"]
+  end
+
+  def test_rejects_duplicate_condition_on_later_row
+    rows = [
+      data_row(patient_id: "pt-0001", visit_date: "2025-01-05", department_code: "D1", dx_code: "E11.9"),
+      data_row(patient_id: "pt-0001", visit_date: "2025-01-05", department_code: "D1", dx_code: "E11.9")
+    ]
+    error = assert_raises(Rook::Ingest::ExtractRejectedError) { with_extract(rows) { |feed| feed.each_resource.to_a } }
+    assert_equal 2, error.row
+    assert_includes error.message, "row 2"
+    assert_includes error.message, "duplicate"
+  end
+
+  def test_rejects_exact_duplicate_row_as_duplicate_condition
+    row = data_row(patient_id: "pt-0001", visit_date: "2025-01-05", department_code: "D1")
+    error = assert_raises(Rook::Ingest::ExtractRejectedError) { with_extract([ row, row ]) { |feed| feed.each_resource.to_a } }
+    assert_equal 2, error.row
+    assert_includes error.message, "duplicate"
+  end
+
+  def test_ids_disjoint_when_same_source_first_row_differs_by_patient
+    ids_a = with_extract([ data_row(patient_id: "pt-0001") ]) { |feed| resource_ids_by_content_key(feed) }
+    ids_b = with_extract([ data_row(patient_id: "pt-0002") ]) { |feed| resource_ids_by_content_key(feed) }
+    assert_empty ids_a.values & ids_b.values
+  end
+
+  def test_ids_identical_when_data_rows_reordered
+    row_one = data_row(patient_id: "pt-0001", visit_date: "2025-01-05", department_code: "D1", dx_code: "E11.9")
+    row_two = data_row(patient_id: "pt-0002", visit_date: "2025-01-06", department_code: "D2", dx_code: "I10")
+    forward = with_extract([ row_one, row_two ]) { |feed| resource_ids_by_content_key(feed) }
+    reversed = with_extract([ row_two, row_one ]) { |feed| resource_ids_by_content_key(feed) }
+    assert_equal forward, reversed
+  end
+
+  def test_resource_ids_match_fhir_id_pattern
+    resources = with_extract([ data_row, data_row(patient_id: "pt-0002") ]) { |feed| feed.each_resource.to_a }
+    resources.each { |resource| assert_match(FHIR_ID_PATTERN, resource["id"]) }
+  end
+
+  def test_mdy_date_column_parses_to_iso_date
+    mapping = encounters_mapping_with_date_format("%m/%d/%Y")
+    resources = with_extract([ data_row(visit_date: "06/01/2025") ], mapping: mapping) do |feed|
+      feed.each_resource.to_a
+    end
+    encounter = resources.find { |r| r["resourceType"] == "Encounter" }
+    assert_equal "2025-06-01", encounter.dig("period", "start")
+  end
+
+  def test_rejects_date_year_out_of_allowed_range
+    [ "0000-01-01", "20250-01-01", "-2025-01-01" ].each_with_index do |bad_date, index|
+      error = assert_raises(Rook::Ingest::ExtractRejectedError) do
+        with_extract([ data_row(visit_date: bad_date) ]) { |feed| feed.each_resource.to_a }
+      end
+      assert_equal "visit_date", error.column
+      assert_equal index + 1, error.row
+    end
+  end
+
+  def test_rejects_nbsp_only_cell_as_blank
+    error = assert_raises(Rook::Ingest::ExtractRejectedError) do
+      with_extract([ data_row(department_code: "\u00A0") ]) { |feed| feed.each_resource.to_a }
+    end
+    assert_equal "department_code", error.column
+    assert_equal 1, error.row
+  end
+
+  def test_rejects_leading_whitespace_in_cell
+    error = assert_raises(Rook::Ingest::ExtractRejectedError) do
+      with_extract([ data_row(dx_code: " E11.9") ]) { |feed| feed.each_resource.to_a }
+    end
+    assert_equal "dx_code", error.column
+    assert_equal 1, error.row
+  end
+
+  def test_rejects_trailing_nbsp_in_cell
+    error = assert_raises(Rook::Ingest::ExtractRejectedError) do
+      with_extract([ data_row(dx_code: "E11.9\u00A0") ]) { |feed| feed.each_resource.to_a }
+    end
+    assert_equal "dx_code", error.column
+  end
+
+  def test_rejects_control_character_in_cell
+    error = assert_raises(Rook::Ingest::ExtractRejectedError) do
+      with_extract([ data_row(dx_code: "E11\n.9") ]) { |feed| feed.each_resource.to_a }
+    end
+    assert_equal "dx_code", error.column
+    assert_equal 1, error.row
+  end
+
+  def test_rejects_code_column_with_non_graph_characters
+    error = assert_raises(Rook::Ingest::ExtractRejectedError) do
+      with_extract([ data_row(dx_code: "E11 .9") ]) { |feed| feed.each_resource.to_a }
+    end
+    assert_equal "dx_code", error.column
+    assert_equal 1, error.row
+  end
+
+  def test_headerless_extract_reports_missing_column_not_first_data_cell
+    Dir.mktmpdir do |dir|
+      path = File.join(dir, "encounters.csv")
+      File.write(path, "pt-0001,2025-01-05,pt-0001,E11.9,ICD-10-CM\n")
+      error = assert_raises(Rook::Ingest::ExtractRejectedError) { feed_for_file(path).each_resource.to_a }
+      refute_nil error.column
+      refute_includes error.message, "pt-0001"
+      refute_equal "pt-0001", error.column
+    end
+  end
+
+  def test_unreadable_whitespace_only_file
+    Dir.mktmpdir do |dir|
+      path = File.join(dir, "encounters.csv")
+      File.write(path, "\n\n   \n")
+      error = assert_raises(Rook::Ingest::ExtractUnreadableError) { feed_for_file(path).each_resource.to_a }
+      assert_includes error.message, "could not read"
+    end
+  end
+
+  def test_ignores_trailing_empty_lines_after_last_data_row
+    Dir.mktmpdir do |dir|
+      path = File.join(dir, "encounters.csv")
+      File.write(path, "#{header_row}\n#{data_row}\n\n\n")
+      count = feed_for_file(path).each_resource.count
+      assert_equal 2, count
+    end
+  end
+
+  def test_rejects_empty_line_between_data_rows
+    Dir.mktmpdir do |dir|
+      path = File.join(dir, "encounters.csv")
+      File.write(path, [ header_row, data_row, "", data_row(patient_id: "pt-0002") ].join("\n") + "\n")
+      error = assert_raises(Rook::Ingest::ExtractRejectedError) { feed_for_file(path).each_resource.to_a }
+      assert_equal 2, error.row
+    end
+  end
+
   private
+
+  def resource_ids_by_content_key(feed)
+    feed.each_resource.to_h do |resource|
+      code = if resource["resourceType"] == "Condition"
+               resource.dig("code", "coding", 0, "code")
+      end
+      key = [ resource["resourceType"], resource.dig("subject", "reference"), code ]
+      [ key, resource["id"] ]
+    end
+  end
+
+  def encounters_mapping_with_date_format(format)
+    yaml = <<~YAML
+      name: encounters
+      version: "1"
+      columns:
+        - { name: patient_id, type: text }
+        - { name: visit_date, type: date, format: "#{format}" }
+        - { name: department_code, type: text }
+        - { name: dx_code, type: text }
+        - { name: dx_system, type: text, codes: { "ICD-10-CM": "http://hl7.org/fhir/sid/icd-10-cm" } }
+      resources:
+        - kind: encounter
+          patient: patient_id
+          date: visit_date
+          key: [patient_id, visit_date, department_code]
+          status: finished
+          class: AMB
+        - kind: encounter_diagnosis
+          patient: patient_id
+          date: visit_date
+          code: dx_code
+          system: dx_system
+    YAML
+    Rook::Ingest::ReportMapping.new(YAML.safe_load(yaml, permitted_classes: [], aliases: false))
+  end
 
   def encounters_mapping
     @encounters_mapping ||= Rook::Ingest::ReportMapping.new(YAML.safe_load(<<~YAML, permitted_classes: [], aliases: false))
@@ -360,6 +560,7 @@ class Rook::Ingest::TabularFeedTest < Minitest::Test
         - kind: encounter
           patient: patient_id
           date: visit_date
+          key: [patient_id, visit_date, department_code]
           status: finished
           class: AMB
         - kind: encounter_diagnosis
@@ -392,10 +593,11 @@ class Rook::Ingest::TabularFeedTest < Minitest::Test
     path
   end
 
-  def with_extract(rows, source: REPORT_SOURCE_A, bom: false)
+  def with_extract(rows, source: REPORT_SOURCE_A, bom: false, mapping: nil)
     Dir.mktmpdir do |dir|
       path = write_csv(dir, header_row, *rows, bom: bom)
-      yield Rook::Ingest::TabularFeed.new(path: path, mapping: encounters_mapping, source: source), path
+      mapping ||= encounters_mapping
+      yield Rook::Ingest::TabularFeed.new(path: path, mapping: mapping, source: source), path
     end
   end
 

@@ -19,6 +19,7 @@ class Rook::Ingest::ReportMappingTest < Minitest::Test
       - kind: encounter
         patient: patient_id
         date: visit_date
+        key: [patient_id, visit_date, department_code]
         status: finished
         class: AMB
       - kind: encounter_diagnosis
@@ -46,13 +47,15 @@ class Rook::Ingest::ReportMappingTest < Minitest::Test
     assert_equal "1", mapping.version
   end
 
-  def test_reference_mapping_file_matches_encounters_contract
-    path = File.expand_path("../../etc/report_mappings/encounters.yml", __dir__)
+  def test_reference_mapping_contract_includes_encounter_visit_key
+    path = write_mapping_file(REFERENCE_YAML)
     mapping = Rook::Ingest::ReportMapping.load(path)
 
     assert_equal "encounters", mapping.name
     assert_equal "1", mapping.version
     assert_equal %w[patient_id visit_date department_code dx_code dx_system], mapping.columns
+    encounter = mapping.resources.find { |spec| spec.kind == "encounter" }
+    assert_equal %w[patient_id visit_date department_code], encounter.key
   end
 
   def test_rejects_missing_name
@@ -120,7 +123,172 @@ class Rook::Ingest::ReportMappingTest < Minitest::Test
     assert_invalid_mapping(hash)
   end
 
+  def test_encounter_requires_non_empty_key
+    hash = valid_hash.dup
+    encounter = hash["resources"].find { |entry| entry["kind"] == "encounter" }
+    encounter.delete("key")
+    assert_invalid_mapping(hash)
+  end
+
+  def test_encounter_key_must_include_patient_and_date_columns
+    hash = valid_hash.dup
+    encounter = hash["resources"].find { |entry| entry["kind"] == "encounter" }
+    encounter["key"] = [ "patient_id", "department_code" ]
+    assert_invalid_mapping(hash)
+
+    encounter["key"] = [ "visit_date", "department_code" ]
+    assert_invalid_mapping(hash)
+  end
+
+  def test_rejects_invalid_date_format_missing_directives
+    assert_invalid_mapping(valid_hash.merge("columns" => date_columns_with("%m/%d")))
+  end
+
+  def test_rejects_invalid_date_format_with_time_part
+    assert_invalid_mapping(valid_hash.merge("columns" => date_columns_with("%Y-%m-%d %H:%M")))
+  end
+
+  def test_rejects_invalid_date_format_non_calendar_directives
+    [ %Q(%Q), "%j", "%Y-%m" ].each do |format|
+      assert_invalid_mapping(valid_hash.merge("columns" => date_columns_with(format)))
+    end
+  end
+
+  def test_accepts_mdy_date_format
+    mapping = Rook::Ingest::ReportMapping.new(
+      valid_hash.merge("columns" => date_columns_with("%m/%d/%Y"))
+    )
+    assert_equal "%m/%d/%Y", mapping.column("visit_date").format
+  end
+
+  def test_rejects_invalid_encounter_status_literal
+    hash = valid_hash.dup
+    encounter = hash["resources"].find { |entry| entry["kind"] == "encounter" }
+    encounter["status"] = "completed"
+    assert_invalid_mapping(hash)
+  end
+
+  def test_rejects_encounter_class_wrong_case
+    hash = valid_hash.dup
+    encounter = hash["resources"].find { |entry| entry["kind"] == "encounter" }
+    encounter["class"] = "amb"
+    assert_invalid_mapping(hash)
+  end
+
+  def test_rejects_codes_value_not_absolute_uri
+    hash = valid_hash.dup
+    column = hash["columns"].find { |entry| entry["name"] == "dx_system" }
+    column["codes"] = { "ICD-10-CM" => "icd10" }
+    assert_invalid_mapping(hash)
+  end
+
+  def test_rejects_patient_column_declaring_codes
+    hash = valid_hash.dup
+    column = hash["columns"].find { |entry| entry["name"] == "patient_id" }
+    column["codes"] = { "x" => "http://example.invalid/x" }
+    assert_invalid_mapping(hash)
+  end
+
+  def test_rejects_unknown_top_level_key
+    assert_invalid_mapping(valid_hash.merge("bogus" => 1))
+  end
+
+  def test_rejects_unknown_column_key
+    hash = valid_hash.dup
+    hash["columns"][0] = hash["columns"][0].merge("codez" => "nope")
+    assert_invalid_mapping(hash)
+  end
+
+  def test_rejects_unknown_resource_key
+    hash = valid_hash.dup
+    hash["resources"][0] = hash["resources"][0].merge("bogus" => 1)
+    assert_invalid_mapping(hash)
+  end
+
+  def test_rejects_name_with_leading_or_trailing_whitespace
+    assert_invalid_mapping(valid_hash.merge("name" => " encounters "))
+  end
+
+  def test_rejects_version_with_leading_or_trailing_whitespace
+    assert_invalid_mapping(valid_hash.merge("version" => " 1 "))
+  end
+
+  def test_name_and_version_are_frozen_after_load
+    mapping = Rook::Ingest::ReportMapping.load(write_mapping_file(REFERENCE_YAML))
+    assert mapping.name.frozen?
+    assert mapping.version.frozen?
+  end
+
+  def test_load_raises_for_missing_file
+    error = assert_raises(Rook::Ingest::InvalidMappingError) do
+      Rook::Ingest::ReportMapping.load("/no/such/missing-encounters.yml")
+    end
+    assert_includes error.message, "missing-encounters.yml"
+  end
+
+  def test_load_raises_for_yaml_syntax_error
+    path = write_mapping_file("name: [\n")
+    error = assert_raises(Rook::Ingest::InvalidMappingError) { Rook::Ingest::ReportMapping.load(path) }
+    assert_includes error.message, File.basename(path)
+  end
+
+  def test_load_raises_for_yaml_alias
+    yaml = <<~YAML
+      name: encounters
+      version: "1"
+      columns: &cols
+        - { name: patient_id, type: text }
+      resources:
+        - kind: encounter
+          patient: patient_id
+          date: visit_date
+          key: [patient_id]
+          status: finished
+          class: AMB
+    YAML
+    error = assert_raises(Rook::Ingest::InvalidMappingError) do
+      Rook::Ingest::ReportMapping.load(write_mapping_file(yaml))
+    end
+    refute_empty error.message
+  end
+
+  def test_load_raises_for_disallowed_yaml_class
+    yaml = <<~YAML
+      name: 2025-01-01
+      version: "1"
+      columns:
+        - { name: patient_id, type: text }
+      resources:
+        - kind: encounter
+          patient: patient_id
+          date: visit_date
+          key: [patient_id]
+          status: finished
+          class: AMB
+    YAML
+    path = write_mapping_file(yaml)
+    error = assert_raises(Rook::Ingest::InvalidMappingError) { Rook::Ingest::ReportMapping.load(path) }
+    assert_includes error.message, File.basename(path)
+  end
+
+  def test_rejects_encounter_diagnosis_without_encounter_in_mapping
+    hash = valid_hash.dup
+    hash["resources"] = hash["resources"].reject { |entry| entry["kind"] == "encounter" }
+    assert_invalid_mapping(hash)
+  end
+
   private
+
+  def date_columns_with(format)
+    [
+      { "name" => "patient_id", "type" => "text" },
+      { "name" => "visit_date", "type" => "date", "format" => format },
+      { "name" => "department_code", "type" => "text" },
+      { "name" => "dx_code", "type" => "text" },
+      { "name" => "dx_system", "type" => "text",
+        "codes" => { "ICD-10-CM" => "http://hl7.org/fhir/sid/icd-10-cm" } }
+    ]
+  end
 
   def valid_hash
     YAML.safe_load(REFERENCE_YAML, permitted_classes: [], aliases: false)

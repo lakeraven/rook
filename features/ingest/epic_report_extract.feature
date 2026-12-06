@@ -43,3 +43,15 @@ Feature: Load an Epic tabular report extract through a declared mapping
     Given an extract "encounters.csv" with 1 row that matches the mapping
     When the extract is loaded with mapping "encounters"
     Then the loaded resources record mapping "encounters" version "1"
+
+  Scenario: Two diagnoses on one visit share one Encounter
+    Given an extract "encounters.csv" with two rows for patient "pt-0001" on "2025-01-05" in department "D1" and codes "E11.9" and "I10"
+    When the extract is loaded with mapping "encounters"
+    Then Rook holds 1 Encounter resources from source platform "epic"
+    And Rook holds 2 Condition resources from source platform "epic"
+
+  Scenario: A duplicate diagnosis row rejects the extract
+    Given an extract "encounters.csv" with duplicate diagnosis rows on the same visit
+    When the extract is loaded with mapping "encounters"
+    Then the load is rejected naming row 2 with a duplicate diagnosis
+    And Rook holds no resources from "encounters.csv"

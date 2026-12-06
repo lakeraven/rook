@@ -76,10 +76,35 @@ Given("a report mapping {string} version {string} with columns") do |name, versi
   expected = table.hashes.map { |row| [ row["column"], row["type"] ] }
   actual = mapping.columns.map { |col| [ col, mapping.column_type(col) ] }
   epic_assert actual == expected, "expected columns #{expected.inspect}, got #{actual.inspect}"
+
+  encounter = mapping.resources.find { |spec| spec.kind == "encounter" }
+  epic_assert encounter, "mapping #{name.inspect} has no encounter resource"
+  expected_key = %w[patient_id visit_date department_code]
+  epic_assert encounter.key == expected_key,
+    "expected encounter key #{expected_key.inspect}, got #{encounter.key.inspect}"
 end
 
 Given("synthetic patients only") do
   # Marker: scenarios use invented ids such as pt-0001 only.
+end
+
+Given(%(an extract {string} with two rows for patient {string} on {string} in department {string} and codes {string} and {string})) do |filename, patient, visit_date, department, code_one, code_two|
+  epic_assert filename == "encounters.csv", "scenario filename must be encounters.csv, got #{filename.inspect}"
+  headers = %w[patient_id visit_date department_code dx_code dx_system]
+  rows = [
+    matching_row("patient_id" => patient, "visit_date" => visit_date, "department_code" => department,
+                 "dx_code" => code_one),
+    matching_row("patient_id" => patient, "visit_date" => visit_date, "department_code" => department,
+                 "dx_code" => code_two)
+  ]
+  write_extract(headers, rows)
+end
+
+Given(%(an extract {string} with duplicate diagnosis rows on the same visit)) do |filename|
+  epic_assert filename == "encounters.csv", "scenario filename must be encounters.csv, got #{filename.inspect}"
+  headers = %w[patient_id visit_date department_code dx_code dx_system]
+  row = matching_row("patient_id" => "pt-0001", "visit_date" => "2025-01-05", "department_code" => "D1")
+  write_extract(headers, [ row, row ])
 end
 
 Given("an extract {string} with {int} rows that match the mapping") do |filename, count|
@@ -134,6 +159,24 @@ end
 
 When(%(the extract is loaded with mapping {string})) do |mapping_name|
   load_scenario_extract(mapping_name)
+end
+
+Then(%(Rook holds {int} Condition resources from source platform {string})) do |count, platform|
+  epic_assert @load_error.nil?, "load failed: #{@load_error&.message}"
+  conditions = @loaded_resources.select { |r| r["resourceType"] == "Condition" }
+  epic_assert conditions.size == count, "expected #{count} Conditions, got #{conditions.size}"
+  epic_assert conditions.all? { |r| Rook::Ingest.source_id(r) == report_source.id },
+    "conditions must carry the report-extract source id"
+  epic_assert report_source.platform.to_s == platform,
+    "expected platform #{platform.inspect}, source is #{report_source.platform.inspect}"
+end
+
+Then(%(the load is rejected naming row {int} with a duplicate diagnosis)) do |row|
+  error = @load_error
+  epic_assert error.is_a?(Rook::Ingest::ExtractRejectedError), "expected ExtractRejectedError, got #{error.class}"
+  epic_assert error.row == row, "expected row #{row}, got #{error.row.inspect}"
+  epic_assert error.message.include?("row #{row}"), "message must name row #{row}: #{error.message}"
+  epic_assert error.message.include?("duplicate"), "message must name duplicate: #{error.message}"
 end
 
 Then(%(Rook holds {int} Encounter resources from source platform {string})) do |count, platform|
