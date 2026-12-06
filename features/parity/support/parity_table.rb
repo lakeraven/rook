@@ -1,7 +1,6 @@
 # frozen_string_literal: true
 
 require "date"
-require "digest"
 require "fileutils"
 require "json"
 require "yaml"
@@ -12,16 +11,15 @@ require_relative "population_renderer"
 
 module ParityHarness
   # Cross-EHR parity table (rook#149). One row per implemented measure and one
-  # column per platform: rook membership against a CRS golden master. A
+  # column per platform: rook membership against a fixture golden master. A
   # mismatch is explained only by a cause for the same population and rook
   # direction; anything else fails. A cause on a not-determined cell is
   # ignored. A rendered platform must list every parity id, and a platform
-  # with supplemental facts must include a non-empty supplemental feed. A
-  # hand-written fixture is never reported as CRS output. A crs-recording
-  # names the release, the date (not after today), a report file beside the
-  # golden master, and that file's SHA-256. Mismatch lines say golden in/out
-  # for a fixture and CRS in/out for a recording. None of the measures defines
-  # an exclusion population.
+  # with supplemental facts must include a non-empty supplemental feed. Only
+  # a fixture golden master is accepted until a CRS recording pipeline exists.
+  # A fixture is never reported as CRS output: its description says so,
+  # mismatch lines say golden in/out, and a crs-bug cause is rejected. None
+  # of the measures defines an exclusion population.
   class ParityTable
     MEASURES = [
       "Poor Glycemic Control",
@@ -32,7 +30,7 @@ module ParityHarness
     ].freeze
     PLATFORMS = PopulationRenderer::PLATFORMS
     CAUSES = %w[supplemental-fact rook-bug crs-bug intentional-modernization].freeze
-    SOURCES = %w[fixture crs-recording].freeze
+    SOURCES = %w[fixture].freeze
     POPULATION_KINDS = %w[denominator numerator].freeze
     ROOK_SIDES = %w[in out].freeze
     PARITY_ID_SYSTEM = PopulationRenderer::PARITY_ID_SYSTEM
@@ -40,7 +38,6 @@ module ParityHarness
     TOP_KEYS = %w[source description period measures].freeze
     PERIOD_KEYS = %w[start end].freeze
     MEASURE_KEYS = %w[denominator numerator exclusion].freeze
-    RECORDING_KEYS = %w[openrpms_release recorded_on report_file report_sha256].freeze
     CAUSE_KEYS = %w[causes].freeze
     CAUSE_ENTRY_KEYS = %w[measure platform population rook parity_ids cause note].freeze
 
@@ -49,7 +46,7 @@ module ParityHarness
     class StaleCause < Error; end
     class Drift < Error; end
 
-    GoldenMaster = Data.define(:source, :description, :period, :measures, :recording)
+    GoldenMaster = Data.define(:source, :description, :period, :measures)
     Membership = Data.define(:denominator, :numerator)
     RecordedCause = Data.define(:cause, :note, :population, :rook)
 
@@ -71,15 +68,13 @@ module ParityHarness
       def load_golden_master(path, population:)
         data = read_yaml(path)
         source = source_of(data, path)
-        reject_recording_on_fixture!(data, source, path)
-        unknown_keys!(data, golden_top_keys(source), path, "golden master")
+        unknown_keys!(data, TOP_KEYS, path, "golden master")
         description = description_of(data, path)
         period = period_of(data, path, population)
         measures = measures_of(data, path, population)
-        recording = source == "crs-recording" ? recording_of(data, path) : nil
         GoldenMaster.new(
           source: source, description: description, period: period,
-          measures: measures.freeze, recording: recording
+          measures: measures.freeze
         )
       end
 
@@ -99,13 +94,14 @@ module ParityHarness
         golden_missing = !File.file?(golden_master_path)
         golden = golden_missing ? nil : load_golden_master(golden_master_path, population: population)
         rendered = load_rendered(population, renderings_root)
-        cells, crs = build_rows(golden, golden_missing, golden_master_path, rendered)
+        reject_crs_bug_on_fixture!(causes, golden, causes_path)
+        cells, golden_counts = build_rows(golden, golden_missing, golden_master_path, rendered)
         reject_bad_causes!(causes, cells)
         new(
-          source: golden&.source, description: golden&.description, recording: golden&.recording,
+          source: golden&.source, description: golden&.description,
           period_start: population.period.begin, period_end: population.period.end,
           golden_basename: File.basename(golden_master_path),
-          cells: cells, crs: crs,
+          cells: cells, golden: golden_counts,
           incomplete_reasons: incomplete_reasons_for(golden, golden_missing, golden_master_path, rendered)
         )
       end
@@ -206,93 +202,16 @@ module ParityHarness
         source = data["source"]
         return source if SOURCES.include?(source)
 
-        problem!(path, "source #{source.inspect} is not fixture or crs-recording")
-      end
-
-      def golden_top_keys(source)
-        source == "crs-recording" ? (TOP_KEYS + %w[recording]) : TOP_KEYS
-      end
-
-      def reject_recording_on_fixture!(data, source, path)
-        return unless source == "fixture" && data.key?("recording")
-
-        problem!(path, "recording is not allowed when source is fixture")
-      end
-
-      def recording_of(data, path)
-        recording = data["recording"]
-        problem!(path, "crs-recording is missing recording") unless recording.is_a?(Hash)
-
-        unknown_keys!(recording, RECORDING_KEYS, path, "recording")
-        missing = RECORDING_KEYS.reject { |key| recording.key?(key) }
-        problem!(path, "recording is missing #{missing.first}") if missing.any?
-
-        release = recording_release(recording, path)
-        recorded_on = recording_date(recording, path)
-        sha = recording_sha(recording, path)
-        report_file = recording_report_file(recording, path, sha)
-
-        {
-          "openrpms_release" => release,
-          "recorded_on" => recorded_on,
-          "report_file" => report_file,
-          "report_sha256" => sha
-        }.freeze
-      end
-
-      def recording_release(recording, path)
-        release = recording["openrpms_release"]
-        return release if release.is_a?(String) && !release.strip.empty?
-
-        problem!(path, "recording openrpms_release must be a non-empty string")
-      end
-
-      def recording_date(recording, path)
-        recorded_on = date_of(recording["recorded_on"], path, "recorded_on")
-        if recorded_on > Date.today
-          problem!(path, "recording recorded_on #{recorded_on.iso8601} is after today")
-        end
-
-        recorded_on.iso8601
-      end
-
-      def recording_sha(recording, path)
-        sha = recording["report_sha256"]
-        return sha if sha.is_a?(String) && sha.match?(/\A[0-9a-f]{64}\z/)
-
-        problem!(path, "recording report_sha256 must be 64 lowercase hex characters")
-      end
-
-      def recording_report_file(recording, path, sha)
-        value = recording["report_file"]
-        unless value.is_a?(String) && !value.empty?
-          problem!(path, "recording report_file must be a non-empty relative path")
-        end
-        problem!(path, "recording report_file #{value} is absolute") if absolute_report_path?(value)
-        problem!(path, "recording report_file #{value} contains ..") if report_path_has_parent?(value)
-
-        resolved = File.expand_path(value, File.dirname(path))
-        problem!(path, "recording report_file #{value} does not exist") unless File.file?(resolved)
-
-        actual = Digest::SHA256.file(resolved).hexdigest
-        return value if actual == sha
-
-        problem!(path, "recording report_sha256 does not match report file #{value}")
-      end
-
-      def absolute_report_path?(value)
-        File.absolute_path?(value)
-      end
-
-      def report_path_has_parent?(value)
-        value.split(File::SEPARATOR).include?("..")
+        problem!(path, "source #{source.inspect} is not accepted; only fixture golden masters " \
+                       "are accepted until a CRS recording pipeline exists")
       end
 
       def description_of(data, path)
         description = data["description"]
-        return description if description.is_a?(String) && !description.strip.empty?
+        problem!(path, "is missing description") unless description.is_a?(String) && !description.strip.empty?
+        return description if description.match?(/not CRS output/i)
 
-        problem!(path, "is missing description")
+        problem!(path, "description must contain \"not CRS output\"")
       end
 
       def period_of(data, path, population)
@@ -439,8 +358,8 @@ module ParityHarness
         note = raw["note"]
         problem!(path, "cause for #{measure} on #{platform} is missing a note") unless raw.key?("note")
         problem!(path, "cause for #{measure} on #{platform} has an empty note") unless note.is_a?(String) && !note.strip.empty?
-        if note.include?("\n") || note.include?("\r") || note.include?("|")
-          problem!(path, "cause note for #{measure} on #{platform} contains a newline, carriage return, or |")
+        if /[\n\r|<>]/.match?(note)
+          problem!(path, "cause note for #{measure} on #{platform} contains a newline, carriage return, |, <, or >")
         end
 
         note
@@ -547,16 +466,16 @@ module ParityHarness
 
       def build_rows(golden, golden_missing, golden_path, rendered)
         basename = File.basename(golden_path)
-        crs = {}
+        counts = {}
         cells = {}
         MEASURES.each do |measure|
           present = !golden.nil? && golden.measures.key?(measure)
-          crs[measure] = present ? crs_counts(golden.measures.fetch(measure)) : nil
+          counts[measure] = present ? golden_counts(golden.measures.fetch(measure)) : nil
           cells[measure] = PLATFORMS.to_h { |platform|
             [ platform, build_cell(measure, platform, rendered, golden, golden_missing, basename, present) ]
           }
         end
-        [ cells, crs ]
+        [ cells, counts ]
       end
 
       def build_cell(measure, platform, rendered, golden, golden_missing, basename, present)
@@ -586,7 +505,7 @@ module ParityHarness
         parts.empty? ? nil : parts.join("; ")
       end
 
-      def crs_counts(membership)
+      def golden_counts(membership)
         {
           "numerator" => membership.numerator.size,
           "denominator" => membership.denominator.size,
@@ -594,17 +513,27 @@ module ParityHarness
         }
       end
 
-      def membership_diffs(rook, crs)
-        ids = (rook[:denominator] + rook[:numerator] + crs.denominator + crs.numerator).uniq.sort
+      def membership_diffs(rook, golden)
+        ids = (rook[:denominator] + rook[:numerator] + golden.denominator + golden.numerator).uniq.sort
         ids.flat_map { |parity_id|
           POPULATION_KINDS.filter_map { |kind|
             rook_in = rook[kind.to_sym].include?(parity_id)
-            crs_in = crs.public_send(kind).include?(parity_id)
-            next if rook_in == crs_in
+            golden_in = golden.public_send(kind).include?(parity_id)
+            next if rook_in == golden_in
 
-            { "parity_id" => parity_id, "population" => kind, "rook" => rook_in, "crs" => crs_in }
+            { "parity_id" => parity_id, "population" => kind, "rook" => rook_in, "golden" => golden_in }
           }
         }
+      end
+
+      def reject_crs_bug_on_fixture!(causes, golden, path)
+        return unless golden&.source == "fixture"
+
+        causes.each_recorded do |_measure, _platform, _parity_id, _population, recorded|
+          next unless recorded.cause == "crs-bug"
+
+          problem!(path, "cause crs-bug is rejected while the golden master is a fixture")
+        end
       end
 
       def reject_bad_causes!(causes, cells)
@@ -771,16 +700,15 @@ module ParityHarness
 
     attr_reader :incomplete_reasons
 
-    def initialize(source:, description:, recording:, period_start:, period_end:, golden_basename:, cells:, crs:,
+    def initialize(source:, description:, period_start:, period_end:, golden_basename:, cells:, golden:,
       incomplete_reasons:)
       @source = source
       @description = description
-      @recording = recording
       @period_start = period_start
       @period_end = period_end
       @golden_basename = golden_basename
       @cells = cells
-      @crs = crs
+      @golden = golden
       @incomplete_reasons = incomplete_reasons.freeze
       freeze
     end
@@ -831,24 +759,17 @@ module ParityHarness
     private
 
     def measure_hash(label)
-      { "measure" => label, "crs" => @crs[label], "cells" => @cells.fetch(label) }
+      { "measure" => label, "golden" => @golden[label], "cells" => @cells.fetch(label) }
     end
 
     def golden_master_hash
-      record = { "source" => @source, "description" => @description }
-      record["recording"] = @recording if @source == "crs-recording"
-      record
+      { "source" => @source, "description" => @description }
     end
 
     def provenance_line
-      case @source
-      when "fixture" then "Golden master: hand-written fixture, not CRS output."
-      when "crs-recording"
-        "Golden master: crs-recording openrpms_release #{@recording.fetch("openrpms_release")} " \
-          "recorded_on #{@recording.fetch("recorded_on")} report_file #{@recording.fetch("report_file")} " \
-          "report_sha256 #{@recording.fetch("report_sha256")}."
-      else "Golden master missing: #{@golden_basename}."
-      end
+      return "Golden master: hand-written fixture, not CRS output." if @source == "fixture"
+
+      "Golden master missing: #{@golden_basename}."
     end
 
     def markdown_table
@@ -883,10 +804,9 @@ module ParityHarness
 
     def mismatch_line(measure, platform, row)
       rook = row["rook"] ? "in" : "out"
-      other = row["crs"] ? "in" : "out"
-      side = @source == "crs-recording" ? "CRS" : "golden"
+      other = row["golden"] ? "in" : "out"
       "- #{measure} | #{platform} | #{row["parity_id"]} | #{row["population"]} | " \
-        "rook #{rook} | #{side} #{other} | #{row["cause"]} | #{row["note"]}"
+        "rook #{rook} | golden #{other} | #{row["cause"]} | #{row["note"]}"
     end
 
     def incomplete_section
