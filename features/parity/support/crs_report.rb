@@ -69,7 +69,7 @@ module ParityHarness
           lines = RpmsRpc::Crs.report_output(report_ien)
           self.class.parse(lines, measures: measures, descriptions: descriptions, period: period)
         end
-      rescue RpmsRpc::Crs::Error, RpmsRpc::Client::RpcError => e
+      rescue RpmsRpc::Error => e
         raise Error, "CRS report #{name}: #{e.message}"
       end
     end
@@ -80,22 +80,32 @@ module ParityHarness
     def ensure_site!(community:)
       raise Error, "community name is required" if community.nil? || community.to_s.strip.empty?
 
-      @twin.as_operator do |client|
-        division_ien = client.division.fetch(:ien)
-        entry = site_entry(division_ien)
-        if entry
-          taxonomy = usable_taxonomy(entry)
-          if taxonomy.nil?
-            raise NotConfigured, "CRS site parameters for division #{division_ien} have no community taxonomy"
-          end
+      # Set before any RPC. A later RpmsRpc::Error is wrapped once; a
+      # CrsReport::Error raised below (a missing member, a bad read-back)
+      # is already the harness error and must not be wrapped again.
+      @site_write_sent = false
+      begin
+        @twin.as_operator do |client|
+          division_ien = client.division.fetch(:ien)
+          entry = site_entry(division_ien)
+          if entry
+            taxonomy = usable_taxonomy(entry)
+            if taxonomy.nil?
+              raise NotConfigured, "CRS site parameters for division #{division_ien} have no community taxonomy"
+            end
 
-          verified_member_taxonomy(taxonomy, community)
-        else
-          community_ien = community_ien!(community)
-          taxonomy_ien = create_taxonomy(client, community_ien)
-          save_site_parameters(client, division_ien, taxonomy_ien)
-          read_back_taxonomy(division_ien, taxonomy_ien, community)
+            verified_member_taxonomy(taxonomy, community)
+          else
+            community_ien = community_ien!(community)
+            taxonomy_ien = create_taxonomy(client, community_ien)
+            save_site_parameters(client, division_ien, taxonomy_ien)
+            read_back_taxonomy(division_ien, taxonomy_ien, community)
+          end
         end
+      rescue RpmsRpc::Error => e
+        detail = "CRS site configuration failed: #{e.message}"
+        detail = "#{detail}; the twin may hold a partial site configuration" if @site_write_sent
+        raise Error, detail
       end
     end
 
@@ -121,6 +131,8 @@ module ParityHarness
 
         value.to_s.strip
       end
+    rescue RpmsRpc::Error => e
+      raise Error, "health record number for patient #{dfn}: #{e.message}"
     end
 
     # Pure parser. descriptions: { list ien => description }. period, when
@@ -281,11 +293,10 @@ module ParityHarness
     end
 
     def report_ien!(queued, name)
-      unless queued.is_a?(Hash) && queued.key?(:report_ien)
-        raise Error, "CRS report #{name} was queued without an ien"
-      end
+      ien = queued[:report_ien] if queued.is_a?(Hash)
+      return ien if ien.is_a?(Integer) && ien.positive?
 
-      queued.fetch(:report_ien)
+      raise Error, "CRS report #{name}: no report ien"
     end
 
     def community_ien!(name)
@@ -308,7 +319,10 @@ module ParityHarness
         "AMQBDSC=#{TAXONOMY_DESCRIPTION}",
         "AMQQCOMM=#{GROUP_SEP}#{community_ien}#{GROUP_SEP}"
       ].join(FIELD_SEP)
-      reply = client.with_context(BQI_CONTEXT) { client.call_rpc_global_array(BQI_RPC, parms) }
+      reply = client.with_context(BQI_CONTEXT) do
+        @site_write_sent = true
+        client.call_rpc_global_array(BQI_RPC, parms)
+      end
       taxonomy_ien_from(reply)
     end
 
@@ -316,7 +330,10 @@ module ParityHarness
       param = "#{division_ien}|#{taxonomy_ien}|#{division_ien}|N"
       # A new site-parameter entry answers an error table after filing. The
       # read-back, not this reply, says whether the division was configured.
-      client.with_context(RpmsRpc::Crs::CONTEXT) { client.call_rpc_global_array(SITE_RPC, param) }
+      client.with_context(RpmsRpc::Crs::CONTEXT) do
+        @site_write_sent = true
+        client.call_rpc_global_array(SITE_RPC, param)
+      end
       nil
     end
 
@@ -356,14 +373,19 @@ module ParityHarness
     end
 
     # Walks the patient-list section of a captured report. Page headers repeat
-    # on every page; a list's description may wrap onto a second line; patients
-    # are a line of identity followed by a line of denominator codes.
+    # on every page. A list opens on a description that starts at column 1 with
+    # "List of " and may continue for any number of lines until the blank line
+    # before the legend. Patients are a line of identity followed by a line of
+    # denominator codes.
     class Parser
       M_ERROR_MARKERS = [ "MUMPS error", "%YDB-E-", "<UNDEFINED>" ].freeze
-      # Name is the first 24 columns. HRN is the digits that follow. The
-      # community may contain spaces. Sex, age, and the three mm/dd/yy dates stay fixed.
+      # The name field is 24 columns: 23 of name, then at least one space,
+      # then the HRN. A shifted HRN that starts inside that field does not
+      # match. The community may contain spaces. Sex, age, and the three
+      # mm/dd/yy dates stay fixed.
       PATIENT_LINE = /\A
-        (?<name>.{24})
+        (?<name>.{23})
+        [ ]+
         (?<hrn>\d+)
         [ ]+
         (?<community>\S(?:.*\S)?)
@@ -379,6 +401,9 @@ module ParityHarness
         (?<visit>\d{2}\/\d{2}\/\d{2})
         [ ]*
       \z/x
+      # The denominator column is one whitespace-delimited token of
+      # comma-joined letter codes, with no spaces and no empty pieces.
+      DENOMINATOR_COLUMN = /\A[A-Z]+(,[A-Z]+)*\z/
       CODE = /\A[A-Z][A-Z0-9]*\z/
       LEGEND_CODES = %w[UP AC UPDM AD AAD PREG IMM CHD HR].freeze
       ROLES = %i[numerator denominator exclusion].freeze
@@ -441,12 +466,27 @@ module ParityHarness
           match = line.match(REPORT_PERIOD_DATES)
           output_error!("Report Period does not match the requested period") unless match
 
-          first = Date.strptime(match[1], "%b %d, %Y")
-          last = Date.strptime(match[2], "%b %d, %Y")
+          first = report_period_date(match[1])
+          last = report_period_date(match[2])
           next if first == @period.begin && last == @period.end
 
           output_error!("Report Period does not match the requested period")
         end
+      end
+
+      # The shape check accepts any month-day-year text. A day that is not on
+      # the calendar is an output error, not a Date::Error bubbling out.
+      def report_period_date(text)
+        date = Date.strptime(text, "%b %d, %Y")
+        return date if date.strftime("%b %d, %Y") == text
+
+        invalid_report_period!(text)
+      rescue Date::Error
+        invalid_report_period!(text)
+      end
+
+      def invalid_report_period!(text)
+        raise OutputError, "#{@names}: Report Period #{text} is not a calendar date", cause: nil
       end
 
       def require_descriptions!(content)
@@ -475,29 +515,26 @@ module ParityHarness
         end
       end
 
+      # A matching N-line span is one occurrence. A repeated single line of the
+      # same description, with no blank between the copies, is not one span: each
+      # copy counts, so the duplicate is still "more than once".
       def occurrences(lines, description)
         target = normalize(description)
         count = 0
         index = 0
         while index < lines.size
-          if normalize(lines[index]) == target
+          span = description_span(lines, index)
+          if span && span[0] == target
+            count += 1
+            index = span[1]
+          elsif normalize(lines[index]) == target
             count += 1
             index += 1
-          elsif wraps?(lines, index, target)
-            count += 1
-            index += 2
           else
             index += 1
           end
         end
         count
-      end
-
-      def wraps?(lines, index, target)
-        return false if index + 1 >= lines.size
-        return false if lines[index].strip.empty? || lines[index + 1].strip.empty?
-
-        normalize("#{lines[index]} #{lines[index + 1]}") == target
       end
 
       def walk(lines)
@@ -584,23 +621,32 @@ module ParityHarness
         @current = nil
       end
 
+      # A list description starts at column 1 with "List of " and continues,
+      # one non-blank non-structural line at a time, through the blank line
+      # that precedes the legend. Any other width is not a list opening.
       def description_span(lines, index)
-        return nil if lines[index].nil? || structural?(lines[index])
+        return nil unless lines[index].to_s.start_with?("List of ")
 
-        1.upto(2) do |width|
-          chunk = lines[index, width]
-          next if chunk.nil? || chunk.size < width
-          next if chunk.any? { |line| line.strip.empty? || structural?(line) }
+        width = 0
+        while index + width < lines.size
+          current = lines[index + width]
+          break if blank?(current) || structural?(current)
 
-          after = index + width
-          after += 1 while after < lines.size && blank?(lines[after])
-          return [ normalize(chunk.join(" ")), after ] if after < lines.size && legend?(lines[after])
+          width += 1
         end
-        nil
+        return nil unless width.positive?
+        return nil if index + width >= lines.size || !blank?(lines[index + width])
+
+        after = index + width
+        after += 1 while after < lines.size && blank?(lines[after])
+        return nil unless after < lines.size && legend?(lines[after])
+
+        [ normalize(lines[index, width].join(" ")), after ]
       end
 
       def skip_preamble(lines, index)
         saw_legend = false
+        saw_numerator = false
         while index < lines.size
           line = lines[index]
           if blank?(line)
@@ -609,14 +655,33 @@ module ParityHarness
             saw_legend = true
             index += 1
           elsif column_header?(line)
+            at = numerator_column_at(line)
+            if at
+              @current[:numerator_column] = at
+              saw_numerator = true
+            end
             index += 1
           elsif dashes?(line) && saw_legend
+            output_error!("#{list_label}column header has no NUMERATOR") unless saw_numerator
             return index + 1
           else
             break
           end
         end
         output_error!("#{list_label}list preamble is incomplete")
+      end
+
+      # "NUMERATOR" on the DENOMINATOR header is where the free-text numerator
+      # column starts. A denominator header that does not name it leaves the
+      # column unknown, so the list fails closed.
+      def numerator_column_at(line)
+        text = line.to_s
+        return nil unless text.strip.start_with?("DENOMINATOR")
+
+        at = text.index("NUMERATOR")
+        output_error!("#{list_label}column header has no NUMERATOR") if at.nil?
+
+        at
       end
 
       def strip_page_headers(lines)
@@ -720,6 +785,7 @@ module ParityHarness
         exclusions = {}
         denominator = []
         denominator_lists = []
+        membership_rows = []
         patients = {}
         ROLES.each do |role|
           measure.lists.fetch(role).each do |ien, list_name|
@@ -731,11 +797,12 @@ module ParityHarness
             rows = lists.first[:patients]
             assert_unique_hrns!(list_name, rows)
             denominator_lists << rows.map { |row| row[:hrn] } if role == :denominator
+            membership_rows.concat(rows) if role == :numerator || role == :exclusion
             record_role(role, list_name, rows, measure, numerators, exclusions, denominator)
             rows.each { |row| add_patient(patients, row, measure) }
           end
         end
-        assert_list_membership!(denominator_lists, numerators, exclusions)
+        assert_list_membership!(measure, denominator_lists, numerators, exclusions, denominator, membership_rows)
         {
           "numerator" => numerators,
           "denominator" => denominator.uniq.sort,
@@ -754,7 +821,7 @@ module ParityHarness
         end
       end
 
-      def assert_list_membership!(denominator_lists, numerators, exclusions)
+      def assert_list_membership!(measure, denominator_lists, numerators, exclusions, derived, membership_rows)
         counts = Hash.new(0)
         denominator_lists.each { |hrns| hrns.uniq.each { |hrn| counts[hrn] += 1 } }
         counts.each do |hrn, count|
@@ -763,6 +830,12 @@ module ParityHarness
         covered = counts.keys
         (numerators.values + exclusions.values).flatten.each do |hrn|
           output_error!("HRN #{hrn} is not on any denominator list") unless covered.include?(hrn)
+        end
+        code = measure.denominator_code
+        membership_rows.each do |row|
+          next if derived.include?(row[:hrn]) && row[:codes].include?(code)
+
+          output_error!("HRN #{row[:hrn]} is not in the denominator")
         end
       end
 
@@ -857,16 +930,48 @@ module ParityHarness
       end
 
       def evidence_codes(line)
-        token, = line.to_s.strip.split(/\s+/, 2)
+        stripped = denominator_text(line)
+        return nil if stripped.empty?
+
+        token, rest = stripped.split(/\s+/, 2)
         return nil if token.nil? || token.empty?
 
-        codes = token.split(",")
-        return nil if codes.empty? || codes.any? { |code| !code.match?(CODE) }
+        if token.match?(DENOMINATOR_COLUMN)
+          output_error!("malformed denominator codes") if comma_led_codes?(rest)
+          return legend_codes(token)
+        end
+        output_error!("malformed denominator codes") if broken_denominator_column?(token, rest)
+        return legend_codes(token) if token.match?(CODE) && !comma_led_codes?(rest)
 
+        nil
+      end
+
+      # Commas in the numerator column are evidence text. Malformed-code
+      # checks see only the characters before that column.
+      def denominator_text(line)
+        column = @current[:numerator_column]
+        output_error!("#{list_label}column header has no NUMERATOR") if column.nil?
+
+        line.to_s[0, column].strip
+      end
+
+      def legend_codes(token)
+        codes = token.split(",")
         unknown = codes.find { |code| !LEGEND_CODES.include?(code) }
         output_error!("unknown denominator code #{unknown}") if unknown
 
         codes
+      end
+
+      # A later piece that itself contains a comma is another code fragment
+      # split off the denominator column by whitespace ("UPDM, AD, AAD").
+      def comma_led_codes?(rest)
+        rest.to_s.split(/\s+/).any? { |piece| piece.include?(",") }
+      end
+
+      def broken_denominator_column?(token, rest)
+        blob = [ token, rest ].compact.join(" ")
+        blob.include?(",") && blob.match?(/\A[A-Z, ]+\z/)
       end
     end
     private_constant :Parser
