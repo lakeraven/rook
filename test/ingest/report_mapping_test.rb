@@ -192,8 +192,8 @@ class Rook::Ingest::ReportMappingTest < Minitest::Test
   def test_resource_entries_are_copied_and_frozen_not_aliasing_caller_hash
     hash = valid_hash
     encounter_entry = hash["resources"].find { |entry| entry["kind"] == "encounter" }
-    original_status = encounter_entry["status"]
-    original_key = encounter_entry["key"]
+    original_status = encounter_entry["status"].dup
+    original_key = encounter_entry["key"].dup
 
     mapping = Rook::Ingest::ReportMapping.new(hash)
     encounter = mapping.resources.find { |spec| spec.kind == "encounter" }
