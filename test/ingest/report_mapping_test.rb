@@ -1,0 +1,140 @@
+# frozen_string_literal: true
+
+require "test_helper"
+require "rook/ingest/report_mapping"
+require "yaml"
+require "tempfile"
+
+class Rook::Ingest::ReportMappingTest < Minitest::Test
+  REFERENCE_YAML = <<~YAML
+    name: encounters
+    version: "1"
+    columns:
+      - { name: patient_id, type: text }
+      - { name: visit_date, type: date, format: "%Y-%m-%d" }
+      - { name: department_code, type: text }
+      - { name: dx_code, type: text }
+      - { name: dx_system, type: text, codes: { "ICD-10-CM": "http://hl7.org/fhir/sid/icd-10-cm" } }
+    resources:
+      - kind: encounter
+        patient: patient_id
+        date: visit_date
+        status: finished
+        class: AMB
+      - kind: encounter_diagnosis
+        patient: patient_id
+        date: visit_date
+        code: dx_code
+        system: dx_system
+  YAML
+
+  def test_load_reads_yaml_and_exposes_readers
+    path = write_mapping_file(REFERENCE_YAML)
+    mapping = Rook::Ingest::ReportMapping.load(path)
+
+    assert_equal "encounters", mapping.name
+    assert_equal "1", mapping.version
+    assert_equal %w[patient_id visit_date department_code dx_code dx_system], mapping.columns
+    assert_equal "text", mapping.column_type("patient_id")
+    assert_equal "date", mapping.column_type("visit_date")
+  end
+
+  def test_new_accepts_string_keyed_hash
+    mapping = Rook::Ingest::ReportMapping.new(YAML.safe_load(REFERENCE_YAML, permitted_classes: [], aliases: false))
+
+    assert_equal "encounters", mapping.name
+    assert_equal "1", mapping.version
+  end
+
+  def test_reference_mapping_file_matches_encounters_contract
+    path = File.expand_path("../../etc/report_mappings/encounters.yml", __dir__)
+    mapping = Rook::Ingest::ReportMapping.load(path)
+
+    assert_equal "encounters", mapping.name
+    assert_equal "1", mapping.version
+    assert_equal %w[patient_id visit_date department_code dx_code dx_system], mapping.columns
+  end
+
+  def test_rejects_missing_name
+    assert_invalid_mapping(valid_hash.except("name"))
+  end
+
+  def test_rejects_missing_version
+    assert_invalid_mapping(valid_hash.except("version"))
+  end
+
+  def test_rejects_missing_columns
+    assert_invalid_mapping(valid_hash.except("columns"))
+  end
+
+  def test_rejects_integer_version
+    hash = valid_hash.merge("version" => 1)
+    assert_invalid_mapping(hash)
+  end
+
+  def test_rejects_unknown_column_type
+    hash = valid_hash.dup
+    hash["columns"] = [ { "name" => "patient_id", "type" => "number" } ]
+    assert_invalid_mapping(hash)
+  end
+
+  def test_rejects_duplicate_column_name
+    hash = valid_hash.dup
+    hash["columns"] = [
+      { "name" => "patient_id", "type" => "text" },
+      { "name" => "patient_id", "type" => "text" }
+    ]
+    assert_invalid_mapping(hash)
+  end
+
+  def test_rejects_resource_referencing_undeclared_column
+    hash = valid_hash.dup
+    hash["resources"] = [ { "kind" => "encounter", "patient" => "missing_col", "date" => "visit_date",
+                            "status" => "finished", "class" => "AMB" } ]
+    assert_invalid_mapping(hash)
+  end
+
+  def test_rejects_unknown_resource_kind
+    hash = valid_hash.dup
+    hash["resources"] = [ { "kind" => "observation", "patient" => "patient_id" } ]
+    assert_invalid_mapping(hash)
+  end
+
+  def test_rejects_encounter_without_status
+    hash = valid_hash.dup
+    hash["resources"] = [ { "kind" => "encounter", "patient" => "patient_id", "date" => "visit_date", "class" => "AMB" } ]
+    assert_invalid_mapping(hash)
+  end
+
+  def test_rejects_encounter_without_class
+    hash = valid_hash.dup
+    hash["resources"] = [ { "kind" => "encounter", "patient" => "patient_id", "date" => "visit_date", "status" => "finished" } ]
+    assert_invalid_mapping(hash)
+  end
+
+  def test_rejects_system_column_without_codes_map
+    hash = valid_hash.dup
+    hash["columns"] = [ { "name" => "dx_system", "type" => "text" } ]
+    hash["resources"] = [ { "kind" => "encounter_diagnosis", "patient" => "patient_id", "date" => "visit_date",
+                            "code" => "dx_code", "system" => "dx_system" } ]
+    assert_invalid_mapping(hash)
+  end
+
+  private
+
+  def valid_hash
+    YAML.safe_load(REFERENCE_YAML, permitted_classes: [], aliases: false)
+  end
+
+  def assert_invalid_mapping(hash)
+    error = assert_raises(Rook::Ingest::InvalidMappingError) { Rook::Ingest::ReportMapping.new(hash) }
+    refute_empty error.message
+  end
+
+  def write_mapping_file(yaml)
+    file = Tempfile.new([ "mapping", ".yml" ])
+    file.write(yaml)
+    file.close
+    file.path
+  end
+end
