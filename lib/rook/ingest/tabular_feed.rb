@@ -49,10 +49,12 @@ module Rook
     #
     # A bad column or cell raises ExtractRejectedError naming the extract
     # basename, the column, and "row N" (data rows are 1-based; the header is
-    # not a row). An unreadable file raises ExtractUnreadableError ("could not
-    # read <basename>"), never a silent empty set. Messages may include the
-    # offending cell for a date or code column. They never echo a whole row,
-    # and they never include a patient id cell.
+    # not a row). A date rejection also names the expected format. Any cell
+    # that contains +\p{C}+ (control, format, private use, unassigned,
+    # surrogate) is rejected. A column used as a resource code must be
+    # visible ASCII (+[\x21-\x7E]+). An unreadable file raises
+    # ExtractUnreadableError ("could not read <basename>"), never a silent
+    # empty set. Messages never include cell text.
     class TabularFeed
       LINEAGE_URL = "https://terminology.lakeraven.com/StructureDefinition/report-extract-row"
       ACT_CODE_SYSTEM = "http://terminology.hl7.org/CodeSystem/v3-ActCode"
@@ -60,8 +62,9 @@ module Rook
       PATIENT_ID_PATTERN = /\A[A-Za-z0-9\-.]{1,64}\z/
       BLANK_CELL = /\A[[:space:]]*\z/
       EDGE_WHITESPACE = /\A[[:space:]]|[[:space:]]\z/
-      CONTROL_CHAR = /[[:cntrl:]]/
-      GRAPH_CODE = /\A[[:graph:]]+\z/
+      # Unicode Other: control, format, surrogate, private use, unassigned.
+      OTHER_CHAR = /\p{C}/
+      CODE_CELL = /\A[\x21-\x7E]+\z/
       YEAR_MIN = 1800
       YEAR_MAX = 2199
       BOM = "\uFEFF"
@@ -244,9 +247,9 @@ module Rook
         if text.match?(BLANK_CELL)
           raise reject("#{@extract}: column #{name} row #{row_number} is blank", column: name, row: row_number)
         end
-        if text.match?(EDGE_WHITESPACE) || text.match?(CONTROL_CHAR)
+        if text.match?(EDGE_WHITESPACE) || text.match?(OTHER_CHAR)
           raise reject(
-            "#{@extract}: column #{name} row #{row_number} has surrounding whitespace or a control character",
+            "#{@extract}: column #{name} row #{row_number} has surrounding whitespace or an invisible character",
             column: name,
             row: row_number
           )
@@ -263,7 +266,7 @@ module Rook
         parsed = strict_date(text, column.format)
         if parsed.nil? || !acceptable_year?(parsed)
           raise reject(
-            "#{@extract}: column #{column.name} row #{row_number} is not a #{column.format} date (#{text.inspect})",
+            "#{@extract}: column #{column.name} row #{row_number} is not a #{column.format} date",
             column: column.name, row: row_number
           )
         end
@@ -285,9 +288,9 @@ module Rook
       end
 
       def normalize_text(column, text, row_number)
-        if @mapping.code_column?(column.name) && !text.match?(GRAPH_CODE)
+        if @mapping.code_column?(column.name) && !text.match?(CODE_CELL)
           raise reject(
-            "#{@extract}: column #{column.name} row #{row_number} is not a code (#{text.inspect})",
+            "#{@extract}: column #{column.name} row #{row_number} is not a code",
             column: column.name, row: row_number
           )
         end
@@ -301,7 +304,7 @@ module Rook
 
         if column.codes && !column.codes.key?(text)
           raise reject(
-            "#{@extract}: column #{column.name} row #{row_number} is not a declared code (#{text.inspect})",
+            "#{@extract}: column #{column.name} row #{row_number} is not a declared code",
             column: column.name, row: row_number
           )
         end

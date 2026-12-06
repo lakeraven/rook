@@ -12,18 +12,24 @@ The reference mapping is `etc/report_mappings/encounters.yml`.
 
 ## Mapping file
 
-Psych loads the file with `YAML.safe_load` (`permitted_classes: []`,
-`aliases: false`). `ReportMapping.load` rescues only `SystemCallError` (the
-`Errno` family), `Psych::Exception` (syntax errors, aliases, disallowed
-classes), and `EncodingError`, and it rejects bytes that are not valid in
-their encoding. Each of those becomes `InvalidMappingError` whose message
-names the file basename. A structural problem in an already-parsed mapping
-raises `InvalidMappingError` from `ReportMapping.new` and is not rewritten.
+`ReportMapping.load` reads the file with `File.binread`, forces UTF-8, and
+rejects invalid UTF-8 as `InvalidMappingError`. That check does not depend
+on `Encoding.default_external`. Psych then loads the text with
+`YAML.safe_load` (`permitted_classes: []`, `aliases: false`). `load` rescues
+`SystemCallError` (the `Errno` family), `Psych::Exception` (syntax errors,
+aliases, disallowed classes), `EncodingError`, and `InvalidMappingError`
+raised while building the mapping (an empty file, for example). Each becomes
+`InvalidMappingError` whose message names the file basename.
+`ReportMapping.new` raises `InvalidMappingError` and does not add the
+basename.
 
 `name` and `version` are non-empty strings with no leading or trailing
-whitespace, and both are frozen after load. Quote the version
-(`version: "1"`); a bare YAML integer is rejected. The version travels in
-lineage. It is not part of resource ids.
+whitespace, and both are frozen after load. `name` also rejects any `\p{C}`
+character (control, format, private use, unassigned, or surrogate). Quote
+the version (`version: "1"`); a bare YAML integer is rejected. The version
+travels in lineage. It is not part of resource ids. The columns list is
+frozen. Every string on a column is frozen: `name`, `type`, `format`, and
+each `codes` key and value.
 
 Unknown keys are rejected. The allow-list for each level:
 
@@ -38,10 +44,10 @@ Unknown keys are rejected. The allow-list for each level:
 
 | key | meaning |
 |---|---|
-| `name` | Header text. Exact match, case-sensitive. Unique. |
+| `name` | Header text. Exact match, case-sensitive. Unique. No leading or trailing whitespace, and no `\p{C}` character. |
 | `type` | `text` or `date`. |
 | `format` | Required on `date`. Exactly one `%Y`, one `%m`, and one `%d`. Every other character is a literal and is not `%`. Any other directive, a time part, or a missing part is `InvalidMappingError`. |
-| `codes` | Optional on `text`. Map of cell value → absolute URI. Each value must start with `http://`, `https://`, or `urn:`. Keys match exactly. A column used as a `patient` reference cannot declare `codes`. |
+| `codes` | Optional on `text`. Map of cell value → absolute URI. A value must start with `http://`, `https://`, or `urn:` and continue with at least one character. It must not contain whitespace or a `\p{C}` character anywhere. Keys match exactly, have no leading or trailing whitespace, and contain no `\p{C}`. A column used as a `patient` reference cannot declare `codes`. |
 
 `resources` lists what each data row becomes. Builders read column names from
 these entries. Two kinds are supported:
@@ -55,13 +61,14 @@ these entries. Two kinds are supported:
   case-sensitively: `AMB`, `EMER`, `FLD`, `HH`, `IMP`, `ACUTE`, `NONAC`,
   `OBSENC`, `PRENC`, `SS`, `VR`. `class` is emitted as a v3-ActCode coding.
 - `encounter_diagnosis` — requires an `encounter` entry in the same mapping.
-  `patient`, `date`, `code`, and `system` name columns. The `system` column
-  must declare `codes`. The resource is a Condition with category
-  `encounter-diagnosis`, the mapped code system, an `encounter` reference to
-  the Encounter for that row's key, and `recordedDate` set from the date
-  column. Two rows with the same encounter key, the same system URI, and the
-  same code are a duplicate: the extract is rejected, naming the later row,
-  and the message contains `duplicate`.
+  `patient` and `date` must name the same columns as that encounter. `code`
+  must name a different column from `patient`, `date`, and `system`.
+  `system` must name a text column that declares `codes`. The resource is a
+  Condition with category `encounter-diagnosis`, the mapped code system, an
+  `encounter` reference to the Encounter for that row's key, and
+  `recordedDate` set from the date column. Two rows with the same encounter
+  key, the same system URI, and the same code are a duplicate: the extract
+  is rejected, naming the later row, and the message contains `duplicate`.
 
 A column that no resource field copies is still required in the file and is
 still validated. The reference mapping's `department_code` is part of the
@@ -86,10 +93,12 @@ discards the extract.
   empty row between data rows is rejected, naming that row.
 - A blank cell, naming the column and row. Blank means the cell matches
   `/\A[[:space:]]*\z/` (empty after removing all Unicode whitespace).
-- Leading or trailing Unicode whitespace, or any control character
-  (`/[[:cntrl:]]/`), naming the column and row. Cells are not trimmed.
+- Leading or trailing Unicode whitespace, or any `\p{C}` character (control,
+  format such as U+200B, U+00AD, or a mid-cell U+FEFF, private use,
+  unassigned, or surrogate), naming the column and row. Cells are not
+  trimmed.
 - A column used as a resource `code` whose cell does not match
-  `/\A[[:graph:]]+\z/`.
+  `/\A[\x21-\x7E]+\z/` (visible ASCII, no space).
 - A date that does not parse with the column's format, that does not
   round-trip (`date.strftime(format) == cell`), or whose parsed year is not
   four digits in 1800..2199. `2025-1-5` and `2025-02-30` both fail a
@@ -110,9 +119,9 @@ a zero-byte file, or a file that is only Unicode whitespace. The message is
 leading UTF-8 BOM is stripped and is not an error.
 
 Both errors expose `extract` (basename only), `column`, and `row`. Messages
-name the basename, the column, and `row N`. They never echo a whole row. The
-offending cell is included only for date columns and for columns that declare
-`codes` or are used as a resource `code`. A patient id cell is never included.
+name the basename, the column, and `row N`. A date rejection also names the
+expected format. They never include cell text, they never echo a whole row,
+and they stay short.
 
 Only `SystemCallError` (the `Errno::*` family), `IOError`,
 `CSV::MalformedCSVError`, and `ArgumentError` / `EncodingError` from reading

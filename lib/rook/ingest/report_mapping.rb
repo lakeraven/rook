@@ -6,8 +6,9 @@ module Rook
   module Ingest
     # A mapping file is not a usable report mapping (missing name/version,
     # unknown column type, undeclared column reference, unsupported resource
-    # kind, a system column with no codes map, or a visit key that does not
-    # cover the encounter's patient and date).
+    # kind, a system column with no codes map, a visit key that does not
+    # cover the encounter's patient and date, or an encounter_diagnosis that
+    # does not share that encounter's patient and date columns).
     class InvalidMappingError < StandardError; end
 
     # A declared, versioned YAML mapping from a tabular report extract to FHIR
@@ -15,11 +16,15 @@ module Rook
     # resources each data row becomes. Column names are not interpreted here;
     # resource entries say which columns they read.
     #
-    # Loaded with Psych +YAML.safe_load+ (no permitted classes, aliases off).
-    # +load+ rescues +SystemCallError+ (the +Errno+ family), +Psych::Exception+,
-    # and +EncodingError+ into +InvalidMappingError+ naming the file basename.
+    # +load+ reads bytes (+File.binread+), forces UTF-8, and rejects invalid
+    # UTF-8 regardless of +Encoding.default_external+. Psych loads that text
+    # with +YAML.safe_load+ (no permitted classes, aliases off). +load+
+    # rescues +SystemCallError+ (the +Errno+ family), +Psych::Exception+,
+    # +EncodingError+, and +InvalidMappingError+ raised while building into
+    # +InvalidMappingError+ naming the file basename.
     # +name+ and +version+ are non-empty strings with no leading or trailing
-    # whitespace, and they are frozen. A bare YAML integer version is rejected.
+    # whitespace, and they are frozen. +name+, column names, and codes keys
+    # also reject +\p{C}+. A bare YAML integer version is rejected.
     class ReportMapping
       KINDS = %w[encounter encounter_diagnosis].freeze
       COLUMN_TYPES = %w[text date].freeze
@@ -37,6 +42,8 @@ module Rook
       ENCOUNTER_CLASSES = %w[AMB EMER FLD HH IMP ACUTE NONAC OBSENC PRENC SS VR].freeze
       CODE_URI_PREFIXES = %w[http:// https:// urn:].freeze
       EDGE_WHITESPACE = /\A[[:space:]]|[[:space:]]\z/
+      # Unicode Other: control, format, surrogate, private use, unassigned.
+      OTHER_CHAR = /\p{C}/
 
       Column = Data.define(:name, :type, :format, :codes)
       Resource = Data.define(:kind, :patient, :date, :key, :status, :class_code, :code, :system)
@@ -45,12 +52,16 @@ module Rook
 
       def self.load(path)
         basename = File.basename(path.to_s)
-        text = File.read(path)
+        text = File.binread(path).force_encoding(Encoding::UTF_8)
         unless text.valid_encoding?
           raise InvalidMappingError, "#{basename}: invalid encoding"
         end
 
-        new(YAML.safe_load(text, permitted_classes: [], aliases: false))
+        begin
+          new(YAML.safe_load(text, permitted_classes: [], aliases: false))
+        rescue InvalidMappingError => error
+          raise InvalidMappingError, "#{basename}: #{error.message}"
+        end
       rescue SystemCallError, Psych::Exception, EncodingError => error
         raise InvalidMappingError, "#{basename}: #{error.message}"
       end
@@ -61,7 +72,7 @@ module Rook
         require_known_keys(data, TOP_LEVEL_KEYS, "mapping")
         @name = require_string(data, "name")
         @version = require_string(data, "version")
-        @columns = parse_columns(data["columns"])
+        @columns = parse_columns(data["columns"]).freeze
         @by_name = @columns.to_h { |column| [ column.name, column ] }
         @names = @columns.map(&:name).freeze
         @resources = parse_resources(data["resources"]).freeze
@@ -99,12 +110,20 @@ module Rook
       end
 
       def require_string(data, key)
-        value = data[key]
+        freeze_token(data[key], key, invisible: key == "name")
+      end
+
+      # +invisible+ rejects +\p{C}+ (control, format, private use, unassigned,
+      # surrogate). Used for the mapping name, column names, and codes keys.
+      def freeze_token(value, what, invisible: false)
         unless value.is_a?(String) && !value.empty?
-          raise InvalidMappingError, "#{key} must be a non-empty string"
+          raise InvalidMappingError, "#{what} must be a non-empty string"
         end
         if value.match?(EDGE_WHITESPACE)
-          raise InvalidMappingError, "#{key} must not have leading or trailing whitespace"
+          raise InvalidMappingError, "#{what} must not have leading or trailing whitespace"
+        end
+        if invisible && value.match?(OTHER_CHAR)
+          raise InvalidMappingError, "#{what} must not contain an invisible character"
         end
 
         value.dup.freeze
@@ -133,11 +152,8 @@ module Rook
         end
 
         require_known_keys(entry, COLUMN_KEYS, "column")
-        name = entry["name"]
+        name = freeze_token(entry["name"], "column name", invisible: true)
         type = entry["type"]
-        unless name.is_a?(String) && !name.empty?
-          raise InvalidMappingError, "column name must be a non-empty string"
-        end
         unless COLUMN_TYPES.include?(type)
           raise InvalidMappingError, "unknown column type #{type.inspect}"
         end
@@ -161,7 +177,7 @@ module Rook
           codes = normalize_codes(name, codes) unless codes.nil?
         end
 
-        Column.new(name: name, type: type, format: format, codes: codes)
+        Column.new(name: name, type: type.dup.freeze, format: format&.dup&.freeze, codes: codes)
       end
 
       # Exactly one +%Y+, one +%m+, and one +%d+. Every other character is a
@@ -182,19 +198,34 @@ module Rook
 
       def normalize_codes(name, codes)
         valid = codes.is_a?(Hash) && !codes.empty? && codes.all? do |key, value|
-          key.is_a?(String) && !key.empty? && value.is_a?(String) && !value.empty?
+          nonempty_string?(key) && nonempty_string?(value)
         end
         unless valid
           raise InvalidMappingError, "column #{name} codes must map non-empty strings to non-empty strings"
         end
 
-        codes.each_value do |uri|
-          next if CODE_URI_PREFIXES.any? { |prefix| uri.start_with?(prefix) }
+        codes.to_h do |key, uri|
+          frozen_key = freeze_token(key, "column #{name} codes key", invisible: true)
+          unless absolute_code_uri?(uri)
+            raise InvalidMappingError, "column #{name} codes value must be an absolute URI"
+          end
 
-          raise InvalidMappingError, "column #{name} codes value #{uri.inspect} must be an absolute URI"
-        end
+          [ frozen_key, uri.dup.freeze ]
+        end.freeze
+      end
 
-        codes.dup.freeze
+      def nonempty_string?(value)
+        value.is_a?(String) && !value.empty?
+      end
+
+      # +http://+, +https://+, or +urn:+, then at least one character, with no
+      # whitespace and no +\p{C}+ anywhere in the value.
+      def absolute_code_uri?(uri)
+        prefix = CODE_URI_PREFIXES.find { |candidate| uri.start_with?(candidate) }
+        return false unless prefix
+        return false if uri.delete_prefix(prefix).empty?
+
+        !uri.match?(/[[:space:]]/) && !uri.match?(OTHER_CHAR)
       end
 
       def parse_resources(raw)
@@ -216,8 +247,23 @@ module Rook
         if seen["encounter_diagnosis"] && !seen["encounter"]
           raise InvalidMappingError, "encounter_diagnosis requires an encounter entry"
         end
+        bind_diagnosis_to_encounter(resources) if seen["encounter_diagnosis"]
 
         resources
+      end
+
+      def bind_diagnosis_to_encounter(resources)
+        encounter = resources.find { |resource| resource.kind == "encounter" }
+        diagnosis = resources.find { |resource| resource.kind == "encounter_diagnosis" }
+        unless diagnosis.patient == encounter.patient
+          raise InvalidMappingError, "encounter_diagnosis patient must match the encounter patient column"
+        end
+        unless diagnosis.date == encounter.date
+          raise InvalidMappingError, "encounter_diagnosis date must match the encounter date column"
+        end
+        return unless [ diagnosis.patient, diagnosis.date, diagnosis.system ].include?(diagnosis.code)
+
+        raise InvalidMappingError, "encounter_diagnosis code must differ from its patient, date, and system columns"
       end
 
       def parse_resource(entry)
