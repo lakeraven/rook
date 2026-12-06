@@ -10,6 +10,7 @@ resources:
   - kind: encounter
     patient: patient_id
     date: visit_date
+    key: [patient_id, visit_date, department_code]
     status: finished
     class: AMB
   - kind: encounter_diagnosis

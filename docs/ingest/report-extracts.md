@@ -13,8 +13,26 @@ The reference mapping is `etc/report_mappings/encounters.yml`.
 ## Mapping file
 
 Psych loads the file with `YAML.safe_load` (`permitted_classes: []`,
-`aliases: false`). `name` and `version` are non-empty strings. Quote the
-version (`version: "1"`); a bare YAML integer is rejected.
+`aliases: false`). `ReportMapping.load` rescues only `SystemCallError` (the
+`Errno` family), `Psych::Exception` (syntax errors, aliases, disallowed
+classes), and `EncodingError`, and it rejects bytes that are not valid in
+their encoding. Each of those becomes `InvalidMappingError` whose message
+names the file basename. A structural problem in an already-parsed mapping
+raises `InvalidMappingError` from `ReportMapping.new` and is not rewritten.
+
+`name` and `version` are non-empty strings with no leading or trailing
+whitespace, and both are frozen after load. Quote the version
+(`version: "1"`); a bare YAML integer is rejected. The version travels in
+lineage. It is not part of resource ids.
+
+Unknown keys are rejected. The allow-list for each level:
+
+| level | keys |
+|---|---|
+| mapping | `name`, `version`, `columns`, `resources` |
+| column | `name`, `type`, `format`, `codes` |
+| encounter | `kind`, `patient`, `date`, `key`, `status`, `class` |
+| encounter_diagnosis | `kind`, `patient`, `date`, `code`, `system` |
 
 `columns` lists every header the extract must carry, in any file order:
 
@@ -22,57 +40,79 @@ version (`version: "1"`); a bare YAML integer is rejected.
 |---|---|
 | `name` | Header text. Exact match, case-sensitive. Unique. |
 | `type` | `text` or `date`. |
-| `format` | Required on `date`. A `Date.strptime` format. |
-| `codes` | Optional on `text`. Map of cell value → FHIR system URI. Keys match exactly. |
+| `format` | Required on `date`. Exactly one `%Y`, one `%m`, and one `%d`. Every other character is a literal and is not `%`. Any other directive, a time part, or a missing part is `InvalidMappingError`. |
+| `codes` | Optional on `text`. Map of cell value → absolute URI. Each value must start with `http://`, `https://`, or `urn:`. Keys match exactly. A column used as a `patient` reference cannot declare `codes`. |
 
 `resources` lists what each data row becomes. Builders read column names from
 these entries. Two kinds are supported:
 
-- `encounter` — `patient` and `date` name columns. `status` and `class` are
-  literals (`finished`, `AMB`). `class` is emitted as a v3-ActCode coding.
-- `encounter_diagnosis` — `patient`, `date`, `code`, and `system` name
-  columns. The `system` column must declare `codes`. The resource is a
-  Condition with category `encounter-diagnosis`, the mapped code system, an
-  `encounter` reference to the row's Encounter when the mapping emits one,
-  and `recordedDate` set from the date column.
+- `encounter` — `patient` and `date` name columns. `key` is a non-empty list
+  of declared columns and must include that entry's patient and date columns.
+  Rows whose key columns are equal become one Encounter; its lineage row is
+  the first such row. `status` is an R4 `Encounter.status` code: `planned`,
+  `arrived`, `triaged`, `in-progress`, `onleave`, `finished`, `cancelled`,
+  `entered-in-error`, `unknown`. `class` is an encounter class code, compared
+  case-sensitively: `AMB`, `EMER`, `FLD`, `HH`, `IMP`, `ACUTE`, `NONAC`,
+  `OBSENC`, `PRENC`, `SS`, `VR`. `class` is emitted as a v3-ActCode coding.
+- `encounter_diagnosis` — requires an `encounter` entry in the same mapping.
+  `patient`, `date`, `code`, and `system` name columns. The `system` column
+  must declare `codes`. The resource is a Condition with category
+  `encounter-diagnosis`, the mapped code system, an `encounter` reference to
+  the Encounter for that row's key, and `recordedDate` set from the date
+  column. Two rows with the same encounter key, the same system URI, and the
+  same code are a duplicate: the extract is rejected, naming the later row,
+  and the message contains `duplicate`.
 
-A column the resources do not read is still required in the file and is still
-validated. Its value is not copied onto any resource. The reference mapping's
-`department_code` is that kind of column.
+A column that no resource field copies is still required in the file and is
+still validated. The reference mapping's `department_code` is part of the
+visit key and is not copied onto any resource.
 
 An absent or blank cell is a rejection. The mapping does not supply defaults.
 
 ## Fail closed
 
-The whole file is checked — header, then every data row — before the first
-resource is yielded. Any failure raises and discards the extract.
+The whole file is checked — header, then every data row, then duplicate
+conditions — before the first resource is yielded. Any failure raises and
+discards the extract.
 
 `ExtractRejectedError` (the file was read, and it does not match):
 
-- Missing, extra, renamed, or duplicate headers. Header failures name the
-  column and leave `row` nil. A renamed header is reported as the missing
-  declared column.
+- Header checks run in order: missing columns, then duplicate names, then
+  extras. A renamed header is reported as the missing declared column. A
+  header-less file fails on a missing declared column and never echoes a data
+  cell. Header failures name the column and leave `row` nil.
 - A data row whose cell count differs from the header, naming `row N`.
-- A blank cell, naming the column and row.
-- A date that does not parse with the column's format, or that does not
-  round-trip (`date.strftime(format) == cell`). `2025-1-5` and `2025-02-30`
-  both fail a `%Y-%m-%d` column.
+- Trailing completely empty CSV rows after the last data row are dropped. An
+  empty row between data rows is rejected, naming that row.
+- A blank cell, naming the column and row. Blank means the cell matches
+  `/\A[[:space:]]*\z/` (empty after removing all Unicode whitespace).
+- Leading or trailing Unicode whitespace, or any control character
+  (`/[[:cntrl:]]/`), naming the column and row. Cells are not trimmed.
+- A column used as a resource `code` whose cell does not match
+  `/\A[[:graph:]]+\z/`.
+- A date that does not parse with the column's format, that does not
+  round-trip (`date.strftime(format) == cell`), or whose parsed year is not
+  four digits in 1800..2199. `2025-1-5` and `2025-02-30` both fail a
+  `%Y-%m-%d` column. `0000-01-01`, `20250-01-01`, and `-2025-01-01` fail the
+  year rule.
 - A `codes` cell that is not an exact key. `icd-10-cm` is not `ICD-10-CM`.
 - A patient column whose cell is not a FHIR id: `[A-Za-z0-9\-.]{1,64}`.
+- A duplicate condition on a later row: same encounter key, system URI, and
+  code. The message names `row N` and contains `duplicate`.
 - A header with no data rows: the message says `no data rows`.
 
 Data-row numbers start at 1. The header is not a row.
 
 `ExtractUnreadableError` (there is nothing to validate): a missing file, a
 directory, bytes that are not valid UTF-8 (`valid_encoding?`), malformed CSV,
-or a zero-byte file. The message is `could not read <basename>`. Callers must
-not treat that as zero patients. A leading UTF-8 BOM is stripped and is not
-an error.
+a zero-byte file, or a file that is only Unicode whitespace. The message is
+`could not read <basename>`. Callers must not treat that as zero patients. A
+leading UTF-8 BOM is stripped and is not an error.
 
 Both errors expose `extract` (basename only), `column`, and `row`. Messages
 name the basename, the column, and `row N`. They never echo a whole row. The
 offending cell is included only for date columns and for columns that declare
-`codes`. A patient id cell is never included.
+`codes` or are used as a resource `code`. A patient id cell is never included.
 
 Only `SystemCallError` (the `Errno::*` family), `IOError`,
 `CSV::MalformedCSVError`, and `ArgumentError` / `EncodingError` from reading
@@ -96,12 +136,21 @@ Nested extensions:
 
 `TabularFeed.lineage(resource)` returns
 `{ extract:, row:, mapping:, mapping_version: }`, or nil when the extension
-is absent.
+is absent. An Encounter's row is the first row that carried its key. Each
+Condition records the row it was read from.
 
-Resource ids are the SHA-256 hex digest of the source id, mapping name,
-mapping version, resource kind, and row. The digest is 64 characters and
-stays a legal FHIR id for any source id the descriptor accepts. The same
-extract, mapping, and source always produce the same ids.
+Resource ids are the SHA-256 hex digest of length-prefixed parts (each part
+is prefixed with its byte length). The parts are:
+
+- Encounter: source id, mapping name, and the key values, in key order.
+- Condition: source id, mapping name, the key values, the system URI, and
+  the code.
+
+The mapping version is not part of the id. The digest is 64 characters and
+stays a legal FHIR id for any source id the descriptor accepts. The id is
+hex, so it never contains raw cell text. The same key values, mapping name,
+and source always produce the same Encounter id, including when rows are
+reordered.
 
 ## Not yet supported
 

@@ -26,26 +26,44 @@ module Rook
     class ExtractRejectedError < ExtractFailure; end
 
     # The extract could not be read (missing, a directory, invalid UTF-8,
-    # malformed CSV, or zero bytes). This is not an empty population.
+    # malformed CSV, zero bytes, or whitespace only). This is not an empty
+    # population.
     class ExtractUnreadableError < ExtractFailure; end
 
-    # One CSV report extract plus the ReportMapping that turns each data row
-    # into FHIR resources, for a SourceDescriptor on the +:report_extract+
-    # channel.
+    # One CSV report extract plus the ReportMapping that turns rows into FHIR
+    # resources, for a SourceDescriptor on the +:report_extract+ channel.
     #
     # The whole file is validated — header, then every data row — before any
-    # resource is yielded. A bad column or cell raises ExtractRejectedError
-    # naming the extract basename, the column, and "row N" (data rows are
-    # 1-based; the header is not a row). An unreadable file raises
-    # ExtractUnreadableError ("could not read <basename>"), never a silent
-    # empty set. Messages may include the offending cell for a date or code
-    # column. They never echo a whole row, and they never include a patient
-    # id cell.
+    # resource is yielded. Header checks run missing columns, then duplicate
+    # names, then extras, so a header-less file reports a declared column and
+    # never echoes a data cell. Rows that share the encounter entry's key
+    # values become one Encounter (lineage is the first such row); each row
+    # still contributes its Conditions, and each Condition references that
+    # Encounter. A repeated Condition (same key, system URI, and code) rejects
+    # the extract and names the later row.
+    #
+    # Resource ids are the SHA-256 hex digest of length-prefixed parts: the
+    # source id, the mapping name, and the key values, plus the system URI and
+    # code for a Condition. The mapping version is not part of the id. The
+    # digest is 64 hex characters, so the id never contains raw cell text.
+    #
+    # A bad column or cell raises ExtractRejectedError naming the extract
+    # basename, the column, and "row N" (data rows are 1-based; the header is
+    # not a row). An unreadable file raises ExtractUnreadableError ("could not
+    # read <basename>"), never a silent empty set. Messages may include the
+    # offending cell for a date or code column. They never echo a whole row,
+    # and they never include a patient id cell.
     class TabularFeed
       LINEAGE_URL = "https://terminology.lakeraven.com/StructureDefinition/report-extract-row"
       ACT_CODE_SYSTEM = "http://terminology.hl7.org/CodeSystem/v3-ActCode"
       CONDITION_CATEGORY_SYSTEM = "http://terminology.hl7.org/CodeSystem/condition-category"
       PATIENT_ID_PATTERN = /\A[A-Za-z0-9\-.]{1,64}\z/
+      BLANK_CELL = /\A[[:space:]]*\z/
+      EDGE_WHITESPACE = /\A[[:space:]]|[[:space:]]\z/
+      CONTROL_CHAR = /[[:cntrl:]]/
+      GRAPH_CODE = /\A[[:graph:]]+\z/
+      YEAR_MIN = 1800
+      YEAR_MAX = 2199
       BOM = "\uFEFF"
 
       attr_reader :source
@@ -66,9 +84,7 @@ module Rook
       def each_resource
         return enum_for(:each_resource) unless block_given?
 
-        validated_rows.each do |row_number, values|
-          build_resources(row_number, values).each { |resource| yield resource }
-        end
+        assemble_resources.each { |resource| yield resource }
       end
 
       # The report-extract lineage stamped on +resource+, or nil when the
@@ -105,15 +121,54 @@ module Rook
 
       private
 
+      def assemble_resources
+        seen_encounters = {}
+        seen_conditions = {}
+        resources = []
+
+        validated_rows.each do |row_number, values|
+          @mapping.resources.each do |spec|
+            case spec.kind
+            when "encounter"
+              key = key_values(spec, values)
+              next if seen_encounters[key]
+
+              seen_encounters[key] = row_number
+              resources << build_encounter(spec, row_number, values)
+            when "encounter_diagnosis"
+              identity = condition_identity(spec, values)
+              if seen_conditions[identity]
+                raise reject(
+                  "#{@extract}: row #{row_number} is a duplicate condition",
+                  column: spec.code,
+                  row: row_number
+                )
+              end
+
+              seen_conditions[identity] = row_number
+              resources << build_diagnosis(spec, row_number, values)
+            else
+              raise InvalidMappingError, "unknown resource kind #{spec.kind.inspect}"
+            end
+          end
+        end
+
+        resources
+      end
+
       def validated_rows
         table = parse_csv(read_text)
         names = validate_header(table.first)
-        data = table.drop(1)
+        data = drop_trailing_empty_rows(table.drop(1))
         if data.empty?
           raise reject("#{@extract}: no data rows")
         end
 
         data.map.with_index(1) do |cells, row_number|
+          if empty_row?(cells)
+            raise reject("#{@extract}: row #{row_number} is empty", row: row_number)
+          end
+
           [ row_number, validate_row(names, cells, row_number) ]
         end
       end
@@ -127,7 +182,10 @@ module Rook
         text = raw.force_encoding(Encoding::UTF_8)
         raise unreadable unless text.valid_encoding?
 
-        text.delete_prefix(BOM)
+        text = text.delete_prefix(BOM)
+        raise unreadable if text.match?(BLANK_CELL)
+
+        text
       rescue SystemCallError, IOError, EncodingError, ArgumentError
         raise unreadable
       end
@@ -141,16 +199,26 @@ module Rook
         raise unreadable
       end
 
+      def drop_trailing_empty_rows(rows)
+        rows = rows.dup
+        rows.pop while !rows.empty? && empty_row?(rows.last)
+        rows
+      end
+
+      def empty_row?(cells)
+        cells.nil? || cells == []
+      end
+
       def validate_header(header)
         names = Array(header).map { |cell| cell.nil? ? "" : cell.to_s }
-        duplicates = names.tally.select { |_name, count| count > 1 }.keys
-        unless duplicates.empty?
-          raise reject("#{@extract}: column #{duplicates.first} is duplicated", column: duplicates.first)
-        end
-
         missing = @mapping.columns - names
         unless missing.empty?
           raise reject("#{@extract}: column #{missing.first} is missing", column: missing.first)
+        end
+
+        duplicates = names.tally.select { |_name, count| count > 1 }.keys
+        unless duplicates.empty?
+          raise reject("#{@extract}: column #{duplicates.first} is duplicated", column: duplicates.first)
         end
 
         extra = names - @mapping.columns
@@ -173,8 +241,15 @@ module Rook
 
       def validate_cell(name, raw, row_number)
         text = raw.nil? ? "" : raw.to_s
-        if text.strip.empty?
+        if text.match?(BLANK_CELL)
           raise reject("#{@extract}: column #{name} row #{row_number} is blank", column: name, row: row_number)
+        end
+        if text.match?(EDGE_WHITESPACE) || text.match?(CONTROL_CHAR)
+          raise reject(
+            "#{@extract}: column #{name} row #{row_number} has surrounding whitespace or a control character",
+            column: name,
+            row: row_number
+          )
         end
 
         column = @mapping.column(name)
@@ -186,7 +261,7 @@ module Rook
 
       def normalize_date(column, text, row_number)
         parsed = strict_date(text, column.format)
-        if parsed.nil?
+        if parsed.nil? || !acceptable_year?(parsed)
           raise reject(
             "#{@extract}: column #{column.name} row #{row_number} is not a #{column.format} date (#{text.inspect})",
             column: column.name, row: row_number
@@ -194,6 +269,10 @@ module Rook
         end
 
         parsed.strftime("%Y-%m-%d")
+      end
+
+      def acceptable_year?(date)
+        date.strftime("%Y").match?(/\A\d{4}\z/) && date.year.between?(YEAR_MIN, YEAR_MAX)
       end
 
       def strict_date(text, format)
@@ -206,6 +285,13 @@ module Rook
       end
 
       def normalize_text(column, text, row_number)
+        if @mapping.code_column?(column.name) && !text.match?(GRAPH_CODE)
+          raise reject(
+            "#{@extract}: column #{column.name} row #{row_number} is not a code (#{text.inspect})",
+            column: column.name, row: row_number
+          )
+        end
+
         if @mapping.patient_column?(column.name) && !text.match?(PATIENT_ID_PATTERN)
           raise reject(
             "#{@extract}: column #{column.name} row #{row_number} is not a FHIR id",
@@ -223,23 +309,10 @@ module Rook
         text
       end
 
-      def build_resources(row_number, values)
-        @mapping.resources.map { |spec| build_resource(spec, row_number, values) }
-      end
-
-      def build_resource(spec, row_number, values)
-        case spec.kind
-        when "encounter" then build_encounter(spec, row_number, values)
-        when "encounter_diagnosis" then build_diagnosis(spec, row_number, values)
-        else
-          raise InvalidMappingError, "unknown resource kind #{spec.kind.inspect}"
-        end
-      end
-
       def build_encounter(spec, row_number, values)
         {
           "resourceType" => "Encounter",
-          "id" => resource_id(spec.kind, row_number),
+          "id" => content_id(key_values(spec, values)),
           "status" => spec.status,
           "class" => { "system" => ACT_CODE_SYSTEM, "code" => spec.class_code },
           "subject" => { "reference" => "Patient/#{values.fetch(spec.patient)}" },
@@ -249,34 +322,45 @@ module Rook
       end
 
       def build_diagnosis(spec, row_number, values)
-        system_value = values.fetch(spec.system)
-        system_uri = @mapping.column(spec.system).codes.fetch(system_value)
+        system_uri = system_uri_for(spec, values)
+        code = values.fetch(spec.code)
         resource = {
           "resourceType" => "Condition",
-          "id" => resource_id(spec.kind, row_number),
+          "id" => content_id(key_values(encounter_spec, values) + [ system_uri, code ]),
           "category" => [
             { "coding" => [ { "system" => CONDITION_CATEGORY_SYSTEM, "code" => "encounter-diagnosis" } ] }
           ],
-          "code" => { "coding" => [ { "system" => system_uri, "code" => values.fetch(spec.code) } ] },
+          "code" => { "coding" => [ { "system" => system_uri, "code" => code } ] },
           "subject" => { "reference" => "Patient/#{values.fetch(spec.patient)}" },
           "recordedDate" => values.fetch(spec.date),
           "meta" => meta(row_number)
         }
-        encounter_id = declared_encounter_id(row_number)
-        if encounter_id
-          resource["encounter"] = { "reference" => "Encounter/#{encounter_id}" }
+        if encounter_spec
+          resource["encounter"] = { "reference" => "Encounter/#{content_id(key_values(encounter_spec, values))}" }
         end
         resource
       end
 
-      def declared_encounter_id(row_number)
-        return nil unless @mapping.resources.any? { |spec| spec.kind == "encounter" }
-
-        resource_id("encounter", row_number)
+      def condition_identity(spec, values)
+        [ key_values(encounter_spec, values), system_uri_for(spec, values), values.fetch(spec.code) ]
       end
 
-      def resource_id(kind, row_number)
-        parts = [ @source.id, @mapping.name, @mapping.version, kind, row_number.to_s ]
+      def system_uri_for(spec, values)
+        @mapping.column(spec.system).codes.fetch(values.fetch(spec.system))
+      end
+
+      def key_values(spec, values)
+        spec.key.map { |column| values.fetch(column) }.freeze
+      end
+
+      def encounter_spec
+        @encounter_spec ||= @mapping.resources.find { |spec| spec.kind == "encounter" }
+      end
+
+      # Byte-length prefixes make the preimage unambiguous. The digest is hex,
+      # so cell text stays in the input and out of the id.
+      def content_id(tail)
+        parts = [ @source.id, @mapping.name, *tail ]
         material = parts.map { |part| "#{part.bytesize}:#{part}" }.join
         Digest::SHA256.hexdigest(material)
       end
