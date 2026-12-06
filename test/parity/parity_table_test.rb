@@ -485,17 +485,26 @@ class ParityTableTest < Minitest::Test
     Dir.mktmpdir do |root|
       render_all_platforms(root)
       golden = fixture_golden_master
-      golden["measures"]["Poor Glycemic Control"]["denominator"] = %w[RP008 RP014 RP015]
+      golden["measures"]["Poor Glycemic Control"]["denominator"] = %w[RP001 RP008 RP015]
       golden_path = write_yaml(root, "golden.yml", golden)
       yaml = commercial_causes_yaml_for_golden(golden)
       yaml["causes"] << {
         "measure" => "Poor Glycemic Control",
         "platform" => "rpms",
+        "population" => "denominator",
+        "rook" => "in",
+        "parity_ids" => [ "RP014" ],
+        "cause" => "crs-bug",
+        "note" => "CRS golden master omits RP014 from the denominator."
+      }
+      yaml["causes"] << {
+        "measure" => "Poor Glycemic Control",
+        "platform" => "rpms",
         "population" => "numerator",
-        "rook" => "out",
-        "parity_ids" => [ "RP001" ],
+        "rook" => "in",
+        "parity_ids" => [ "RP014" ],
         "cause" => "rook-bug",
-        "note" => "RP001 only mismatches in the denominator on rpms."
+        "note" => "RP014 only mismatches in the denominator on rpms."
       }
       causes_path = write_causes(root, yaml)
 
@@ -507,7 +516,7 @@ class ParityTableTest < Minitest::Test
       }
       assert_includes error.message, "Poor Glycemic Control"
       assert_includes error.message, "rpms"
-      assert_includes error.message, "RP001"
+      assert_includes error.message, "RP014"
       assert_match(/numerator/i, error.message)
     end
   end
