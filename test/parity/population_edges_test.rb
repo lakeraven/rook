@@ -28,7 +28,7 @@ class PopulationEdgesTest < Minitest::Test
     "RP010" => { denom: [], numer: [], no_a1c: false },
     "RP011" => { denom: %w[CBP DEP18], numer: %w[CBP], no_a1c: false },
     "RP012" => { denom: [], numer: [], no_a1c: false },
-    "RP013" => { denom: [], numer: [], no_a1c: false },
+    "RP013" => { denom: %w[DEP18], numer: [], no_a1c: false },
     "RP014" => { denom: %w[DM DEP18], numer: [], no_a1c: false },
     "RP015" => { denom: %w[DM DEP18], numer: [], no_a1c: true },
     "RP016" => { denom: %w[DEP18], numer: [], no_a1c: false },
