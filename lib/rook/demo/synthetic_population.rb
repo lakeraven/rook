@@ -39,6 +39,11 @@ module Rook
       GREENWAY_SUPPLEMENTAL_SOURCE = Rook::SourceDescriptor.new(
         id: "demo-greenway-supplemental", platform: :greenway, channel: :supplemental)
 
+      CERNER_PRIMARY_SOURCE = Rook::SourceDescriptor.new(
+        id: "demo-cerner-fhir", platform: :cerner, channel: :primary_fhir)
+      CERNER_SUPPLEMENTAL_SOURCE = Rook::SourceDescriptor.new(
+        id: "demo-cerner-supplemental", platform: :cerner, channel: :supplemental)
+
       # A single synthetic patient with its linked Conditions, Observations,
       # and Coverages.
       Patient = Struct.new(:id, :family_name, :given_name, :gender, :birth_date,
@@ -177,6 +182,19 @@ module Rook
             source: GREENWAY_PRIMARY_SOURCE),
           Rook::Ingest::NdjsonFeed.directory(File.join(FIXTURES_DIR, "greenway", "supplemental"),
             source: GREENWAY_SUPPLEMENTAL_SOURCE)
+        )
+      end
+
+      # The fourth committed population: an Oracle Health-labelled synthetic
+      # source (see examples/generate_cerner_population.rb). Different
+      # synthetic patients, the same US Core R4 content, through the same
+      # seam under a +:cerner+ source descriptor.
+      def self.cerner
+        ingest(
+          Rook::Ingest::NdjsonFeed.directory(File.join(FIXTURES_DIR, "cerner", "primary_fhir"),
+            source: CERNER_PRIMARY_SOURCE),
+          Rook::Ingest::NdjsonFeed.directory(File.join(FIXTURES_DIR, "cerner", "supplemental"),
+            source: CERNER_SUPPLEMENTAL_SOURCE)
         )
       end
 
