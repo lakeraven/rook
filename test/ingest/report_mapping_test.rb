@@ -277,6 +277,123 @@ class Rook::Ingest::ReportMappingTest < Minitest::Test
     assert_invalid_mapping(hash)
   end
 
+  def test_encounter_diagnosis_patient_must_match_encounter_patient_column
+    hash = valid_hash.dup
+    hash["columns"] << { "name" => "other_patient", "type" => "text" }
+    diagnosis = hash["resources"].find { |entry| entry["kind"] == "encounter_diagnosis" }
+    diagnosis["patient"] = "other_patient"
+    assert_invalid_mapping(hash)
+  end
+
+  def test_encounter_diagnosis_date_must_match_encounter_date_column
+    hash = valid_hash.dup
+    hash["columns"] << { "name" => "service_date", "type" => "date", "format" => "%Y-%m-%d" }
+    diagnosis = hash["resources"].find { |entry| entry["kind"] == "encounter_diagnosis" }
+    diagnosis["date"] = "service_date"
+    assert_invalid_mapping(hash)
+  end
+
+  def test_encounter_diagnosis_code_must_differ_from_system_column
+    hash = valid_hash.dup
+    diagnosis = hash["resources"].find { |entry| entry["kind"] == "encounter_diagnosis" }
+    diagnosis["code"] = "dx_system"
+    assert_invalid_mapping(hash)
+  end
+
+  def test_encounter_diagnosis_code_must_differ_from_patient_column
+    hash = valid_hash.dup
+    diagnosis = hash["resources"].find { |entry| entry["kind"] == "encounter_diagnosis" }
+    diagnosis["code"] = "patient_id"
+    assert_invalid_mapping(hash)
+  end
+
+  def test_rejects_codes_value_with_trailing_whitespace_on_uri
+    hash = valid_hash.dup
+    column = hash["columns"].find { |entry| entry["name"] == "dx_system" }
+    column["codes"] = { "ICD-10-CM" => "http://hl7.org/fhir/sid/icd-10-cm " }
+    assert_invalid_mapping(hash)
+  end
+
+  def test_rejects_codes_value_bare_urn_scheme
+    hash = valid_hash.dup
+    column = hash["columns"].find { |entry| entry["name"] == "dx_system" }
+    column["codes"] = { "X" => "urn:" }
+    assert_invalid_mapping(hash)
+  end
+
+  def test_rejects_codes_value_bare_http_scheme
+    hash = valid_hash.dup
+    column = hash["columns"].find { |entry| entry["name"] == "dx_system" }
+    column["codes"] = { "X" => "http://" }
+    assert_invalid_mapping(hash)
+  end
+
+  def test_rejects_codes_key_with_control_character
+    hash = valid_hash.dup
+    column = hash["columns"].find { |entry| entry["name"] == "dx_system" }
+    column["codes"] = { "a\nb" => "http://example.invalid/a" }
+    assert_invalid_mapping(hash)
+  end
+
+  def test_rejects_column_name_with_leading_whitespace
+    hash = valid_hash.dup
+    hash["columns"][0]["name"] = " X"
+    assert_invalid_mapping(hash)
+  end
+
+  def test_rejects_column_name_that_is_only_whitespace
+    hash = valid_hash.dup
+    hash["columns"][0]["name"] = "   "
+    assert_invalid_mapping(hash)
+  end
+
+  def test_rejects_column_name_with_embedded_control_character
+    hash = valid_hash.dup
+    hash["columns"][0]["name"] = "a\nb"
+    assert_invalid_mapping(hash)
+  end
+
+  def test_load_raises_for_empty_mapping_file_naming_basename
+    file = Tempfile.new([ "empty-mapping", ".yml" ])
+    file.close
+    error = assert_raises(Rook::Ingest::InvalidMappingError) do
+      Rook::Ingest::ReportMapping.load(file.path)
+    end
+    assert_includes error.message, File.basename(file.path)
+  end
+
+  def test_columns_and_column_names_are_frozen_after_load
+    mapping = Rook::Ingest::ReportMapping.load(write_mapping_file(REFERENCE_YAML))
+    assert mapping.columns.frozen?
+    assert mapping.columns.first.frozen?
+  end
+
+  def test_load_reads_utf8_regardless_of_default_external_encoding
+    yaml = REFERENCE_YAML.gsub("department_code", "département")
+    path = write_mapping_file(yaml)
+    previous_external = Encoding.default_external
+    previous_verbose = Warning[:deprecated]
+    begin
+      Warning[:deprecated] = false
+      Encoding.default_external = "US-ASCII"
+      mapping = Rook::Ingest::ReportMapping.load(path)
+      assert_includes mapping.columns, "département"
+    ensure
+      Encoding.default_external = previous_external
+      Warning[:deprecated] = previous_verbose
+    end
+  end
+
+  def test_load_raises_for_invalid_utf8_bytes_in_mapping_file
+    file = Tempfile.new([ "bad-encoding", ".yml" ])
+    File.binwrite(file.path, "name: bad\nversion: \"1\"\n\xFFcolumns: []\n")
+    file.close
+    error = assert_raises(Rook::Ingest::InvalidMappingError) do
+      Rook::Ingest::ReportMapping.load(file.path)
+    end
+    assert_includes error.message, File.basename(file.path)
+  end
+
   private
 
   def date_columns_with(format)

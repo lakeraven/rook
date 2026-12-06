@@ -173,6 +173,7 @@ class Rook::Ingest::TabularFeedTest < Minitest::Test
     assert_equal 2, error.row
     assert_includes error.message, "visit_date"
     assert_includes error.message, "row 2"
+    refute_includes error.message, "13/45"
   end
 
   def test_rejects_invalid_calendar_date
@@ -198,6 +199,7 @@ class Rook::Ingest::TabularFeedTest < Minitest::Test
     assert_equal 1, error.row
     assert_includes error.message, "dx_system"
     assert_includes error.message, "row 1"
+    refute_includes error.message, "LOCAL-EDG"
   end
 
   def test_rejects_code_system_by_wrong_casing
@@ -482,6 +484,108 @@ class Rook::Ingest::TabularFeedTest < Minitest::Test
     end
     assert_equal "dx_code", error.column
     assert_equal 1, error.row
+    refute_includes error.message, "E11 .9"
+  end
+
+  def test_rejects_zero_width_space_in_department_code_on_row_2
+    rows = [
+      data_row(patient_id: "pt-0001", department_code: "D1"),
+      data_row(patient_id: "pt-0002", department_code: "D1\u200B")
+    ]
+    error = assert_raises(Rook::Ingest::ExtractRejectedError) do
+      with_extract(rows) { |feed| feed.each_resource.to_a }
+    end
+    assert_equal "department_code", error.column
+    assert_equal 2, error.row
+  end
+
+  def test_rejects_soft_hyphen_in_dx_code
+    error = assert_raises(Rook::Ingest::ExtractRejectedError) do
+      with_extract([ data_row(dx_code: "E11\u00AD.9") ]) { |feed| feed.each_resource.to_a }
+    end
+    assert_equal "dx_code", error.column
+    assert_equal 1, error.row
+  end
+
+  def test_rejects_trailing_zero_width_space_in_dx_code
+    error = assert_raises(Rook::Ingest::ExtractRejectedError) do
+      with_extract([ data_row(dx_code: "E11.9\u200B") ]) { |feed| feed.each_resource.to_a }
+    end
+    assert_equal "dx_code", error.column
+    assert_equal 1, error.row
+  end
+
+  def test_rejects_mid_cell_bom_in_dx_code
+    error = assert_raises(Rook::Ingest::ExtractRejectedError) do
+      with_extract([ data_row(dx_code: "E11\uFEFF.9") ]) { |feed| feed.each_resource.to_a }
+    end
+    assert_equal "dx_code", error.column
+    assert_equal 1, error.row
+  end
+
+  def test_rejects_fullwidth_ascii_dx_code
+    error = assert_raises(Rook::Ingest::ExtractRejectedError) do
+      with_extract([ data_row(dx_code: "\uFF2511.9") ]) { |feed| feed.each_resource.to_a }
+    end
+    assert_equal "dx_code", error.column
+    assert_equal 1, error.row
+  end
+
+  def test_rejection_message_never_echoes_bad_date_cell
+    error = assert_raises(Rook::Ingest::ExtractRejectedError) do
+      with_extract([ data_row(visit_date: "DOE JANE 1950") ]) { |feed| feed.each_resource.to_a }
+    end
+    assert_equal "visit_date", error.column
+    assert_equal 1, error.row
+    assert_includes error.message, "visit_date"
+    assert_includes error.message, "row 1"
+    refute_includes error.message, "DOE"
+    assert_includes error.message, "%Y-%m-%d"
+  end
+
+  def test_rejection_message_never_echoes_undeclared_code_cell
+    error = assert_raises(Rook::Ingest::ExtractRejectedError) do
+      with_extract([ data_row(dx_system: "pt-0007") ]) { |feed| feed.each_resource.to_a }
+    end
+    assert_equal "dx_system", error.column
+    refute_includes error.message, "pt-0007"
+  end
+
+  def test_rejection_message_never_echoes_whitespace_blank_cell
+    error = assert_raises(Rook::Ingest::ExtractRejectedError) do
+      with_extract([ data_row(department_code: "   ") ]) { |feed| feed.each_resource.to_a }
+    end
+    assert_equal "department_code", error.column
+    refute_match(/\s{3,}/, error.message)
+  end
+
+  def test_rejection_message_stays_short_for_oversized_cell
+    huge = "X" * 5000
+    error = assert_raises(Rook::Ingest::ExtractRejectedError) do
+      with_extract([ data_row(dx_system: huge) ]) { |feed| feed.each_resource.to_a }
+    end
+    assert_operator error.message.length, :<, 300
+    refute_includes error.message, "XXXX"
+  end
+
+  def test_loads_extract_under_us_ascii_default_when_mapping_column_is_utf8
+    mapping = utf8_department_mapping
+    row = "pt-0001,2025-06-01,DEPT-Z,E11.9,ICD-10-CM"
+    header = "patient_id,visit_date,département,dx_code,dx_system"
+    previous_external = Encoding.default_external
+    previous_verbose = Warning[:deprecated]
+    begin
+      Warning[:deprecated] = false
+      Encoding.default_external = "US-ASCII"
+      Dir.mktmpdir do |dir|
+        path = write_csv(dir, header, row)
+        feed = Rook::Ingest::TabularFeed.new(path: path, mapping: mapping, source: REPORT_SOURCE_A)
+        assert_equal 2, feed.each_resource.count
+      end
+    ensure
+      Encoding.default_external = previous_external
+      Warning[:deprecated] = previous_verbose
+    end
   end
 
   def test_headerless_extract_reports_missing_column_not_first_data_cell
@@ -532,6 +636,32 @@ class Rook::Ingest::TabularFeedTest < Minitest::Test
       key = [ resource["resourceType"], resource.dig("subject", "reference"), code ]
       [ key, resource["id"] ]
     end
+  end
+
+  def utf8_department_mapping
+    yaml = <<~YAML
+      name: encounters
+      version: "1"
+      columns:
+        - { name: patient_id, type: text }
+        - { name: visit_date, type: date, format: "%Y-%m-%d" }
+        - { name: département, type: text }
+        - { name: dx_code, type: text }
+        - { name: dx_system, type: text, codes: { "ICD-10-CM": "http://hl7.org/fhir/sid/icd-10-cm" } }
+      resources:
+        - kind: encounter
+          patient: patient_id
+          date: visit_date
+          key: [patient_id, visit_date, département]
+          status: finished
+          class: AMB
+        - kind: encounter_diagnosis
+          patient: patient_id
+          date: visit_date
+          code: dx_code
+          system: dx_system
+    YAML
+    Rook::Ingest::ReportMapping.new(YAML.safe_load(yaml, permitted_classes: [], aliases: false))
   end
 
   def encounters_mapping_with_date_format(format)

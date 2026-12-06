@@ -55,3 +55,15 @@ Feature: Load an Epic tabular report extract through a declared mapping
     When the extract is loaded with mapping "encounters"
     Then the load is rejected naming row 2 with a duplicate diagnosis
     And Rook holds no resources from "encounters.csv"
+
+  Scenario: A rejection message names the location without echoing the bad cell
+    Given an extract "encounters.csv" whose row 1 has dx_system "pt-0007"
+    When the extract is loaded with mapping "encounters"
+    Then the load is rejected naming column "dx_system" and row 1
+    And the rejection message does not include "pt-0007"
+
+  Scenario: An invisible character in a data cell rejects the whole extract
+    Given an extract "encounters.csv" whose row 2 department_code contains an invisible character
+    When the extract is loaded with mapping "encounters"
+    Then the load is rejected naming column "department_code" and row 2
+    And Rook holds no resources from "encounters.csv"

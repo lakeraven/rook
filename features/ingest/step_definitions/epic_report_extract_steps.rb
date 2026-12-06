@@ -151,6 +151,17 @@ Given(%(an extract {string} whose row {int} has dx_system {string})) do |filenam
   epic_assert row_number == 1, "scenario is built for row 1, got row #{row_number}"
 end
 
+Given(%(an extract {string} whose row {int} department_code contains an invisible character)) do |filename, row_number|
+  epic_assert filename == "encounters.csv", "scenario filename must be encounters.csv, got #{filename.inspect}"
+  headers = %w[patient_id visit_date department_code dx_code dx_system]
+  rows = [
+    matching_row("department_code" => "D1"),
+    matching_row("patient_id" => "pt-0002", "department_code" => "D1\u200B")
+  ]
+  write_extract(headers, rows)
+  epic_assert row_number == 2, "scenario is built for row 2, got row #{row_number}"
+end
+
 Given(%(an extract {string} that cannot be read)) do |filename|
   epic_assert filename == "encounters.csv", "scenario filename must be encounters.csv, got #{filename.inspect}"
   FileUtils.mkdir_p(File.dirname(extract_path))
@@ -208,6 +219,11 @@ Then(%(the load is rejected naming column {string} and row {int})) do |column, r
   step %(the load is rejected naming column "#{column}")
   epic_assert @load_error.row == row, "expected row #{row}, got #{@load_error.row.inspect}"
   epic_assert @load_error.message.include?("row #{row}"), "message must name row #{row}: #{@load_error.message}"
+end
+
+Then(%(the rejection message does not include {string})) do |fragment|
+  epic_assert !@load_error.message.include?(fragment),
+    "rejection message must not include #{fragment.inspect}: #{@load_error.message}"
 end
 
 Then(%(Rook holds no resources from {string})) do |basename|
