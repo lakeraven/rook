@@ -23,22 +23,22 @@ module HarnessCrsReportWorld
 
   def crs_report_class = ParityHarness::CrsReport
 
-  def fixture_lines = File.readlines(FIXTURE, chomp: true)
+  def crs_fixture_lines = File.readlines(FIXTURE, chomp: true)
 
-  def live_twin = (@live_twin ||= ParityHarness::CrsTwin.from_env)
+  def crs_live_twin = (@crs_live_twin ||= ParityHarness::CrsTwin.from_env)
 
-  def seeder = (@seeder ||= ParityHarness::FilemanSeeder.new(live_twin))
+  def crs_seeder = (@crs_seeder ||= ParityHarness::FilemanSeeder.new(crs_live_twin))
 
-  def first_community_name
+  def crs_first_community_name
     ParityHarness::RpcDoubles.rpms_rpc!
-    live_twin.as_registration do
+    crs_live_twin.as_registration do
       rows = RpmsRpc::DdrFileman.list_all(file: "9999999.05", fields: "@;.01", xref: "#", page: 500)
       harness_assert rows.any?, "COMMUNITY file 9999999.05 must list at least one entry on the twin"
       rows.first.fetch(:pieces).first
     end
   end
 
-  def lines_without_poor_control_section(lines)
+  def crs_lines_without_poor_control_section(lines)
     out = lines.dup
     start_idx = out.index { |l| l.include?("poor Glycemic control") }
     return out if start_idx.nil?
@@ -49,6 +49,8 @@ module HarnessCrsReportWorld
   end
 end
 World(HarnessCrsReportWorld)
+
+After("@harness") { @crs_live_twin&.close }
 
 # -- @wip: A1c 10 scenario (issue text) -----------------------------------------
 
@@ -65,24 +67,24 @@ end
 
 Given("a seeded diabetic patient with no A1c in the period") do
   ParityHarness::RpcDoubles.rpms_rpc!
-  community = first_community_name
+  community = crs_first_community_name
   @community = community
   letters = ("A".."Z").to_a
   id = "CRS" + 6.times.map { letters.sample }.join
-  @dfn = seeder.seed_patient(id: id, sex: "F", dob: Date.new(1970, 3, 3), community: community)
-  visit1 = seeder.seed_visit(dfn: @dfn, date: Date.new(2025, 3, 15), clinic: "28")
-  seeder.seed_pov(visit_ien: visit1, dfn: @dfn, icd_code: "E11.9", snomed_ct: "44054006")
-  visit2 = seeder.seed_visit(dfn: @dfn, date: Date.new(2025, 9, 10), clinic: "28")
-  seeder.seed_pov(visit_ien: visit2, dfn: @dfn, icd_code: "E11.9", snomed_ct: "44054006")
-  seeder.seed_problem(dfn: @dfn, icd_code: "E11.9", snomed_ct: "44054006", status: "Chronic", onset: Date.new(2019, 1, 15))
+  @dfn = crs_seeder.seed_patient(id: id, sex: "F", dob: Date.new(1970, 3, 3), community: community)
+  visit1 = crs_seeder.seed_visit(dfn: @dfn, date: Date.new(2025, 3, 15), clinic: "28")
+  crs_seeder.seed_pov(visit_ien: visit1, dfn: @dfn, icd_code: "E11.9", snomed_ct: "44054006")
+  visit2 = crs_seeder.seed_visit(dfn: @dfn, date: Date.new(2025, 9, 10), clinic: "28")
+  crs_seeder.seed_pov(visit_ien: visit2, dfn: @dfn, icd_code: "E11.9", snomed_ct: "44054006")
+  crs_seeder.seed_problem(dfn: @dfn, icd_code: "E11.9", snomed_ct: "44054006", status: "Chronic", onset: Date.new(2019, 1, 15))
 
-  report = crs_report_class.new(live_twin)
+  report = crs_report_class.new(crs_live_twin)
   report.ensure_site!(community: community)
   @hrn = report.hrn(@dfn)
 end
 
 When("the CRS National GPRA report runs for the period") do
-  report = crs_report_class.new(live_twin)
+  report = crs_report_class.new(crs_live_twin)
   @report_result = report.run(period: HarnessCrsReportWorld::PERIOD)
 end
 
@@ -101,7 +103,7 @@ end
 # -- offline: missing measure ---------------------------------------------------
 
 Given("the report output lacks a measure the harness asked for") do
-  @parse_lines = lines_without_poor_control_section(fixture_lines)
+  @parse_lines = crs_lines_without_poor_control_section(crs_fixture_lines)
   @parse_measures = crs_report_class::MEASURES
   @parse_descriptions = HarnessCrsReportWorld::GLYCEMIC_DESCRIPTIONS
 end
