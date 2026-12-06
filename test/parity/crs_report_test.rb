@@ -124,7 +124,7 @@ class CrsReportTest < Minitest::Test
   # -- run: RPC errors and validation -------------------------------------------
 
   def test_run_re_raises_crs_errors_as_crs_report_error
-    rpms_rpc!
+    ParityHarness::RpcDoubles.rpms_rpc!
     require "rpms_rpc/api/crs"
 
     period = Date.new(2025, 1, 1)..Date.new(2025, 12, 31)
@@ -163,7 +163,7 @@ class CrsReportTest < Minitest::Test
   end
 
   def test_run_queues_glycemic_control_lists_as_the_operator
-    rpms_rpc!
+    ParityHarness::RpcDoubles.rpms_rpc!
     require "rpms_rpc/api/crs"
 
     twin = FakeTwin.new
@@ -254,7 +254,7 @@ class CrsReportTest < Minitest::Test
   # -- hrn -----------------------------------------------------------------------
 
   def test_hrn_returns_hrn_at_the_operator_division
-    rpms_rpc!
+    ParityHarness::RpcDoubles.rpms_rpc!
 
     twin = FakeTwin.new
     report = REPORT.new(twin)
@@ -276,7 +276,7 @@ class CrsReportTest < Minitest::Test
   end
 
   def test_hrn_raises_when_the_operator_division_has_no_facility_entry
-    rpms_rpc!
+    ParityHarness::RpcDoubles.rpms_rpc!
 
     twin = FakeTwin.new
     report = REPORT.new(twin)
@@ -294,7 +294,7 @@ class CrsReportTest < Minitest::Test
   # -- ensure_site! --------------------------------------------------------------
 
   def test_ensure_site_returns_existing_taxonomy_without_operator_writes
-    rpms_rpc!
+    ParityHarness::RpcDoubles.rpms_rpc!
 
     twin = FakeTwin.new
     recorder = attach_operator_rpc_recorder(twin)
@@ -313,7 +313,7 @@ class CrsReportTest < Minitest::Test
   end
 
   def test_ensure_site_creates_taxonomy_and_parameters_when_the_division_has_none
-    rpms_rpc!
+    ParityHarness::RpcDoubles.rpms_rpc!
 
     twin = FakeTwin.new
     recorder = attach_operator_rpc_recorder(twin)
@@ -347,7 +347,7 @@ class CrsReportTest < Minitest::Test
   end
 
   def test_ensure_site_raises_not_configured_when_read_back_has_no_division_entry
-    rpms_rpc!
+    ParityHarness::RpcDoubles.rpms_rpc!
 
     twin = FakeTwin.new
     attach_operator_rpc_recorder(twin)
@@ -371,7 +371,7 @@ class CrsReportTest < Minitest::Test
   end
 
   def test_ensure_site_raises_when_bqi_result_is_not_success
-    rpms_rpc!
+    ParityHarness::RpcDoubles.rpms_rpc!
 
     twin = FakeTwin.new
     attach_operator_rpc_recorder(twin, bqi_reply: "7\u0000I00010RESULT^T010240MSG^\u001E")
@@ -396,7 +396,7 @@ class CrsReportTest < Minitest::Test
   end
 
   def test_ensure_site_raises_for_unknown_community_before_any_write
-    rpms_rpc!
+    ParityHarness::RpcDoubles.rpms_rpc!
 
     twin = FakeTwin.new
     recorder = attach_operator_rpc_recorder(twin)
@@ -457,15 +457,15 @@ class CrsReportTest < Minitest::Test
       writes << a
       bqi_reply
     end
-    twin.operator_cia.define_singleton_method(:with_context) do |ctx|
+    twin.operator_cia.define_singleton_method(:with_context) do |ctx, &blk|
       contexts << ctx
-      yield
+      blk.call
     end
     OperatorRpcRecorder.new(writes: writes, contexts: contexts)
   end
 
   def with_run_stubs(twin, site_parameters: nil, queue: nil, wait: nil, report_output: nil, gets: nil)
-    rpms_rpc!
+    ParityHarness::RpcDoubles.rpms_rpc!
     require "rpms_rpc/api/crs"
 
     site_parameters ||= [

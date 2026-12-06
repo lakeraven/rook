@@ -83,7 +83,7 @@ end
 
 When("the CRS National GPRA report runs for the period") do
   report = crs_report_class.new(live_twin)
-  @report_result = report.run(period: PERIOD)
+  @report_result = report.run(period: HarnessCrsReportWorld::PERIOD)
 end
 
 Then("the patient is in its denominator") do
@@ -129,7 +129,7 @@ When("the CRS National GPRA report runs with a server error from report output")
 
   twin = ParityHarness::RpcDoubles::FakeTwin.new
   report = crs_report_class.new(twin)
-  period = PERIOD
+  period = HarnessCrsReportWorld::PERIOD
   site = [ { location: { ien: ParityHarness::RpcDoubles::DIVISION.fetch(:ien) },
              community_taxonomy: { ien: 7, name: "ZZROOK PARITY COMMUNITIES" } } ]
 
