@@ -88,13 +88,13 @@ World(ParityTableHarnessWorld)
 
 Given("a golden master and the six platform renderings") do
   render_all_platforms_except
-  @golden_master_path = FIXTURE_GOLDEN
+  @golden_master_path = ParityTableHarnessWorld::FIXTURE_GOLDEN
   @causes_path = nil
 end
 
 Given("rook's membership differs from CRS for one patient with no recorded cause") do
   harness_renderer.render("rpms", root: render_root)
-  golden = YAML.safe_load_file(FIXTURE_GOLDEN, permitted_classes: [ Date ], aliases: false)
+  golden = YAML.safe_load_file(ParityTableHarnessWorld::FIXTURE_GOLDEN, permitted_classes: [ Date ], aliases: false)
   dep = golden.fetch("measures").fetch("Depression Screening 18+")
   dep["numerator"] = (dep.fetch("numerator") + [ "RP009" ]).uniq
   path = File.join(render_root, "golden-extra-numerator.yml")
@@ -107,17 +107,17 @@ end
 Given("no rendering exists for {string}") do |platform|
   render_all_platforms_except(skip_platform: platform)
   @skipped_rendering_platform = platform
-  @golden_master_path = FIXTURE_GOLDEN
+  @golden_master_path = ParityTableHarnessWorld::FIXTURE_GOLDEN
   @causes_path = File.join(render_root, "causes.yml")
   File.write(@causes_path, YAML.dump(commercial_causes_yaml))
 end
 
 Given("the committed table") do
   render_all_platforms_except
-  @golden_master_path = FIXTURE_GOLDEN
+  @golden_master_path = ParityTableHarnessWorld::FIXTURE_GOLDEN
   @causes_path = File.join(render_root, "causes.yml")
   File.write(@causes_path, YAML.dump(commercial_causes_yaml))
-  table = TABLE.generate(
+  table = ParityTableHarnessWorld::TABLE.generate(
     population: harness_population,
     renderings_root: render_root,
     golden_master_path: @golden_master_path,
@@ -155,8 +155,8 @@ When("a regenerated cell differs") do
   File.write(json_path, "#{JSON.pretty_generate(data)}\n")
   @check_error = nil
   begin
-    TABLE.check!(committed_dir: @committed_dir, **@generate_args)
-  rescue TABLE::Drift => error
+    ParityTableHarnessWorld::TABLE.check!(committed_dir: @committed_dir, **@generate_args)
+  rescue ParityTableHarnessWorld::TABLE::Drift => error
     @check_error = error
   end
 end
@@ -164,11 +164,11 @@ end
 Then("it has one row per implemented measure and one column per platform") do
   parity_table_assert(@parity_table, "expected generation to succeed")
   hash = @parity_table.to_h
-  parity_table_assert(hash.fetch("measures").size == TABLE::MEASURES.size,
-    "expected #{TABLE::MEASURES.size} measure rows")
-  parity_table_assert(hash.fetch("platforms") == TABLE::PLATFORMS, "platform list mismatch")
+  parity_table_assert(hash.fetch("measures").size == ParityTableHarnessWorld::TABLE::MEASURES.size,
+    "expected #{ParityTableHarnessWorld::TABLE::MEASURES.size} measure rows")
+  parity_table_assert(hash.fetch("platforms") == ParityTableHarnessWorld::TABLE::PLATFORMS, "platform list mismatch")
   hash.fetch("measures").each do |row|
-    parity_table_assert(row.fetch("cells").keys.sort == TABLE::PLATFORMS.sort,
+    parity_table_assert(row.fetch("cells").keys.sort == ParityTableHarnessWorld::TABLE::PLATFORMS.sort,
       "cells missing a platform for #{row.fetch('measure')}")
   end
 end
@@ -185,7 +185,7 @@ end
 
 Then("the {word} column reads {string}") do |platform, text|
   parity_table_assert(@parity_table, "expected generation to succeed")
-  TABLE::MEASURES.each do |measure|
+  ParityTableHarnessWorld::TABLE::MEASURES.each do |measure|
     cell = @parity_table.cell(measure, platform)
     parity_table_assert(cell.fetch("status") == "not determined", "#{measure}/#{platform} should be not determined")
     parity_table_assert(cell.fetch("reason").to_s.downcase.include?("rendering") ||
