@@ -26,8 +26,34 @@ class CrsReportTest < Minitest::Test
 
   def fixture_lines = File.readlines(FIXTURE, chomp: true)
 
-  def parse(lines, measures: REPORT::MEASURES, descriptions: GLYCEMIC_DESCRIPTIONS)
-    REPORT.parse(lines, measures: measures, descriptions: descriptions)
+  SECOND_PATIENT_LINE = "ZZSYNTH,SECOND          990061 SYNTH VLG     M   40  01/01/85 09/10/25  09/10/25"
+  EVIDENCE_LINE = "UPDM,AD,AAD"
+
+  def parse(lines, measures: REPORT::MEASURES, descriptions: GLYCEMIC_DESCRIPTIONS, period: nil)
+    kwargs = { measures: measures, descriptions: descriptions }
+    kwargs[:period] = period unless period.nil?
+    REPORT.parse(lines, **kwargs)
+  end
+
+  def list_header_start(lines, description)
+    lines.index { |l| l.start_with?(description) }
+  end
+
+  def without_documented_a1c_header
+    "List of diabetic patients without a documented A1c."
+  end
+
+  def documented_a1c_header
+    "List of diabetic patients with a documented A1c."
+  end
+
+  def poor_control_header
+    "List of diabetic patients with poor Glycemic control (A1c than (>) 9)."
+  end
+
+  def lines_through_end_of_report(lines)
+    idx = lines.index { |l| l.to_s.strip == "END OF REPORT" }
+    idx.nil? ? lines : lines[...(idx + 1)]
   end
 
   # -- parse: fixture -----------------------------------------------------------
@@ -82,36 +108,43 @@ class CrsReportTest < Minitest::Test
   def test_parse_raises_when_a_requested_list_description_is_missing
     error = assert_raises(OUTPUT_ERROR) { parse(lines_without_poor_control_section(fixture_lines)) }
     assert_includes error.message, "Diabetes: Glycemic Control"
+    assert_includes error.message, "description not found"
   end
 
   def test_parse_raises_when_a_list_section_has_no_patients_and_no_explicit_zero
     lines = fixture_lines
-    header = "List of diabetic patients without a documented A1c."
+    header = without_documented_a1c_header
     start_idx = lines.index { |l| l.start_with?(header) }
     patient_idx = lines.index.with_index { |l, i| i > start_idx && l.include?("990060") }
     lines.slice!(patient_idx, 2)
 
     error = assert_raises(OUTPUT_ERROR) { parse(lines) }
     assert_includes error.message, "Diabetes: Glycemic Control"
+    assert_includes error.message, "neither patients nor an explicit zero"
   end
 
   def test_parse_raises_when_a_description_appears_more_than_once
     lines = fixture_lines
-    header = lines.find { |l| l.start_with?("List of diabetic patients without a documented A1c.") }
+    header = lines.find { |l| l.start_with?(without_documented_a1c_header) }
     insert_at = lines.index(header)
     lines.insert(insert_at, header)
 
     error = assert_raises(OUTPUT_ERROR) { parse(lines) }
     assert_includes error.message, "Diabetes: Glycemic Control"
+    assert_includes error.message, "more than once"
   end
 
   def test_parse_raises_when_a_patient_line_has_no_evidence_line
     lines = fixture_lines
-    drop = lines.index.with_index { |l, i| l.strip == "UPDM,AD,AAD" && lines[i - 1].include?("990060") }
+    start_idx = list_header_start(lines, without_documented_a1c_header)
+    drop = lines.index.with_index { |l, i|
+      i > start_idx && l.strip == EVIDENCE_LINE && lines[i - 1].include?("990060")
+    }
     lines.delete_at(drop)
 
     error = assert_raises(OUTPUT_ERROR) { parse(lines) }
     assert_includes error.message, "Diabetes: Glycemic Control"
+    assert_includes error.message, "no evidence line"
   end
 
   def test_parse_raises_when_a_line_carries_a_mumps_error
@@ -119,6 +152,154 @@ class CrsReportTest < Minitest::Test
 
     error = assert_raises(OUTPUT_ERROR) { parse(lines) }
     assert_includes error.message, "Diabetes: Glycemic Control"
+    assert_includes error.message, "M error"
+  end
+
+  def test_parse_raises_when_missing_evidence_is_followed_by_another_patient_line
+    lines = fixture_lines
+    start_idx = list_header_start(lines, without_documented_a1c_header)
+    evidence_idx = lines.index.with_index { |l, i|
+      i > start_idx && l.strip == EVIDENCE_LINE && lines[i - 1].include?("990060")
+    }
+    lines[evidence_idx] = SECOND_PATIENT_LINE
+
+    error = assert_raises(OUTPUT_ERROR) { parse(lines) }
+    assert_includes error.message, "Diabetes: Glycemic Control"
+    assert_includes error.message, "no evidence line"
+  end
+
+  def test_parse_raises_when_evidence_line_is_not_a_known_code
+    [ "A1C 10.2", "ZZSYNTH,SECOND" ].each do |bad_evidence|
+      lines = fixture_lines
+      start_idx = list_header_start(lines, without_documented_a1c_header)
+      evidence_idx = lines.index.with_index { |l, i|
+        i > start_idx && l.strip == EVIDENCE_LINE && lines[i - 1].include?("990060")
+      }
+      lines[evidence_idx] = bad_evidence
+
+      error = assert_raises(OUTPUT_ERROR) { parse(lines) }
+      assert_includes error.message, "Diabetes: Glycemic Control"
+      assert_includes error.message, "unknown denominator code"
+    end
+  end
+
+  def test_parse_accepts_a_community_name_containing_a_space
+    lines = fixture_lines
+    start_idx = list_header_start(lines, without_documented_a1c_header)
+    patient_idx = lines.index.with_index { |l, i| i > start_idx && l.include?("990060") }
+    lines[patient_idx] = lines[patient_idx].sub("SYNTHVLG      ", "SYNTH VLG     ")
+
+    result = parse(lines)
+    assert_includes result.dig("Diabetes: Glycemic Control", "denominator"), "990060"
+  end
+
+  def test_parse_raises_when_end_of_report_marker_is_missing
+    lines = fixture_lines
+    cut = lines.index { |l| l.to_s.strip == "END OF SECTION 2" }
+    lines = lines[...(cut)]
+
+    error = assert_raises(OUTPUT_ERROR) { parse(lines) }
+    assert_includes error.message, "Diabetes: Glycemic Control"
+    assert_includes error.message, "END OF REPORT"
+  end
+
+  def test_parse_raises_when_truncated_mid_list_after_the_first_patient_pair
+    lines = fixture_lines.dup
+    poor_start = list_header_start(lines, poor_control_header)
+    total_idx = lines.index.with_index { |l, i| i > poor_start && l.start_with?("Total # of patients on list: 0") }
+    lines[total_idx] = "ZZROOKPARITY,PG         990060 SYNTHVLG      F   54  03/03/70 09/10/25  09/10/25"
+    lines.insert(total_idx + 1, EVIDENCE_LINE)
+    lines.insert(total_idx + 2, SECOND_PATIENT_LINE)
+    lines.insert(total_idx + 3, EVIDENCE_LINE)
+
+    first_second = lines.index(SECOND_PATIENT_LINE)
+    lines = lines[...(first_second + 2)]
+
+    error = assert_raises(OUTPUT_ERROR) { parse(lines) }
+    assert_includes error.message, "Diabetes: Glycemic Control"
+    assert_includes error.message, "END OF REPORT"
+  end
+
+  def test_parse_raises_when_content_follows_end_of_report
+    lines = lines_through_end_of_report(fixture_lines)
+    lines << "unexpected trailing content"
+
+    error = assert_raises(OUTPUT_ERROR) { parse(lines) }
+    assert_includes error.message, "Diabetes: Glycemic Control"
+    assert_includes error.message, "after END OF REPORT"
+  end
+
+  def test_parse_raises_when_a_form_feed_is_glued_to_a_patient_line
+    lines = fixture_lines
+    start_idx = list_header_start(lines, without_documented_a1c_header)
+    patient_idx = lines.index.with_index { |l, i| i > start_idx && l.include?("990060") }
+    lines[patient_idx] = "\f#{lines[patient_idx]}"
+
+    error = assert_raises(OUTPUT_ERROR) { parse(lines) }
+    assert_includes error.message, "Diabetes: Glycemic Control"
+    assert_includes error.message, "page header"
+  end
+
+  def test_parse_raises_when_a_page_header_lacks_its_closing_rule_before_patients
+    lines = fixture_lines.dup
+    start_idx = list_header_start(lines, without_documented_a1c_header)
+    patient_idx = lines.index.with_index { |l, i| i > start_idx && l.include?("990060") }
+    lines.insert(patient_idx, SECOND_PATIENT_LINE)
+    lines.insert(patient_idx + 1, EVIDENCE_LINE)
+    insert_at = patient_idx + 2
+    header = fixture_page_header_block_without_rule
+    lines.insert(insert_at, *header)
+
+    error = assert_raises(OUTPUT_ERROR) { parse(lines) }
+    assert_includes error.message, "Diabetes: Glycemic Control"
+    assert_includes error.message, "page header"
+  end
+
+  def test_parse_raises_when_a_patient_appears_on_both_denominator_lists
+    lines = fixture_lines.dup
+    doc_start = list_header_start(lines, documented_a1c_header)
+    total_idx = lines.index.with_index { |l, i| i > doc_start && l.start_with?("Total # of patients on list: 0") }
+    lines[total_idx] = "ZZROOKPARITY,PG         990060 SYNTHVLG      F   54  03/03/70 09/10/25  09/10/25"
+    lines.insert(total_idx + 1, EVIDENCE_LINE)
+
+    error = assert_raises(OUTPUT_ERROR) { parse(lines) }
+    assert_includes error.message, "Diabetes: Glycemic Control"
+    assert_includes error.message, "on both denominator lists"
+  end
+
+  def test_parse_raises_when_a_numerator_patient_is_not_in_the_denominator
+    lines = fixture_lines.dup
+    poor_start = list_header_start(lines, poor_control_header)
+    total_idx = lines.index.with_index { |l, i| i > poor_start && l.start_with?("Total # of patients on list: 0") }
+    lines[total_idx] = SECOND_PATIENT_LINE
+    lines.insert(total_idx + 1, EVIDENCE_LINE)
+
+    error = assert_raises(OUTPUT_ERROR) { parse(lines) }
+    assert_includes error.message, "Diabetes: Glycemic Control"
+    assert_includes error.message, "not on any denominator list"
+  end
+
+  def test_parse_raises_when_the_same_hrn_appears_twice_in_one_list
+    lines = fixture_lines.dup
+    start_idx = list_header_start(lines, without_documented_a1c_header)
+    patient_idx = lines.index.with_index { |l, i| i > start_idx && l.include?("990060") }
+    lines.insert(patient_idx + 2, lines[patient_idx], lines[patient_idx + 1])
+
+    error = assert_raises(OUTPUT_ERROR) { parse(lines) }
+    assert_includes error.message, "Diabetes: Glycemic Control"
+    assert_includes error.message, "more than once in list"
+  end
+
+  def test_parse_accepts_fixture_when_report_period_matches_requested_period
+    period = Date.new(2025, 1, 1)..Date.new(2025, 12, 31)
+    assert parse(fixture_lines, period: period)
+  end
+
+  def test_parse_raises_when_report_period_does_not_match_requested_period
+    period = Date.new(2024, 1, 1)..Date.new(2024, 12, 31)
+    error = assert_raises(OUTPUT_ERROR) { parse(fixture_lines, period: period) }
+    assert_includes error.message, "Diabetes: Glycemic Control"
+    assert_includes error.message, "Report Period"
   end
 
   # -- run: RPC errors and validation -------------------------------------------
@@ -214,6 +395,35 @@ class CrsReportTest < Minitest::Test
     expected = parse(fixture_lines)
 
     assert_equal expected, result
+  end
+
+  def test_run_raises_output_error_when_fixture_period_does_not_match_requested_period
+    twin = FakeTwin.new
+    report = REPORT.new(twin)
+    period = Date.new(2024, 1, 1)..Date.new(2024, 12, 31)
+
+    error = assert_raises(OUTPUT_ERROR) do
+      with_run_stubs(twin) { report.run(period: period) }
+    end
+    assert_includes error.message, "Diabetes: Glycemic Control"
+    assert_includes error.message, "Report Period"
+  end
+
+  def test_run_wraps_ddr_rpc_error_from_description_lookup_as_crs_report_error
+    ParityHarness::RpcDoubles.rpms_rpc!
+    require "rpms_rpc/api/crs"
+    require "rpms_rpc/client"
+
+    twin = FakeTwin.new
+    report = REPORT.new(twin)
+    period = Date.new(2025, 1, 1)..Date.new(2025, 12, 31)
+
+    raised = assert_raises(REPORT::Error) do
+      with_run_stubs(twin, gets: ->(*) { raise RpmsRpc::Client::RpcError, "DDR read failed" }) do
+        report.run(period: period)
+      end
+    end
+    assert_kind_of RpmsRpc::Client::RpcError, raised.cause
   end
 
   def test_run_raises_when_list_description_lookup_returns_nil
@@ -327,6 +537,98 @@ class CrsReportTest < Minitest::Test
     refute_nil call
     assert_equal :operator, call.persona
     assert_equal taxonomy.fetch(:name), call.args.first
+  end
+
+  def test_ensure_site_raises_not_configured_when_site_entry_has_nil_community_taxonomy
+    ParityHarness::RpcDoubles.rpms_rpc!
+
+    twin = FakeTwin.new
+    recorder = attach_operator_rpc_recorder(twin)
+    report = REPORT.new(twin)
+    site_stub = lambda do |*_, **|
+      twin.record(:site_parameters, [], {})
+      [ { location: { ien: DIVISION.fetch(:ien) }, community_taxonomy: nil } ]
+    end
+
+    assert_raises(REPORT::NotConfigured) do
+      RpmsRpc::Crs.stub(:site_parameters, site_stub) do
+        report.ensure_site!(community: "EXAMPLE TOWN")
+      end
+    end
+    assert_empty recorder.writes
+  end
+
+  def test_ensure_site_raises_when_read_back_taxonomy_members_use_wrong_file
+    ParityHarness::RpcDoubles.rpms_rpc!
+
+    twin = FakeTwin.new
+    recorder = attach_operator_rpc_recorder(twin)
+    report = REPORT.new(twin)
+    reads = 0
+    site_stub = lambda do |*_, **|
+      twin.record(:site_parameters, [], {})
+      reads += 1
+      reads == 1 ? [] : [ { location: { ien: DIVISION.fetch(:ien) },
+                           community_taxonomy: { ien: 3472, name: "ZZROOK PARITY COMMUNITIES" } } ]
+    end
+    list_stub = lambda do |*_, **kwargs|
+      twin.record(:list_all, [], kwargs)
+      [ { ien: "12", pieces: [ "EXAMPLE TOWN" ] } ]
+    end
+    members_stub = lambda do |name|
+      twin.record(:taxonomy_members, [ name ], {})
+      { name: name, kind: :code, file: "9999999.01", members: [ { low: "EXAMPLE TOWN", high: "", code_system: nil } ] }
+    end
+
+    assert_raises(REPORT::Error) do
+      RpmsRpc::Crs.stub(:site_parameters, site_stub) do
+        RpmsRpc::DdrFileman.stub(:list_all, list_stub) do
+          RpmsRpc::Taxonomy.stub(:members, members_stub) do
+            report.ensure_site!(community: "EXAMPLE TOWN")
+          end
+        end
+      end
+    end
+    assert_equal 2, recorder.writes.size
+  end
+
+  def test_ensure_site_raises_when_read_back_taxonomy_members_omit_community
+    ParityHarness::RpcDoubles.rpms_rpc!
+
+    twin = FakeTwin.new
+    recorder = attach_operator_rpc_recorder(twin)
+    report = REPORT.new(twin)
+    reads = 0
+    site_stub = lambda do |*_, **|
+      twin.record(:site_parameters, [], {})
+      reads += 1
+      reads == 1 ? [] : [ { location: { ien: DIVISION.fetch(:ien) },
+                           community_taxonomy: { ien: 3472, name: "ZZROOK PARITY COMMUNITIES" } } ]
+    end
+    list_stub = lambda do |*_, **kwargs|
+      twin.record(:list_all, [], kwargs)
+      [ { ien: "12", pieces: [ "EXAMPLE TOWN" ] } ]
+    end
+    members_stub = lambda do |name|
+      twin.record(:taxonomy_members, [ name ], {})
+      {
+        name: name,
+        kind: :code,
+        file: "9999999.05",
+        members: [ { low: "OTHER TOWN", high: "", code_system: nil } ]
+      }
+    end
+
+    assert_raises(REPORT::Error) do
+      RpmsRpc::Crs.stub(:site_parameters, site_stub) do
+        RpmsRpc::DdrFileman.stub(:list_all, list_stub) do
+          RpmsRpc::Taxonomy.stub(:members, members_stub) do
+            report.ensure_site!(community: "EXAMPLE TOWN")
+          end
+        end
+      end
+    end
+    assert_equal 2, recorder.writes.size
   end
 
   def test_ensure_site_raises_not_configured_when_existing_taxonomy_lacks_community
@@ -455,7 +757,8 @@ class CrsReportTest < Minitest::Test
     ParityHarness::RpcDoubles.rpms_rpc!
 
     twin = FakeTwin.new
-    attach_operator_rpc_recorder(twin, bqi_reply: "7\u0000I00010RESULT^T010240MSG^\u001E")
+    attach_operator_rpc_recorder(twin,
+                                 bqi_reply: "7\u0000I00010RESULT^T01024MSG^I00010CTXIEN\u001E0^name in use^\u001E")
     report = REPORT.new(twin)
 
     site_stub = lambda do |*_, **|
@@ -512,6 +815,19 @@ class CrsReportTest < Minitest::Test
   end
 
   private
+
+  def fixture_page_header_block_without_rule
+    all = fixture_lines
+    start = all.index.with_index { |l, i| l.include?("\f") && all[i + 2].to_s.include?("Page 7") }
+    return [] if start.nil?
+
+    block = []
+    all[start..].each do |line|
+      block << line
+      break if line.include?("All Patients")
+    end
+    block
+  end
 
   def lines_without_poor_control_section(lines)
     out = lines.dup
