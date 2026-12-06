@@ -3,19 +3,35 @@
 require "test_helper"
 require "date"
 require "yaml"
+require "minitest/mock"
 require_relative "../../features/parity/support/fileman_seeder"
 require_relative "../../features/parity/support/parity_population"
+require_relative "../../features/parity/support/community_taxonomy_setup"
 require_relative "../../features/parity/support/seed_renderer"
 
 class SeedRendererTest < Minitest::Test
   POP = ParityHarness::ParityPopulation
   SEEDER = ParityHarness::FilemanSeeder
   RENDERER = ParityHarness::SeedRenderer
+  TWIN_GPRA_COMMUNITIES = ParityHarness::CommunityTaxonomySetup::COMMUNITIES
   SEEDABLE_PATH = File.expand_path("fixtures/seedable_population.yml", __dir__).freeze
   SHIPPED_PATH = POP::DEFAULT_PATH
+  CHARLIE_COMMUNITY = "ZZROOKPARITY CHARLIE"
   # Matches SeedRenderer::SEEDING iteration order for facts with a refusal reason.
-  UNSEEDABLE_FACT_ORDER = %w[povs problems labs vitals deceased].freeze
+  UNSEEDABLE_FACT_ORDER = %w[povs problems labs vitals deceased gpra_taxonomy].freeze
   FIELD_DISPOSITIONS = %i[rendered refused label].freeze
+  EXPECTED_PATIENT_ARGS = {
+    "name" => :id,
+    "sex" => :sex,
+    "dob" => :dob,
+    "beneficiary" => :beneficiary,
+    "community" => :community
+  }.freeze
+  EXPECTED_VISIT_ARGS = {
+    "date" => :date,
+    "service_category" => :service_category,
+    "clinic" => :clinic
+  }.freeze
 
   def setup
     @seedable = POP.load(SEEDABLE_PATH)
@@ -68,6 +84,26 @@ class SeedRendererTest < Minitest::Test
       end
     end
     refute_invented_snomed(calls)
+  end
+
+  def test_patient_and_visit_args_tables_are_pinned
+    assert_equal EXPECTED_PATIENT_ARGS, RENDERER::PATIENT_ARGS
+    assert_equal EXPECTED_VISIT_ARGS, RENDERER::VISIT_ARGS
+  end
+
+  def test_each_seed_call_args_keys_match_args_tables
+    calls = render(@seedable)
+    patient_keys = RENDERER::PATIENT_ARGS.values.sort
+    visit_keys = (RENDERER::VISIT_ARGS.values + [ :dfn ]).sort
+    calls.each do |call|
+      arg_keys = call.fetch(:args).keys.sort
+      case call.fetch(:method)
+      when :seed_patient
+        assert_equal patient_keys, arg_keys
+      when :seed_visit
+        assert_equal visit_keys, arg_keys
+      end
+    end
   end
 
   def test_every_call_args_use_only_keyword_parameters_with_required_keys_present
@@ -195,9 +231,99 @@ class SeedRendererTest < Minitest::Test
       assert_includes error.facts, [ parity_id, "gpra_taxonomy" ]
       assert_match(/#{parity_id}/, error.message)
       assert_match(/gpra_taxonomy/, error.message)
+      assert_match(/ZZROOKPARITY BRAVO/, error.message)
     end
     alpha_ids.each do |parity_id|
       refute error.facts.include?([ parity_id, "gpra_taxonomy" ])
+    end
+  end
+
+  def test_gpra_taxonomy_true_on_community_outside_twin_raises_unseedable_fact
+    data = population_document_with_charlie(gpra_taxonomy: true, moved_parity_id: "RP802")
+    population = POP.new(data)
+    refute_includes TWIN_GPRA_COMMUNITIES, CHARLIE_COMMUNITY
+    assert population.gpra_communities.include?(CHARLIE_COMMUNITY)
+    error = assert_raises(RENDERER::UnseedableFact) { render(population) }
+    assert_includes error.facts, [ "RP802", "gpra_taxonomy" ]
+    assert_match(/RP802/, error.message)
+    assert_match(/gpra_taxonomy/, error.message)
+    assert_match(/ZZROOKPARITY CHARLIE/, error.message)
+    population.patients.select { |p| p.parity_id != "RP802" }.each do |patient|
+      refute error.facts.include?([ patient.parity_id, "gpra_taxonomy" ])
+    end
+  end
+
+  def test_gpra_taxonomy_false_on_community_outside_twin_renders_community
+    data = population_document_with_charlie(gpra_taxonomy: false, moved_parity_id: "RP802")
+    population = POP.new(data)
+    refute population.gpra_communities.include?(CHARLIE_COMMUNITY)
+    refute TWIN_GPRA_COMMUNITIES.include?(CHARLIE_COMMUNITY)
+    calls = render(population)
+    patient_call = calls.find { |row| row.fetch(:parity_id) == "RP802" && row.fetch(:method) == :seed_patient }
+    refute_nil patient_call
+    assert_equal CHARLIE_COMMUNITY, patient_call.fetch(:args).fetch(:community)
+  end
+
+  def test_render_raises_argument_error_when_seed_patient_id_breaks_id_format
+    base = @seedable.patients.find { |p| p.parity_id == "RP801" }
+    bad = POP::Patient.new(
+      parity_id: base.parity_id, name: "ZZROOKPARITY,AB--C", sex: base.sex,
+      dob: base.dob, beneficiary: base.beneficiary, community: base.community,
+      cohorts: base.cohorts, visits: base.visits, povs: nil, problems: nil,
+      labs: nil, vitals: nil, deceased: nil
+    )
+    population = population_stub([ bad ], @seedable.gpra_communities)
+    error = assert_raises(ArgumentError) { render(population) }
+    assert_match(/RP801/, error.message)
+  end
+
+  def test_check_fields_passes_for_real_patient_members_and_visit_keys
+    assert_nil RENDERER.check_fields(
+      patient_members: POP::Patient.members.map(&:to_s),
+      visit_keys: POP::VISIT_KEYS
+    )
+  end
+
+  def test_check_fields_raises_for_undeclared_patient_member
+    members = POP::Patient.members.map(&:to_s) + [ "zz_extra_member" ]
+    error = assert_raises(ArgumentError) { check_fields_with(patient_members: members) }
+    assert_match(/zz_extra_member/, error.message)
+  end
+
+  def test_check_fields_raises_for_undeclared_visit_key
+    keys = POP::VISIT_KEYS + [ "zz_extra_key" ]
+    error = assert_raises(ArgumentError) { check_fields_with(visit_keys: keys) }
+    assert_match(/zz_extra_key/, error.message)
+  end
+
+  def test_check_fields_raises_for_unknown_disposition
+    fields = RENDERER::PATIENT_FIELDS.merge("name" => :dropped)
+    error = assert_raises(ArgumentError) { check_fields_with(patient_fields: fields) }
+    assert_match(/name/, error.message)
+  end
+
+  def test_check_fields_raises_for_refused_patient_field_without_seeding_reason
+    fields = RENDERER::PATIENT_FIELDS.merge("zz_refused" => :refused)
+    error = assert_raises(ArgumentError) { check_fields_with(patient_fields: fields) }
+    assert_match(/zz_refused/, error.message)
+  end
+
+  def test_check_fields_raises_for_rendered_patient_field_without_args_entry
+    fields = RENDERER::PATIENT_FIELDS.merge("zz_rendered" => :rendered)
+    error = assert_raises(ArgumentError) { check_fields_with(patient_fields: fields) }
+    assert_match(/zz_rendered/, error.message)
+  end
+
+  def test_check_fields_raises_for_args_entry_on_non_rendered_patient_field
+    args = RENDERER::PATIENT_ARGS.merge("parity_id" => :parity_id)
+    error = assert_raises(ArgumentError) { check_fields_with(patient_args: args) }
+    assert_match(/parity_id/, error.message)
+  end
+
+  def test_render_invokes_check_fields_before_building_calls
+    RENDERER.stub(:check_fields, ->(**) { raise ArgumentError, "check_fields invoked" }) do
+      error = assert_raises(ArgumentError) { render(@seedable) }
+      assert_match(/check_fields invoked/, error.message)
     end
   end
 
@@ -266,26 +392,59 @@ class SeedRendererTest < Minitest::Test
 
   def unseedable_pairs_from_shipped_yaml(path)
     data = YAML.safe_load_file(path, permitted_classes: [ Date ], aliases: false)
+    gpra_communities = data.fetch("communities").select { |row| row["gpra_taxonomy"] == true }.map { |row| row.fetch("name") }
     data.fetch("patients").flat_map { |raw|
       parity_id = raw.fetch("parity_id")
       UNSEEDABLE_FACT_ORDER.filter_map { |fact|
-        next unless unseedable_fact_carried_in_yaml?(raw, fact)
+        next unless unseedable_fact_carried_in_yaml?(raw, fact, gpra_communities)
 
         [ parity_id, fact ]
       }
     }
   end
 
-  def unseedable_fact_carried_in_yaml?(raw, fact)
+  def unseedable_fact_carried_in_yaml?(raw, fact, gpra_communities)
     case fact
     when "povs", "problems", "labs", "vitals"
       list = raw[fact]
       !list.nil? && list.is_a?(Array) && !list.empty?
     when "deceased"
       raw.key?("deceased") && !raw["deceased"].nil?
+    when "gpra_taxonomy"
+      community = raw.fetch("community")
+      population_gpra = gpra_communities.include?(community)
+      twin_gpra = TWIN_GPRA_COMMUNITIES.include?(community)
+      population_gpra != twin_gpra
     else
       raise ArgumentError, "unknown unseedable fact #{fact.inspect}"
     end
+  end
+
+  def population_document_with_charlie(gpra_taxonomy:, moved_parity_id:)
+    data = Marshal.load(Marshal.dump(seedable_document))
+    data.fetch("communities") << { "name" => CHARLIE_COMMUNITY, "gpra_taxonomy" => gpra_taxonomy }
+    patient = data.fetch("patients").find { |row| row["parity_id"] == moved_parity_id }
+    refute_nil patient
+    patient["community"] = CHARLIE_COMMUNITY
+    data
+  end
+
+  def population_stub(patients, gpra_communities)
+    stub = Object.new
+    stub.define_singleton_method(:patients) { patients }
+    stub.define_singleton_method(:gpra_communities) { gpra_communities }
+    stub
+  end
+
+  def check_fields_with(overrides = {})
+    RENDERER.check_fields(
+      patient_members: overrides.fetch(:patient_members, POP::Patient.members.map(&:to_s)),
+      visit_keys: overrides.fetch(:visit_keys, POP::VISIT_KEYS),
+      patient_fields: overrides.fetch(:patient_fields, RENDERER::PATIENT_FIELDS),
+      visit_fields: overrides.fetch(:visit_fields, RENDERER::VISIT_FIELDS),
+      patient_args: overrides.fetch(:patient_args, RENDERER::PATIENT_ARGS),
+      visit_args: overrides.fetch(:visit_args, RENDERER::VISIT_ARGS)
+    )
   end
 
   def seedable_document
