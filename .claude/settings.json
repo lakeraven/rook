@@ -1,0 +1,22 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(bin/seat spec:*)",
+      "Bash(bin/seat build:*)",
+      "Bash(bin/seat build-hard:*)",
+      "Bash(bin/seat gate:*)",
+      "Bash(bin/seat gate2:*)",
+      "Bash(bin/seat probe)",
+      "Bash(/home/user/rpms-rpc/bin/cloud_rpms:*)",
+      "Bash(PINNED=1 /home/user/rpms-rpc/bin/cloud_rpms:*)",
+      "Bash(ROOK_CRS_TWIN_CMD=\"docker exec rpms-rpc-rpms-1\" bundle exec:*)",
+      "Bash(gh api repos/lakeraven/rook/:*)",
+      "Bash(gh api -X POST repos/lakeraven/rook/:*)",
+      "Bash(gh api -X PATCH repos/lakeraven/rook/:*)",
+      "Bash(gh api -X PUT repos/lakeraven/rook/:*)",
+      "Bash(gh api -X DELETE repos/lakeraven/rook/issues/:*)",
+      "Bash(gh api repos/lakeraven/rpms-rpc/:*)",
+      "Bash(gh api repos/lakeraven/factory/contents/etc/scope:*)"
+    ]
+  }
+}

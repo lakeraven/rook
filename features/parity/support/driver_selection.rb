@@ -9,18 +9,19 @@ require_relative "crs_twin"
 #                          against Rook::Crs::NationalGpraReport — the live
 #                          driver in parity_steps.rb.
 #   DRIVER=crs             will seed the SAME scenario facts into a real
-#                          RPMS twin via FileMan and run actual BGP v25.1.
-#                          The twin is verified reachable, but FileMan
-#                          seeding and CRS report invocation are NOT built
-#                          yet — every scenario is reported PENDING with
+#                          RPMS twin through rpms-rpc and run actual BGP
+#                          v25.1. The twin is verified reachable and the
+#                          seeder exists (FilemanSeeder), but wiring the
+#                          scenarios to it and CRS report invocation are NOT
+#                          built yet (rook#146) — every scenario is reported PENDING with
 #                          that reason. Never faked: a green DRIVER=crs run
 #                          exists only when real CRS computed it.
 #
 # Until DRIVER=crs runs green, every parity claim is Rook-vs-BDD only,
 # not Rook-vs-CRS.
 CRS_DRIVER_PENDING =
-  "CRS driver (#99 P2): twin reachable, but FileMan seeding and BGP " \
-  "report invocation are not yet implemented — pending environment work, " \
+  "CRS driver (#99 P2): twin reachable, but scenario seeding and BGP " \
+  "report invocation are not yet wired — pending environment work, " \
   "not a verified CRS result"
 
 PARITY_DRIVERS = %w[rook crs].freeze
@@ -40,14 +41,20 @@ Before("@crs-v25") do |_scenario|
 
   unless ParityHarness::CrsTwin.configured?
     raise ParityHarness::CrsTwin::Unavailable,
-      "DRIVER=crs needs ROOK_CRS_TWIN_CMD (e.g. 'docker exec <twin-container>')"
+      "DRIVER=crs needs ROOK_RPMS_HOST and the persona codes (see features/parity/support/crs_twin.rb)"
   end
 
   # Prove the oracle is really there before reporting pending — a missing
-  # twin is a failure, not a quiet pending.
+  # twin is a failure, not a quiet pending. Sign-on and the server's clock
+  # both go through rpms-rpc.
   twin = ParityHarness::CrsTwin.from_env
-  kernel_now = twin.probe("$$NOW^XLFDT").first.to_f
-  raise ParityHarness::CrsTwin::Unavailable, "twin kernel not responding" unless kernel_now > 3_000_000
+  begin
+    twin.as_provider { RpmsRpc::ServerClock.now }
+  rescue RpmsRpc::Error => e
+    raise ParityHarness::CrsTwin::Unavailable, "twin clock not responding: #{e.message}"
+  ensure
+    twin.close
+  end
 
   pending(CRS_DRIVER_PENDING)
 end
