@@ -27,6 +27,7 @@ class CrsReportTest < Minitest::Test
   def fixture_lines = File.readlines(FIXTURE, chomp: true)
 
   SECOND_PATIENT_LINE = "ZZSYNTH,SECOND          990061 SYNTH VLG     M   40  01/01/85 09/10/25  09/10/25"
+  THIRD_PATIENT_LINE = "ZZSYNTH,THIRD           990062 SYNTH VLG     M   41  01/01/84 09/10/25  09/10/25"
   EVIDENCE_LINE = "UPDM,AD,AAD"
   NUMERATOR_COLUMN_INDEX = File.readlines(FIXTURE, chomp: true).find { |l|
     l.include?("DENOMINATOR") && l.include?("NUMERATOR")
@@ -351,21 +352,96 @@ class CrsReportTest < Minitest::Test
     end
   end
 
+  def test_parse_list_3_across_two_pages_includes_both_patients_in_the_denominator
+    lines = fixture_lines.dup
+    insert_at = list3_evidence_insert_index(lines)
+    lines.insert(insert_at, *fixture_list3_continuation_block(SECOND_PATIENT_LINE, EVIDENCE_LINE))
+
+    result = parse(lines)
+    denominator = result.dig("Diabetes: Glycemic Control", "denominator")
+
+    assert_equal %w[990060 990061].sort, denominator.sort
+  end
+
+  def test_parse_list_3_across_three_pages_includes_all_three_patients_in_the_denominator
+    lines = fixture_lines.dup
+    insert_at = list3_evidence_insert_index(lines)
+    lines.insert(
+      insert_at,
+      *fixture_list3_continuation_block(SECOND_PATIENT_LINE, EVIDENCE_LINE),
+      *fixture_list3_continuation_block(THIRD_PATIENT_LINE, EVIDENCE_LINE)
+    )
+
+    result = parse(lines)
+    denominator = result.dig("Diabetes: Glycemic Control", "denominator")
+
+    assert_equal %w[990060 990061 990062].sort, denominator.sort
+  end
+
+  def test_parse_raises_when_list_3_description_reappears_without_a_page_header
+    lines = fixture_lines.dup
+    insert_at = list3_evidence_insert_index(lines)
+    continuation_size = fixture_list3_continuation_block(SECOND_PATIENT_LINE, EVIDENCE_LINE).size
+    lines.insert(insert_at, *fixture_list3_continuation_block(SECOND_PATIENT_LINE, EVIDENCE_LINE))
+    lines.insert(insert_at + continuation_size, without_documented_a1c_header)
+
+    error = assert_raises(OUTPUT_ERROR) { parse(lines) }
+    assert_includes error.message, "Diabetes: Glycemic Control"
+    assert_includes error.message, "more than once"
+  end
+
   def test_parse_raises_cannot_classify_when_list_continues_after_page_break_without_list_description
-    lines = fixture_lines
-    start_idx = list_header_start(lines, without_documented_a1c_header)
-    insert_at = lines.index.with_index { |l, i|
-      i > start_idx && l.strip == EVIDENCE_LINE && lines[i - 1].include?("990060")
-    } + 1
+    lines = fixture_lines.dup
+    insert_at = list3_evidence_insert_index(lines)
     continuation = [
-      patient_line_with_blank_hrn,
-      "AD,AAD",
       *fixture_page_header_through_dashed_rule,
       *fixture_list_column_preamble_lines,
       SECOND_PATIENT_LINE,
       EVIDENCE_LINE
     ]
     lines.insert(insert_at, *continuation)
+
+    error = assert_raises(OUTPUT_ERROR) { parse(lines) }
+    assert_includes error.message, "Diabetes: Glycemic Control"
+    assert_includes error.message, "cannot classify"
+  end
+
+  def test_parse_raises_cannot_classify_when_patient_line_has_blank_hrn
+    lines = fixture_lines.dup
+    start_idx = list_header_start(lines, without_documented_a1c_header)
+    patient_idx = lines.index.with_index { |l, i| i > start_idx && l.include?("990060") }
+    lines[patient_idx] = patient_line_with_blank_hrn
+
+    error = assert_raises(OUTPUT_ERROR) { parse(lines) }
+    assert_includes error.message, "Diabetes: Glycemic Control"
+    assert_includes error.message, "cannot classify"
+  end
+
+  def test_parse_accepts_list_3_patient_with_blank_last_medical_visit_date
+    lines = fixture_lines.dup
+    start_idx = list_header_start(lines, without_documented_a1c_header)
+    patient_idx = lines.index.with_index { |l, i| i > start_idx && l.include?("990060") }
+    lines[patient_idx] = blank_patient_line_columns(lines[patient_idx], [ [ 62, 69 ] ])
+
+    result = parse(lines)
+    assert_includes result.dig("Diabetes: Glycemic Control", "denominator"), "990060"
+  end
+
+  def test_parse_accepts_list_3_patient_with_both_last_visit_columns_blank
+    lines = fixture_lines.dup
+    start_idx = list_header_start(lines, without_documented_a1c_header)
+    patient_idx = lines.index.with_index { |l, i| i > start_idx && l.include?("990060") }
+    lines[patient_idx] = blank_patient_line_columns(lines[patient_idx], [ [ 62, 69 ], [ 72, 79 ] ])
+
+    result = parse(lines)
+    assert_includes result.dig("Diabetes: Glycemic Control", "denominator"), "990060"
+  end
+
+  def test_parse_raises_cannot_classify_when_patient_line_has_blank_dob
+    lines = fixture_lines.dup
+    start_idx = list_header_start(lines, without_documented_a1c_header)
+    patient_idx = lines.index.with_index { |l, i| i > start_idx && l.include?("990060") }
+    lines[patient_idx] = blank_patient_line_columns(lines[patient_idx], [ [ 53, 60 ] ])
 
     error = assert_raises(OUTPUT_ERROR) { parse(lines) }
     assert_includes error.message, "Diabetes: Glycemic Control"
@@ -1169,6 +1245,38 @@ class CrsReportTest < Minitest::Test
 
   def patient_line_with_blank_hrn
     "ZZROOKPARITY,PG               SYNTHVLG      F   54  03/03/70 09/10/25  09/10/25"
+  end
+
+  def list3_evidence_insert_index(lines)
+    list3_start = list_header_start(lines, without_documented_a1c_header)
+    lines.index.with_index { |l, i|
+      i > list3_start && l.strip == EVIDENCE_LINE && lines[i - 1].include?("990060")
+    } + 1
+  end
+
+  def fixture_list3_description_and_preamble_lines
+    [
+      without_documented_a1c_header,
+      "",
+      *fixture_list_column_preamble_lines
+    ]
+  end
+
+  def fixture_list3_continuation_block(patient_line, evidence_line)
+    [
+      *fixture_page_header_through_dashed_rule,
+      *fixture_list3_description_and_preamble_lines,
+      patient_line,
+      evidence_line
+    ]
+  end
+
+  def blank_patient_line_columns(line, column_ranges)
+    buf = line.dup
+    column_ranges.each do |first_col, last_col|
+      (first_col..last_col).each { |col| buf[col - 1] = " " }
+    end
+    buf
   end
 
   def fixture_page_header_through_dashed_rule
