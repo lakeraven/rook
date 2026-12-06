@@ -28,6 +28,9 @@ class CrsReportTest < Minitest::Test
 
   SECOND_PATIENT_LINE = "ZZSYNTH,SECOND          990061 SYNTH VLG     M   40  01/01/85 09/10/25  09/10/25"
   EVIDENCE_LINE = "UPDM,AD,AAD"
+  NUMERATOR_COLUMN_INDEX = File.readlines(FIXTURE, chomp: true).find { |l|
+    l.include?("DENOMINATOR") && l.include?("NUMERATOR")
+  }.index("NUMERATOR")
   POOR_CONTROL_DESCRIPTION_THREE_LINES = [
     "List of diabetic patients with",
     "poor Glycemic control (A1c than",
@@ -84,6 +87,26 @@ class CrsReportTest < Minitest::Test
     total_idx = lines.index.with_index { |l, i| i > start && l.start_with?("Total # of patients on list: 0") }
     lines[total_idx] = "ZZROOKPARITY,PG         990060 SYNTHVLG      F   54  03/03/70 09/10/25  09/10/25"
     lines.insert(total_idx + 1, "UPDM,AD,AAD")
+
+    result = parse(lines)
+    numerators = result.dig("Diabetes: Glycemic Control", "numerator", "Poor Glycemic Control (GPRA)")
+
+    assert_equal [ "990060" ], numerators
+  end
+
+  def test_parse_puts_the_patient_in_the_numerator_when_numerator_evidence_contains_commas
+    lines = fixture_lines.dup
+    list3_start = list_header_start(lines, without_documented_a1c_header)
+    list3_evidence_idx = lines.index.with_index { |l, i|
+      i > list3_start && l.strip.start_with?("UPDM") && lines[i - 1].include?("990060")
+    }
+    lines[list3_evidence_idx] = "UPDM".ljust(NUMERATOR_COLUMN_INDEX)
+
+    poor_start = list_header_start(lines, poor_control_header)
+    total_idx = lines.index.with_index { |l, i| i > poor_start && l.start_with?("Total # of patients on list: 0") }
+    lines[total_idx] = "ZZROOKPARITY,PG         990060 SYNTHVLG      F   54  03/03/70 09/10/25  09/10/25"
+    numerator_text = "A1C 10.2 03/10/25, HGB A1C, LOINC 4548-4"
+    lines.insert(total_idx + 1, evidence_line_with_numerator_in_column(EVIDENCE_LINE, numerator_text))
 
     result = parse(lines)
     numerators = result.dig("Diabetes: Glycemic Control", "numerator", "Poor Glycemic Control (GPRA)")
@@ -1137,6 +1160,10 @@ class CrsReportTest < Minitest::Test
   end
 
   private
+
+  def evidence_line_with_numerator_in_column(denom_codes, numerator_text)
+    denom_codes.ljust(NUMERATOR_COLUMN_INDEX) + numerator_text
+  end
 
   def poor_control_description_three_lines = POOR_CONTROL_DESCRIPTION_THREE_LINES
 
