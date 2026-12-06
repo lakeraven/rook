@@ -1,0 +1,156 @@
+# frozen_string_literal: true
+
+# Steps for features/harness/crs_report.feature (rook#146).
+
+require "date"
+require_relative "../../../test/parity/support/rpc_fake_twin"
+require_relative "../../parity/support/crs_twin"
+require_relative "../../parity/support/crs_report"
+require_relative "../../parity/support/fileman_seeder"
+
+module HarnessCrsReportWorld
+  FIXTURE = File.expand_path("../../../test/parity/fixtures/crs_npl_glycemic_control.txt", __dir__)
+  GLYCEMIC_DESCRIPTIONS = {
+    2 => "List of diabetic patients with a documented A1c.",
+    3 => "List of diabetic patients without a documented A1c.",
+    4 => "List of diabetic patients with poor Glycemic control (A1c than (>) 9)."
+  }.freeze
+  PERIOD = Date.new(2025, 1, 1)..Date.new(2025, 12, 31)
+
+  def harness_assert(condition, message)
+    raise "harness assertion failed: #{message}" unless condition
+  end
+
+  def crs_report_class = ParityHarness::CrsReport
+
+  def fixture_lines = File.readlines(FIXTURE, chomp: true)
+
+  def live_twin = (@live_twin ||= ParityHarness::CrsTwin.from_env)
+
+  def seeder = (@seeder ||= ParityHarness::FilemanSeeder.new(live_twin))
+
+  def first_community_name
+    ParityHarness::RpcDoubles.rpms_rpc!
+    live_twin.as_registration do
+      rows = RpmsRpc::DdrFileman.list_all(file: "9999999.05", fields: "@;.01", xref: "#", page: 500)
+      harness_assert rows.any?, "COMMUNITY file 9999999.05 must list at least one entry on the twin"
+      rows.first.fetch(:pieces).first
+    end
+  end
+
+  def lines_without_poor_control_section(lines)
+    out = lines.dup
+    start_idx = out.index { |l| l.include?("poor Glycemic control") }
+    return out if start_idx.nil?
+
+    end_idx = out.index.with_index { |l, i| i > start_idx && l.start_with?("Total # of patients on list: 0") }
+    out.slice!(start_idx..end_idx)
+    out
+  end
+end
+World(HarnessCrsReportWorld)
+
+# -- @wip: A1c 10 scenario (issue text) -----------------------------------------
+
+Given("a seeded diabetic patient with an A1c of 10 in the period") do
+  skip_this_scenario("A1c seeding through rpms-rpc is not available yet")
+end
+
+Then("the patient is in the poor glycemic control numerator") do
+  numerators = @report_result.dig("Diabetes: Glycemic Control", "numerator", "Poor Glycemic Control (GPRA)")
+  harness_assert numerators.include?(@hrn), "expected HRN #{@hrn} in poor glycemic control numerator, got #{numerators.inspect}"
+end
+
+# -- live: diabetic without A1c -------------------------------------------------
+
+Given("a seeded diabetic patient with no A1c in the period") do
+  ParityHarness::RpcDoubles.rpms_rpc!
+  community = first_community_name
+  @community = community
+  id = "CRS#{Time.now.strftime('%H%M%S')}#{rand(100)}"
+  @dfn = seeder.seed_patient(id: id, sex: "F", dob: Date.new(1970, 3, 3), community: community)
+  visit1 = seeder.seed_visit(dfn: @dfn, date: Date.new(2025, 3, 15), clinic: "28")
+  seeder.seed_pov(visit_ien: visit1, dfn: @dfn, icd_code: "E11.9", snomed_ct: "44054006")
+  visit2 = seeder.seed_visit(dfn: @dfn, date: Date.new(2025, 9, 10), clinic: "28")
+  seeder.seed_pov(visit_ien: visit2, dfn: @dfn, icd_code: "E11.9", snomed_ct: "44054006")
+  seeder.seed_problem(dfn: @dfn, icd_code: "E11.9", snomed_ct: "44054006", status: "Chronic", onset: Date.new(2019, 1, 15))
+
+  report = crs_report_class.new(live_twin)
+  report.ensure_site!(community: community)
+  @hrn = report.hrn(@dfn)
+end
+
+When("the CRS National GPRA report runs for the period") do
+  report = crs_report_class.new(live_twin)
+  @report_result = report.run(period: PERIOD)
+end
+
+Then("the patient is in its denominator") do
+  denominator = @report_result.dig("Diabetes: Glycemic Control", "denominator")
+  harness_assert denominator.include?(@hrn), "expected HRN #{@hrn} in denominator, got #{denominator.inspect}"
+end
+
+Then("the patient is not in the poor glycemic control numerator") do
+  numerators = @report_result.dig("Diabetes: Glycemic Control", "numerator", "Poor Glycemic Control (GPRA)")
+  harness_assert numerators == [] || !numerators.include?(@hrn),
+    "expected HRN #{@hrn} not in poor glycemic control numerator, got #{numerators.inspect}"
+end
+
+# -- offline: missing measure ---------------------------------------------------
+
+Given("the report output lacks a measure the harness asked for") do
+  @parse_lines = lines_without_poor_control_section(fixture_lines)
+  @parse_measures = crs_report_class::MEASURES
+  @parse_descriptions = HarnessCrsReportWorld::GLYCEMIC_DESCRIPTIONS
+end
+
+When("the output is parsed") do
+  @parse_error = nil
+  begin
+    @parse_result = crs_report_class.parse(@parse_lines, measures: @parse_measures, descriptions: @parse_descriptions)
+  rescue ParityHarness::CrsReport::OutputError => e
+    @parse_error = e
+  end
+end
+
+Then("parsing raises naming the measure") do
+  harness_assert @parse_error, "expected OutputError, got result #{@parse_result.inspect}"
+  harness_assert @parse_error.message.include?("Diabetes: Glycemic Control"),
+    "error must name the measure: #{@parse_error.message}"
+end
+
+# -- offline: M error on run ----------------------------------------------------
+
+When("the CRS National GPRA report runs with a server error from report output") do
+  ParityHarness::RpcDoubles.rpms_rpc!
+  require "rpms_rpc/api/crs"
+
+  twin = ParityHarness::RpcDoubles::FakeTwin.new
+  report = crs_report_class.new(twin)
+  period = PERIOD
+  site = [ { location: { ien: ParityHarness::RpcDoubles::DIVISION.fetch(:ien) },
+             community_taxonomy: { ien: 7, name: "SURVEILLANCE DIABETES" } } ]
+
+  @run_error = nil
+  RpmsRpc::Crs.stub(:site_parameters, site) do
+    RpmsRpc::Crs.stub(:queue_patient_lists, ->(**) { { report_ien: 1, raw: "" } }) do
+      RpmsRpc::Crs.stub(:wait_for_report, ->(*) { { status: "COMPLETE" } }) do
+        RpmsRpc::Crs.stub(:report_output, ->(*) { raise RpmsRpc::Crs::ServerError, "MUMPS error at PRINT+1" }) do
+          RpmsRpc::DdrFileman.stub(:gets_entry, ->(*) {
+            { fields: { "1101" => { text: [ "List" ] } }, error: false, malformed: false }
+          }) do
+            begin
+              report.run(period: period)
+            rescue ParityHarness::CrsReport::Error => e
+              @run_error = e
+            end
+          end
+        end
+      end
+    end
+  end
+end
+
+Then("CRS report running raises a harness error") do
+  harness_assert @run_error.is_a?(ParityHarness::CrsReport::Error), "expected CrsReport::Error, got #{@run_error.inspect}"
+end
