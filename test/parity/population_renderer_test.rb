@@ -164,6 +164,76 @@ class PopulationRendererTest < Minitest::Test
     end
   end
 
+  def test_each_platform_rendering_matches_population_facts
+    PLATFORMS.each do |platform|
+      Dir.mktmpdir do |root|
+        feeds = @renderer.render(platform, root: root)
+        resources = Rook::Ingest.load(*feeds)
+        primary_dir = File.join(root, platform, "primary_fhir")
+        primary = load_ndjson_dir(primary_dir)
+
+        patients_by_id = primary.select { |r| r["resourceType"] == "Patient" }.to_h { |r| [ r.fetch("id"), r ] }
+        encounters = primary.select { |r| r["resourceType"] == "Encounter" }
+        conditions = primary.select { |r| r["resourceType"] == "Condition" }
+        observations = primary.select { |r| r["resourceType"] == "Observation" }
+
+        supplemental = platform == "rpms" ? [] : load_ndjson_dir(File.join(root, platform, "supplemental"))
+
+        @population.patients.each do |pop_patient|
+          patient = patients_by_id.values.find { |p| parity_id_on(p) == pop_patient.parity_id }
+          refute_nil patient, "#{platform}: missing Patient for #{pop_patient.parity_id}"
+          assert_patient_demographics(patient, pop_patient)
+
+          pid = patient.fetch("id")
+          patient_encounters = encounters.select { |e| e.dig("subject", "reference") == "Patient/#{pid}" }
+          assert_encounters_match(platform, patient_encounters, pop_patient)
+
+          patient_conditions = conditions.select { |c| c.dig("subject", "reference") == "Patient/#{pid}" }
+          assert_povs_match(patient_encounters, patient_conditions, pop_patient)
+          assert_problems_match(patient_conditions, pop_patient)
+
+          patient_observations = observations.select { |o| o.dig("subject", "reference") == "Patient/#{pid}" }
+          assert_labs_match(patient_observations, pop_patient)
+          assert_vitals_match(patient_encounters, patient_observations, pop_patient)
+
+          if platform == "rpms"
+            assert_rpms_extensions(patient, patient_encounters, pop_patient)
+          else
+            assert_commercial_supplemental(platform, supplemental, primary, pop_patient)
+          end
+        end
+
+        refute resources.any? { |r| r["resourceType"] == "Procedure" }, "#{platform}: unexpected Procedure"
+      end
+    end
+  end
+
+  def test_rerender_removes_stray_ndjson_and_procedure_resources
+    stray_procedure = {
+      "resourceType" => "Procedure",
+      "id" => "parity-stray-procedure",
+      "status" => "completed",
+      "subject" => { "reference" => "Patient/epic-rp001" },
+      "code" => { "coding" => [ { "system" => "http://snomed.info/sct", "code" => "103693007" } ] }
+    }
+    line = "#{JSON.generate(stray_procedure)}\n"
+
+    Dir.mktmpdir do |root|
+      @renderer.render("epic", root: root)
+      primary = File.join(root, "epic", "primary_fhir", "Procedure.ndjson")
+      supplemental = File.join(root, "epic", "supplemental", "Procedure.ndjson")
+      File.write(primary, line)
+      File.write(supplemental, line)
+
+      feeds = @renderer.render("epic", root: root)
+      refute_path_exists primary, "stale primary Procedure.ndjson should be removed"
+      refute_path_exists supplemental, "stale supplemental Procedure.ndjson should be removed"
+
+      resources = Rook::Ingest.load(*feeds)
+      refute resources.any? { |r| r["resourceType"] == "Procedure" }
+    end
+  end
+
   def test_gitignore_ignores_rendered_output_but_not_population_yml
     rendered = "features/parity/population/epic/primary_fhir/Patient.ndjson"
     _out, ignore_rendered = Open3.capture2e("git", "-C", REPO_ROOT, "check-ignore", "-q", rendered)
@@ -242,5 +312,176 @@ class PopulationRendererTest < Minitest::Test
     @population.patients.flat_map do |patient|
       patient.visits.map { |visit| [ patient.parity_id, visit.fetch("date").to_s ] }
     end
+  end
+
+  ACT_CLASS = { "A" => "AMB", "H" => "IMP" }.freeze
+  GENDER = { "F" => "female", "M" => "male" }.freeze
+
+  def assert_patient_demographics(patient, pop_patient)
+    assert_equal GENDER.fetch(pop_patient.sex), patient["gender"]
+    assert_equal pop_patient.dob.iso8601, patient["birthDate"]
+    if pop_patient.deceased
+      assert_equal pop_patient.deceased.iso8601, patient["deceasedDateTime"]
+    else
+      refute patient.key?("deceasedDateTime"), "expected no deceasedDateTime for #{pop_patient.parity_id}"
+    end
+    nam = patient.fetch("name", []).fetch(0)
+    assert_equal "ZZROOKPARITY", nam.fetch("family")
+    assert_equal pop_patient.name.split(",", 2).last.to_s, nam.fetch("given").fetch(0)
+  end
+
+  def assert_encounters_match(_platform, encounters, pop_patient)
+    expected = pop_patient.visits.map { |v| [ v.fetch("date").to_s, ACT_CLASS.fetch(v.fetch("service_category")) ] }
+    actual = encounters.map { |e| [ e.dig("period", "start").to_s, e.dig("class", "code") ] }
+    assert_equal expected.sort, actual.sort,
+                 "encounters for #{pop_patient.parity_id}: expected #{expected.inspect}, got #{actual.inspect}"
+    assert_equal pop_patient.visits.size, encounters.size
+  end
+
+  def assert_povs_match(encounters, conditions, pop_patient)
+    enc_by_id = encounters.to_h { |e| [ e.fetch("id"), e ] }
+    pov_conds = conditions.select { |c| condition_category(c) == "encounter-diagnosis" }
+    expected = Array(pop_patient.povs).map do |pov|
+      visit = pop_patient.visits.find { |v| v.fetch("key") == pov.fetch("visit") }
+      visit_date = visit.fetch("date").to_s
+      [ pov.fetch("code").to_s, visit_date ]
+    end
+    actual = pov_conds.map do |c|
+      enc_ref = c.dig("encounter", "reference").to_s.split("/").last
+      enc = enc_by_id[enc_ref]
+      code = c.dig("code", "coding").find { |coding| coding["system"] == T::ICD10 }&.dig("code")
+      visit_date = enc&.dig("period", "start").to_s
+      assert_equal visit_date, c["recordedDate"].to_s, "POV recordedDate should match visit date"
+      [ code, visit_date ]
+    end
+    assert_equal expected.sort, actual.sort, "POVs for #{pop_patient.parity_id}"
+  end
+
+  def assert_problems_match(conditions, pop_patient)
+    pl_conds = conditions.select { |c| condition_category(c) == "problem-list-item" }
+    expected = Array(pop_patient.problems).map do |problem|
+      onset = problem["onset"] ? problem["onset"].to_s : nil
+      [ problem.fetch("code").to_s, problem.fetch("status").to_s, problem.fetch("entered").to_s, onset ]
+    end
+    actual = pl_conds.map do |c|
+      code = c.dig("code", "coding").find { |coding| coding["system"] == T::ICD10 }&.dig("code")
+      status = c.dig("clinicalStatus", "coding", 0, "code")
+      recorded = c["recordedDate"].to_s
+      onset = c["onsetDateTime"]&.to_s
+      [ code, status, recorded, onset ]
+    end
+    assert_equal expected.sort, actual.sort, "problem list for #{pop_patient.parity_id}"
+  end
+
+  def assert_labs_match(observations, pop_patient)
+    lab_obs = observations.select { |o| observation_category(o) == "laboratory" }
+    expected = Array(pop_patient.labs).map do |lab|
+      if lab["value"].nil?
+        [ lab.fetch("loinc").to_s, nil, nil, nil ]
+      else
+        [ lab.fetch("loinc").to_s, lab["value"], lab["unit"], lab.fetch("resulted").to_s ]
+      end
+    end
+    actual = lab_obs.map do |o|
+      loinc = o.dig("code", "coding").find { |c| c["system"] == T::LOINC }&.dig("code")
+      if o["valueQuantity"]
+        unit = o.dig("valueQuantity", "unit")
+        issued = o["issued"]&.to_s
+        [ loinc, o.dig("valueQuantity", "value"), unit, issued ]
+      else
+        refute_nil o["dataAbsentReason"], "valueless lab should carry dataAbsentReason"
+        [ loinc, nil, nil, nil ]
+      end
+    end
+    assert_equal expected.sort, actual.sort, "labs for #{pop_patient.parity_id}"
+  end
+
+  def assert_vitals_match(encounters, observations, pop_patient)
+    enc_by_id = encounters.to_h { |e| [ e.fetch("id"), e ] }
+    bp_obs = observations.select { |o| vital_loinc(o) == "85354-9" }
+    expected_bp = Array(pop_patient.vitals).select { |v| v.fetch("type") == "BP" }.map do |vital|
+      visit = pop_patient.visits.find { |vis| vis.fetch("key") == vital.fetch("visit") }
+      [ visit.fetch("date").to_s, vital.fetch("systolic"), vital.fetch("diastolic") ]
+    end
+    actual_bp = bp_obs.map do |o|
+      enc_ref = o.dig("encounter", "reference").to_s.split("/").last
+      date = enc_by_id[enc_ref]&.dig("period", "start").to_s
+      sys = component_quantity(o, "8480-6")
+      dia = component_quantity(o, "8462-4")
+      [ date, sys, dia ]
+    end
+    assert_equal expected_bp.sort, actual_bp.sort, "BP vitals for #{pop_patient.parity_id}"
+
+    phq_obs = observations.select { |o| vital_loinc(o) == T::PHQ9_LOINC }
+    expected_phq = Array(pop_patient.vitals).select { |v| v.fetch("type") == "PHQ9" }.map do |vital|
+      visit = pop_patient.visits.find { |vis| vis.fetch("key") == vital.fetch("visit") }
+      [ visit.fetch("date").to_s, vital.fetch("score") ]
+    end
+    actual_phq = phq_obs.map do |o|
+      enc_ref = o.dig("encounter", "reference").to_s.split("/").last
+      date = enc_by_id[enc_ref]&.dig("period", "start").to_s
+      score = o.dig("valueQuantity", "value")
+      [ date, score ]
+    end
+    assert_equal expected_phq.sort, actual_phq.sort, "PHQ9 for #{pop_patient.parity_id}"
+  end
+
+  def assert_rpms_extensions(patient, encounters, pop_patient)
+    expected_gpra = @population.gpra_communities.include?(pop_patient.community)
+    gpra_ext = patient.fetch("extension", []).find { |e| e["url"] == T::GPRA_COMMUNITY_EXT }
+    refute_nil gpra_ext
+    assert_equal expected_gpra, gpra_ext["valueBoolean"]
+
+    encounters.each do |enc|
+      visit_date = enc.dig("period", "start").to_s
+      visit = pop_patient.visits.find { |v| v.fetch("date").to_s == visit_date }
+      refute_nil visit
+      clinic = enc.dig("type", 0, "coding", 0, "code")
+      assert_equal visit.fetch("clinic").to_s, clinic.to_s
+    end
+  end
+
+  def assert_commercial_supplemental(platform, supplemental, primary, pop_patient)
+    patients_by_id = primary.select { |r| r["resourceType"] == "Patient" }.to_h { |r| [ r.fetch("id"), r ] }
+    patient = patients_by_id.values.find { |p| parity_id_on(p) == pop_patient.parity_id }
+    pid = patient.fetch("id")
+    subject_ref = "Patient/#{pid}"
+
+    beneficiary = supplemental.find do |o|
+      o["resourceType"] == "Observation" && observation_code(o) == "beneficiary-class" &&
+        o.dig("subject", "reference") == subject_ref
+    end
+    refute_nil beneficiary
+    assert_equal pop_patient.beneficiary, beneficiary.dig("valueCodeableConcept", "coding", 0, "code")
+
+    gpra = supplemental.find do |o|
+      o["resourceType"] == "Observation" && observation_code(o) == "gpra-community" &&
+        o.dig("subject", "reference") == subject_ref
+    end
+    refute_nil gpra
+    expected_gpra = @population.gpra_communities.include?(pop_patient.community)
+    assert_equal expected_gpra, gpra["valueBoolean"], "#{platform} gpra-community for #{pop_patient.parity_id}"
+  end
+
+  def condition_category(condition)
+    condition.dig("category", 0, "coding", 0, "code")
+  end
+
+  def observation_category(observation)
+    observation.dig("category", 0, "coding", 0, "code")
+  end
+
+  def vital_loinc(observation)
+    observation.dig("code", "coding")&.find { |c| c["system"] == T::LOINC }&.dig("code")
+  end
+
+  def component_quantity(observation, loinc)
+    Array(observation["component"]).each do |comp|
+      code = comp.dig("code", "coding")&.find { |c| c["system"] == T::LOINC }&.dig("code")
+      next unless code == loinc
+
+      return comp.dig("valueQuantity", "value")
+    end
+    nil
   end
 end
