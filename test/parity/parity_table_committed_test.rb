@@ -50,6 +50,24 @@ class ParityTableCommittedTest < Minitest::Test
       "expected incomplete_reasons to mention the hand-written fixture"
   end
 
+  def test_regenerated_table_json_uses_golden_keys_not_crs
+    population = ParityHarness::ParityPopulation.load
+    renderer = ParityHarness::PopulationRenderer.new(population)
+
+    Dir.mktmpdir do |root|
+      ParityHarness::PopulationRenderer::PLATFORMS.each { |platform| renderer.render(platform, root: root) }
+      table = TABLE.generate(
+        population: population,
+        renderings_root: root,
+        golden_master_path: FIXTURE_GOLDEN,
+        causes_path: COMMITTED_CAUSES
+      )
+      text = JSON.pretty_generate(table.to_h) + "\n"
+      refute_match(/"crs"/, text, "regenerated JSON must not label fixture data as CRS")
+      refute_json_has_key(table.to_h, "crs")
+    end
+  end
+
   def test_rake_parity_check_succeeds_against_committed_report
     assert_path_exists File.join(REPORT_DIR, "parity_table.json"), "committed parity_table.json missing"
     assert_path_exists File.join(REPORT_DIR, "parity_table.md"), "committed parity_table.md missing"
@@ -67,5 +85,17 @@ class ParityTableCommittedTest < Minitest::Test
 
     out_tasks, = Open3.capture2("bundle", "exec", "rake", "-P", chdir: File.expand_path("../..", __dir__))
     assert_match(/\bparity:table\b/, out_tasks)
+  end
+
+  def refute_json_has_key(value, forbidden_key, path = "$")
+    case value
+    when Hash
+      value.each do |key, child|
+        refute_equal forbidden_key, key.to_s, "unexpected #{forbidden_key.inspect} at #{path}.#{key}"
+        refute_json_has_key(child, forbidden_key, "#{path}.#{key}")
+      end
+    when Array
+      value.each_with_index { |child, index| refute_json_has_key(child, forbidden_key, "#{path}[#{index}]") }
+    end
   end
 end

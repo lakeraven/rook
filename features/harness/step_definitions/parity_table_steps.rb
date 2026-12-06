@@ -190,8 +190,18 @@ Then("it has one row per implemented measure and one column per platform") do
     "expected #{ParityTableHarnessWorld::TABLE::MEASURES.size} measure rows")
   parity_table_assert(hash.fetch("platforms") == ParityTableHarnessWorld::TABLE::PLATFORMS, "platform list mismatch")
   hash.fetch("measures").each do |row|
+    parity_table_assert(row.key?("golden"), "measure row missing golden counts for #{row.fetch('measure')}")
+    parity_table_assert(!row.key?("crs"), "measure row must not use crs key for #{row.fetch('measure')}")
     parity_table_assert(row.fetch("cells").keys.sort == ParityTableHarnessWorld::TABLE::PLATFORMS.sort,
       "cells missing a platform for #{row.fetch('measure')}")
+    row.fetch("cells").each_value do |cell|
+      next unless cell["status"] == "determined"
+
+      cell.fetch("mismatches", []).each do |mismatch|
+        parity_table_assert(mismatch.key?("golden"), "mismatch row missing golden flag")
+        parity_table_assert(!mismatch.key?("crs"), "mismatch row must not use crs flag")
+      end
+    end
   end
 end
 
