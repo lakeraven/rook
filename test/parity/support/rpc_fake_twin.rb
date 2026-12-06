@@ -408,8 +408,19 @@ module ParityHarness
       nil
     end
 
-    # LIST^DIC "IP" packed rows: [{ ien:, pieces: [...] }] in xref order, only
-    # entries whose xref value starts with part. The row shape is the wire's:
+    # LIST^DIC "IP" packed rows: [{ ien:, pieces: [...] }] in xref order.
+    #
+    # +part+ on B/C (and other indexed xrefs): only entries whose indexed value
+    # starts with +part+. On "#" (IEN order) +part+ is an exclusive starting
+    # point passed to LIST^DIC as PART: entries whose top-level IEN (the first
+    # piece of a subfile key) is numerically greater than +part+ — never an
+    # equality match. Live twin evidence (DDR LISTER / list_all): COMMUNITY
+    # 9999999.05 with xref "#", part "22224" answered only IEN 22225, not 22224;
+    # TAXONOMY 9002226 with part "3472" (the last entry) answered []; BGP SITE
+    # PARAMETERS 90241.02 with part "7819" (the only entry) answered []. With
+    # xref "#" and no +part+, all entries in scope are returned.
+    #
+    # The row shape is the wire's:
     # with a leading "@" in FIELDS the pieces are the requested fields alone;
     # without it LIST^DIC packs the default columns first — the indexed value
     # when the index is not the .01 (the IEN for "#"), then the .01 — and the
@@ -423,7 +434,7 @@ module ParityHarness
       scope = fm.fetch(file.to_s) { raise RpmsRpc::Client::RpcError, "DDR LISTER could not list ##{file}" }
       scope = scope.select { |key, _| subfile_key_matches?(key, iens) } unless iens.to_s.empty?
       scope
-        .select { |_ien, f| part.nil? || index_field.nil? || f[index_field].to_s.start_with?(part.to_s) }
+        .select { |key, f| entry_matches_part?(key, f, part, xref, index_field) }
         .map do |ien, f|
           wire_ien = ien.to_s.include?(",") ? ien.to_s.split(",").first : ien.to_s
           requested = wanted.map { |w| f[w].to_s }
@@ -431,6 +442,19 @@ module ParityHarness
           { ien: wire_ien,
             pieces: (packed_fields?(fields) ? [] : default_columns(cols_ien, f, index_field)) + requested }
         end
+    end
+
+    def self.entry_matches_part?(key, fields, part, xref, index_field)
+      return true if part.nil?
+
+      if xref.to_s == "#"
+        top_ien = key.to_s.include?(",") ? key.to_s.split(",").first.to_i : key.to_s.to_i
+        return top_ien > part.to_i
+      end
+
+      return true if index_field.nil?
+
+      fields[index_field].to_s.start_with?(part.to_s)
     end
 
     def self.index_field_for(file, xref)
