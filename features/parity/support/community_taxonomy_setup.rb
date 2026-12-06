@@ -7,8 +7,9 @@ module ParityHarness
   # Files the parity population's communities, a GPRA community taxonomy that
   # holds them, and the signed-on division's CRS site entry (rook#147). Every
   # write is a FileMan filing. The reads that decide what to file, including
-  # the refusals, all happen before the first write. A refused filing raises
-  # SetupFailed and nothing further is sent.
+  # the refusals, all happen before the first write, and each write is read
+  # back through the same field comparison. A refused filing or a read that
+  # does not show what was filed raises SetupFailed and nothing further is sent.
   class CommunityTaxonomySetup
     class SetupFailed < StandardError; end
 
@@ -47,8 +48,10 @@ module ParityHarness
     # Reads, in order, and the refusals that must precede every write.
     # County and state come from the stock UNKNOWN community. A parity
     # community's seven-digit index that another community already holds, a
-    # taxonomy of this name that does not point at the community file, and a
-    # site entry that points at a different taxonomy are all refused here.
+    # taxonomy of this name that does not point at the community file, a
+    # member whose high value is not its low value, a site entry that points
+    # at a different taxonomy, and a parity community whose county, state,
+    # code or index is not the one this run would file are all refused here.
     def survey(division)
       county, place_state = unknown_county_and_state
       communities = surveyed_communities
@@ -57,6 +60,7 @@ module ParityHarness
       members = taxonomy_ien.nil? ? [] : member_names(taxonomy_ien)
       site = surveyed_site(division)
       refuse_other_site_taxonomy(site, taxonomy_ien)
+      refuse_community_fields(communities, county, place_state)
       { county: county, state: place_state, communities: communities, taxonomy_ien: taxonomy_ien,
         members: members, site: site }
     end
@@ -92,14 +96,17 @@ module ParityHarness
       end
     end
 
-    # The community index is unique. A value the C index already holds for a
-    # different entry is refused before any community is filed.
+    # The community index is unique. A value the C index already holds for an
+    # entry that is not one of these parity communities is refused before any
+    # community is filed. A parity community holding the wrong index is named
+    # by the field check, not as a stranger's collision.
     def refuse_taken_indexes(communities)
+      ours = communities.filter_map { |community| community[:ien]&.to_s }
       communities.each do |community|
         next if community[:ien]
 
         holder = exact_entry(COMMUNITY_FILE, "C", community[:index], field: ".08")
-        next if holder.nil?
+        next if holder.nil? || ours.include?(holder[:ien].to_s)
 
         raise SetupFailed, "STCTYCOM index #{community[:index]} (.08) is already held by community #{holder[:ien]}"
       end
@@ -111,25 +118,33 @@ module ParityHarness
       found = exact_entry(TAXONOMY_FILE, "B", TAXONOMY_NAME)
       return nil unless found
 
-      file = read_fields(TAXONOMY_FILE, found[:ien], ".15").dig(".15", :internal).to_s
-      unless file == COMMUNITY_FILE
-        raise SetupFailed, "taxonomy #{TAXONOMY_NAME} .15 is #{file.inspect}, not #{COMMUNITY_FILE}"
-      end
-
+      require_internal("taxonomy #{TAXONOMY_NAME}", file: TAXONOMY_FILE, ien: found[:ien], expected: taxonomy_values)
       Integer(found[:ien])
     end
 
-    # The site entry's key is the signed-on division. No fields back means
-    # the division has no entry yet. A non-empty taxonomy pointer that is
-    # not ours is another taxonomy: when ours does not exist yet, any
-    # pointer is another taxonomy.
+    # Presence is a full lister read of the site file on the IEN index, with
+    # no PART. list_all raises when the list cannot be had, and only an exact
+    # IEN match means the division has an entry. gets_entry runs after that,
+    # for the fields a later edit might fill. An error or an empty field set
+    # is a failed read.
     def surveyed_site(division)
+      return nil unless listed_site?(division)
+
       got = RpmsRpc::DdrFileman.gets_entry(file: SITE_FILE, iens: "#{division},", fields: ".01;.04;.05", flags: "I")
-      raise SetupFailed, "site parameters read for division #{division} had no reply" if got.nil?
-      return nil if got[:fields].empty?
-      raise SetupFailed, "site parameters read for division #{division} failed" if got[:error]
+      raise SetupFailed, "site file #{SITE_FILE} read for division #{division} had no reply" if got.nil?
+      if got[:error] || got[:fields].to_h.empty?
+        raise SetupFailed, "site file #{SITE_FILE} entry for division #{division} could not be read"
+      end
 
       { eiss: got[:fields].dig(".04", :internal).to_s, taxonomy: got[:fields].dig(".05", :internal).to_s }
+    end
+
+    # The site file is DINUM on the division, so the entry IEN is the division.
+    # PART on the "#" index is an exclusive starting IEN, so the division is
+    # matched from the full list.
+    def listed_site?(division)
+      RpmsRpc::DdrFileman.list_all(file: SITE_FILE, fields: "@;.01", xref: "#")
+        .any? { |entry| entry[:ien].to_s == division.to_s }
     end
 
     def refuse_other_site_taxonomy(site, taxonomy_ien)
@@ -151,6 +166,21 @@ module ParityHarness
       end
     end
 
+    # A community already on file has to be the one this run would file.
+    # Checked after the site pointer, still before any write, so a site that
+    # points elsewhere is the refusal that read reports.
+    def refuse_community_fields(communities, county, place_state)
+      communities.each do |community|
+        next unless community[:ien]
+
+        require_internal(
+          "community #{community[:name]}",
+          file: COMMUNITY_FILE, ien: community[:ien],
+          expected: community_values(community, county, place_state)
+        )
+      end
+    end
+
     def add_community(community, county, place_state)
       iens = "+1,"
       rows = [
@@ -160,11 +190,17 @@ module ParityHarness
         row(COMMUNITY_FILE, ".07", iens, community[:code]),
         row(COMMUNITY_FILE, ".08", iens, community[:index])
       ]
-      file_rows("community #{community[:name]}", mode: "ADD", rows: rows)
-      found = exact_entry(COMMUNITY_FILE, "B", community[:name])
-      raise SetupFailed, "community #{community[:name]} was not read back on the B index" unless found
+      result = file_rows("community #{community[:name]}", mode: "ADD", rows: rows)
+      ien = new_ien(result, "community #{community[:name]}")
+      require_internal(
+        "community #{community[:name]}",
+        file: COMMUNITY_FILE, ien: ien, expected: community_values(community, county, place_state)
+      )
+      Integer(ien)
+    end
 
-      Integer(found[:ien])
+    def community_values(community, county, place_state)
+      { ".02" => county, ".03" => place_state, ".07" => community[:code], ".08" => community[:index] }
     end
 
     def file_taxonomy(plan, duz)
@@ -185,11 +221,14 @@ module ParityHarness
         row(TAXONOMY_FILE, ".09", iens, fm_date(Date.today).to_s),
         row(TAXONOMY_FILE, ".15", iens, COMMUNITY_FILE)
       ]
-      file_rows("taxonomy #{TAXONOMY_NAME}", mode: "ADD", rows: rows)
-      found = exact_entry(TAXONOMY_FILE, "B", TAXONOMY_NAME)
-      raise SetupFailed, "taxonomy #{TAXONOMY_NAME} was not read back on the B index" unless found
+      result = file_rows("taxonomy #{TAXONOMY_NAME}", mode: "ADD", rows: rows)
+      ien = new_ien(result, "taxonomy #{TAXONOMY_NAME}")
+      require_internal("taxonomy #{TAXONOMY_NAME}", file: TAXONOMY_FILE, ien: ien, expected: taxonomy_values)
+      Integer(ien)
+    end
 
-      Integer(found[:ien])
+    def taxonomy_values
+      { ".01" => TAXONOMY_NAME, ".15" => COMMUNITY_FILE }
     end
 
     # Members are filed only for communities not already on the taxonomy.
@@ -203,12 +242,34 @@ module ParityHarness
         iens = "+#{offset + 1},#{plan[:taxonomy_ien]},"
         [ row(MEMBER_FILE, ".01", iens, name), row(MEMBER_FILE, ".02", iens, name) ]
       end
-      file_rows("taxonomy members", mode: "ADD", rows: rows)
-      found = member_names(plan[:taxonomy_ien])
-      missing.each do |name|
-        raise SetupFailed, "taxonomy member #{name} was not read back" unless found.include?(name)
+      result = file_rows("taxonomy members", mode: "ADD", rows: rows)
+      parent = ",#{plan[:taxonomy_ien]},"
+      missing.each_with_index do |name, offset|
+        ien = member_sub_ien(result, offset + 1, parent, name)
+        require_internal("taxonomy member #{name}", file: MEMBER_FILE, ien: ien, parent: parent,
+                                                     expected: member_values(name))
       end
       missing
+    end
+
+    # The filer resolves "+n" to the new sub-IEN: the first piece of the
+    # resolved value, which already includes the parent when the reply is a
+    # full IENS. With no resolved IEN, the member is the subfile row whose
+    # .01 equals +name+ on a lister read with no PART.
+    def member_sub_ien(result, placeholder, parent, name)
+      resolved = result.fetch(:iens, {}).to_h
+      sub = (resolved[placeholder] || resolved[placeholder.to_s]).to_s.split(",").first.to_s
+      return sub unless sub.empty?
+
+      found = RpmsRpc::DdrFileman.list_all(file: MEMBER_FILE, fields: "@;.01", iens: parent, xref: "#")
+        .find { |entry| entry[:pieces].to_a.first.to_s == name }
+      raise SetupFailed, "taxonomy member #{name} could not be read" unless found
+
+      found[:ien].to_s
+    end
+
+    def member_values(name)
+      { ".01" => name, ".02" => name }
     end
 
     # Absent: one ADD, with the new entry's key pinned to the division.
@@ -225,7 +286,8 @@ module ParityHarness
       return { site: false, site_updated: false } if rows.empty?
 
       file_rows("site parameters for division #{division}", mode: "EDIT", rows: rows)
-      require_site(division, plan[:taxonomy_ien])
+      eiss = rows.any? { |filed| filed[:field].to_s == ".04" } ? "N" : site[:eiss]
+      require_site_values(division, eiss, plan[:taxonomy_ien])
       { site: false, site_updated: true }
     end
 
@@ -237,7 +299,7 @@ module ParityHarness
         row(SITE_FILE, ".05", iens, taxonomy_ien.to_s)
       ]
       file_rows("site parameters for division #{division}", mode: "ADD", rows: rows, iens: { 1 => division })
-      require_site(division, taxonomy_ien)
+      require_site_values(division, "N", taxonomy_ien)
     end
 
     def site_edit_rows(site, division, taxonomy_ien)
@@ -248,15 +310,11 @@ module ParityHarness
       rows
     end
 
-    def require_site(division, taxonomy_ien)
-      site = surveyed_site(division)
-      raise SetupFailed, "site parameters for division #{division} were not read back" if site.nil?
-      unless site[:eiss] == "Y" || site[:eiss] == "N"
-        raise SetupFailed, "site parameters for division #{division} did not file the web inclusion field"
-      end
-      return if site[:taxonomy] == taxonomy_ien.to_s
-
-      raise SetupFailed, "site parameters for division #{division} did not point at taxonomy #{taxonomy_ien}"
+    def require_site_values(division, eiss, taxonomy_ien)
+      require_internal(
+        "site parameters for division #{division}",
+        file: SITE_FILE, ien: division, expected: { ".04" => eiss, ".05" => taxonomy_ien.to_s }
+      )
     end
 
     # A prefix read also answers a longer value. The entry used is the one
@@ -266,9 +324,77 @@ module ParityHarness
         .find { |entry| entry[:pieces].first == value }
     end
 
+    # Every member already stored must have .02 equal to .01. The names come
+    # back for the "already a member" decision; a mismatch raises here.
     def member_names(taxonomy_ien)
-      RpmsRpc::DdrFileman.list_all(file: MEMBER_FILE, fields: "@;.01", iens: ",#{taxonomy_ien},", xref: "#")
-        .map { |entry| entry[:pieces].first }
+      parent = ",#{taxonomy_ien},"
+      rows = RpmsRpc::DdrFileman.list_all(file: MEMBER_FILE, fields: "@;.01;.02", iens: parent, xref: "#")
+      rows.each do |entry|
+        name = entry[:pieces].to_a.first.to_s
+        require_internal("taxonomy member #{name}", file: MEMBER_FILE, ien: entry[:ien], parent: parent,
+                                                     expected: member_values(name))
+      end
+      rows.map { |entry| entry[:pieces].to_a.first.to_s }
+    end
+
+    # Read one known entry and require these internal values. +ien+ is the
+    # entry's own IEN. +parent+ is the subfile iens (",<parent>,") for a
+    # member, and the GETS ENTRY IENS is then "<sub>,<parent>". A nil reply,
+    # an error, or a missing or different field raises SetupFailed.
+    def require_internal(what, file:, expected:, ien:, parent: nil)
+      got = read_internal(file, entry_iens(ien, parent), expected.keys)
+      raise SetupFailed, "#{what} could not be read" if got.nil? || got[:error]
+
+      expected.each do |field, wanted|
+        actual = got[:fields].to_h.dig(field, :internal)
+        raise SetupFailed, "#{what} #{field} is missing, not #{wanted}" if actual.nil?
+
+        actual = actual.to_s
+        wanted = wanted.to_s
+        next if actual == wanted
+
+        raise SetupFailed, "#{what} #{field} is #{actual.inspect}, not #{wanted}"
+      end
+    end
+
+    def entry_iens(ien, parent)
+      parent.nil? ? "#{Integer(ien)}," : "#{ien}#{parent}"
+    end
+
+    # GETS ENTRY of one IENS. A member IENS that names no row is read again
+    # with the parent repeated: a filer that resolved "+n" to an IENS which
+    # already held the parent stores the row under sub,parent,,parent.
+    def read_internal(file, iens, fields)
+      got = fetch_entry(file, iens, fields)
+      return got unless absent_entry?(got)
+
+      alt = repeated_parent_iens(iens)
+      return got if alt == iens
+
+      found = fetch_entry(file, alt, fields)
+      absent_entry?(found) ? got : found
+    end
+
+    def fetch_entry(file, iens, fields)
+      RpmsRpc::DdrFileman.gets_entry(file: file, iens: iens, fields: fields.join(";"), flags: "I")
+    end
+
+    def absent_entry?(got)
+      got && got[:error] && got[:fields].to_h.empty?
+    end
+
+    def repeated_parent_iens(iens)
+      parts = iens.to_s.split(",").reject(&:empty?)
+      return iens if parts.size < 2
+
+      "#{parts.first},#{parts.drop(1).join(',')},,#{parts.drop(1).join(',')},"
+    end
+
+    def new_ien(result, what)
+      ien = result.fetch(:iens, {}).to_h[1].to_s.delete_suffix(",")
+      raise SetupFailed, "#{what} could not be read" if ien.empty?
+
+      ien
     end
 
     def read_fields(file, ien, fields)
