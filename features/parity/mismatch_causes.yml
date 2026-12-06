@@ -1,12 +1,36 @@
 # Recorded mismatch causes for the cross-EHR parity table (rook#149).
-# One entry per implemented measure and commercial platform (epic, greenway,
-# ecw, nextgen, cerner). The cause is supplemental-fact: beneficiary class
-# and GPRA community reach those platforms only on the supplemental feed,
-# and Rook::Crs::Population does not read that feed yet, so rook finds no
-# User Population patient there. RPMS is not listed.
+# Per implemented measure and commercial platform (epic, greenway, ecw,
+# nextgen, cerner): a denominator entry with rook out for the golden
+# denominator ids, and a numerator entry with rook out for the golden
+# numerator ids when that list is non-empty. The cause is
+# supplemental-fact: beneficiary class and GPRA community reach those
+# platforms only on the supplemental feed, and Rook::Crs::Population
+# does not read that feed yet, so rook finds no User Population
+# patient there. RPMS is not listed.
 causes:
 - measure: Poor Glycemic Control
   platform: epic
+  population: denominator
+  rook: out
+  parity_ids:
+  - RP001
+  - RP008
+  - RP014
+  - RP015
+  cause: supplemental-fact
+  note: Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there.
+- measure: Poor Glycemic Control
+  platform: epic
+  population: numerator
+  rook: out
+  parity_ids:
+  - RP001
+  cause: supplemental-fact
+  note: Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there.
+- measure: Poor Glycemic Control
+  platform: greenway
+  population: denominator
+  rook: out
   parity_ids:
   - RP001
   - RP008
@@ -16,6 +40,16 @@ causes:
   note: Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there.
 - measure: Poor Glycemic Control
   platform: greenway
+  population: numerator
+  rook: out
+  parity_ids:
+  - RP001
+  cause: supplemental-fact
+  note: Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there.
+- measure: Poor Glycemic Control
+  platform: ecw
+  population: denominator
+  rook: out
   parity_ids:
   - RP001
   - RP008
@@ -25,6 +59,16 @@ causes:
   note: Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there.
 - measure: Poor Glycemic Control
   platform: ecw
+  population: numerator
+  rook: out
+  parity_ids:
+  - RP001
+  cause: supplemental-fact
+  note: Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there.
+- measure: Poor Glycemic Control
+  platform: nextgen
+  population: denominator
+  rook: out
   parity_ids:
   - RP001
   - RP008
@@ -34,6 +78,16 @@ causes:
   note: Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there.
 - measure: Poor Glycemic Control
   platform: nextgen
+  population: numerator
+  rook: out
+  parity_ids:
+  - RP001
+  cause: supplemental-fact
+  note: Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there.
+- measure: Poor Glycemic Control
+  platform: cerner
+  population: denominator
+  rook: out
   parity_ids:
   - RP001
   - RP008
@@ -43,6 +97,16 @@ causes:
   note: Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there.
 - measure: Poor Glycemic Control
   platform: cerner
+  population: numerator
+  rook: out
+  parity_ids:
+  - RP001
+  cause: supplemental-fact
+  note: Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there.
+- measure: Good Glycemic Control
+  platform: epic
+  population: denominator
+  rook: out
   parity_ids:
   - RP001
   - RP008
@@ -52,6 +116,16 @@ causes:
   note: Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there.
 - measure: Good Glycemic Control
   platform: epic
+  population: numerator
+  rook: out
+  parity_ids:
+  - RP008
+  cause: supplemental-fact
+  note: Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there.
+- measure: Good Glycemic Control
+  platform: greenway
+  population: denominator
+  rook: out
   parity_ids:
   - RP001
   - RP008
@@ -61,6 +135,16 @@ causes:
   note: Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there.
 - measure: Good Glycemic Control
   platform: greenway
+  population: numerator
+  rook: out
+  parity_ids:
+  - RP008
+  cause: supplemental-fact
+  note: Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there.
+- measure: Good Glycemic Control
+  platform: ecw
+  population: denominator
+  rook: out
   parity_ids:
   - RP001
   - RP008
@@ -70,6 +154,16 @@ causes:
   note: Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there.
 - measure: Good Glycemic Control
   platform: ecw
+  population: numerator
+  rook: out
+  parity_ids:
+  - RP008
+  cause: supplemental-fact
+  note: Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there.
+- measure: Good Glycemic Control
+  platform: nextgen
+  population: denominator
+  rook: out
   parity_ids:
   - RP001
   - RP008
@@ -79,6 +173,16 @@ causes:
   note: Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there.
 - measure: Good Glycemic Control
   platform: nextgen
+  population: numerator
+  rook: out
+  parity_ids:
+  - RP008
+  cause: supplemental-fact
+  note: Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there.
+- measure: Good Glycemic Control
+  platform: cerner
+  population: denominator
+  rook: out
   parity_ids:
   - RP001
   - RP008
@@ -88,15 +192,35 @@ causes:
   note: Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there.
 - measure: Good Glycemic Control
   platform: cerner
+  population: numerator
+  rook: out
   parity_ids:
-  - RP001
   - RP008
-  - RP014
-  - RP015
   cause: supplemental-fact
   note: Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there.
 - measure: Controlling High Blood Pressure
   platform: epic
+  population: denominator
+  rook: out
+  parity_ids:
+  - RP002
+  - RP006
+  - RP011
+  cause: supplemental-fact
+  note: Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there.
+- measure: Controlling High Blood Pressure
+  platform: epic
+  population: numerator
+  rook: out
+  parity_ids:
+  - RP002
+  - RP011
+  cause: supplemental-fact
+  note: Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there.
+- measure: Controlling High Blood Pressure
+  platform: greenway
+  population: denominator
+  rook: out
   parity_ids:
   - RP002
   - RP006
@@ -105,6 +229,17 @@ causes:
   note: Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there.
 - measure: Controlling High Blood Pressure
   platform: greenway
+  population: numerator
+  rook: out
+  parity_ids:
+  - RP002
+  - RP011
+  cause: supplemental-fact
+  note: Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there.
+- measure: Controlling High Blood Pressure
+  platform: ecw
+  population: denominator
+  rook: out
   parity_ids:
   - RP002
   - RP006
@@ -113,6 +248,17 @@ causes:
   note: Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there.
 - measure: Controlling High Blood Pressure
   platform: ecw
+  population: numerator
+  rook: out
+  parity_ids:
+  - RP002
+  - RP011
+  cause: supplemental-fact
+  note: Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there.
+- measure: Controlling High Blood Pressure
+  platform: nextgen
+  population: denominator
+  rook: out
   parity_ids:
   - RP002
   - RP006
@@ -121,6 +267,17 @@ causes:
   note: Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there.
 - measure: Controlling High Blood Pressure
   platform: nextgen
+  population: numerator
+  rook: out
+  parity_ids:
+  - RP002
+  - RP011
+  cause: supplemental-fact
+  note: Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there.
+- measure: Controlling High Blood Pressure
+  platform: cerner
+  population: denominator
+  rook: out
   parity_ids:
   - RP002
   - RP006
@@ -129,14 +286,26 @@ causes:
   note: Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there.
 - measure: Controlling High Blood Pressure
   platform: cerner
+  population: numerator
+  rook: out
   parity_ids:
   - RP002
-  - RP006
   - RP011
   cause: supplemental-fact
   note: Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there.
 - measure: Depression Screening 12-17
   platform: epic
+  population: denominator
+  rook: out
+  parity_ids:
+  - RP003
+  - RP005
+  cause: supplemental-fact
+  note: Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there.
+- measure: Depression Screening 12-17
+  platform: epic
+  population: numerator
+  rook: out
   parity_ids:
   - RP003
   - RP005
@@ -144,6 +313,17 @@ causes:
   note: Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there.
 - measure: Depression Screening 12-17
   platform: greenway
+  population: denominator
+  rook: out
+  parity_ids:
+  - RP003
+  - RP005
+  cause: supplemental-fact
+  note: Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there.
+- measure: Depression Screening 12-17
+  platform: greenway
+  population: numerator
+  rook: out
   parity_ids:
   - RP003
   - RP005
@@ -151,6 +331,17 @@ causes:
   note: Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there.
 - measure: Depression Screening 12-17
   platform: ecw
+  population: denominator
+  rook: out
+  parity_ids:
+  - RP003
+  - RP005
+  cause: supplemental-fact
+  note: Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there.
+- measure: Depression Screening 12-17
+  platform: ecw
+  population: numerator
+  rook: out
   parity_ids:
   - RP003
   - RP005
@@ -158,6 +349,17 @@ causes:
   note: Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there.
 - measure: Depression Screening 12-17
   platform: nextgen
+  population: denominator
+  rook: out
+  parity_ids:
+  - RP003
+  - RP005
+  cause: supplemental-fact
+  note: Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there.
+- measure: Depression Screening 12-17
+  platform: nextgen
+  population: numerator
+  rook: out
   parity_ids:
   - RP003
   - RP005
@@ -165,6 +367,17 @@ causes:
   note: Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there.
 - measure: Depression Screening 12-17
   platform: cerner
+  population: denominator
+  rook: out
+  parity_ids:
+  - RP003
+  - RP005
+  cause: supplemental-fact
+  note: Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there.
+- measure: Depression Screening 12-17
+  platform: cerner
+  population: numerator
+  rook: out
   parity_ids:
   - RP003
   - RP005
@@ -172,6 +385,35 @@ causes:
   note: Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there.
 - measure: Depression Screening 18+
   platform: epic
+  population: denominator
+  rook: out
+  parity_ids:
+  - RP001
+  - RP002
+  - RP004
+  - RP006
+  - RP008
+  - RP009
+  - RP011
+  - RP013
+  - RP014
+  - RP015
+  - RP016
+  - RP017
+  cause: supplemental-fact
+  note: Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there.
+- measure: Depression Screening 18+
+  platform: epic
+  population: numerator
+  rook: out
+  parity_ids:
+  - RP004
+  cause: supplemental-fact
+  note: Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there.
+- measure: Depression Screening 18+
+  platform: greenway
+  population: denominator
+  rook: out
   parity_ids:
   - RP001
   - RP002
@@ -189,6 +431,16 @@ causes:
   note: Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there.
 - measure: Depression Screening 18+
   platform: greenway
+  population: numerator
+  rook: out
+  parity_ids:
+  - RP004
+  cause: supplemental-fact
+  note: Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there.
+- measure: Depression Screening 18+
+  platform: ecw
+  population: denominator
+  rook: out
   parity_ids:
   - RP001
   - RP002
@@ -206,6 +458,16 @@ causes:
   note: Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there.
 - measure: Depression Screening 18+
   platform: ecw
+  population: numerator
+  rook: out
+  parity_ids:
+  - RP004
+  cause: supplemental-fact
+  note: Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there.
+- measure: Depression Screening 18+
+  platform: nextgen
+  population: denominator
+  rook: out
   parity_ids:
   - RP001
   - RP002
@@ -223,6 +485,16 @@ causes:
   note: Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there.
 - measure: Depression Screening 18+
   platform: nextgen
+  population: numerator
+  rook: out
+  parity_ids:
+  - RP004
+  cause: supplemental-fact
+  note: Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there.
+- measure: Depression Screening 18+
+  platform: cerner
+  population: denominator
+  rook: out
   parity_ids:
   - RP001
   - RP002
@@ -240,18 +512,9 @@ causes:
   note: Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there.
 - measure: Depression Screening 18+
   platform: cerner
+  population: numerator
+  rook: out
   parity_ids:
-  - RP001
-  - RP002
   - RP004
-  - RP006
-  - RP008
-  - RP009
-  - RP011
-  - RP013
-  - RP014
-  - RP015
-  - RP016
-  - RP017
   cause: supplemental-fact
   note: Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there.

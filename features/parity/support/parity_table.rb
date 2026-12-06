@@ -12,8 +12,11 @@ require_relative "population_renderer"
 module ParityHarness
   # Cross-EHR parity table (rook#149). One row per implemented measure and one
   # column per platform: rook membership against a CRS golden master. A
-  # mismatch with no recorded cause fails. A cause on a not-determined cell
-  # is ignored. A hand-written fixture is never reported as CRS output.
+  # mismatch is explained only by a cause for the same population and rook
+  # direction; anything else fails. A cause on a not-determined cell is
+  # ignored. A rendered platform must list every parity id, and a platform
+  # with supplemental facts must include a non-empty supplemental feed. A
+  # hand-written fixture is never reported as CRS output.
   class ParityTable
     MEASURES = [
       "Poor Glycemic Control",
@@ -26,41 +29,53 @@ module ParityHarness
     CAUSES = %w[supplemental-fact rook-bug crs-bug intentional-modernization].freeze
     SOURCES = %w[fixture crs-recording].freeze
     POPULATION_KINDS = %w[denominator numerator].freeze
+    ROOK_SIDES = %w[in out].freeze
     PARITY_ID_SYSTEM = PopulationRenderer::PARITY_ID_SYSTEM
     FIXTURE_REASON = "Golden master is a hand-written fixture, not CRS output."
     TOP_KEYS = %w[source description period measures].freeze
     PERIOD_KEYS = %w[start end].freeze
     MEASURE_KEYS = %w[denominator numerator exclusion].freeze
+    RECORDING_KEYS = %w[openrpms_release recorded_on report_sha256].freeze
     CAUSE_KEYS = %w[causes].freeze
-    CAUSE_ENTRY_KEYS = %w[measure platform parity_ids cause note].freeze
+    CAUSE_ENTRY_KEYS = %w[measure platform population rook parity_ids cause note].freeze
 
     class Error < StandardError; end
     class UnexplainedMismatch < Error; end
     class StaleCause < Error; end
     class Drift < Error; end
 
-    GoldenMaster = Data.define(:source, :description, :period, :measures)
+    GoldenMaster = Data.define(:source, :description, :period, :measures, :recording)
     Membership = Data.define(:denominator, :numerator)
-    RecordedCause = Data.define(:cause, :note)
+    RecordedCause = Data.define(:cause, :note, :population, :rook)
 
     class CauseBook
       def initialize(index) = @index = index
-      def lookup(measure, platform, parity_id) = @index[[ measure, platform, parity_id ]]
 
-      def each_triple(&block)
-        @index.each_key(&block)
+      def lookup(measure, platform, parity_id, population)
+        @index[[ measure, platform, parity_id, population ]]
+      end
+
+      def each_recorded
+        @index.each do |(measure, platform, parity_id, population), recorded|
+          yield measure, platform, parity_id, population, recorded
+        end
       end
     end
 
     class << self
       def load_golden_master(path, population:)
         data = read_yaml(path)
-        unknown_keys!(data, TOP_KEYS, path, "golden master")
         source = source_of(data, path)
+        reject_recording_on_fixture!(data, source, path)
+        unknown_keys!(data, golden_top_keys(source), path, "golden master")
         description = description_of(data, path)
         period = period_of(data, path, population)
         measures = measures_of(data, path, population)
-        GoldenMaster.new(source: source, description: description, period: period, measures: measures.freeze)
+        recording = source == "crs-recording" ? recording_of(data, path) : nil
+        GoldenMaster.new(
+          source: source, description: description, period: period,
+          measures: measures.freeze, recording: recording
+        )
       end
 
       def load_causes(path, population:)
@@ -82,7 +97,7 @@ module ParityHarness
         cells, crs = build_rows(golden, golden_missing, golden_master_path, rendered)
         reject_bad_causes!(causes, cells)
         new(
-          source: golden&.source, description: golden&.description,
+          source: golden&.source, description: golden&.description, recording: golden&.recording,
           period_start: population.period.begin, period_end: population.period.end,
           golden_basename: File.basename(golden_master_path),
           cells: cells, crs: crs,
@@ -95,7 +110,9 @@ module ParityHarness
         right = regenerated_hash.is_a?(Hash) ? regenerated_hash : {}
         diffs = top_level_diffs(left, right)
         diffs.concat(measure_diffs(left["measures"], right["measures"]))
+        diffs.concat(measure_row_shape_diffs(left["measures"], right["measures"]))
         diffs.unshift("top-level document differs") unless committed_hash.is_a?(Hash) && regenerated_hash.is_a?(Hash)
+        diffs << "documents differ" if diffs.empty? && committed_hash != regenerated_hash
         diffs
       end
 
@@ -120,7 +137,9 @@ module ParityHarness
       private
 
       def read_yaml(path)
-        data = YAML.safe_load_file(path, permitted_classes: [ Date ], aliases: false)
+        text = File.read(path, encoding: "UTF-8")
+        reject_duplicate_keys!(path, text)
+        data = YAML.safe_load(text, permitted_classes: [ Date ], aliases: false)
         problem!(path, "did not contain a document") unless data.is_a?(Hash)
 
         data
@@ -130,6 +149,32 @@ module ParityHarness
         problem!(path, "repeats a YAML node via an alias, which is not allowed (#{error.message})")
       rescue Psych::DisallowedClass, Psych::SyntaxError => error
         problem!(path, "YAML problem: #{error.message}")
+      end
+
+      def reject_duplicate_keys!(path, text)
+        keys = duplicate_mapping_keys(Psych.parse_stream(text))
+        return if keys.empty?
+
+        problem!(path, "has duplicate YAML mapping key #{keys.first.inspect}")
+      end
+
+      def duplicate_mapping_keys(node, found = [])
+        case node
+        when Psych::Nodes::Stream, Psych::Nodes::Document, Psych::Nodes::Sequence
+          node.children.each { |child| duplicate_mapping_keys(child, found) }
+        when Psych::Nodes::Mapping
+          seen = {}
+          node.children.each_slice(2) do |key_node, value_node|
+            name = key_node.is_a?(Psych::Nodes::Scalar) ? key_node.value : nil
+            if !name.nil? && seen[name]
+              found << name
+            elsif !name.nil?
+              seen[name] = true
+            end
+            duplicate_mapping_keys(value_node, found) if value_node
+          end
+        end
+        found
       end
 
       def problem!(path, detail)
@@ -148,6 +193,42 @@ module ParityHarness
         return source if SOURCES.include?(source)
 
         problem!(path, "source #{source.inspect} is not fixture or crs-recording")
+      end
+
+      def golden_top_keys(source)
+        source == "crs-recording" ? (TOP_KEYS + %w[recording]) : TOP_KEYS
+      end
+
+      def reject_recording_on_fixture!(data, source, path)
+        return unless source == "fixture" && data.key?("recording")
+
+        problem!(path, "recording is not allowed when source is fixture")
+      end
+
+      def recording_of(data, path)
+        recording = data["recording"]
+        problem!(path, "crs-recording is missing recording") unless recording.is_a?(Hash)
+
+        unknown_keys!(recording, RECORDING_KEYS, path, "recording")
+        missing = RECORDING_KEYS.reject { |key| recording.key?(key) }
+        problem!(path, "recording is missing #{missing.first}") if missing.any?
+
+        release = recording["openrpms_release"]
+        unless release.is_a?(String) && !release.strip.empty?
+          problem!(path, "recording openrpms_release must be a non-empty string")
+        end
+
+        recorded_on = date_of(recording["recorded_on"], path, "recorded_on")
+        sha = recording["report_sha256"]
+        unless sha.is_a?(String) && sha.match?(/\A[0-9a-f]{64}\z/)
+          problem!(path, "recording report_sha256 must be 64 lowercase hex characters")
+        end
+
+        {
+          "openrpms_release" => release,
+          "recorded_on" => recorded_on.iso8601,
+          "report_sha256" => sha
+        }.freeze
       end
 
       def description_of(data, path)
@@ -196,6 +277,9 @@ module ParityHarness
         unknown_keys!(row, MEASURE_KEYS, path, "measure #{label.inspect}")
         reject_exclusion!(label, row, path)
         denominator = parity_list(row["denominator"], path, label, "denominator", population)
+        if denominator.empty?
+          problem!(path, "measure #{label} denominator is empty and verifies nothing")
+        end
         numerator = parity_list(row["numerator"], path, label, "numerator", population)
         outside = numerator.reject { |id| denominator.include?(id) }
         if outside.any?
@@ -247,16 +331,38 @@ module ParityHarness
         unknown_keys!(raw, CAUSE_ENTRY_KEYS, path, "cause entry")
         measure = cause_measure(raw, path)
         platform = cause_platform(raw, path)
+        kind = cause_population(raw, path)
+        rook_side = cause_rook(raw, path)
         cause = cause_token(raw, path)
         note = cause_note(raw, path, measure, platform)
         ids = cause_ids(raw, path, population, measure, platform)
-        recorded = RecordedCause.new(cause: cause, note: note)
+        recorded = RecordedCause.new(cause: cause, note: note, population: kind, rook: rook_side)
         ids.each do |parity_id|
-          key = [ measure, platform, parity_id ]
-          problem!(path, "records #{measure} #{platform} #{parity_id} twice") if index.key?(key)
+          key = [ measure, platform, parity_id, kind ]
+          if index.key?(key)
+            problem!(path, "records #{measure} #{platform} #{parity_id} #{kind} twice")
+          end
 
           index[key] = recorded
         end
+      end
+
+      def cause_population(raw, path)
+        problem!(path, "cause is missing population") unless raw.key?("population")
+
+        kind = raw["population"]
+        return kind if POPULATION_KINDS.include?(kind)
+
+        problem!(path, "cause population #{kind.inspect} is not denominator or numerator")
+      end
+
+      def cause_rook(raw, path)
+        problem!(path, "cause is missing rook") unless raw.key?("rook")
+
+        side = raw["rook"]
+        return side if ROOK_SIDES.include?(side)
+
+        problem!(path, "cause rook #{side.inspect} is not in or out")
       end
 
       def cause_measure(raw, path)
@@ -301,9 +407,28 @@ module ParityHarness
         PLATFORMS.each_with_object({}) do |platform, out|
           next unless File.directory?(File.join(root, platform, "primary_fhir"))
 
+          require_supplemental_feed!(platform, root)
           resources = Rook::Ingest.load(*renderer.feeds_for(platform, root: root))
           out[platform] = rook_by_measure(resources, population, platform)
         end
+      end
+
+      def require_supplemental_feed!(platform, root)
+        return if PopulationRenderer::SUPPLEMENTAL_FACTS.fetch(platform).empty?
+        return if supplemental_feed?(platform, root)
+
+        raise ArgumentError, "#{platform} supplemental feed is missing or empty"
+      end
+
+      def supplemental_feed?(platform, root)
+        dir = File.join(root, platform, "supplemental")
+        return false unless File.directory?(dir)
+
+        Dir.glob(File.join(dir, "*.ndjson")).any? { |path| ndjson_row?(path) }
+      end
+
+      def ndjson_row?(path)
+        File.foreach(path).any? { |line| !line.strip.empty? }
       end
 
       def rook_by_measure(resources, population, platform)
@@ -322,9 +447,6 @@ module ParityHarness
           raise ArgumentError, "#{platform} Patient lacks an id" if fhir_id.empty?
 
           parity_id = one_parity_id(resource, platform, fhir_id)
-          unless population.parity_ids.include?(parity_id)
-            raise ArgumentError, "#{platform} Patient/#{fhir_id} parity id #{parity_id} is not in the population"
-          end
           if by_parity.key?(parity_id)
             raise ArgumentError, "#{platform} parity id #{parity_id} is on more than one Patient"
           end
@@ -332,7 +454,20 @@ module ParityHarness
           by_parity[parity_id] = fhir_id
           by_fhir[fhir_id] = parity_id
         end
+        require_whole_population!(platform, by_parity.keys, population)
         by_fhir
+      end
+
+      def require_whole_population!(platform, found_ids, population)
+        expected = population.parity_ids
+        missing = expected - found_ids
+        extra = found_ids - expected
+        return if missing.empty? && extra.empty?
+
+        parts = []
+        parts << "missing #{missing.sort.join(" ")}" if missing.any?
+        parts << "extra #{extra.sort.join(" ")}" if extra.any?
+        raise ArgumentError, "#{platform} Patient parity ids differ from the population: #{parts.join("; ")}"
       end
 
       def one_parity_id(patient, platform, fhir_id)
@@ -428,16 +563,25 @@ module ParityHarness
         raise_named!(UnexplainedMismatch, "unexplained mismatch", unexplained) if unexplained.any?
       end
 
+      # A cause is stale when that population has no mismatch row on a determined
+      # cell. A row in the same population with the other rook direction does not
+      # explain the mismatch and is not stale: the mismatch stays unexplained.
       def stale_causes(causes, cells)
         stale = []
-        causes.each_triple do |measure, platform, parity_id|
+        causes.each_recorded do |measure, platform, parity_id, population, _recorded|
           record = cells.dig(measure, platform)
           next if record.nil? || record["status"] != "determined"
-          next if record["mismatches"].any? { |row| row["parity_id"] == parity_id }
+          next if mismatch_row?(record, parity_id, population)
 
-          stale << [ measure, platform, parity_id ]
+          stale << [ measure, platform, parity_id, population ]
         end
-        sort_triples(stale)
+        sort_quads(stale)
+      end
+
+      def mismatch_row?(record, parity_id, population)
+        record["mismatches"].any? { |row|
+          row["parity_id"] == parity_id && row["population"] == population
+        }
       end
 
       def attach_causes!(causes, cells)
@@ -448,27 +592,38 @@ module ParityHarness
             next unless record["status"] == "determined"
 
             record["mismatches"].each do |row|
-              recorded = causes.lookup(measure, platform, row["parity_id"])
-              if recorded.nil?
-                missing << [ measure, platform, row["parity_id"] ]
-              else
+              recorded = causes.lookup(measure, platform, row["parity_id"], row["population"])
+              if recorded && recorded.rook == rook_direction(row["rook"])
                 row["cause"] = recorded.cause
                 row["note"] = recorded.note
+              else
+                missing << [ measure, platform, row["parity_id"], row["population"] ]
               end
             end
           end
         end
-        sort_triples(missing).uniq
+        sort_quads(missing).uniq
       end
 
-      def sort_triples(triples)
-        triples.sort_by { |measure, platform, parity_id|
-          [ MEASURES.index(measure) || MEASURES.size, PLATFORMS.index(platform) || PLATFORMS.size, parity_id ]
+      def rook_direction(in_population)
+        in_population ? "in" : "out"
+      end
+
+      def sort_quads(quads)
+        quads.sort_by { |measure, platform, parity_id, population|
+          [
+            MEASURES.index(measure) || MEASURES.size,
+            PLATFORMS.index(platform) || PLATFORMS.size,
+            parity_id,
+            POPULATION_KINDS.index(population) || POPULATION_KINDS.size
+          ]
         }
       end
 
-      def raise_named!(klass, label, triples)
-        body = triples.map { |measure, platform, parity_id| "#{measure} #{platform} #{parity_id}" }
+      def raise_named!(klass, label, quads)
+        body = quads.map { |measure, platform, parity_id, population|
+          "#{measure} #{platform} #{parity_id} #{population}"
+        }
         raise klass, "#{label}:\n#{body.join("\n")}"
       end
 
@@ -535,6 +690,26 @@ module ParityHarness
         }
       end
 
+      def measure_row_shape_diffs(left_rows, right_rows)
+        measure_row_problems("committed", left_rows) + measure_row_problems("regenerated", right_rows)
+      end
+
+      def measure_row_problems(side, rows)
+        return [] if rows.nil?
+        return [ "#{side} measures is not a list" ] unless rows.is_a?(Array)
+
+        seen = {}
+        rows.each_with_index.with_object([]) do |(row, index), problems|
+          label = row.is_a?(Hash) ? row["measure"] : nil
+          unless label.is_a?(String) && !label.empty?
+            problems << "#{side} measures row #{index + 1} has no measure key"
+            next
+          end
+          problems << "duplicate #{side} measure row #{label}" if seen[label]
+          seen[label] = true
+        end
+      end
+
       def parse_committed_json(path)
         JSON.parse(File.read(path, encoding: "UTF-8"))
       rescue JSON::ParserError => error
@@ -544,9 +719,11 @@ module ParityHarness
 
     attr_reader :incomplete_reasons
 
-    def initialize(source:, description:, period_start:, period_end:, golden_basename:, cells:, crs:, incomplete_reasons:)
+    def initialize(source:, description:, recording:, period_start:, period_end:, golden_basename:, cells:, crs:,
+      incomplete_reasons:)
       @source = source
       @description = description
+      @recording = recording
       @period_start = period_start
       @period_end = period_end
       @golden_basename = golden_basename
@@ -564,7 +741,7 @@ module ParityHarness
 
     def to_h
       {
-        "golden_master" => { "source" => @source, "description" => @description },
+        "golden_master" => golden_master_hash,
         "period" => { "start" => @period_start.iso8601, "end" => @period_end.iso8601 },
         "complete" => complete?,
         "incomplete_reasons" => incomplete_reasons.dup,
@@ -605,10 +782,18 @@ module ParityHarness
       { "measure" => label, "crs" => @crs[label], "cells" => @cells.fetch(label) }
     end
 
+    def golden_master_hash
+      record = { "source" => @source, "description" => @description }
+      record["recording"] = @recording if @source == "crs-recording"
+      record
+    end
+
     def provenance_line
       case @source
       when "fixture" then "Golden master: hand-written fixture, not CRS output."
-      when "crs-recording" then "Golden master: crs-recording."
+      when "crs-recording"
+        "Golden master: crs-recording openrpms_release #{@recording.fetch("openrpms_release")} " \
+          "recorded_on #{@recording.fetch("recorded_on")} report_sha256 #{@recording.fetch("report_sha256")}."
       else "Golden master missing: #{@golden_basename}."
       end
     end
