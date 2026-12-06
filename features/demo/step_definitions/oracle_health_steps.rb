@@ -85,7 +85,12 @@ Then("every CRS measure has a denominator greater than 0") do
     period: Date.new(2025, 1, 1)..Date.new(2025, 12, 31)
   )
 
-  report.results.each do |result|
+  results = report.results
+  demo_assert(results.size >= 5,
+    "expected at least 5 CRS measure results (one per distinct National GPRA measure), " \
+    "got #{results.size}")
+
+  results.each do |result|
     demo_assert(result.denominator.positive?,
       "measure #{result.measure.id} has denominator #{result.denominator}")
   end
