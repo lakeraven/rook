@@ -24,12 +24,14 @@ raised while building the mapping (an empty file, for example). Each becomes
 basename.
 
 `name` and `version` are non-empty strings with no leading or trailing
-whitespace, and both are frozen after load. `name` also rejects any `\p{C}`
-character (control, format, private use, unassigned, or surrogate). Quote
-the version (`version: "1"`); a bare YAML integer is rejected. The version
-travels in lineage. It is not part of resource ids. The columns list is
-frozen. Every string on a column is frozen: `name`, `type`, `format`, and
-each `codes` key and value.
+whitespace, and both are frozen after load. `name` and `version` also reject
+any `\p{C}` character (control, format, private use, unassigned, or
+surrogate). Quote the version (`version: "1"`); a bare YAML integer is
+rejected. The version travels in lineage. It is not part of resource ids.
+The columns list is frozen. Every string on a column is frozen: `name`,
+`type`, `format`, and each `codes` key and value. Strings and arrays on a resource entry are
+dup'd from the input and frozen. The caller's objects stay unfrozen and
+are not aliased.
 
 Unknown keys are rejected. The allow-list for each level:
 
@@ -54,10 +56,10 @@ these entries. Two kinds are supported:
 
 - `encounter` — `patient` and `date` name columns. `key` is a non-empty list
   of declared columns and must include that entry's patient and date columns.
-  Rows whose key columns are equal become one Encounter; its lineage row is
-  the first such row. `status` is an R4 `Encounter.status` code: `planned`,
-  `arrived`, `triaged`, `in-progress`, `onleave`, `finished`, `cancelled`,
-  `entered-in-error`, `unknown`. `class` is an encounter class code, compared
+  A cell in a key column may contain U+0020 but no other whitespace, and it
+  must be Unicode NFC. Rows whose key columns are equal become one Encounter;
+  its lineage row is the first such row. `status` is `finished` or
+  `in-progress`. `class` is an encounter class code, compared
   case-sensitively: `AMB`, `EMER`, `FLD`, `HH`, `IMP`, `ACUTE`, `NONAC`,
   `OBSENC`, `PRENC`, `SS`, `VR`. `class` is emitted as a v3-ActCode coding.
 - `encounter_diagnosis` — requires an `encounter` entry in the same mapping.
@@ -87,7 +89,12 @@ discards the extract.
 - Header checks run in order: missing columns, then duplicate names, then
   extras. A renamed header is reported as the missing declared column. A
   header-less file fails on a missing declared column and never echoes a data
-  cell. Header failures name the column and leave `row` nil.
+  cell. Header failures leave `row` nil. A missing column is echoed, because
+  it is a declared name. An extra or duplicated header is echoed in the
+  message and in `column` only when that header is 1 to 64 characters and
+  contains no `\p{C}`. Otherwise `column` is nil, the message says `an
+  unexpected column` or `a duplicated column`, and the header text is left
+  out.
 - A data row whose cell count differs from the header, naming `row N`.
 - Trailing completely empty CSV rows after the last data row are dropped. An
   empty row between data rows is rejected, naming that row.
@@ -97,6 +104,12 @@ discards the extract.
   format such as U+200B, U+00AD, or a mid-cell U+FEFF, private use,
   unassigned, or surrogate), naming the column and row. Cells are not
   trimmed.
+- A key-column cell that contains whitespace other than U+0020
+  (`/[[:space:]&&[^ ]]/`) or that is not Unicode NFC
+  (`String#unicode_normalized?(:nfc)`). `FAM MED` is accepted. A no-break
+  space, a line separator (U+2028), or a decomposed combining mark is
+  rejected. The message names the column and row and does not include the
+  cell text.
 - A column used as a resource `code` whose cell does not match
   `/\A[\x21-\x7E]+\z/` (visible ASCII, no space).
 - A date that does not parse with the column's format, that does not
@@ -114,9 +127,14 @@ Data-row numbers start at 1. The header is not a row.
 
 `ExtractUnreadableError` (there is nothing to validate): a missing file, a
 directory, bytes that are not valid UTF-8 (`valid_encoding?`), malformed CSV,
-a zero-byte file, or a file that is only Unicode whitespace. The message is
-`could not read <basename>`. Callers must not treat that as zero patients. A
-leading UTF-8 BOM is stripped and is not an error.
+a zero-byte file, a file that is only Unicode whitespace, or raw bytes that
+do not end with `\n`. A non-empty file whose raw bytes do not end with a
+line break is rejected before parsing, so a cut-off last row is never
+loaded. Its message is `could not read <basename>: the file does not end
+with a line break (possibly truncated)`. A zero-byte file and the other
+unreadable cases use `could not read <basename>`. Callers must not treat
+either message as zero patients. A leading UTF-8 BOM is stripped and is not
+an error.
 
 Both errors expose `extract` (basename only), `column`, and `row`. Messages
 name the basename, the column, and `row N`. A date rejection also names the

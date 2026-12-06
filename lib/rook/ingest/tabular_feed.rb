@@ -26,8 +26,11 @@ module Rook
     class ExtractRejectedError < ExtractFailure; end
 
     # The extract could not be read (missing, a directory, invalid UTF-8,
-    # malformed CSV, zero bytes, or whitespace only). This is not an empty
-    # population.
+    # malformed CSV, zero bytes, whitespace only, or raw bytes that do not
+    # end with a newline). This is not an empty population. A missing final
+    # newline says "could not read <basename>: the file does not end with a
+    # line break (possibly truncated)". The other cases say
+    # "could not read <basename>".
     class ExtractUnreadableError < ExtractFailure; end
 
     # One CSV report extract plus the ReportMapping that turns rows into FHIR
@@ -52,9 +55,15 @@ module Rook
     # not a row). A date rejection also names the expected format. Any cell
     # that contains +\p{C}+ (control, format, private use, unassigned,
     # surrogate) is rejected. A column used as a resource code must be
-    # visible ASCII (+[\x21-\x7E]+). An unreadable file raises
-    # ExtractUnreadableError ("could not read <basename>"), never a silent
-    # empty set. Messages never include cell text.
+    # visible ASCII (+[\x21-\x7E]+). A cell in an encounter key column may
+    # contain U+0020 and no other whitespace, and must be NFC. An extra or
+    # duplicated header is echoed only when it is 1..64 characters and has no
+    # +\p{C}+; otherwise the message says "an unexpected column" or "a
+    # duplicated column" and +column+ is nil. Raw bytes that do not end with
+    # a newline are ExtractUnreadableError, checked before parsing. Other
+    # unreadable files raise ExtractUnreadableError ("could not read
+    # <basename>"), never a silent empty set. Messages never include cell
+    # text.
     class TabularFeed
       LINEAGE_URL = "https://terminology.lakeraven.com/StructureDefinition/report-extract-row"
       ACT_CODE_SYSTEM = "http://terminology.hl7.org/CodeSystem/v3-ActCode"
@@ -65,6 +74,9 @@ module Rook
       # Unicode Other: control, format, surrogate, private use, unassigned.
       OTHER_CHAR = /\p{C}/
       CODE_CELL = /\A[\x21-\x7E]+\z/
+      # Whitespace other than U+0020. Key cells may keep an ordinary space.
+      KEY_OTHER_SPACE = /[[:space:]&&[^ ]]/
+      HEADER_ECHO_MAX = 64
       YEAR_MIN = 1800
       YEAR_MAX = 2199
       BOM = "\uFEFF"
@@ -178,9 +190,12 @@ module Rook
 
       # SystemCallError is the Errno::* family (missing file, directory, permissions).
       # ArgumentError and EncodingError here are invalid bytes, not bad dates.
+      # A missing final newline is decided on the raw bytes, before parsing,
+      # so a cut-off last row is never loaded.
       def read_text
         raw = File.binread(@path)
         raise unreadable if raw.empty?
+        raise truncated unless raw.getbyte(-1) == "\n".ord
 
         text = raw.force_encoding(Encoding::UTF_8)
         raise unreadable unless text.valid_encoding?
@@ -219,17 +234,29 @@ module Rook
           raise reject("#{@extract}: column #{missing.first} is missing", column: missing.first)
         end
 
-        duplicates = names.tally.select { |_name, count| count > 1 }.keys
-        unless duplicates.empty?
-          raise reject("#{@extract}: column #{duplicates.first} is duplicated", column: duplicates.first)
-        end
+        duplicate = names.tally.find { |_name, count| count > 1 }
+        raise header_name_rejection(duplicate.first, duplicated: true) if duplicate
 
-        extra = names - @mapping.columns
-        unless extra.empty?
-          raise reject("#{@extract}: column #{extra.first} is not in the mapping", column: extra.first)
-        end
+        extra = (names - @mapping.columns).first
+        raise header_name_rejection(extra, duplicated: false) if extra
 
         names
+      end
+
+      # Echo a header only when it is short and has no +\p{C}+. Anything else
+      # would put an unbounded or unprintable value on the error.
+      def header_name_rejection(name, duplicated:)
+        if echoable_header?(name)
+          detail = duplicated ? "is duplicated" : "is not in the mapping"
+          reject("#{@extract}: column #{name} #{detail}", column: name)
+        else
+          detail = duplicated ? "a duplicated column" : "an unexpected column"
+          reject("#{@extract}: #{detail}")
+        end
+      end
+
+      def echoable_header?(name)
+        name.length.between?(1, HEADER_ECHO_MAX) && !name.match?(OTHER_CHAR)
       end
 
       def validate_row(names, cells, row_number)
@@ -254,12 +281,32 @@ module Rook
             row: row_number
           )
         end
+        reject_denormalized_key_cell(name, text, row_number)
 
         column = @mapping.column(name)
         case column.type
         when "date" then normalize_date(column, text, row_number)
         else normalize_text(column, text, row_number)
         end
+      end
+
+      def reject_denormalized_key_cell(name, text, row_number)
+        return unless key_column?(name)
+        return if key_cell_normalized?(text)
+
+        raise reject(
+          "#{@extract}: column #{name} row #{row_number} is not a normalized key value",
+          column: name,
+          row: row_number
+        )
+      end
+
+      def key_cell_normalized?(text)
+        !text.match?(KEY_OTHER_SPACE) && text.unicode_normalized?(:nfc)
+      end
+
+      def key_column?(name)
+        encounter_spec&.key&.include?(name)
       end
 
       def normalize_date(column, text, row_number)
@@ -391,6 +438,13 @@ module Rook
 
       def unreadable
         ExtractUnreadableError.new("could not read #{@extract}", extract: @extract)
+      end
+
+      def truncated
+        ExtractUnreadableError.new(
+          "could not read #{@extract}: the file does not end with a line break (possibly truncated)",
+          extract: @extract
+        )
       end
     end
   end

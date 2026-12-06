@@ -7,8 +7,9 @@ module Rook
     # A mapping file is not a usable report mapping (missing name/version,
     # unknown column type, undeclared column reference, unsupported resource
     # kind, a system column with no codes map, a visit key that does not
-    # cover the encounter's patient and date, or an encounter_diagnosis that
-    # does not share that encounter's patient and date columns).
+    # cover the encounter's patient and date, an encounter status other than
+    # finished or in-progress, or an encounter_diagnosis that does not share
+    # that encounter's patient and date columns).
     class InvalidMappingError < StandardError; end
 
     # A declared, versioned YAML mapping from a tabular report extract to FHIR
@@ -23,8 +24,10 @@ module Rook
     # +EncodingError+, and +InvalidMappingError+ raised while building into
     # +InvalidMappingError+ naming the file basename.
     # +name+ and +version+ are non-empty strings with no leading or trailing
-    # whitespace, and they are frozen. +name+, column names, and codes keys
-    # also reject +\p{C}+. A bare YAML integer version is rejected.
+    # whitespace, and they are frozen. +name+, +version+, column names, and
+    # codes keys also reject +\p{C}+. A bare YAML integer version is rejected.
+    # Resource-entry strings and arrays are dup'd and frozen. The caller's
+    # objects are not frozen and are not aliased.
     class ReportMapping
       KINDS = %w[encounter encounter_diagnosis].freeze
       COLUMN_TYPES = %w[text date].freeze
@@ -33,11 +36,8 @@ module Rook
       ENCOUNTER_KEYS = %w[kind patient date key status class].freeze
       DIAGNOSIS_KEYS = %w[kind patient date code system].freeze
       DATE_DIRECTIVES = %w[%Y %m %d].freeze
-      # R4 Encounter.status.
-      ENCOUNTER_STATUSES = %w[
-        planned arrived triaged in-progress onleave finished
-        cancelled entered-in-error unknown
-      ].freeze
+      # Status literals a report mapping may assert for an encounter.
+      ENCOUNTER_STATUSES = %w[finished in-progress].freeze
       # v3-ActCode encounter class values. Case-sensitive.
       ENCOUNTER_CLASSES = %w[AMB EMER FLD HH IMP ACUTE NONAC OBSENC PRENC SS VR].freeze
       CODE_URI_PREFIXES = %w[http:// https:// urn:].freeze
@@ -110,11 +110,12 @@ module Rook
       end
 
       def require_string(data, key)
-        freeze_token(data[key], key, invisible: key == "name")
+        freeze_token(data[key], key, invisible: true)
       end
 
       # +invisible+ rejects +\p{C}+ (control, format, private use, unassigned,
-      # surrogate). Used for the mapping name, column names, and codes keys.
+      # surrogate). Used for the mapping name and version, column names, and
+      # codes keys.
       def freeze_token(value, what, invisible: false)
         unless value.is_a?(String) && !value.empty?
           raise InvalidMappingError, "#{what} must be a non-empty string"
@@ -327,7 +328,7 @@ module Rook
           raise InvalidMappingError, "encounter key must include the patient and date columns"
         end
 
-        key.freeze
+        key.map { |name| name.dup.freeze }.freeze
       end
 
       def encounter_status(entry)
@@ -397,7 +398,7 @@ module Rook
           raise InvalidMappingError, "#{entry["kind"]} #{key} must name a column"
         end
 
-        value
+        value.dup.freeze
       end
 
       def declared_column(name, role)
@@ -412,7 +413,7 @@ module Rook
           raise InvalidMappingError, "#{entry["kind"]} requires #{key}"
         end
 
-        value
+        value.dup.freeze
       end
     end
   end
