@@ -747,14 +747,28 @@ class CrsReportTest < Minitest::Test
       twin.record(:list_all, [], kwargs)
       [ { ien: "12", pieces: [ "EXAMPLE TOWN" ] } ]
     end
+    members_stub = lambda do |name|
+      twin.record(:taxonomy_members, [ name ], {})
+      {
+        name: "ZZROOK PARITY COMMUNITIES",
+        kind: :code,
+        file: "9999999.05",
+        members: [ { low: "EXAMPLE TOWN", high: "", code_system: nil } ]
+      }
+    end
 
     RpmsRpc::Crs.stub(:site_parameters, site_stub) do
       RpmsRpc::DdrFileman.stub(:list_all, list_stub) do
-        result = report.ensure_site!(community: "EXAMPLE TOWN")
-        assert_equal({ ien: 3472, name: "ZZROOK PARITY COMMUNITIES" }, result)
+        RpmsRpc::Taxonomy.stub(:members, members_stub) do
+          result = report.ensure_site!(community: "EXAMPLE TOWN")
+          assert_equal({ ien: 3472, name: "ZZROOK PARITY COMMUNITIES" }, result)
+        end
       end
     end
 
+    call = twin.calls_to(:taxonomy_members).first
+    refute_nil call
+    assert_equal :operator, call.persona
     assert_equal 2, recorder.writes.size
     assert_includes recorder.writes[0].flatten.join, "BQI UPDATE COMM TAXONOMY"
     assert_includes recorder.writes[0].flatten.join, "AMQQTNAR=ZZROOK PARITY COMMUNITIES"
