@@ -67,9 +67,9 @@ module ParityHarness
           report_ien = report_ien!(queued, name)
           RpmsRpc::Crs.wait_for_report(report_ien, timeout: timeout, interval: WAIT_INTERVAL)
           lines = RpmsRpc::Crs.report_output(report_ien)
-          self.class.parse(lines, measures: measures, descriptions: descriptions)
+          self.class.parse(lines, measures: measures, descriptions: descriptions, period: period)
         end
-      rescue RpmsRpc::Crs::Error => e
+      rescue RpmsRpc::Crs::Error, RpmsRpc::Client::RpcError => e
         raise Error, "CRS report #{name}: #{e.message}"
       end
     end
@@ -82,14 +82,19 @@ module ParityHarness
 
       @twin.as_operator do |client|
         division_ien = client.division.fetch(:ien)
-        existing = read_taxonomy(division_ien)
-        if existing
-          verified_member_taxonomy(existing, community)
+        entry = site_entry(division_ien)
+        if entry
+          taxonomy = usable_taxonomy(entry)
+          if taxonomy.nil?
+            raise NotConfigured, "CRS site parameters for division #{division_ien} have no community taxonomy"
+          end
+
+          verified_member_taxonomy(taxonomy, community)
         else
           community_ien = community_ien!(community)
           taxonomy_ien = create_taxonomy(client, community_ien)
           save_site_parameters(client, division_ien, taxonomy_ien)
-          read_back_taxonomy(division_ien, taxonomy_ien)
+          read_back_taxonomy(division_ien, taxonomy_ien, community)
         end
       end
     end
@@ -118,10 +123,11 @@ module ParityHarness
       end
     end
 
-    # Pure parser. descriptions: { list ien => description }. The result is
-    # plain data (Strings, Integers, Arrays, Hashes) a recorder can write.
-    def self.parse(lines, measures:, descriptions:)
-      Parser.new(lines, measures, descriptions).call
+    # Pure parser. descriptions: { list ien => description }. period, when
+    # given, is the inclusive Range the patient-list "Report Period" lines
+    # must all equal. The result is plain data a recorder can write.
+    def self.parse(lines, measures:, descriptions:, period: nil)
+      Parser.new(lines, measures, descriptions, period).call
     end
 
     private
@@ -159,6 +165,12 @@ module ParityHarness
       entry = site_entry(division_ien)
       return nil if entry.nil?
 
+      usable_taxonomy(entry)
+    end
+
+    # A site-parameter row whose community taxonomy is missing, unnamed, or
+    # not a positive ien is unset. That is distinct from no row at all.
+    def usable_taxonomy(entry)
       tax = entry[:community_taxonomy]
       return nil unless tax.is_a?(Hash) && positive_ien?(tax[:ien]) && present?(tax[:name])
 
@@ -186,7 +198,7 @@ module ParityHarness
       raise Error, "taxonomy #{name}: #{e.message}"
     end
 
-    def read_back_taxonomy(division_ien, taxonomy_ien)
+    def read_back_taxonomy(division_ien, taxonomy_ien, community)
       entry = site_entry(division_ien)
       raise NotConfigured, "no CRS site parameters for division #{division_ien}" if entry.nil?
 
@@ -199,7 +211,22 @@ module ParityHarness
       name = tax[:name]
       raise Error, "CRS site parameters taxonomy #{taxonomy_ien} has no name" unless present?(name)
 
-      { ien: tax[:ien], name: name }
+      verify_created_members!({ ien: tax[:ien], name: name }, community)
+    end
+
+    # The taxonomy just filed must read back as communities and name this one.
+    # A listing on the wrong file, or without this community, is an error.
+    # A taxonomy that cannot be read back is not verified.
+    def verify_created_members!(taxonomy, community)
+      name = taxonomy.fetch(:name)
+      listing = taxonomy_members(name)
+      file = listing[:file] if listing.is_a?(Hash)
+      unless file == COMMUNITY_FILE
+        raise Error, "taxonomy #{name} members are file #{file.inspect}, not #{COMMUNITY_FILE}"
+      end
+      return taxonomy if Array(listing[:members]).any? { |member| member[:low] == community }
+
+      raise Error, "taxonomy #{name} does not include community #{community}"
     end
 
     def site_entry(division_ien)
@@ -333,15 +360,43 @@ module ParityHarness
     # are a line of identity followed by a line of denominator codes.
     class Parser
       M_ERROR_MARKERS = [ "MUMPS error", "%YDB-E-", "<UNDEFINED>" ].freeze
-      PATIENT_LINE = /\A(?<name>.{24})(?<hrn>\d+)\s+\S+\s+[MFU]\s+\d+\s+(?<dob>\d{2}\/\d{2}\/\d{2})(?=\s|\z)/
+      # Name is the first 24 columns. HRN is the digits that follow. The
+      # community may contain spaces. Sex, age, and the three mm/dd/yy dates stay fixed.
+      PATIENT_LINE = /\A
+        (?<name>.{24})
+        (?<hrn>\d+)
+        [ ]+
+        (?<community>\S(?:.*\S)?)
+        [ ]+
+        (?<sex>[MFU])
+        [ ]+
+        (?<age>\d{1,3})
+        [ ]+
+        (?<dob>\d{2}\/\d{2}\/\d{2})
+        [ ]+
+        (?<med>\d{2}\/\d{2}\/\d{2})
+        [ ]+
+        (?<visit>\d{2}\/\d{2}\/\d{2})
+        [ ]*
+      \z/x
       CODE = /\A[A-Z][A-Z0-9]*\z/
+      LEGEND_CODES = %w[UP AC UPDM AD AAD PREG IMM CHD HR].freeze
       ROLES = %i[numerator denominator exclusion].freeze
+      SENSITIVE_LINE = /\A\*{5}\s+SENSITIVE INFORMATION\s+\*{5}\z/
+      SECTION_LINE = /Section \d+ of \d+, Page \d+\z/
+      TITLE_LINE = /\A\*{3}\s+IHS \d{4} GPRA\/GPRAMA Patient List\s+\*{3}\z/
+      VERSION_LINE = /\ACRS \d{4}, Version \S+\z/
+      PERIOD_TEXT = "[A-Z][a-z]{2} \\d{2}, \\d{4}"
+      REPORT_PERIOD_DATES = /Report Period:\s+(#{PERIOD_TEXT}) to (#{PERIOD_TEXT})/
+      HEADER_REQUIRED = %i[sensitive section title site report_period all_patients].freeze
 
-      def initialize(lines, measures, descriptions)
+      def initialize(lines, measures, descriptions, period)
         @lines = lines
         @measures = measures
         @descriptions = descriptions
+        @period = period
         @names = Array(measures).map(&:name).join(", ")
+        @report_ended = false
       end
 
       def call
@@ -349,9 +404,11 @@ module ParityHarness
         output_error!("report output carries an M error") if m_error?
 
         section = patient_section
+        check_report_period!(section)
         content = strip_page_headers(section)
         require_descriptions!(content)
         walked = walk(content)
+        output_error!("patient-list section has no END OF REPORT") unless @report_ended
         assemble(walked)
       end
 
@@ -369,7 +426,27 @@ module ParityHarness
         index = @lines.index { |line| line.to_s.include?("All Patients") }
         output_error!("report output has no patient-list section") if index.nil?
 
-        @lines[(index + 1)..] || []
+        start = index
+        start -= 1 while start.positive? && !bare_form_feed?(@lines[start])
+        @lines[start..] || []
+      end
+
+      def check_report_period!(lines)
+        return if @period.nil?
+
+        dated = lines.select { |line| line.to_s.include?("Report Period:") }
+        output_error!("Report Period is not in the patient-list section") if dated.empty?
+
+        dated.each do |line|
+          match = line.match(REPORT_PERIOD_DATES)
+          output_error!("Report Period does not match the requested period") unless match
+
+          first = Date.strptime(match[1], "%b %d, %Y")
+          last = Date.strptime(match[2], "%b %d, %Y")
+          next if first == @period.begin && last == @period.end
+
+          output_error!("Report Period does not match the requested period")
+        end
       end
 
       def require_descriptions!(content)
@@ -436,10 +513,21 @@ module ParityHarness
 
       def step(lines, index)
         line = lines[index]
+        if @report_ended
+          return index + 1 if blank?(line) || end_marker?(line)
+
+          output_error!("content after END OF REPORT")
+        end
         if pending?
+          output_error!("#{@current[:description]}: a patient line has no evidence line") if patient_row(line)
+
           return attach_evidence(line, index) if evidence_codes(line)
 
           output_error!("#{@current[:description]}: a patient line has no evidence line")
+        end
+        if end_of_report?(line)
+          @report_ended = true
+          return index + 1
         end
         return index + 1 if blank?(line) || end_marker?(line) || dashes?(line) || measure_heading?(line)
         return skip_preamble(lines, index) if in_list? && legend?(line)
@@ -535,34 +623,86 @@ module ParityHarness
         out = []
         index = 0
         while index < lines.size
-          if header_start?(lines[index])
+          line = lines[index]
+          if glued_form_feed?(line)
+            output_error!("page header has a form feed sharing a line with other text")
+          elsif bare_form_feed?(line)
             index = consume_header(lines, index)
           else
-            out << lines[index]
+            out << line
             index += 1
           end
         end
         out
       end
 
+      # A page header runs from its form feed through the dashed rule. Every
+      # line in between is a known shape. The site line is the centered line
+      # between the title or version and "Report Period:", not a fixed name.
       def consume_header(lines, index)
-        saw_patients = false
+        seen = {}
         cursor = index + 1
         while cursor < lines.size
           line = lines[cursor]
-          # A further form feed is the next page. The banner under this one is
-          # still this page's header, including the site line it carries.
-          return cursor if line.to_s.include?("\f")
-          if line.include?("All Patients")
-            saw_patients = true
-          elsif saw_patients && dashes?(line)
+          if glued_form_feed?(line) || bare_form_feed?(line)
+            output_error!("page header ended before its dashed rule")
+          elsif dashes?(line)
+            missing = HEADER_REQUIRED.reject { |kind| seen[kind] }
+            output_error!("page header is missing #{missing.join(", ")}") unless missing.empty?
+
             return cursor + 1
-          elsif !saw_patients && body_line?(line)
-            return cursor
+          elsif blank?(line)
+            cursor += 1
+          else
+            kind = header_kind(line, seen)
+            output_error!("page header cannot accept #{line.strip.inspect}") if kind.nil?
+
+            seen[kind] = true
+            cursor += 1
           end
-          cursor += 1
         end
-        cursor
+        output_error!("page header has no dashed rule")
+      end
+
+      def header_kind(line, seen)
+        stripped = line.to_s.strip
+        return :sensitive if !seen[:sensitive] && stripped.match?(SENSITIVE_LINE)
+        return :section if seen[:sensitive] && !seen[:section] && stripped.match?(SECTION_LINE)
+        return :title if seen[:section] && !seen[:title] && stripped.match?(TITLE_LINE)
+        return :version if seen[:title] && !seen[:version] && !seen[:site] && stripped.match?(VERSION_LINE)
+        return :site if seen[:title] && !seen[:site] && !seen[:report_period] && site_line?(line)
+        return :report_period if seen[:site] && !seen[:report_period] && period_line?(stripped, "Report Period")
+        return :previous if seen[:report_period] && !seen[:all_patients] && period_line?(stripped, "Previous Year Period")
+        return :baseline if seen[:report_period] && !seen[:all_patients] && period_line?(stripped, "Baseline Period")
+        return :all_patients if seen[:report_period] && !seen[:all_patients] && stripped == "All Patients"
+
+        nil
+      end
+
+      def site_line?(line)
+        text = line.to_s
+        return false unless text.match?(/\A[ \t]+\S/)
+
+        stripped = text.strip
+        return false if stripped.empty? || stripped.include?("\f")
+        return false if stripped.match?(SENSITIVE_LINE) || stripped.match?(SECTION_LINE)
+        return false if stripped.match?(TITLE_LINE) || stripped.match?(VERSION_LINE)
+        return false if period_line?(stripped, "Report Period")
+        return false if period_line?(stripped, "Previous Year Period") || period_line?(stripped, "Baseline Period")
+        return false if stripped == "All Patients" || dashes?(text) || patient_row(text)
+
+        true
+      end
+
+      def period_line?(text, label)
+        text.match?(/\A#{Regexp.escape(label)}:\s+#{PERIOD_TEXT} to #{PERIOD_TEXT}\z/)
+      end
+
+      def bare_form_feed?(line) = line.to_s.match?(/\A[ \t]*\f[ \t]*\z/)
+
+      def glued_form_feed?(line)
+        text = line.to_s
+        text.include?("\f") && !bare_form_feed?(text)
       end
 
       def assemble(walked)
@@ -579,6 +719,7 @@ module ParityHarness
         numerators = {}
         exclusions = {}
         denominator = []
+        denominator_lists = []
         patients = {}
         ROLES.each do |role|
           measure.lists.fetch(role).each do |ien, list_name|
@@ -588,16 +729,41 @@ module ParityHarness
             output_error!("#{measure.name} list #{list_name}: description appears more than once") if lists.size > 1
 
             rows = lists.first[:patients]
+            assert_unique_hrns!(list_name, rows)
+            denominator_lists << rows.map { |row| row[:hrn] } if role == :denominator
             record_role(role, list_name, rows, measure, numerators, exclusions, denominator)
             rows.each { |row| add_patient(patients, row, measure) }
           end
         end
+        assert_list_membership!(denominator_lists, numerators, exclusions)
         {
           "numerator" => numerators,
           "denominator" => denominator.uniq.sort,
           "exclusion" => exclusions,
           "patients" => patients
         }
+      end
+
+      def assert_unique_hrns!(list_name, rows)
+        seen = {}
+        rows.each do |row|
+          hrn = row[:hrn]
+          output_error!("#{list_name}: HRN #{hrn} appears more than once in list") if seen[hrn]
+
+          seen[hrn] = true
+        end
+      end
+
+      def assert_list_membership!(denominator_lists, numerators, exclusions)
+        counts = Hash.new(0)
+        denominator_lists.each { |hrns| hrns.uniq.each { |hrn| counts[hrn] += 1 } }
+        counts.each do |hrn, count|
+          output_error!("HRN #{hrn} is on both denominator lists") if count > 1
+        end
+        covered = counts.keys
+        (numerators.values + exclusions.values).flatten.each do |hrn|
+          output_error!("HRN #{hrn} is not on any denominator list") unless covered.include?(hrn)
+        end
       end
 
       def record_role(role, list_name, rows, measure, numerators, exclusions, denominator)
@@ -634,7 +800,14 @@ module ParityHarness
         @current ? "#{@current[:description]}: " : ""
       end
 
-      def blank?(line) = line.to_s.strip.empty?
+      def blank?(line)
+        text = line.to_s
+        return false if text.include?("\f")
+
+        text.strip.empty?
+      end
+
+      def end_of_report?(line) = line.to_s.strip == "END OF REPORT"
 
       def dashes?(line) = line.to_s.strip.match?(/\A-{5,}\z/)
 
@@ -665,21 +838,22 @@ module ParityHarness
           explicit_zero?(line) || measure_heading?(line) || header_start?(line) || patient_row(line)
       end
 
-      def body_line?(line)
-        explicit_zero?(line) || patient_row(line) || line.to_s.strip.start_with?("List of ")
-      end
-
       def patient_row(line)
         match = PATIENT_LINE.match(line.to_s)
         return nil unless match
-
-        month, day, = match[:dob].split("/").map(&:to_i)
-        return nil unless (1..12).cover?(month) && (1..31).cover?(day)
+        return nil unless [ match[:dob], match[:med], match[:visit] ].all? { |text| calendar_date?(text) }
 
         name = match[:name].strip
         return nil if name.empty?
 
         { name: name, hrn: match[:hrn] }
+      end
+
+      def calendar_date?(text)
+        Date.strptime(text, "%m/%d/%y")
+        true
+      rescue Date::Error
+        false
       end
 
       def evidence_codes(line)
@@ -688,6 +862,9 @@ module ParityHarness
 
         codes = token.split(",")
         return nil if codes.empty? || codes.any? { |code| !code.match?(CODE) }
+
+        unknown = codes.find { |code| !LEGEND_CODES.include?(code) }
+        output_error!("unknown denominator code #{unknown}") if unknown
 
         codes
       end
