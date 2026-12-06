@@ -44,13 +44,30 @@ module ParityTableHarnessWorld
   def commercial_causes_yaml
     commercial = ParityHarness::PopulationRenderer::PLATFORMS - %w[rpms]
     golden = YAML.safe_load_file(golden_master_path, permitted_classes: [ Date ], aliases: false)
-    entries = TABLE::MEASURES.product(commercial).map do |measure, platform|
+    entries = []
+    TABLE::MEASURES.product(commercial).each do |measure, platform|
       row = golden.fetch("measures").fetch(measure)
-      ids = (row.fetch("denominator") + row.fetch("numerator")).uniq.sort
-      {
+      denom = row.fetch("denominator").sort
+      numer = row.fetch("numerator").sort
+      unless denom.empty?
+        entries << {
+          "measure" => measure,
+          "platform" => platform,
+          "population" => "denominator",
+          "rook" => "out",
+          "parity_ids" => denom,
+          "cause" => "supplemental-fact",
+          "note" => SUPPLEMENTAL_NOTE
+        }
+      end
+      next if numer.empty?
+
+      entries << {
         "measure" => measure,
         "platform" => platform,
-        "parity_ids" => ids,
+        "population" => "numerator",
+        "rook" => "out",
+        "parity_ids" => numer,
         "cause" => "supplemental-fact",
         "note" => SUPPLEMENTAL_NOTE
       }
@@ -188,9 +205,9 @@ Then("the {word} column reads {string}") do |platform, text|
   ParityTableHarnessWorld::TABLE::MEASURES.each do |measure|
     cell = @parity_table.cell(measure, platform)
     parity_table_assert(cell.fetch("status") == "not determined", "#{measure}/#{platform} should be not determined")
-    parity_table_assert(cell.fetch("reason").to_s.downcase.include?("rendering") ||
-      cell.fetch("reason").to_s.downcase.include?("cerner"),
-      "expected reason to name missing rendering for #{measure}/#{platform}")
+    expected = "no rendering for #{platform}"
+    parity_table_assert(cell.fetch("reason").to_s.include?(expected),
+      "expected reason to include #{expected.inspect} for #{measure}/#{platform}")
   end
   md = @parity_table.to_markdown
   parity_table_assert(md.include?(text), "markdown missing #{text.inspect}")

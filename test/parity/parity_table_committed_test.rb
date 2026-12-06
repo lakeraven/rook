@@ -2,6 +2,7 @@
 
 require "test_helper"
 require "fileutils"
+require "json"
 require "open3"
 require "tmpdir"
 require_relative "../../features/parity/support/parity_population"
@@ -38,11 +39,25 @@ class ParityTableCommittedTest < Minitest::Test
     end
   end
 
+  def test_committed_json_is_fixture_incomplete
+    json_path = File.join(REPORT_DIR, "parity_table.json")
+    assert_path_exists json_path, "committed parity_table.json missing"
+    json = JSON.parse(File.read(json_path))
+    refute json.fetch("complete"), "committed table should not be marked complete"
+    assert_equal "fixture", json.dig("golden_master", "source")
+    reasons = json.fetch("incomplete_reasons")
+    assert reasons.any? { |line| line.match?(/hand-written fixture|not CRS output/i) },
+      "expected incomplete_reasons to mention the hand-written fixture"
+  end
+
   def test_rake_parity_check_succeeds_against_committed_report
     assert_path_exists File.join(REPORT_DIR, "parity_table.json"), "committed parity_table.json missing"
     assert_path_exists File.join(REPORT_DIR, "parity_table.md"), "committed parity_table.md missing"
 
-    _out, err, status = Open3.capture3("bundle", "exec", "rake", "parity:check", chdir: File.expand_path("../..", __dir__))
+    env = ENV.to_h.merge("GOLDEN_MASTER" => nil)
+    _out, err, status = Open3.capture3(
+      env, "bundle", "exec", "rake", "parity:check", chdir: File.expand_path("../..", __dir__)
+    )
     assert status.success?, "expected rake parity:check to succeed; stderr:\n#{err}"
   end
 
