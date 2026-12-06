@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "date"
 require "json"
 require "open3"
 require "tmpdir"
@@ -16,6 +17,12 @@ class PopulationRendererTest < Minitest::Test
   LAKE_RAVEN_PREFIX = "https://terminology.lakeraven.com/"
   T = Rook::Crs::Terminology
   REPO_ROOT = File.expand_path("../..", __dir__)
+  ACT_SYSTEM = "http://terminology.hl7.org/CodeSystem/v3-ActCode"
+  OBS_CATEGORY = "http://terminology.hl7.org/CodeSystem/observation-category"
+  COND_CATEGORY = "http://terminology.hl7.org/CodeSystem/condition-category"
+  CLINICAL_STATUS = "http://terminology.hl7.org/CodeSystem/condition-clinical"
+  UCUM = "http://unitsofmeasure.org"
+  BENEFICIARY_SYSTEM = ParityHarness::PopulationRenderer::BENEFICIARY_SYSTEM
 
   def setup
     @population = POP.load
@@ -179,6 +186,7 @@ class PopulationRendererTest < Minitest::Test
 
         supplemental = platform == "rpms" ? [] : load_ndjson_dir(File.join(root, platform, "supplemental"))
 
+        enc_by_id = encounters.to_h { |e| [ e.fetch("id"), e ] }
         @population.patients.each do |pop_patient|
           patient = patients_by_id.values.find { |p| parity_id_on(p) == pop_patient.parity_id }
           refute_nil patient, "#{platform}: missing Patient for #{pop_patient.parity_id}"
@@ -195,6 +203,8 @@ class PopulationRendererTest < Minitest::Test
           patient_observations = observations.select { |o| o.dig("subject", "reference") == "Patient/#{pid}" }
           assert_labs_match(patient_observations, pop_patient)
           assert_vitals_match(patient_encounters, patient_observations, pop_patient)
+          assert_rendered_shape_fidelity(platform, patient_encounters, patient_conditions,
+                                         patient_observations, enc_by_id, pop_patient)
 
           if platform == "rpms"
             assert_rpms_extensions(patient, patient_encounters, pop_patient)
@@ -231,6 +241,33 @@ class PopulationRendererTest < Minitest::Test
 
       resources = Rook::Ingest.load(*feeds)
       refute resources.any? { |r| r["resourceType"] == "Procedure" }
+    end
+  end
+
+  def test_gpra_false_community_renders_false_on_rpms_and_epic
+    population = POP.new(gpra_branch_population)
+    renderer = RENDERER.new(population)
+    alpha = population.patients.find { |p| p.community.end_with?("ALPHA") }
+    charlie = population.patients.find { |p| p.community.end_with?("CHARLIE") }
+    refute_nil alpha
+    refute_nil charlie
+
+    Dir.mktmpdir do |root|
+      renderer.render("rpms", root: root)
+      rpms_primary = load_ndjson_dir(File.join(root, "rpms", "primary_fhir"))
+      epic_feeds = renderer.render("epic", root: root)
+      epic_primary = load_ndjson_dir(File.join(root, "epic", "primary_fhir"))
+      epic_supplemental = Rook::Ingest.load(epic_feeds.last)
+
+      alpha_rpms = rpms_primary.find { |r| r["resourceType"] == "Patient" && parity_id_on(r) == alpha.parity_id }
+      charlie_rpms = rpms_primary.find { |r| r["resourceType"] == "Patient" && parity_id_on(r) == charlie.parity_id }
+      assert_equal true, gpra_extension_value(alpha_rpms)
+      assert_equal false, gpra_extension_value(charlie_rpms)
+
+      alpha_epic = epic_primary.find { |r| r["resourceType"] == "Patient" && parity_id_on(r) == alpha.parity_id }
+      charlie_epic = epic_primary.find { |r| r["resourceType"] == "Patient" && parity_id_on(r) == charlie.parity_id }
+      assert_equal true, supplemental_gpra_flag(epic_supplemental, alpha_epic.fetch("id"))
+      assert_equal false, supplemental_gpra_flag(epic_supplemental, charlie_epic.fetch("id"))
     end
   end
 
@@ -427,6 +464,10 @@ class PopulationRendererTest < Minitest::Test
   end
 
   def assert_rpms_extensions(patient, encounters, pop_patient)
+    ben_ext = patient.fetch("extension", []).find { |e| e["url"] == T::IHS_BENEFICIARY_EXT }
+    refute_nil ben_ext
+    assert_equal pop_patient.beneficiary, ben_ext["valueCode"]
+
     expected_gpra = @population.gpra_communities.include?(pop_patient.community)
     gpra_ext = patient.fetch("extension", []).find { |e| e["url"] == T::GPRA_COMMUNITY_EXT }
     refute_nil gpra_ext
@@ -453,6 +494,7 @@ class PopulationRendererTest < Minitest::Test
     end
     refute_nil beneficiary
     assert_equal pop_patient.beneficiary, beneficiary.dig("valueCodeableConcept", "coding", 0, "code")
+    assert_equal BENEFICIARY_SYSTEM, beneficiary.dig("valueCodeableConcept", "coding", 0, "system")
 
     gpra = supplemental.find do |o|
       o["resourceType"] == "Observation" && observation_code(o) == "gpra-community" &&
@@ -461,6 +503,116 @@ class PopulationRendererTest < Minitest::Test
     refute_nil gpra
     expected_gpra = @population.gpra_communities.include?(pop_patient.community)
     assert_equal expected_gpra, gpra["valueBoolean"], "#{platform} gpra-community for #{pop_patient.parity_id}"
+
+    clinic_rows = supplemental.select do |o|
+      o["resourceType"] == "Observation" && observation_code(o) == "clinic-code" &&
+        o.dig("subject", "reference") == subject_ref
+    end
+    clinic_rows.each do |obs|
+      assert_equal T::CLINIC_CODE_SYSTEM, obs.dig("valueCodeableConcept", "coding", 0, "system")
+    end
+  end
+
+  def assert_rendered_shape_fidelity(_platform, encounters, conditions, observations, enc_by_id, pop_patient)
+    encounters.each do |enc|
+      assert_equal "finished", enc["status"]
+      assert_equal ACT_SYSTEM, enc.dig("class", "system")
+    end
+
+    observations.each do |obs|
+      assert_equal "final", obs["status"]
+      loinc = vital_loinc(obs)
+      enc_ref = obs.dig("encounter", "reference")&.to_s&.split("/")&.last
+      enc_date = enc_by_id[enc_ref]&.dig("period", "start").to_s if enc_ref
+      if loinc == "85354-9" || loinc == T::PHQ9_LOINC
+        assert_equal enc_date, obs["effectiveDateTime"].to_s,
+                     "vital effectiveDateTime for #{pop_patient.parity_id}"
+      end
+      assert_single_coding(obs["code"])
+      next unless observation_category(obs) == "laboratory"
+
+      lab_row = Array(pop_patient.labs).find { |lab| lab.fetch("loinc").to_s == loinc }
+      refute_nil lab_row, "missing lab row for #{loinc}"
+      assert_equal lab_row.fetch("resulted").to_s, obs["effectiveDateTime"].to_s
+      if lab_row["value"].nil?
+        refute obs.key?("issued"), "unresulted lab must not carry issued"
+      else
+        unit = lab_row.fetch("unit").to_s
+        qty = obs.fetch("valueQuantity")
+        assert_equal UCUM, qty["system"]
+        assert_equal unit, qty["code"]
+      end
+      Array(obs["component"]).each do |comp|
+        qty = comp["valueQuantity"]
+        next unless qty
+
+        assert_equal UCUM, qty["system"]
+        assert_equal "mmHg", qty["unit"]
+        assert_equal "mm[Hg]", qty["code"]
+      end
+    end
+
+    conditions.each do |cond|
+      assert_equal COND_CATEGORY, cond.dig("category", 0, "coding", 0, "system")
+      assert_equal CLINICAL_STATUS, cond.dig("clinicalStatus", "coding", 0, "system") if cond["clinicalStatus"]
+      assert_single_coding(cond["code"])
+      if condition_category(cond) == "encounter-diagnosis"
+        refute cond.key?("onsetDateTime"), "POV must not carry onsetDateTime"
+      else
+        code = cond.dig("code", "coding", 0, "code")
+        problem = Array(pop_patient.problems).find { |row| row.fetch("code").to_s == code }
+        refute_nil problem
+        if problem.key?("onset")
+          assert_equal Date.parse(problem["onset"].to_s).iso8601, cond["onsetDateTime"]
+        else
+          refute cond.key?("onsetDateTime"), "problem without onset must omit onsetDateTime"
+        end
+      end
+    end
+  end
+
+  def assert_single_coding(codeable)
+    codings = codeable.fetch("coding")
+    assert_equal 1, codings.size
+    refute_nil codings.first["system"]
+    refute_nil codings.first["code"]
+  end
+
+  def gpra_branch_population
+    visit = { "key" => "v1", "date" => Date.new(2025, 3, 1), "service_category" => "A", "clinic" => "01" }
+    {
+      "period" => { "start" => Date.new(2025, 1, 1), "end" => Date.new(2025, 12, 31) },
+      "communities" => [
+        { "name" => "ZZROOKPARITY ALPHA", "gpra_taxonomy" => true },
+        { "name" => "ZZROOKPARITY CHARLIE", "gpra_taxonomy" => false }
+      ],
+      "patients" => [
+        {
+          "parity_id" => "RP901", "name" => "ZZROOKPARITY,ALPH", "sex" => "F",
+          "dob" => Date.new(1980, 1, 1), "beneficiary" => "01", "community" => "ZZROOKPARITY ALPHA",
+          "cohorts" => [], "visits" => [ visit ], "povs" => [], "problems" => [], "labs" => [], "vitals" => []
+        },
+        {
+          "parity_id" => "RP902", "name" => "ZZROOKPARITY,CHAR", "sex" => "M",
+          "dob" => Date.new(1981, 1, 1), "beneficiary" => "01", "community" => "ZZROOKPARITY CHARLIE",
+          "cohorts" => [], "visits" => [ Marshal.load(Marshal.dump(visit)).merge("key" => "v2") ],
+          "povs" => [], "problems" => [], "labs" => [], "vitals" => []
+        }
+      ]
+    }
+  end
+
+  def gpra_extension_value(patient)
+    patient.fetch("extension", []).find { |e| e["url"] == T::GPRA_COMMUNITY_EXT }.fetch("valueBoolean")
+  end
+
+  def supplemental_gpra_flag(supplemental, patient_id)
+    obs = supplemental.find do |o|
+      o["resourceType"] == "Observation" && observation_code(o) == "gpra-community" &&
+        o.dig("subject", "reference") == "Patient/#{patient_id}"
+    end
+    refute_nil obs
+    obs.fetch("valueBoolean")
   end
 
   def condition_category(condition)

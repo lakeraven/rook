@@ -236,6 +236,210 @@ class ParityPopulationTest < Minitest::Test
     assert_invalid_population(data, /period/i)
   end
 
+  def test_sex_x_raises_argument_error
+    data = dup_population(parity_id: "RP201")
+    data["patients"][0]["sex"] = "X"
+    assert_invalid_population(data, /sex/i)
+  end
+
+  def test_community_name_without_prefix_raises_argument_error
+    data = dup_population(parity_id: "RP202")
+    data["communities"] = [ { "name" => "ORPHAN SITE", "gpra_taxonomy" => true } ]
+    assert_invalid_population(data, /prefix|community/i)
+  end
+
+  def test_duplicate_visit_key_raises_argument_error
+    data = dup_population(parity_id: "RP203")
+    data["patients"][0]["visits"] = [
+      valid_visit(key: "v1", date: Date.new(2025, 3, 1)),
+      valid_visit(key: "v1", date: Date.new(2025, 4, 1))
+    ]
+    assert_invalid_population(data, /key/i)
+  end
+
+  def test_duplicate_visit_date_raises_argument_error
+    data = dup_population(parity_id: "RP204")
+    data["patients"][0]["visits"] = [
+      valid_visit(key: "v1", date: Date.new(2025, 5, 1)),
+      valid_visit(key: "v2", date: Date.new(2025, 5, 1))
+    ]
+    assert_invalid_population(data, /date/i)
+  end
+
+  def test_yaml_alias_raises_argument_error
+    yaml = <<~YAML
+      period:
+        start: 2025-01-01
+        end: 2025-12-31
+      communities:
+      - name: ZZROOKPARITY ALPHA
+        gpra_taxonomy: true
+      patients:
+      - parity_id: RP000
+        name: ZZROOKPARITY,ADA
+        sex: F
+        dob: 1975-07-01
+        beneficiary: "01"
+        community: ZZROOKPARITY ALPHA
+        cohorts: []
+        visits:
+        - &v
+          key: v1
+          date: 2025-03-01
+          service_category: A
+          clinic: "01"
+        - *v
+    YAML
+    assert_invalid_population_yaml(yaml, /alias|population\.yml/i)
+  end
+
+  def test_yaml_syntax_error_raises_argument_error
+    yaml = <<~YAML
+      period:
+        start: 2025-01-01
+        end: 2025-12-31
+      patients: [
+    YAML
+    assert_invalid_population_yaml(yaml, /population\.yml|syntax|parse|yaml/i)
+  end
+
+  def test_bp_systolic_string_raises_argument_error
+    data = dup_population(parity_id: "RP205")
+    data["patients"][0]["vitals"] = [ { "type" => "BP", "visit" => "v1", "systolic" => "128", "diastolic" => 78 } ]
+    assert_invalid_population(data, /systolic|integer/i)
+  end
+
+  def test_phq9_score_string_raises_argument_error
+    data = dup_population(parity_id: "RP206")
+    data["patients"][0]["vitals"] = [ { "type" => "PHQ9", "visit" => "v1", "score" => "4" } ]
+    assert_invalid_population(data, /score|numeric/i)
+  end
+
+  def test_vital_type_temp_raises_argument_error
+    data = dup_population(parity_id: "RP207")
+    data["patients"][0]["vitals"] = [ { "type" => "TEMP", "visit" => "v1", "score" => 98 } ]
+    assert_invalid_population(data, /vital type|TEMP/i)
+  end
+
+  def test_problem_status_resolved_raises_argument_error
+    data = dup_population(parity_id: "RP208")
+    data["patients"][0]["problems"] = [
+      { "code" => "E11.9", "status" => "resolved", "entered" => Date.new(2020, 1, 1) }
+    ]
+    assert_invalid_population(data, /status/i)
+  end
+
+  def test_lab_loinc_without_check_digit_raises_argument_error
+    data = dup_population(parity_id: "RP209")
+    data["patients"][0]["labs"] = [ valid_lab("loinc" => "4548") ]
+    assert_invalid_population(data, /loinc/i)
+  end
+
+  def test_unknown_top_level_key_raises_argument_error
+    data = dup_population(parity_id: "RP210")
+    data["note"] = "stray"
+    assert_invalid_population(data, /unknown key|note/i)
+  end
+
+  def test_unknown_period_key_raises_argument_error
+    data = dup_population(parity_id: "RP211")
+    data["period"]["extra"] = Date.new(2025, 1, 1)
+    assert_invalid_population(data, /unknown key|extra/i)
+  end
+
+  def test_unknown_visit_key_raises_argument_error
+    data = dup_population(parity_id: "RP212")
+    visit = valid_visit
+    visit["ward"] = "east"
+    data["patients"][0]["visits"] = [ visit ]
+    assert_invalid_population(data, /unknown key|ward/i)
+  end
+
+  def test_unknown_pov_key_raises_argument_error
+    data = dup_population(parity_id: "RP213")
+    data["patients"][0]["povs"] = [ { "code" => "E11.9", "visit" => "v1", "note" => "x" } ]
+    assert_invalid_population(data, /unknown key|note/i)
+  end
+
+  def test_unknown_vital_key_raises_argument_error
+    data = dup_population(parity_id: "RP214")
+    data["patients"][0]["vitals"] = [ { "type" => "PHQ9", "visit" => "v1", "score" => 3, "note" => "x" } ]
+    assert_invalid_population(data, /unknown key|note/i)
+  end
+
+  def test_unparseable_dob_raises_argument_error
+    data = dup_population(parity_id: "RP215")
+    data["patients"][0]["dob"] = "1975-13-01"
+    assert_invalid_population(data, /unparseable|dob/i)
+  end
+
+  def test_lab_value_nan_raises_argument_error
+    data = dup_population(parity_id: "RP216")
+    data["patients"][0]["labs"] = [ valid_lab("value" => Float::NAN) ]
+    assert_invalid_population(data, /nan|finite|value/i)
+  end
+
+  def test_lab_value_inf_raises_argument_error
+    data = dup_population(parity_id: "RP217")
+    data["patients"][0]["labs"] = [ valid_lab("value" => Float::INFINITY) ]
+    assert_invalid_population(data, /inf|finite|value/i)
+  end
+
+  def test_lab_negative_value_raises_argument_error
+    data = dup_population(parity_id: "RP218")
+    data["patients"][0]["labs"] = [ valid_lab("value" => -1.0) ]
+    assert_invalid_population(data, /negative|value/i)
+  end
+
+  def test_vital_negative_value_raises_argument_error
+    data = dup_population(parity_id: "RP219")
+    data["patients"][0]["vitals"] = [ { "type" => "PHQ9", "visit" => "v1", "score" => -1 } ]
+    assert_invalid_population(data, /negative|score/i)
+  end
+
+  def test_lab_resulted_impossible_date_raises_argument_error
+    data = dup_population(parity_id: "RP220")
+    data["patients"][0]["labs"] = [ valid_lab("resulted" => "2025-02-30T09:00:00Z") ]
+    assert_invalid_population(data, /unparseable|resulted/i)
+  end
+
+  def test_deceased_before_dob_raises_argument_error
+    data = dup_population(parity_id: "RP221")
+    data["patients"][0]["deceased"] = Date.new(1970, 1, 1)
+    assert_invalid_population(data, /deceased|dob|before/i)
+  end
+
+  def test_visit_after_deceased_raises_argument_error
+    data = dup_population(parity_id: "RP222")
+    data["patients"][0]["deceased"] = Date.new(2025, 6, 1)
+    data["patients"][0]["visits"] = [
+      valid_visit(key: "v1", date: Date.new(2025, 3, 1)),
+      valid_visit(key: "v2", date: Date.new(2025, 7, 1))
+    ]
+    assert_invalid_population(data, /deceased|visit|after/i)
+  end
+
+  def test_phq9_with_systolic_key_raises_argument_error
+    data = dup_population(parity_id: "RP223")
+    data["patients"][0]["vitals"] = [
+      { "type" => "PHQ9", "visit" => "v1", "score" => 4, "systolic" => 120 }
+    ]
+    assert_invalid_population(data, /systolic|PHQ9|vital/i)
+  end
+
+  def test_duplicate_patient_names_raises_argument_error
+    data = dup_population(parity_id: "RP224")
+    twin = valid_patient(parity_id: "RP225", name: data["patients"][0]["name"])
+    data["patients"] << twin
+    assert_invalid_population(data, /repeat|duplicate|name/i)
+  end
+
+  def test_given_name_with_invalid_characters_raises_argument_error
+    data = dup_population(parity_id: "RP226")
+    data["patients"][0]["name"] = "ZZROOKPARITY, A,B "
+    assert_invalid_population(data, /given|name|character/i)
+  end
+
   private
 
   def age_on(date, dob)
@@ -302,9 +506,21 @@ class ParityPopulationTest < Minitest::Test
     Dir.mktmpdir do |dir|
       path = File.join(dir, "population.yml")
       File.write(path, YAML.dump(data))
-      error = assert_raises(ArgumentError) { POP.load(path) }
-      refute_empty error.message
-      assert_match pattern, error.message
+      assert_invalid_population_at(path, pattern)
     end
+  end
+
+  def assert_invalid_population_yaml(yaml_text, pattern)
+    Dir.mktmpdir do |dir|
+      path = File.join(dir, "population.yml")
+      File.write(path, yaml_text)
+      assert_invalid_population_at(path, pattern)
+    end
+  end
+
+  def assert_invalid_population_at(path, pattern)
+    error = assert_raises(ArgumentError) { POP.load(path) }
+    refute_empty error.message
+    assert_match pattern, error.message
   end
 end
