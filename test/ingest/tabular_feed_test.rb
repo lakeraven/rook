@@ -149,6 +149,43 @@ class Rook::Ingest::TabularFeedTest < Minitest::Test
     end
   end
 
+  def test_rejects_oversized_extra_header_without_echoing_name
+    Dir.mktmpdir do |dir|
+      huge = "x" * 5000
+      header = "#{header_row},#{huge}"
+      path = write_csv(dir, header, "#{data_row},oops")
+      error = assert_raises(Rook::Ingest::ExtractRejectedError) { feed_for_file(path).each_resource.to_a }
+      assert_nil error.column
+      assert_includes error.message, "an unexpected column"
+      assert_operator error.message.length, :<, 200
+      refute_includes error.message, "xxxx"
+    end
+  end
+
+  def test_rejects_extra_header_with_control_character_without_echoing_name
+    Dir.mktmpdir do |dir|
+      header = %(#{header_row},a\e[31m)
+      path = write_csv(dir, header, "#{data_row},oops")
+      error = assert_raises(Rook::Ingest::ExtractRejectedError) { feed_for_file(path).each_resource.to_a }
+      assert_nil error.column
+      assert_includes error.message, "an unexpected column"
+      assert_operator error.message.length, :<, 200
+      refute_includes error.message, "\e"
+    end
+  end
+
+  def test_rejects_duplicated_header_with_control_character_without_echoing_name
+    Dir.mktmpdir do |dir|
+      dup_name = "a\e[31m"
+      header = "#{header_row},#{dup_name},#{dup_name}"
+      path = write_csv(dir, header, "#{data_row},v1,v2")
+      error = assert_raises(Rook::Ingest::ExtractRejectedError) { feed_for_file(path).each_resource.to_a }
+      assert_nil error.column
+      assert_includes error.message, "a duplicated column"
+      assert_operator error.message.length, :<, 200
+    end
+  end
+
   def test_rejects_missing_header_column
     Dir.mktmpdir do |dir|
       header = header_row.split(",").grep_v("dx_system").join(",")
@@ -606,6 +643,79 @@ class Rook::Ingest::TabularFeedTest < Minitest::Test
       error = assert_raises(Rook::Ingest::ExtractUnreadableError) { feed_for_file(path).each_resource.to_a }
       assert_includes error.message, "could not read"
     end
+  end
+
+  def test_unreadable_when_truncated_without_final_line_break
+    Dir.mktmpdir do |dir|
+      path = File.join(dir, "encounters.csv")
+      header = "patient_id,visit_date,department_code,dx_system,dx_code"
+      row1 = "pt-0001,2025-06-01,DEPT-Z,ICD-10-CM,E11.9"
+      row2 = "pt-0002,2025-06-02,DEPT-Z,ICD-10-CM,I10"
+      intact = "#{header}\n#{row1}\n#{row2}\n"
+      truncated = intact.byteslice(0, intact.bytesize - 2)
+      File.binwrite(path, truncated)
+
+      yielded = 0
+      error = assert_raises(Rook::Ingest::ExtractUnreadableError) do
+        feed_for_file(path).each_resource { |_| yielded += 1 }
+      end
+      assert_equal 0, yielded
+      assert_equal "encounters.csv", error.extract
+      assert_includes error.message, "could not read encounters.csv"
+      assert_includes error.message, "line break"
+      refute_includes error.message, "I1"
+
+      File.binwrite(path, intact)
+      resources = feed_for_file(path).each_resource.to_a
+      assert_equal 4, resources.size
+      conditions = resources.select { |r| r["resourceType"] == "Condition" }
+      codes = conditions.sort_by { |c| Rook::Ingest::TabularFeed.lineage(c)[:row] }
+        .map { |c| c.dig("code", "coding", 0, "code") }
+      assert_equal [ "E11.9", "I10" ], codes
+
+      no_final_break = intact.byteslice(0, intact.bytesize - 1)
+      File.binwrite(path, no_final_break)
+      yielded = 0
+      error = assert_raises(Rook::Ingest::ExtractUnreadableError) do
+        feed_for_file(path).each_resource { |_| yielded += 1 }
+      end
+      assert_equal 0, yielded
+      assert_includes error.message, "could not read encounters.csv"
+      assert_includes error.message, "line break"
+    end
+  end
+
+  def test_accepts_visit_key_department_with_ordinary_space
+    rows = [ data_row(department_code: "FAM MED"), data_row(patient_id: "pt-0002", department_code: "FAM MED") ]
+    resources = with_extract(rows) { |feed| feed.each_resource.to_a }
+    encounters = resources.select { |r| r["resourceType"] == "Encounter" }
+    assert_equal 2, encounters.size
+  end
+
+  def test_rejects_visit_key_cell_with_nbsp_in_department_code
+    error = assert_raises(Rook::Ingest::ExtractRejectedError) do
+      with_extract([ data_row(department_code: "FAM\u00A0MED") ]) { |feed| feed.each_resource.to_a }
+    end
+    assert_equal "department_code", error.column
+    assert_equal 1, error.row
+    assert_includes error.message, "department_code"
+    assert_includes error.message, "row 1"
+  end
+
+  def test_rejects_visit_key_cell_with_line_separator_in_department_code
+    error = assert_raises(Rook::Ingest::ExtractRejectedError) do
+      with_extract([ data_row(department_code: "FAM\u2028MED") ]) { |feed| feed.each_resource.to_a }
+    end
+    assert_equal "department_code", error.column
+    assert_equal 1, error.row
+  end
+
+  def test_rejects_visit_key_cell_not_nfc_normalized
+    error = assert_raises(Rook::Ingest::ExtractRejectedError) do
+      with_extract([ data_row(department_code: "DEPTe\u0301") ]) { |feed| feed.each_resource.to_a }
+    end
+    assert_equal "department_code", error.column
+    assert_equal 1, error.row
   end
 
   def test_ignores_trailing_empty_lines_after_last_data_row

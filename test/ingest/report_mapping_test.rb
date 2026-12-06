@@ -168,6 +168,46 @@ class Rook::Ingest::ReportMappingTest < Minitest::Test
     assert_invalid_mapping(hash)
   end
 
+  def test_accepts_encounter_status_in_progress
+    hash = valid_hash.dup
+    encounter = hash["resources"].find { |entry| entry["kind"] == "encounter" }
+    encounter["status"] = "in-progress"
+    mapping = Rook::Ingest::ReportMapping.new(hash)
+    assert_equal "in-progress", mapping.resources.find { |spec| spec.kind == "encounter" }.status
+  end
+
+  %w[cancelled entered-in-error planned].each do |status|
+    define_method(:"test_rejects_encounter_status_#{status.tr("-", "_")}") do
+      hash = valid_hash.dup
+      encounter = hash["resources"].find { |entry| entry["kind"] == "encounter" }
+      encounter["status"] = status
+      assert_invalid_mapping(hash)
+    end
+  end
+
+  def test_rejects_version_with_invisible_character
+    assert_invalid_mapping(valid_hash.merge("version" => "1\u200B"))
+  end
+
+  def test_resource_entries_are_copied_and_frozen_not_aliasing_caller_hash
+    hash = valid_hash
+    encounter_entry = hash["resources"].find { |entry| entry["kind"] == "encounter" }
+    original_status = encounter_entry["status"]
+    original_key = encounter_entry["key"]
+
+    mapping = Rook::Ingest::ReportMapping.new(hash)
+    encounter = mapping.resources.find { |spec| spec.kind == "encounter" }
+
+    refute encounter_entry["key"].frozen?, "caller key array must not be frozen by ReportMapping.new"
+    encounter_entry["status"] = "in-progress"
+    encounter_entry["key"] << "dx_code"
+    refute_equal "in-progress", encounter.status
+    assert_equal original_status, encounter.status
+    assert_equal original_key, encounter.key
+    assert encounter.status.frozen?
+    assert encounter.key.frozen?
+  end
+
   def test_rejects_encounter_class_wrong_case
     hash = valid_hash.dup
     encounter = hash["resources"].find { |entry| entry["kind"] == "encounter" }
