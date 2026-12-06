@@ -1,0 +1,276 @@
+# frozen_string_literal: true
+
+require "test_helper"
+require "date"
+require_relative "support/rpc_fake_twin"
+require_relative "../../features/parity/support/crs_twin"
+require_relative "../../features/parity/support/community_taxonomy_setup"
+
+# ParityHarness::CommunityTaxonomySetup (#99 step 3, rook#147) files invented
+# parity communities, a GPRA community taxonomy and a CRS site entry on the
+# twin through DDR FILER only, as the operator persona. These tests run
+# without a wire: RpcDoubles records filer rows and serves FileMan reads.
+class CommunityTaxonomySetupTest < Minitest::Test
+  include ParityHarness::RpcDoubles
+
+  SUPPORT_DIR = File.expand_path("../../features/parity/support", __dir__)
+  SETUP = ParityHarness::CommunityTaxonomySetup
+  FAILED = SETUP::SetupFailed
+  PREFIX = SETUP::PREFIX
+  COMMUNITIES = SETUP::COMMUNITIES
+  TAXONOMY_NAME = SETUP::TAXONOMY_NAME
+  M_SIGNS = [ /yottadb/i, /\^DIE\b/, /\^DIC\b/, /\^DIQ\b/, /\^XLFDT/, /\^BGPXDU/, /IO\.popen/, /\bHALT\b/, /ydb_gbldir/ ].freeze
+  UNKNOWN = ParityHarness::RpcDoubles::UNKNOWN_COMMUNITY_IEN
+
+  def twin = (@twin ||= FakeTwin.new)
+  def setup_obj = (@setup_obj ||= SETUP.new(twin))
+  def stubbed(answers = {}, &) = ParityHarness::RpcDoubles.with_rpc_stubs(twin, answers, &)
+
+  def filer_calls = twin.calls_to(:filer)
+
+  def filer_rows
+    filer_calls.flat_map { |c| c.kwargs.fetch(:rows) }
+  end
+
+  def stock_community_names
+    ParityHarness::RpcDoubles.fileman.fetch("9999999.05").values.map { |f| f[".01"] }
+  end
+
+  # -- constants and invented names ---------------------------------------------
+
+  def test_parity_communities_use_the_prefix_are_short_and_avoid_stock_names
+    assert_equal "ZZROOKPARITY ", PREFIX
+    assert_equal "ZZROOKPARITY GPRA COMMUNITIES", TAXONOMY_NAME
+    assert_equal 2, COMMUNITIES.size
+    assert COMMUNITIES.frozen?
+    COMMUNITIES.each do |name|
+      assert name.start_with?(PREFIX), name
+      assert_operator name.length, :<=, 30
+      refute_includes stock_community_names, name
+    end
+    assert_includes COMMUNITIES, "ZZROOKPARITY ALPHA"
+    assert_includes COMMUNITIES, "ZZROOKPARITY BRAVO"
+  end
+
+  def test_community_taxonomy_setup_carries_no_direct_mode_m
+    path = File.join(SUPPORT_DIR, "community_taxonomy_setup.rb")
+    assert_path_exists path
+    source = File.read(path).gsub(/^\s*#.*$/, "")
+    M_SIGNS.each do |sign|
+      refute_match sign, source, "community_taxonomy_setup.rb carries direct-mode M (#{sign.source})"
+    end
+  end
+
+  # -- first run: lookups, filer contract, report --------------------------------
+
+  def test_first_run_files_communities_taxonomy_members_and_site_as_the_operator
+    report = stubbed { @report = setup_obj.run }
+
+    first_community = COMMUNITIES.first
+    name_lookup = twin.calls.find do |c|
+      %i[list_all lister].include?(c.api) && c.kwargs[:file].to_s == "9999999.05" &&
+        c.kwargs[:xref].to_s == "B" && c.kwargs[:part].to_s == first_community
+    end
+    refute_nil name_lookup, "exact-name COMMUNITY B lookup for the first parity community"
+    unknown_read = twin.calls.find do |c|
+      next false unless %i[list_all lister gets_entry].include?(c.api)
+      next false unless c.kwargs[:file].to_s == "9999999.05"
+
+      if c.api == :gets_entry
+        c.kwargs[:iens].to_s.delete_suffix(",") == UNKNOWN
+      else
+        c.kwargs[:part].to_s == "UNKNOWN" && c.kwargs[:xref].to_s == "B"
+      end
+    end
+    refute_nil unknown_read, "read of the stock UNKNOWN community for county/state"
+    first_filer_at = twin.calls.index { |c| c.api == :filer }
+    refute_nil first_filer_at
+    [ name_lookup, unknown_read ].each do |read_call|
+      assert_operator first_filer_at, :>, twin.calls.index(read_call),
+        "the first filer call comes after prerequisite reads (read-backs after writes are allowed)"
+    end
+    assert (twin.calls - filer_calls).all? { |c| c.persona == :operator }, "reads and writes run as the operator persona"
+    assert filer_calls.all? { |c| c.persona == :operator }
+
+    rows = filer_rows
+    community_rows = COMMUNITIES.flat_map do |name|
+      i = COMMUNITIES.index(name) + 1
+      code = (900 + i).to_s
+      stcty = "9999#{code}"
+      [
+        { file: "9999999.05", field: ".01", value: name },
+        { file: "9999999.05", field: ".02", value: ParityHarness::RpcDoubles.fileman.dig("9999999.05", UNKNOWN, ".02") },
+        { file: "9999999.05", field: ".03", value: ParityHarness::RpcDoubles.fileman.dig("9999999.05", UNKNOWN, ".03") },
+        { file: "9999999.05", field: ".07", value: code },
+        { file: "9999999.05", field: ".08", value: stcty }
+      ]
+    end
+    community_rows.each do |expected|
+      match = rows.find { |r| r[:file].to_s == expected[:file] && r[:field].to_s == expected[:field] && r[:value].to_s == expected[:value] }
+      assert match, "expected a filer row #{expected.inspect} among #{rows.inspect}"
+    end
+
+    tax_row = rows.find { |r| r[:file].to_s == "9002226" && r[:field].to_s == ".01" }
+    refute_nil tax_row
+    assert_equal TAXONOMY_NAME, tax_row[:value]
+    assert_equal OPERATOR_DUZ.to_s, rows.find { |r| r[:file].to_s == "9002226" && r[:field].to_s == ".05" }[:value]
+
+    COMMUNITIES.each do |name|
+      member = rows.select { |r| r[:file].to_s == "9002226.02101" && r[:value].to_s == name }
+      assert_equal 2, member.size, "each member files .01 and .02 for #{name}"
+      assert member.all? { |r| r[:field].to_s == ".01" || r[:field].to_s == ".02" }
+    end
+
+    site_rows = rows.select { |r| r[:file].to_s == "90241.02" }
+    assert site_rows.any? { |r| r[:field].to_s == ".01" && r[:value].to_s == DIVISION[:ien].to_s }
+    assert site_rows.any? { |r| r[:field].to_s == ".04" && r[:value].to_s == "N" }
+    site_tax = site_rows.find { |r| r[:field].to_s == ".05" }
+    refute_nil site_tax
+    pin_call = filer_calls.find { |c| c.kwargs[:iens].to_h[1].to_s == DIVISION[:ien].to_s }
+    refute_nil pin_call, "the site entry is ADDed with the division ien pinned as DINUM"
+
+    assert_kind_of Hash, report
+    assert_equal COMMUNITIES.size, report[:community_iens].size
+    assert report[:taxonomy_ien].to_i.positive?
+    assert_equal DIVISION[:ien], report[:site_ien]
+    assert_equal COMMUNITIES, report[:created][:communities]
+    assert report[:created][:taxonomy]
+    assert_equal COMMUNITIES, report[:created][:members]
+    assert report[:created][:site]
+    refute report[:created][:site_updated], "first run ADDs the site entry; nothing is EDIT-updated"
+  end
+
+  # -- idempotent second run -----------------------------------------------------
+
+  def test_second_run_files_nothing_and_reports_unchanged_iens
+    stubbed do
+      first = setup_obj.run
+      twin.calls.clear
+      second = setup_obj.run
+
+      assert_empty filer_calls, "a second run must send no DDR FILER calls"
+      assert_empty second[:created][:communities]
+      refute second[:created][:taxonomy]
+      assert_empty second[:created][:members]
+      refute second[:created][:site]
+      refute second[:created][:site_updated]
+      assert_equal first[:taxonomy_ien], second[:taxonomy_ien]
+      assert_equal first[:site_ien], second[:site_ien]
+      assert_equal first[:community_iens], second[:community_iens]
+    end
+  end
+
+  # -- partial state: only missing pieces filed ----------------------------------
+
+  def test_partial_state_files_only_what_is_missing
+    stubbed do |state|
+      fm = state[:fileman]
+      fm["9999999.05"]["20"] = { ".01" => "ZZROOKPARITY ALPHA", ".02" => fm.dig("9999999.05", UNKNOWN, ".02"),
+                                 ".03" => fm.dig("9999999.05", UNKNOWN, ".03"), ".07" => "901", ".08" => "9999901" }
+      fm["9002226"]["3"] = { ".01" => TAXONOMY_NAME, ".02" => "parity", ".05" => OPERATOR_DUZ.to_s, ".15" => "9999999.05" }
+      fm["9002226.02101"]["1,3,"] = { ".01" => "ZZROOKPARITY ALPHA", ".02" => "ZZROOKPARITY ALPHA" }
+
+      setup_obj.run
+      names_filed = filer_rows.select { |r| r[:file].to_s == "9999999.05" && r[:field].to_s == ".01" }.map { |r| r[:value] }
+      assert_equal [ "ZZROOKPARITY BRAVO" ], names_filed
+      assert filer_rows.any? { |r| r[:file].to_s == "9002226.02101" && r[:value] == "ZZROOKPARITY BRAVO" }
+      refute filer_rows.any? { |r| r[:file].to_s == "9002226" && r[:field].to_s == ".01" },
+        "the taxonomy already on file must not be filed again"
+    end
+  end
+
+  # -- failures ------------------------------------------------------------------
+
+  def test_a_refused_filer_raises_setup_failed_and_sends_nothing_after_it
+    refusal = ->(**_) { { success: false, iens: {}, errors: [ "duplicate key" ] } }
+    error = stubbed(filer: refusal) do
+      assert_raises(FAILED) { setup_obj.run }
+    end
+    assert_match(/filer|refused|duplicate/i, error.message)
+    assert_equal 1, filer_calls.size, "nothing is sent after the first refusal"
+  end
+
+  # Pre-flight refusals: each conflict below must be detected by reads before
+  # any DDR FILER call — zero filer rows for the whole run.
+
+  def test_an_existing_taxonomy_with_the_wrong_file_raises_and_files_nothing_more
+    stubbed do |state|
+      state[:fileman]["9002226"]["9"] = { ".01" => TAXONOMY_NAME, ".15" => "80" }
+      error = assert_raises(FAILED) { setup_obj.run }
+      assert_match(/taxonomy|TAXONOMY|\.15|9999999\.05/i, error.message)
+      assert_empty filer_calls, "a mismatched taxonomy .15 is refused from a read before any write"
+      assert twin.calls.any? { |c| %i[list_all lister gets_entry].include?(c.api) && c.kwargs[:file].to_s == "9002226" },
+        "the wrong .15 must be found by a taxonomy read"
+    end
+  end
+
+  def test_an_existing_site_pointing_at_another_taxonomy_raises_and_is_not_edited
+    stubbed do |state|
+      fm = state[:fileman]
+      fm["9002226"]["8"] = { ".01" => "OTHER TAXONOMY", ".15" => "9999999.05" }
+      fm["9002226"]["9"] = { ".01" => TAXONOMY_NAME, ".15" => "9999999.05" }
+      fm["90241.02"][DIVISION[:ien].to_s] = { ".01" => DIVISION[:ien].to_s, ".04" => "N", ".05" => "8" }
+      COMMUNITIES.each_with_index do |name, i|
+        fm["9999999.05"][(30 + i).to_s] = { ".01" => name }
+      end
+      fm["9002226.02101"]["1,9,"] = { ".01" => COMMUNITIES.first, ".02" => COMMUNITIES.first }
+
+      error = assert_raises(FAILED) { setup_obj.run }
+      assert_match(/site|taxonomy|90241/i, error.message)
+      assert_empty filer_calls, "a site entry on another taxonomy is refused from a read before any write"
+    end
+  end
+
+  def test_an_stctycom_index_already_held_raises_before_any_community_write
+    stubbed do |state|
+      fm = state[:fileman]
+      fm["9999999.05"]["99"] = { ".01" => "SYNTHETIC OTHER PLACE", ".08" => "9999901" }
+
+      error = assert_raises(FAILED) { setup_obj.run }
+      assert_match(/9999901|stctycom|index|\.08/i, error.message)
+      assert_empty filer_calls, "an .08 conflict on COMMUNITY must be found by read before any write"
+      assert twin.calls.any? { |c| %i[list_all lister].include?(c.api) && c.kwargs[:file].to_s == "9999999.05" },
+        "the .08 collision must be detected through COMMUNITY reads"
+    end
+  end
+
+  def test_an_existing_site_without_taxonomy_or_eiss_fields_one_edit_filer_call
+    stubbed do |state|
+      fm = state[:fileman]
+      COMMUNITIES.each_with_index do |name, i|
+        code = (900 + i + 1).to_s
+        fm["9999999.05"][(20 + i).to_s] = {
+          ".01" => name,
+          ".02" => fm.dig("9999999.05", UNKNOWN, ".02"),
+          ".03" => fm.dig("9999999.05", UNKNOWN, ".03"),
+          ".07" => code,
+          ".08" => "9999#{code}"
+        }
+      end
+      tax_ien = "4"
+      fm["9002226"][tax_ien] = {
+        ".01" => TAXONOMY_NAME, ".02" => "parity", ".05" => OPERATOR_DUZ.to_s, ".15" => "9999999.05"
+      }
+      COMMUNITIES.each_with_index do |name, i|
+        fm["9002226.02101"]["#{i + 1},#{tax_ien},"] = { ".01" => name, ".02" => name }
+      end
+      fm["90241.02"][DIVISION[:ien].to_s] = { ".01" => DIVISION[:ien].to_s, ".04" => "" }
+
+      report = setup_obj.run
+      site_calls = filer_calls.select { |c| c.kwargs[:rows].any? { |r| r[:file].to_s == "90241.02" } }
+      assert_equal 1, site_calls.size, "only the missing .04/.05 site values may be filed"
+      call = site_calls.first
+      assert_equal "EDIT", call.kwargs[:mode]
+      call.kwargs[:rows].each do |row|
+        assert_equal "#{DIVISION[:ien]},", row[:iens].to_s
+        assert_equal "90241.02", row[:file].to_s
+      end
+      fields = call.kwargs[:rows].to_h { |r| [ r[:field].to_s, r[:value].to_s ] }
+      assert_equal "N", fields[".04"]
+      assert_equal tax_ien, fields[".05"]
+      refute fields.key?(".01"), "an existing site entry must not be re-ADDed"
+      refute report[:created][:site], "the site row already existed"
+      assert report[:created][:site_updated], "missing .04/.05 are EDITed onto the existing site"
+    end
+  end
+end

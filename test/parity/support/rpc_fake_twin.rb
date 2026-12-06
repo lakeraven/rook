@@ -89,7 +89,13 @@ module ParityHarness
     # ien => field => internal value. Synthetic throughout.
     #
     #   9999999.25 BENEFICIARY        .01 NAME, .02 CODE
-    #   9999999.05 COMMUNITY          .01 NAME
+    #   9999999.05 COMMUNITY          .01 NAME, .02 COUNTY, .03 STATE, .07 CODE,
+    #                                 .08 STCTYCOM INDEX ("C" xref)
+    #   9002226    TAXONOMY            .01 NAME, .02 BRIEF DESCRIPTION, .05 CREATOR,
+    #                                 .09 DATE CREATED, .15 FILE
+    #   9002226.02101 taxonomy members .01 LOW VALUE, .02 HIGH VALUE
+    #   90241.02   BGP SITE PARAMETERS .01 LOCATION, .04 INCLUDE DATA IN WEB EISS?,
+    #                                 .05 DEFAULT COMMUNITY TAXONOMY
     #   40.7       CLINIC STOP        .01 NAME, 1 CODE
     #   44         HOSPITAL LOCATION  .01 NAME, 2 TYPE (C clinic, W ward, M
     #                                 module), 8 STOP CODE NUMBER (ptr 40.7),
@@ -113,7 +119,12 @@ module ParityHarness
       {
         "9999999.25" => { "1" => { ".01" => "INDIAN/ALASKA NATIVE", ".02" => "01" },
                           "2" => { ".01" => "NON-INDIAN", ".02" => "99" } },
-        "9999999.05" => { "12" => { ".01" => "EXAMPLE TOWN" }, "13" => { ".01" => "OTHER TOWN" } },
+        "9999999.05" => { "1" => { ".01" => "UNKNOWN", ".02" => "9001", ".03" => "52", ".07" => "999",
+                                    ".08" => "9999999" },
+                          "12" => { ".01" => "EXAMPLE TOWN" }, "13" => { ".01" => "OTHER TOWN" } },
+        "9002226" => {},
+        "9002226.02101" => {},
+        "90241.02" => {},
         "40.7" => { "5" => { ".01" => "GENERAL", "1" => "01" }, "7" => { ".01" => "DENTAL", "1" => "56" },
                     "9" => { ".01" => "PODIATRY", "1" => "77" }, "10" => { ".01" => "OPTOMETRY", "1" => "88" },
                     "11" => { ".01" => "AUDIOLOGY", "1" => "66" }, "12" => { ".01" => "NUTRITION", "1" => "55" },
@@ -134,6 +145,8 @@ module ParityHarness
       }
     end
 
+    UNKNOWN_COMMUNITY_IEN = "1"
+    FIRST_TAXONOMY_IEN = 1
     FIRST_DFN = 101
     FIRST_VISIT = 301
     FIRST_POV = 501
@@ -159,7 +172,9 @@ module ParityHarness
         [ RpmsRpc::DdrFileman, :list_all ] => answers.fetch(:list_all) { default_list_all(fm) },
         [ RpmsRpc::DdrFileman, :lister ] => answers.fetch(:lister) { default_lister(fm) },
         [ RpmsRpc::DdrFileman, :gets_entry ] => answers.fetch(:gets_entry) { default_gets_entry(fm) },
-        [ RpmsRpc::SchedulingSetup, :clinic_stops ] => answers.fetch(:clinic_stops) { default_clinic_stops(fm) }
+        [ RpmsRpc::DdrFileman, :filer ] => answers.fetch(:filer) { default_filer(state) },
+        [ RpmsRpc::SchedulingSetup, :clinic_stops ] => answers.fetch(:clinic_stops) { default_clinic_stops(fm) },
+        [ RpmsRpc::Crs, :site_parameters ] => answers.fetch(:site_parameters) { default_site_parameters(fm) }
       }
 
       apply = lambda do |remaining|
@@ -245,18 +260,20 @@ module ParityHarness
     end
 
     def self.default_list_all(fm)
-      ->(file:, fields:, iens: nil, part: nil, xref: "B", page: 500) { entries(fm, file, fields, part, xref) }
+      lambda do |file:, fields:, iens: nil, part: nil, xref: "B", page: 500, **_|
+        entries(fm, file, fields, part, xref, iens: iens)
+      end
     end
 
     def self.default_lister(fm)
-      lambda do |file:, fields: nil, part: nil, xref: nil, **_|
-        { entries: entries(fm, file, fields, part, xref || "B"), more: nil, error: false, data: true }
+      lambda do |file:, fields: nil, part: nil, xref: nil, iens: nil, **_|
+        { entries: entries(fm, file, fields, part, xref || "B", iens: iens), more: nil, error: false, data: true }
       end
     end
 
     def self.default_gets_entry(fm)
       lambda do |file:, iens:, fields:, flags: "", **_|
-        entry = fm.fetch(file.to_s, {})[iens.to_s.delete_suffix(",")]
+        entry = entry_for_iens(fm, file.to_s, iens.to_s)
         return { fields: {}, error: true, malformed: false } if entry.nil?
 
         wanted = field_list(fields)
@@ -280,6 +297,95 @@ module ParityHarness
       end
     end
 
+    def self.default_filer(state)
+      lambda do |mode:, rows:, iens: {}, flags: "", **_|
+        apply_filer(state, mode: mode, rows: rows, iens: iens)
+      end
+    end
+
+    def self.default_site_parameters(fm)
+      lambda do |location: nil|
+        div_ien = location.nil? ? DIVISION[:ien] : Integer(location)
+        entry = fm.fetch("90241.02", {})[div_ien.to_s]
+        return [] if entry.nil?
+
+        loc = { ien: div_ien, name: DIVISION[:name] }
+        tax_ien = entry[".05"].to_s
+        tax = if tax_ien.empty?
+                nil
+        else
+                { ien: tax_ien.to_i, name: fm.dig("9002226", tax_ien, ".01").to_s }
+        end
+        [ { ien: div_ien, location: loc, home_location: nil, community_taxonomy: tax, eiss: entry[".04"].to_s == "Y" } ]
+      end
+    end
+
+    # ADD/EDIT through DDR FILER: mutates +state+[:fileman] and answers the
+    # rpms-rpc result shape (+n, placeholders and DINUM pins from +iens:+).
+    def self.apply_filer(state, mode:, rows:, iens: {})
+      fm = state[:fileman]
+      pins = iens.transform_keys(&:to_i).transform_values(&:to_s)
+      resolved = {}
+      rows.each do |row|
+        file = row[:file].to_s
+        field = row[:field].to_s
+        row_iens = row[:iens].to_s
+        value = row[:value].to_s
+        entry_key, placeholder, resolved_ien = resolve_filer_iens(row_iens, pins, resolved, fm, file)
+        resolved[placeholder] = resolved_ien if placeholder
+        fm[file] ||= {}
+        fm[file][entry_key] ||= {}
+        fm[file][entry_key][field] = value
+      end
+      { success: true, iens: resolved, errors: [] }
+    end
+
+    def self.resolve_filer_iens(row_iens, pins, resolved, fm, file)
+      parts = row_iens.split(",").reject(&:empty?)
+      built = parts.map do |part|
+        if part.start_with?("+") && (n = part[1..].to_i).positive?
+          pin = pins[n] || resolved[n]&.to_s
+          pin ||= allocate_ien(fm, file, parts)
+          pin
+        else
+          part
+        end
+      end
+      placeholder = parts.first&.match(/\A\+(\d+)\z/)&.then { |m| m[1].to_i }
+      key = if built.empty?
+              ""
+      elsif built.size > 1
+              "#{built.join(',')},"
+      else
+              built.first.to_s
+      end
+      resolved_ien = built.first.to_s
+      [ key, placeholder, resolved_ien ]
+    end
+
+    def self.allocate_ien(fm, file, iens_parts)
+      table = fm[file] ||= {}
+      if iens_parts.size > 1
+        parent = "#{iens_parts[1..].join(',')},"
+        siblings = table.keys.select { |k| k.end_with?(parent) }
+        next_n = siblings.map { |k| k.split(",").first.to_i }.max.to_i + 1
+        "#{next_n},#{parent}"
+      else
+        numeric = table.keys.map { |k| k.to_s.delete_suffix(",").split(",").first.to_i }.select(&:positive?)
+        (numeric.max || 0) + 1
+      end
+    end
+
+    def self.entry_for_iens(fm, file, iens)
+      table = fm.fetch(file, {})
+      candidates = [ iens, iens.delete_suffix(","), iens.sub(/\A(,+)/, '\1') ].uniq
+      candidates.each do |key|
+        entry = table[key]
+        return entry if entry
+      end
+      nil
+    end
+
     # LIST^DIC "IP" packed rows: [{ ien:, pieces: [...] }] in xref order, only
     # entries whose xref value starts with part. The row shape is the wire's:
     # with a leading "@" in FIELDS the pieces are the requested fields alone;
@@ -287,15 +393,36 @@ module ParityHarness
     # when the index is not the .01 (the IEN for "#"), then the .01 — and the
     # requested fields after them. A reader that omits "@" and takes piece 1
     # for its first field reads the wrong column, as it would on the twin.
-    def self.entries(fm, file, fields, part, xref)
-      index_field = { "B" => ".01", "C" => ".02", "#" => nil }.fetch(xref.to_s) { ".01" }
+    # Subfile keys in +fm+ are full iens ("1,7,"); the lister's +ien+ is the
+    # member's own piece ("1").
+    def self.entries(fm, file, fields, part, xref, iens: nil)
+      index_field = index_field_for(file, xref)
       wanted = field_list(fields)
-      fm.fetch(file.to_s) { raise RpmsRpc::Client::RpcError, "DDR LISTER could not list ##{file}" }
+      scope = fm.fetch(file.to_s) { raise RpmsRpc::Client::RpcError, "DDR LISTER could not list ##{file}" }
+      scope = scope.select { |key, _| subfile_key_matches?(key, iens) } unless iens.to_s.empty?
+      scope
         .select { |_ien, f| part.nil? || index_field.nil? || f[index_field].to_s.start_with?(part.to_s) }
         .map do |ien, f|
+          wire_ien = ien.to_s.include?(",") ? ien.to_s.split(",").first : ien.to_s
           requested = wanted.map { |w| f[w].to_s }
-          { ien: ien.to_s, pieces: (packed_fields?(fields) ? [] : default_columns(ien, f, index_field)) + requested }
+          cols_ien = ien.to_s.include?(",") ? wire_ien : ien
+          { ien: wire_ien,
+            pieces: (packed_fields?(fields) ? [] : default_columns(cols_ien, f, index_field)) + requested }
         end
+    end
+
+    def self.index_field_for(file, xref)
+      return ".08" if file.to_s == "9999999.05" && xref.to_s == "C"
+
+      { "B" => ".01", "C" => ".02", "#" => nil }.fetch(xref.to_s) { ".01" }
+    end
+
+    def self.subfile_key_matches?(key, parent_iens)
+      parent = parent_iens.to_s
+      return true if parent.empty?
+
+      parent = parent.end_with?(",") ? parent : "#{parent},"
+      key.end_with?(parent) || key == parent.delete_suffix(",")
     end
 
     def self.default_columns(ien, f, index_field)
