@@ -631,6 +631,41 @@ class CrsReportTest < Minitest::Test
     assert_equal 2, recorder.writes.size
   end
 
+  def test_ensure_site_raises_when_read_back_taxonomy_members_lookup_fails
+    ParityHarness::RpcDoubles.rpms_rpc!
+    require "rpms_rpc/api/taxonomy"
+
+    twin = FakeTwin.new
+    recorder = attach_operator_rpc_recorder(twin)
+    report = REPORT.new(twin)
+    reads = 0
+    site_stub = lambda do |*_, **|
+      twin.record(:site_parameters, [], {})
+      reads += 1
+      reads == 1 ? [] : [ { location: { ien: DIVISION.fetch(:ien) },
+                           community_taxonomy: { ien: 3472, name: "ZZROOK PARITY COMMUNITIES" } } ]
+    end
+    list_stub = lambda do |*_, **kwargs|
+      twin.record(:list_all, [], kwargs)
+      [ { ien: "12", pieces: [ "EXAMPLE TOWN" ] } ]
+    end
+    members_stub = lambda do |name|
+      twin.record(:taxonomy_members, [ name ], {})
+      raise RpmsRpc::Taxonomy::NotFoundError, "no taxonomy is named #{name.inspect}"
+    end
+
+    assert_raises(REPORT::Error) do
+      RpmsRpc::Crs.stub(:site_parameters, site_stub) do
+        RpmsRpc::DdrFileman.stub(:list_all, list_stub) do
+          RpmsRpc::Taxonomy.stub(:members, members_stub) do
+            report.ensure_site!(community: "EXAMPLE TOWN")
+          end
+        end
+      end
+    end
+    assert_equal 2, recorder.writes.size
+  end
+
   def test_ensure_site_raises_not_configured_when_existing_taxonomy_lacks_community
     ParityHarness::RpcDoubles.rpms_rpc!
     require "rpms_rpc/api/taxonomy"
