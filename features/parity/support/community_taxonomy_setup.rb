@@ -46,12 +46,14 @@ module ParityHarness
     private
 
     # Reads, in order, and the refusals that must precede every write.
-    # County and state come from the stock UNKNOWN community. A parity
+    # County and state come from the single stock UNKNOWN community. A parity
     # community's seven-digit index that another community already holds, a
-    # taxonomy of this name that does not point at the community file, a
-    # member whose high value is not its low value, a site entry that points
-    # at a different taxonomy, and a parity community whose county, state,
-    # code or index is not the one this run would file are all refused here.
+    # taxonomy of this name that does not point at the community file, more
+    # than one exact match for a name this run looks up, a member whose high
+    # value is not its low value, a member that is not one of the parity
+    # communities, the same member twice, a site entry that points at a
+    # different taxonomy, and a parity community whose county, state, code or
+    # index is not the one this run would file are all refused here.
     def survey(division)
       county, place_state = unknown_county_and_state
       communities = surveyed_communities
@@ -200,7 +202,13 @@ module ParityHarness
     end
 
     def community_values(community, county, place_state)
-      { ".02" => county, ".03" => place_state, ".07" => community[:code], ".08" => community[:index] }
+      {
+        ".01" => community[:name],
+        ".02" => county,
+        ".03" => place_state,
+        ".07" => community[:code],
+        ".08" => community[:index]
+      }
     end
 
     def file_taxonomy(plan, duz)
@@ -214,21 +222,36 @@ module ParityHarness
     # The date is today's FileMan date. The file pointer is the community file.
     def add_taxonomy(duz)
       iens = "+1,"
+      created_on = fm_date(Date.today).to_s
       rows = [
         row(TAXONOMY_FILE, ".01", iens, TAXONOMY_NAME),
         row(TAXONOMY_FILE, ".02", iens, TAXONOMY_DESCRIPTION),
         row(TAXONOMY_FILE, ".05", iens, duz.to_s),
-        row(TAXONOMY_FILE, ".09", iens, fm_date(Date.today).to_s),
+        row(TAXONOMY_FILE, ".09", iens, created_on),
         row(TAXONOMY_FILE, ".15", iens, COMMUNITY_FILE)
       ]
       result = file_rows("taxonomy #{TAXONOMY_NAME}", mode: "ADD", rows: rows)
       ien = new_ien(result, "taxonomy #{TAXONOMY_NAME}")
-      require_internal("taxonomy #{TAXONOMY_NAME}", file: TAXONOMY_FILE, ien: ien, expected: taxonomy_values)
+      require_internal(
+        "taxonomy #{TAXONOMY_NAME}",
+        file: TAXONOMY_FILE, ien: ien, expected: filed_taxonomy_values(duz, created_on)
+      )
       Integer(ien)
     end
 
+    # An existing taxonomy is identified by its name and the community file.
+    # Description, creator and date are whatever the earlier filing stored.
     def taxonomy_values
       { ".01" => TAXONOMY_NAME, ".15" => COMMUNITY_FILE }
+    end
+
+    # Read-back after the ADD covers every field this run wrote.
+    def filed_taxonomy_values(duz, created_on)
+      taxonomy_values.merge(
+        ".02" => TAXONOMY_DESCRIPTION,
+        ".05" => duz.to_s,
+        ".09" => created_on.to_s
+      )
     end
 
     # Members are filed only for communities not already on the taxonomy.
@@ -299,7 +322,7 @@ module ParityHarness
         row(SITE_FILE, ".05", iens, taxonomy_ien.to_s)
       ]
       file_rows("site parameters for division #{division}", mode: "ADD", rows: rows, iens: { 1 => division })
-      require_site_values(division, "N", taxonomy_ien)
+      require_site_values(division, "N", taxonomy_ien, filed_location: true)
     end
 
     def site_edit_rows(site, division, taxonomy_ien)
@@ -310,31 +333,51 @@ module ParityHarness
       rows
     end
 
-    def require_site_values(division, eiss, taxonomy_ien)
+    # .04 and .05 are read back after every site write. .01 is read back when
+    # this run filed it, which is the DINUM ADD and not an EDIT of a row that
+    # is already there.
+    def require_site_values(division, eiss, taxonomy_ien, filed_location: false)
+      expected = { ".04" => eiss, ".05" => taxonomy_ien.to_s }
+      expected[".01"] = division.to_s if filed_location
       require_internal(
         "site parameters for division #{division}",
-        file: SITE_FILE, ien: division, expected: { ".04" => eiss, ".05" => taxonomy_ien.to_s }
+        file: SITE_FILE, ien: division, expected: expected
       )
     end
 
-    # A prefix read also answers a longer value. The entry used is the one
-    # whose indexed value is exactly +value+.
+    # A prefix read also answers a longer value. The entry used is the single
+    # one whose indexed value is exactly +value+. Two exact matches are a
+    # refusal: the UNKNOWN community, each parity community and the taxonomy
+    # name are all looked up through here.
     def exact_entry(file, xref, value, field: ".01")
-      RpmsRpc::DdrFileman.list_all(file: file, fields: "@;#{field}", part: value, xref: xref)
-        .find { |entry| entry[:pieces].first == value }
+      matches = RpmsRpc::DdrFileman.list_all(file: file, fields: "@;#{field}", part: value, xref: xref)
+        .select { |entry| entry[:pieces].first == value }
+      raise SetupFailed, "duplicate entry for #{value}" if matches.size > 1
+
+      matches.first
     end
 
-    # Every member already stored must have .02 equal to .01. The names come
-    # back for the "already a member" decision; a mismatch raises here.
+    # Every member already stored must have .02 equal to .01, be one of the
+    # parity communities, and appear once. Missing communities are filed
+    # later. A field mismatch, a foreign member or a duplicate raises here,
+    # before any write. The names come back for the "already a member" decision.
     def member_names(taxonomy_ien)
       parent = ",#{taxonomy_ien},"
       rows = RpmsRpc::DdrFileman.list_all(file: MEMBER_FILE, fields: "@;.01;.02", iens: parent, xref: "#")
+      names = []
       rows.each do |entry|
         name = entry[:pieces].to_a.first.to_s
         require_internal("taxonomy member #{name}", file: MEMBER_FILE, ien: entry[:ien], parent: parent,
                                                      expected: member_values(name))
+        refuse_member_name(name, names)
+        names << name
       end
-      rows.map { |entry| entry[:pieces].to_a.first.to_s }
+      names
+    end
+
+    def refuse_member_name(name, names)
+      raise SetupFailed, "taxonomy member #{name} is not a parity community" unless COMMUNITIES.include?(name)
+      raise SetupFailed, "duplicate taxonomy member #{name}" if names.include?(name)
     end
 
     # Read one known entry and require these internal values. +ien+ is the
@@ -361,33 +404,9 @@ module ParityHarness
       parent.nil? ? "#{Integer(ien)}," : "#{ien}#{parent}"
     end
 
-    # GETS ENTRY of one IENS. A member IENS that names no row is read again
-    # with the parent repeated: a filer that resolved "+n" to an IENS which
-    # already held the parent stores the row under sub,parent,,parent.
+    # GETS ENTRY of one IENS. A member row is stored at "<sub>,<parent>,".
     def read_internal(file, iens, fields)
-      got = fetch_entry(file, iens, fields)
-      return got unless absent_entry?(got)
-
-      alt = repeated_parent_iens(iens)
-      return got if alt == iens
-
-      found = fetch_entry(file, alt, fields)
-      absent_entry?(found) ? got : found
-    end
-
-    def fetch_entry(file, iens, fields)
       RpmsRpc::DdrFileman.gets_entry(file: file, iens: iens, fields: fields.join(";"), flags: "I")
-    end
-
-    def absent_entry?(got)
-      got && got[:error] && got[:fields].to_h.empty?
-    end
-
-    def repeated_parent_iens(iens)
-      parts = iens.to_s.split(",").reject(&:empty?)
-      return iens if parts.size < 2
-
-      "#{parts.first},#{parts.drop(1).join(',')},,#{parts.drop(1).join(',')},"
     end
 
     def new_ien(result, what)
