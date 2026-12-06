@@ -1,0 +1,20 @@
+name: encounters
+version: "1"
+columns:
+  - { name: patient_id, type: text }
+  - { name: visit_date, type: date, format: "%Y-%m-%d" }
+  - { name: department_code, type: text }
+  - { name: dx_code, type: text }
+  - { name: dx_system, type: text, codes: { "ICD-10-CM": "http://hl7.org/fhir/sid/icd-10-cm" } }
+resources:
+  - kind: encounter
+    patient: patient_id
+    date: visit_date
+    key: [patient_id, visit_date, department_code]
+    status: finished
+    class: AMB
+  - kind: encounter_diagnosis
+    patient: patient_id
+    date: visit_date
+    code: dx_code
+    system: dx_system

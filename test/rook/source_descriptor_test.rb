@@ -19,7 +19,15 @@ class Rook::SourceDescriptorTest < Minitest::Test
 
   def test_vocabulary
     assert_equal %i[rpms epic nextgen greenway ecw cerner], Rook::SourceDescriptor::KNOWN_PLATFORMS
-    assert_equal %i[primary_fhir supplemental], Rook::SourceDescriptor::CHANNELS
+    assert_equal %i[primary_fhir supplemental report_extract], Rook::SourceDescriptor::CHANNELS
+  end
+
+  def test_report_extract_channel
+    source = Rook::SourceDescriptor.new(id: "site-reports", platform: :epic, channel: :report_extract)
+
+    assert source.report_extract?
+    refute source.primary?
+    refute source.supplemental?
   end
 
   def test_platform_is_an_open_set_of_lowercase_tokens
