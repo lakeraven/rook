@@ -41,9 +41,9 @@
 #
 # Deliberate non-qualifiers, so the CRS populations are not everyone:
 #   C16 outside the GPRA community; C17 beneficiary class 99 (not 01);
-#   C07 only one visit in the period; C08 diabetes first recorded during
-#   the period; C13 hypertension before the CRS lookback; C14 ESRD;
-#   C15 pregnant; C21 under 12.
+#   C07 only one visit in the period (its A1c and PHQ-9 hang on that
+#   visit); C08 diabetes first recorded during the period; C13 hypertension
+#   before the CRS lookback; C14 ESRD; C15 pregnant; C21 under 12.
 
 require "json"
 require "date"
@@ -86,20 +86,27 @@ PHQ9_LOINC = { system: LOINC, code: "44261-6",
 PREGNANCY_LOINC = { system: LOINC, code: "82810-3", display: "Pregnancy status" }.freeze
 PREGNANT_SNOMED = { system: SNOMED, code: "77386006", display: "Pregnant" }.freeze
 
+# OMB race categories. Beneficiary class 01 is American Indian or Alaska
+# Native; any other class keeps White.
+OMB_RACE = {
+  "1002-5" => "American Indian or Alaska Native",
+  "2106-3" => "White"
+}.freeze
+
 LAST_UPDATED = "2026-02-01T12:00:00Z"
 
 # Two ambulatory visits inside the report period, plus the dates the CRS
 # facts hang on. Established diabetes is a problem-list onset before the
 # period; a new diagnosis is a purpose-of-visit during the period.
+# A1c, PHQ-9, and pregnancy hang on VISIT_DATES[0] — a routine visit every
+# patient already has — and reference that Encounter. BP hangs on the
+# patient's last routine visit (the same day when there is only one).
 VISIT_DATES = [ "2025-03-10", "2025-09-10" ].freeze
 ESTABLISHED_DM_DATE = "2019-06-15"
 NEW_DM_DATE = "2025-04-01"
 HTN_IN_WINDOW_DATE = "2025-06-15"
 HTN_BEFORE_WINDOW_DATE = "2023-05-01"
 ESRD_DATE = "2020-02-02"
-A1C_DATE = "2025-05-20"
-PHQ_DATE = "2025-08-12"
-PREGNANCY_DATE = "2025-07-01"
 
 # Placeholder family names (coined syllables) — obviously synthetic, no
 # real-person, ethnic, tribal, or place connotation. Distinct from the
@@ -118,7 +125,13 @@ def birthdate_for_age(age)
   Date.new(PERIOD_END.year - age, 7, 1).to_s
 end
 
+def omb_race(beneficiary)
+  code = beneficiary == "01" ? "1002-5" : "2106-3"
+  [ code, OMB_RACE.fetch(code) ]
+end
+
 def patient_resource(seq:, gender:, age:, beneficiary:, community:)
+  race_code, race_text = omb_race(beneficiary)
   {
     resourceType: "Patient",
     id: cerner_id("pt", seq),
@@ -136,8 +149,8 @@ def patient_resource(seq:, gender:, age:, beneficiary:, community:)
        extension: [
          { url: "ombCategory",
           valueCoding: { system: "urn:oid:2.16.840.1.113883.6.238",
-                        code: "2106-3", display: "White" } },
-         { url: "text", valueString: "White" }
+                        code: race_code, display: race_text } },
+         { url: "text", valueString: race_text }
        ] },
       { url: "http://hl7.org/fhir/us/core/StructureDefinition/us-core-ethnicity",
        extension: [
@@ -184,8 +197,7 @@ def pov_condition(patient_id:, seq:, encounter_id:, codings:, text:, date:)
     code: { coding: codings, text: text },
     subject: { reference: "Patient/#{patient_id}" },
     encounter: { reference: "Encounter/#{encounter_id}" },
-    recordedDate: date,
-    onsetDateTime: date
+    recordedDate: date
   }
 end
 
@@ -208,7 +220,7 @@ def problem_list_condition(patient_id:, seq:, codings:, text:, date:)
   }
 end
 
-def hba1c_resource(patient_id:, seq:, value:)
+def hba1c_resource(patient_id:, seq:, value:, encounter_id:, date:)
   {
     resourceType: "Observation",
     id: cerner_id("obs-a1c", seq),
@@ -219,8 +231,9 @@ def hba1c_resource(patient_id:, seq:, value:)
                           code: "laboratory" } ] } ],
     code: { coding: [ HBA1C_LOINC ], text: "Hemoglobin A1c" },
     subject: { reference: "Patient/#{patient_id}" },
-    effectiveDateTime: "#{A1C_DATE}T09:00:00Z",
-    issued: "#{A1C_DATE}T09:00:00Z",
+    encounter: { reference: "Encounter/#{encounter_id}" },
+    effectiveDateTime: "#{date}T09:00:00Z",
+    issued: "#{date}T09:00:00Z",
     valueQuantity: { value: value, unit: "%", system: "http://unitsofmeasure.org", code: "%" }
   }
 end
@@ -247,7 +260,7 @@ def bp_resource(patient_id:, seq:, encounter_id:, systolic:, diastolic:, date:)
   }
 end
 
-def phq9_resource(patient_id:, seq:, score:)
+def phq9_resource(patient_id:, seq:, score:, encounter_id:, date:)
   {
     resourceType: "Observation",
     id: cerner_id("obs-phq", seq),
@@ -258,19 +271,21 @@ def phq9_resource(patient_id:, seq:, score:)
                           code: "survey" } ] } ],
     code: { coding: [ PHQ9_LOINC ], text: "PHQ-9" },
     subject: { reference: "Patient/#{patient_id}" },
-    effectiveDateTime: "#{PHQ_DATE}T11:00:00Z",
+    encounter: { reference: "Encounter/#{encounter_id}" },
+    effectiveDateTime: "#{date}T11:00:00Z",
     valueQuantity: { value: score, unit: "{score}", system: "http://unitsofmeasure.org", code: "{score}" }
   }
 end
 
-def pregnancy_resource(patient_id:, seq:)
+def pregnancy_resource(patient_id:, seq:, encounter_id:, date:)
   {
     resourceType: "Observation",
     id: cerner_id("obs-preg", seq),
     status: "final",
     code: { coding: [ PREGNANCY_LOINC ], text: "Pregnancy status" },
     subject: { reference: "Patient/#{patient_id}" },
-    effectiveDateTime: "#{PREGNANCY_DATE}T10:00:00Z",
+    encounter: { reference: "Encounter/#{encounter_id}" },
+    effectiveDateTime: "#{date}T10:00:00Z",
     valueCodeableConcept: { coding: [ PREGNANT_SNOMED ], text: "Pregnant" }
   }
 end
@@ -282,6 +297,7 @@ end
 # GPRA community true, alive, and the listed number of ambulatory visits in
 # 2025. :established diabetes is a problem-list onset of 2019-06-15.
 # :in_window hypertension is a purpose of visit on 2025-06-15.
+# A1c, PHQ-9, and pregnancy hang on the 2025-03-10 routine visit.
 # ---------------------------------------------------------------------------
 def population_spec
   [
@@ -303,7 +319,8 @@ def population_spec
     # C06 established DM A1c 6 (good control), screened
     { age: 33, gender: "male", diabetes: :established,
       visits: 2, hba1c: 6, phq: true },
-    # C07 established DM A1c 12, only one visit (demo poor, not CRS diabetic)
+    # C07 established DM A1c 12 and PHQ-9, both on its single visit
+    # (demo poor; CRS stays out because that is the only visit)
     { age: 40, gender: "female", diabetes: :established,
       visits: 1, hba1c: 12, phq: true },
     # C08 DM first recorded 2025-04-01, A1c 7 (demo only; onset during period)
@@ -379,6 +396,10 @@ def build_primary
     visit_ids = Array.new(spec[:visits]) do |i|
       append_encounter(resources, counters, pid, VISIT_DATES.fetch(i))
     end
+    # First routine visit. Every clinical observation below that is not
+    # already on a later routine visit (BP) hangs here, so none invents a day.
+    anchor_id = visit_ids.fetch(0)
+    anchor_date = VISIT_DATES.fetch(0)
 
     case spec[:diabetes]
     when :established
@@ -404,7 +425,8 @@ def build_primary
 
     if spec[:hba1c]
       counters[:a1c] += 1
-      resources << hba1c_resource(patient_id: pid, seq: counters[:a1c], value: spec[:hba1c])
+      resources << hba1c_resource(patient_id: pid, seq: counters[:a1c], value: spec[:hba1c],
+        encounter_id: anchor_id, date: anchor_date)
     end
 
     if spec[:bp]
@@ -416,12 +438,14 @@ def build_primary
 
     if spec[:pregnant]
       counters[:preg] += 1
-      resources << pregnancy_resource(patient_id: pid, seq: counters[:preg])
+      resources << pregnancy_resource(patient_id: pid, seq: counters[:preg],
+        encounter_id: anchor_id, date: anchor_date)
     end
 
     if spec[:phq]
       counters[:phq] += 1
-      resources << phq9_resource(patient_id: pid, seq: counters[:phq], score: (seq * 3) % 11)
+      resources << phq9_resource(patient_id: pid, seq: counters[:phq], score: (seq * 3) % 11,
+        encounter_id: anchor_id, date: anchor_date)
     end
   end
 

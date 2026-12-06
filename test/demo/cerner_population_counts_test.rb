@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "date"
+require "json"
 require "test_helper"
 require "rook/demo"
 require "rook/crs"
@@ -81,6 +82,7 @@ class Rook::Demo::CernerPopulationCountsTest < Minitest::Test
 
     poor = result_for(report, "crs-v25-diabetes-poor-glycemic-control")
     # C01-C06: user population, diabetes before the period, two visits in 2025.
+    # C07's A1c 12 and PHQ-9 sit on its only visit (2025-03-10), so it stays out.
     assert_equal 6, poor.denominator
     # C01 A1c 11 and C04 A1c 10. C03 has no resulted A1c, so is not poor control.
     assert_equal 2, poor.numerator
@@ -108,5 +110,28 @@ class Rook::Demo::CernerPopulationCountsTest < Minitest::Test
     assert_equal 18, adults.denominator
     # Screened members of that denominator: C01, C02, C04, C06, C07, C09, C11, C13, C15, C22, C24.
     assert_equal 11, adults.numerator
+  end
+
+  def test_primary_observations_reference_a_same_day_encounter
+    primary = File.join(Rook::Demo::SyntheticPopulation::FIXTURES_DIR, "cerner", "primary_fhir")
+    observations = ndjson(File.join(primary, "Observation.ndjson"))
+    encounters = ndjson(File.join(primary, "Encounter.ndjson")).to_h { |enc| [ enc["id"], enc ] }
+
+    refute_empty observations
+    observations.each do |obs|
+      ref = obs.dig("encounter", "reference")
+      assert ref, "#{obs['id']} does not reference an encounter"
+      encounter = encounters[ref.split("/").last]
+      assert encounter, "#{obs['id']} references #{ref}, which is not an Encounter"
+      assert_equal obs.dig("subject", "reference"), encounter.dig("subject", "reference"),
+        "#{obs['id']} encounter belongs to a different patient"
+      assert_equal Date.parse(encounter.dig("period", "start").to_s),
+        Date.parse(obs.fetch("effectiveDateTime").to_s),
+        "#{obs['id']} effective date does not match its encounter start"
+    end
+  end
+
+  def ndjson(path)
+    File.readlines(path, chomp: true).reject(&:empty?).map { |line| JSON.parse(line) }
   end
 end
