@@ -34,11 +34,14 @@ module ParityHarness
     def render(platform, root: DEFAULT_ROOT)
       platform = platform.to_s
       raise ArgumentError, "unknown platform #{platform.inspect}" unless PLATFORMS.include?(platform)
+
       facts = SUPPLEMENTAL_FACTS.fetch(platform)
       primary_dir = File.join(root, platform, "primary_fhir")
       supplemental_dir = File.join(root, platform, "supplemental")
       # Only this renderer's NDJSON, so a re-render leaves no stale resource type.
-      [ primary_dir, supplemental_dir ].each { |dir| Dir.glob(File.join(dir, "*.ndjson")).each { |path| File.delete(path) } }
+      [ primary_dir, supplemental_dir ].each { |dir|
+        Dir.glob(File.join(dir, "*.ndjson")).each { |path| File.delete(path) }
+      }
       write_bucket(primary_dir, primary_resources(platform))
       feeds = [ feed(primary_dir, platform, :primary_fhir) ]
       unless facts.empty?
@@ -47,20 +50,28 @@ module ParityHarness
       end
       feeds
     end
+
     private
 
     def primary_resources(platform)
       buckets = { "Patient" => [], "Encounter" => [], "Condition" => [], "Observation" => [] }
       @population.patients.each do |patient|
         buckets["Patient"] << patient_resource(platform, patient)
-        numbered(patient.visits).each { |visit, n| buckets["Encounter"] << encounter_resource(platform, patient, visit, n) }
+        numbered(patient.visits).each { |visit, n|
+          buckets["Encounter"] << encounter_resource(platform, patient, visit, n)
+        }
         numbered(patient.povs).each { |pov, n| buckets["Condition"] << pov_resource(platform, patient, pov, n) }
-        numbered(patient.problems).each { |problem, n| buckets["Condition"] << problem_resource(platform, patient, problem, n) }
+        numbered(patient.problems).each { |problem, n|
+          buckets["Condition"] << problem_resource(platform, patient, problem, n)
+        }
         numbered(patient.labs).each { |lab, n| buckets["Observation"] << lab_resource(platform, patient, lab, n) }
-        numbered(patient.vitals).each { |vital, n| buckets["Observation"] << vital_resource(platform, patient, vital, n) }
+        numbered(patient.vitals).each { |vital, n|
+          buckets["Observation"] << vital_resource(platform, patient, vital, n)
+        }
       end
       buckets
     end
+
     def patient_resource(platform, patient)
       resource = document("Patient", patient_id(platform, patient),
         "identifier" => [ { "system" => PARITY_ID_SYSTEM, "value" => patient.parity_id } ],
@@ -68,12 +79,14 @@ module ParityHarness
         "gender" => GENDER[patient.sex], "birthDate" => iso_date(patient.dob))
       resource["deceasedDateTime"] = iso_date(patient.deceased) if patient.deceased
       return resource unless platform == "rpms"
+
       resource["extension"] = [
         { "url" => T::IHS_BENEFICIARY_EXT, "valueCode" => patient.beneficiary },
         { "url" => T::GPRA_COMMUNITY_EXT, "valueBoolean" => gpra_resident?(patient) }
       ]
       resource
     end
+
     def encounter_resource(platform, patient, visit, n)
       resource = document("Encounter", resource_id(platform, patient, "encounter", n),
         "status" => "finished", "class" => coding(ACT_SYSTEM, ACT[visit["service_category"]]),
@@ -81,6 +94,7 @@ module ParityHarness
       resource["type"] = [ codeable(T::CLINIC_CODE_SYSTEM, visit["clinic"].to_s) ] if platform == "rpms"
       resource
     end
+
     def pov_resource(platform, patient, pov, n)
       encounter_id, visit_date = encounter_for(platform, patient, pov["visit"])
       document("Condition", resource_id(platform, patient, "pov", n),
@@ -88,6 +102,7 @@ module ParityHarness
         "code" => codeable(T::ICD10, pov["code"].to_s), "subject" => subject(platform, patient),
         "encounter" => ref("Encounter", encounter_id), "recordedDate" => visit_date)
     end
+
     def problem_resource(platform, patient, problem, n)
       resource = document("Condition", resource_id(platform, patient, "problem", n),
         "clinicalStatus" => codeable(CLINICAL_STATUS, problem["status"].to_s),
@@ -97,8 +112,9 @@ module ParityHarness
       resource["onsetDateTime"] = iso_date(problem["onset"]) if problem["onset"]
       resource
     end
+
     def lab_resource(platform, patient, lab, n)
-      resulted = lab["resulted"].to_s
+      resulted = lab["resulted"]
       resource = observation(platform, patient, "lab", n, "laboratory", T::LOINC, lab["loinc"].to_s)
       resource["effectiveDateTime"] = resulted
       if lab["value"].nil?
@@ -106,10 +122,11 @@ module ParityHarness
         resource["dataAbsentReason"] = codeable(DATA_ABSENT, "unknown")
       else
         resource["issued"] = resulted
-        resource["valueQuantity"] = quantity(lab["value"], "%", "%")
+        resource["valueQuantity"] = quantity(lab["value"], lab["unit"], lab["unit"])
       end
       resource
     end
+
     def vital_resource(platform, patient, vital, n)
       encounter_id, visit_date = encounter_for(platform, patient, vital["visit"])
       linked = { "effectiveDateTime" => visit_date, "encounter" => ref("Encounter", encounter_id) }
@@ -124,12 +141,19 @@ module ParityHarness
           "valueQuantity" => quantity(vital["score"], "{score}", "{score}"))
       end
     end
+
     def supplemental_observations(platform, facts)
       @population.patients.flat_map do |patient|
         out = []
-        out << fact(platform, patient, "beneficiary-class", 1, "valueCodeableConcept" => codeable(BENEFICIARY_SYSTEM, patient.beneficiary)) if facts.include?("beneficiary-class")
-        out << fact(platform, patient, "gpra-community", 1, "valueBoolean" => gpra_resident?(patient)) if facts.include?("gpra-community")
+        if facts.include?("beneficiary-class")
+          out << fact(platform, patient, "beneficiary-class", 1,
+            "valueCodeableConcept" => codeable(BENEFICIARY_SYSTEM, patient.beneficiary))
+        end
+        if facts.include?("gpra-community")
+          out << fact(platform, patient, "gpra-community", 1, "valueBoolean" => gpra_resident?(patient))
+        end
         next out unless facts.include?("clinic-code")
+
         out + numbered(patient.visits).map { |visit, n|
           fact(platform, patient, "clinic-code", n,
             "encounter" => ref("Encounter", resource_id(platform, patient, "encounter", n)),
@@ -137,36 +161,54 @@ module ParityHarness
         }
       end
     end
+
     def observation(platform, patient, kind, n, category, system, code)
       document("Observation", resource_id(platform, patient, kind, n),
         "status" => "final", "category" => [ codeable(OBS_CATEGORY, category) ],
         "code" => codeable(system, code), "subject" => subject(platform, patient))
     end
+
     def fact(platform, patient, code, n, extra)
       observation(platform, patient, code, n, "social-history", SUPPLEMENTAL_FACT_SYSTEM, code).merge(extra)
     end
+
     def encounter_for(platform, patient, visit_key)
       index = patient.visits.index { |visit| visit["key"] == visit_key }
       [ resource_id(platform, patient, "encounter", index + 1), iso_date(patient.visits[index]["date"]) ]
     end
+
     def numbered(list) = Array(list).each_with_index.map { |row, index| [ row, index + 1 ] }
+
     def gpra_resident?(patient) = @population.gpra_communities.include?(patient.community)
+
     def patient_id(platform, patient) = "#{platform}-#{patient.parity_id.downcase}"
+
     def resource_id(platform, patient, kind, n) = "#{patient_id(platform, patient)}-#{kind}-#{n}"
+
     def subject(platform, patient) = ref("Patient", patient_id(platform, patient))
+
     def ref(type, id) = { "reference" => "#{type}/#{id}" }
+
     def coding(system, code) = { "system" => system, "code" => code }
+
     def codeable(system, code) = { "coding" => [ coding(system, code) ] }
+
     def quantity(value, unit, code) = { "value" => value, "unit" => unit, "system" => UCUM, "code" => code }
+
     def iso_date(value) = value.is_a?(Date) ? value.iso8601 : value.to_s
+
     def document(type, id, fields) = { "resourceType" => type, "id" => id }.merge(fields)
+
     def write_bucket(dir, buckets)
       FileUtils.mkdir_p(dir)
       buckets.each do |type, resources|
         next if resources.empty?
-        File.write(File.join(dir, "#{type}.ndjson"), "#{resources.map { |resource| JSON.generate(resource) }.join("\n")}\n")
+
+        File.write(File.join(dir, "#{type}.ndjson"),
+          "#{resources.map { |resource| JSON.generate(resource) }.join("\n")}\n")
       end
     end
+
     def feed(dir, platform, channel)
       suffix = channel == :supplemental ? "supplemental" : "fhir"
       Rook::Ingest::NdjsonFeed.directory(dir, source: Rook::SourceDescriptor.new(
