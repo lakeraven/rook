@@ -51,8 +51,8 @@ class Rook::Ingest::TabularFeedTest < Minitest::Test
       { visit_date: "2025-02-20", dx_code: "I10" },
       { visit_date: "2025-03-10", dx_code: "J06.9" }
     ]
-    encounters_by_row = encounters.to_h { |enc| [Rook::Ingest::TabularFeed.lineage(enc)[:row], enc] }
-    conditions_by_row = conditions.to_h { |cond| [Rook::Ingest::TabularFeed.lineage(cond)[:row], cond] }
+    encounters_by_row = encounters.to_h { |enc| [ Rook::Ingest::TabularFeed.lineage(enc)[:row], enc ] }
+    conditions_by_row = conditions.to_h { |cond| [ Rook::Ingest::TabularFeed.lineage(cond)[:row], cond ] }
 
     expected_rows.each_with_index do |expected, index|
       row_number = index + 1
