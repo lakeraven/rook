@@ -325,6 +325,10 @@ module ParityHarness
     def self.apply_filer(state, mode:, rows:, iens: {})
       fm = state[:fileman]
       pins = iens.transform_keys(&:to_i).transform_values(&:to_s)
+      if mode.to_s.upcase == "ADD" && pins.any?
+        refuse = dinum_add_refusal(fm, rows, pins)
+        return refuse if refuse
+      end
       resolved = {}
       rows.each do |row|
         file = row[:file].to_s
@@ -338,6 +342,24 @@ module ParityHarness
         fm[file][entry_key][field] = value
       end
       { success: true, iens: resolved, errors: [] }
+    end
+
+    # UPDATE^DIE refuses ADD when a DINUM pin names an entry that already exists.
+    def self.dinum_add_refusal(fm, rows, pins)
+      pins.each_value do |pinned|
+        key = pinned.to_s
+        rows.map { |r| r[:file].to_s }.uniq.each do |file|
+          next unless rows.any? { |r| r[:file].to_s == file && r[:iens].to_s.match?(/\A\+\d+,\z/) }
+
+          table = fm[file] ||= {}
+          next unless table.key?(key) || table.key?("#{key},")
+
+          existing = table[key] || table["#{key},"]
+          label = existing&.fetch(".01", key) || key
+          return { success: false, iens: {}, errors: [ "cannot ADD onto existing entry #{key} (#{label})" ] }
+        end
+      end
+      nil
     end
 
     def self.resolve_filer_iens(row_iens, pins, resolved, fm, file)

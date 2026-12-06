@@ -32,6 +32,20 @@ class CommunityTaxonomySetupTest < Minitest::Test
     filer_calls.flat_map { |c| c.kwargs.fetch(:rows) }
   end
 
+  def fm_date(date = Date.today)
+    ((date.year - 1700) * 10_000) + (date.month * 100) + date.day
+  end
+
+  def filer_without_rows(state, &drop)
+    base = ParityHarness::RpcDoubles.default_filer(state)
+    lambda do |**kwargs|
+      rows = kwargs.fetch(:rows).reject { |row| drop.call(row) }
+      base.call(**kwargs.merge(rows: rows))
+    end
+  end
+
+  def site_entry(fm) = fm.dig("90241.02", DIVISION[:ien].to_s)
+
   def stock_community_names
     ParityHarness::RpcDoubles.fileman.fetch("9999999.05").values.map { |f| f[".01"] }
   end
@@ -128,6 +142,35 @@ class CommunityTaxonomySetupTest < Minitest::Test
     refute_nil site_tax
     pin_call = filer_calls.find { |c| c.kwargs[:iens].to_h[1].to_s == DIVISION[:ien].to_s }
     refute_nil pin_call, "the site entry is ADDed with the division ien pinned as DINUM"
+
+    COMMUNITIES.each do |name|
+      comm_call = filer_calls.find do |c|
+        c.kwargs[:rows].any? do |r|
+          r[:file].to_s == "9999999.05" && r[:field].to_s == ".01" && r[:value].to_s == name
+        end
+      end
+      refute_nil comm_call, "expected an ADD filer call for community #{name}"
+      comm_rows = comm_call.kwargs[:rows].select { |r| r[:file].to_s == "9999999.05" }
+      assert_equal 5, comm_rows.size, "each community files five top-level fields for #{name}"
+      assert_equal %w[.01 .02 .03 .07 .08], comm_rows.map { |r| r[:field].to_s }.sort
+      assert comm_rows.all? { |r| r[:iens].to_s == "+1," }, "community ADD rows use +1, iens"
+    end
+
+    tax_ien = report[:taxonomy_ien]
+    assert_equal "+1,", rows.find { |r| r[:file].to_s == "9002226" && r[:field].to_s == ".01" }[:iens].to_s
+    assert_equal fm_date.to_s, rows.find { |r| r[:file].to_s == "9002226" && r[:field].to_s == ".09" }[:value].to_s
+    assert_equal "9999999.05", rows.find { |r| r[:file].to_s == "9002226" && r[:field].to_s == ".15" }[:value].to_s
+
+    COMMUNITIES.each_with_index do |name, offset|
+      member_iens = "+#{offset + 1},#{tax_ien},"
+      member_rows = rows.select { |r| r[:file].to_s == "9002226.02101" && r[:value].to_s == name }
+      assert_equal 2, member_rows.size
+      assert member_rows.all? { |r| r[:iens].to_s == member_iens },
+        "member #{name} rows use iens #{member_iens}"
+    end
+
+    assert_equal "+1,", site_rows.find { |r| r[:field].to_s == ".01" }[:iens].to_s
+    assert_equal tax_ien.to_s, site_tax[:value].to_s, "site .05 must be the taxonomy ien from the report"
 
     assert_kind_of Hash, report
     assert_equal COMMUNITIES.size, report[:community_iens].size
@@ -271,6 +314,206 @@ class CommunityTaxonomySetupTest < Minitest::Test
       refute fields.key?(".01"), "an existing site entry must not be re-ADDed"
       refute report[:created][:site], "the site row already existed"
       assert report[:created][:site_updated], "missing .04/.05 are EDITed onto the existing site"
+    end
+  end
+
+  # -- fail-closed site presence (DDR LISTER on #90241.02, not empty gets_entry) -
+
+  def test_site_on_another_taxonomy_with_a_failed_gets_entry_refuses_before_any_write
+    gets_base = {}
+    broken_site_gets = lambda do |**kwargs|
+      if kwargs[:file].to_s == "90241.02"
+        { fields: {}, error: true, malformed: false }
+      else
+        gets_base.fetch(:gets).call(**kwargs)
+      end
+    end
+    stubbed(gets_entry: broken_site_gets) do |state|
+      gets_base[:gets] = ParityHarness::RpcDoubles.default_gets_entry(state[:fileman])
+      fm = state[:fileman]
+      fm["9002226"]["8"] = { ".01" => "OTHER TAXONOMY", ".15" => "9999999.05" }
+      fm["9002226"]["9"] = { ".01" => TAXONOMY_NAME, ".15" => "9999999.05" }
+      fm["90241.02"][DIVISION[:ien].to_s] = { ".01" => DIVISION[:ien].to_s, ".04" => "N", ".05" => "8" }
+      COMMUNITIES.each_with_index do |name, i|
+        code = (901 + i).to_s
+        fm["9999999.05"][(30 + i).to_s] = {
+          ".01" => name,
+          ".02" => fm.dig("9999999.05", UNKNOWN, ".02"),
+          ".03" => fm.dig("9999999.05", UNKNOWN, ".03"),
+          ".07" => code,
+          ".08" => "9999#{code}"
+        }
+      end
+      fm["9002226.02101"]["1,9,"] = { ".01" => COMMUNITIES.first, ".02" => COMMUNITIES.first }
+
+      error = assert_raises(FAILED) { setup_obj.run }
+      assert_match(/site|taxonomy|90241|OTHER TAXONOMY/i, error.message)
+      assert_empty filer_calls
+      assert_equal "8", site_entry(fm)[".05"], "the site entry on the double must stay unchanged"
+      assert twin.calls.any? { |c| c.api == :list_all && c.kwargs[:file].to_s == "90241.02" },
+        "site presence must be decided by DDR LISTER (list_all) on #90241.02"
+    end
+  end
+
+  def test_a_failed_site_list_all_raises_with_no_filer_calls
+    list_base = {}
+    broken_site_list = lambda do |**kwargs|
+      raise RpmsRpc::Client::RpcError, "DDR LISTER could not list #90241.02" if kwargs[:file].to_s == "90241.02"
+
+      list_base.fetch(:list_all).call(**kwargs)
+    end
+    stubbed(list_all: broken_site_list) do |state|
+      list_base[:list_all] = ParityHarness::RpcDoubles.default_list_all(state[:fileman])
+      error = nil
+      begin
+        setup_obj.run
+      rescue FAILED, RpmsRpc::Client::RpcError => caught
+        error = caught
+      end
+      refute_nil error, "expected SetupFailed or RpcError when site list_all fails"
+      assert_match(/site|90241|lister|list/i, error.message)
+      assert_empty filer_calls
+    end
+  end
+
+  # -- existing rows are validated by field value, not only by name ------------
+
+  def test_an_existing_parity_community_with_the_wrong_county_raises_before_any_write
+    stubbed do |state|
+      fm = state[:fileman]
+      fm["9999999.05"]["20"] = {
+        ".01" => "ZZROOKPARITY ALPHA", ".02" => "WRONG", ".03" => fm.dig("9999999.05", UNKNOWN, ".03"),
+        ".07" => "901", ".08" => "9999901"
+      }
+      error = assert_raises(FAILED) { setup_obj.run }
+      assert_match(/ZZROOKPARITY ALPHA/i, error.message)
+      assert_match(/\.02|county/i, error.message)
+      assert_empty filer_calls
+    end
+  end
+
+  def test_an_existing_parity_community_with_the_wrong_stctycom_index_raises_before_any_write
+    stubbed do |state|
+      fm = state[:fileman]
+      fm["9999999.05"]["20"] = {
+        ".01" => "ZZROOKPARITY ALPHA",
+        ".02" => fm.dig("9999999.05", UNKNOWN, ".02"),
+        ".03" => fm.dig("9999999.05", UNKNOWN, ".03"),
+        ".07" => "901",
+        ".08" => "9999902"
+      }
+      error = assert_raises(FAILED) { setup_obj.run }
+      assert_match(/ZZROOKPARITY ALPHA/i, error.message)
+      assert_match(/\.08|index|stctycom/i, error.message)
+      assert_empty filer_calls
+    end
+  end
+
+  def test_an_existing_parity_community_with_the_wrong_code_raises_before_any_write
+    stubbed do |state|
+      fm = state[:fileman]
+      fm["9999999.05"]["20"] = {
+        ".01" => "ZZROOKPARITY ALPHA",
+        ".02" => fm.dig("9999999.05", UNKNOWN, ".02"),
+        ".03" => fm.dig("9999999.05", UNKNOWN, ".03"),
+        ".07" => "000", ".08" => "9999901"
+      }
+      error = assert_raises(FAILED) { setup_obj.run }
+      assert_match(/ZZROOKPARITY ALPHA/i, error.message)
+      assert_match(/\.07|code/i, error.message)
+      assert_empty filer_calls
+    end
+  end
+
+  def test_an_existing_taxonomy_member_whose_high_value_differs_raises_before_any_write
+    stubbed do |state|
+      fm = state[:fileman]
+      COMMUNITIES.each_with_index do |name, i|
+        code = (901 + i).to_s
+        fm["9999999.05"][(20 + i).to_s] = {
+          ".01" => name,
+          ".02" => fm.dig("9999999.05", UNKNOWN, ".02"),
+          ".03" => fm.dig("9999999.05", UNKNOWN, ".03"),
+          ".07" => code,
+          ".08" => "9999#{code}"
+        }
+      end
+      tax_ien = "5"
+      fm["9002226"][tax_ien] = { ".01" => TAXONOMY_NAME, ".15" => "9999999.05" }
+      fm["9002226.02101"]["1,#{tax_ien},"] = { ".01" => COMMUNITIES.first, ".02" => "NOT THE NAME" }
+
+      error = assert_raises(FAILED) { setup_obj.run }
+      assert_match(/member|ZZROOKPARITY ALPHA|\.02/i, error.message)
+      assert_empty filer_calls
+    end
+  end
+
+  # -- read-back must show every field that was filed ---------------------------
+
+  def test_a_community_filer_that_files_only_the_name_raises_on_read_back
+    holder = {}
+    filer = lambda do |**kwargs|
+      filer_without_rows(holder.fetch(:state)) { |r| r[:file].to_s == "9999999.05" && r[:field].to_s != ".01" }.call(**kwargs)
+    end
+    stubbed(filer: filer) do |state|
+      holder[:state] = state
+      error = assert_raises(FAILED) { setup_obj.run }
+      assert_match(/community|ZZROOKPARITY/i, error.message)
+      refute_match(/read back on the B index/i, error.message)
+    end
+  end
+
+  def test_a_taxonomy_filer_that_omits_the_file_pointer_raises_on_read_back
+    holder = {}
+    filer = lambda do |**kwargs|
+      filer_without_rows(holder.fetch(:state)) { |r| r[:file].to_s == "9002226" && r[:field].to_s == ".15" }.call(**kwargs)
+    end
+    stubbed(filer: filer) do |state|
+      holder[:state] = state
+      error = assert_raises(FAILED) { setup_obj.run }
+      assert_match(/taxonomy|\.15|9999999\.05/i, error.message)
+    end
+  end
+
+  def test_a_site_filer_that_omits_the_web_inclusion_field_raises_on_read_back
+    holder = {}
+    filer = lambda do |**kwargs|
+      filer_without_rows(holder.fetch(:state)) { |r| r[:file].to_s == "90241.02" && r[:field].to_s == ".04" }.call(**kwargs)
+    end
+    stubbed(filer: filer) do |state|
+      holder[:state] = state
+      error = assert_raises(FAILED) { setup_obj.run }
+      assert_match(/site|web inclusion|\.04/i, error.message)
+    end
+  end
+
+  def test_a_filer_that_answers_nil_raises_setup_failed_mentioning_no_reply
+    nil_filer = ->(**_) { nil }
+    error = stubbed(filer: nil_filer) { assert_raises(FAILED) { setup_obj.run } }
+    assert_match(/no reply/i, error.message)
+    assert_equal 1, filer_calls.size
+  end
+
+  # -- DINUM site ADD must not clobber an existing entry ------------------------
+
+  def test_adding_a_site_entry_onto_an_existing_division_ien_is_refused
+    gets_base = {}
+    absent_site_gets = lambda do |**kwargs|
+      if kwargs[:file].to_s == "90241.02"
+        { fields: {}, error: false, malformed: false }
+      else
+        gets_base.fetch(:gets).call(**kwargs)
+      end
+    end
+    stubbed(gets_entry: absent_site_gets) do |state|
+      gets_base[:gets] = ParityHarness::RpcDoubles.default_gets_entry(state[:fileman])
+      fm = state[:fileman]
+      fm["90241.02"][DIVISION[:ien].to_s] = { ".01" => DIVISION[:ien].to_s, ".04" => "Y", ".05" => "8" }
+
+      error = assert_raises(FAILED) { setup_obj.run }
+      assert_match(/site|filer|refused|existing/i, error.message)
+      assert_equal "Y", site_entry(fm)[".04"], "a refused DINUM ADD must leave the existing site row intact"
+      assert_equal "8", site_entry(fm)[".05"]
     end
   end
 end

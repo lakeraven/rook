@@ -37,13 +37,23 @@ class CommunityTaxonomyLiveTest < Minitest::Test
       tax_rows = RpmsRpc::DdrFileman.list_all(file: "9002226", fields: "@;.01", part: TAXONOMY_NAME, xref: "B")
         .select { |e| e[:pieces].first == TAXONOMY_NAME }
       assert_equal 1, tax_rows.size, "TAXONOMY #{TAXONOMY_NAME.inspect} must exist exactly once on the B index"
+      assert_equal first[:taxonomy_ien], tax_rows.first[:ien].to_i
+
+      tax_fields = RpmsRpc::DdrFileman.gets_entry(file: "9002226", iens: "#{first[:taxonomy_ien]},", fields: ".15", flags: "I")
+      assert_equal "9999999.05", tax_fields[:fields].dig(".15", :internal).to_s,
+        "the harness taxonomy must point at the COMMUNITY file (.15)"
 
       members = RpmsRpc::DdrFileman.list_all(file: "9002226.02101", fields: "@;.01;.02", iens: ",#{first[:taxonomy_ien]},", xref: "#")
         .map { |e| e[:pieces].first }
       assert_equal COMMUNITIES.sort, members.sort, "taxonomy members must be exactly the parity communities"
 
+      # Supplementary CRS warning check; member reads above are the primary proof.
       check = RpmsRpc::Crs.community_taxonomy(first[:taxonomy_ien])
       assert_empty check[:warnings], "COMCHK must raise no warnings for members on COMMUNITY"
+
+      site_read = RpmsRpc::DdrFileman.gets_entry(file: "90241.02", iens: "#{first[:site_ien]},", fields: ".04", flags: "I")
+      eiss = site_read[:fields].dig(".04", :internal).to_s
+      assert_includes %w[Y N], eiss, "site .04 (web EISS inclusion) must be filed as Y or N"
 
       sites = RpmsRpc::Crs.site_parameters
       division_sites = sites.select { |s| s[:location][:ien].to_i == first[:site_ien] }
