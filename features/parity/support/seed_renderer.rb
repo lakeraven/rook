@@ -2,25 +2,40 @@
 
 require "date"
 require_relative "parity_population"
+require_relative "fileman_seeder"
+require_relative "community_taxonomy_setup"
 
 module ParityHarness
   # Renders one parity population as an ordered list of FilemanSeeder calls
   # (rook#170). Each call names a public seeder method and passes only values
   # the population already carries. A fact the seeder cannot write raises
   # UnseedableFact, naming every such fact, before any call is returned.
-  # Replaying the calls on the twin is #148's job. Rendering calls no RPC
-  # and needs no twin.
+  # gpra_taxonomy is refused when the population and
+  # CommunityTaxonomySetup::COMMUNITIES disagree about the patient's
+  # community; the message names that community. A seed_patient id outside
+  # FilemanSeeder::ID_FORMAT raises ArgumentError naming the parity id.
+  # Replaying the calls on the twin is #148's job. Rendering calls no RPC.
+  # Loading the seeder and the taxonomy setup loads the RPC client; render
+  # does not call it.
   # An arg `{ ref: "<ref>" }` is the result of the earlier call with that ref.
   # The driver resolves it, e.g. the DFN seed_patient returned.
   class SeedRenderer
     class UnseedableFact < StandardError
       attr_reader :facts
 
-      def initialize(facts)
+      def initialize(facts, communities: {})
         @facts = facts.map(&:freeze).freeze
         super(@facts.map { |parity_id, fact|
-          "#{parity_id} #{fact}: #{SeedRenderer::SEEDING.fetch(fact).fetch(:reason)}"
+          "#{parity_id} #{fact}: #{reason_for(fact, communities[parity_id])}"
         }.join("; "))
+      end
+
+      private
+
+      # gpra_taxonomy's reason is a format string with %{community}. Other
+      # reasons have no placeholder; format leaves them unchanged.
+      def reason_for(fact, community)
+        format(SeedRenderer::SEEDING.fetch(fact).fetch(:reason), community: community)
       end
     end
 
@@ -29,7 +44,8 @@ module ParityHarness
     # no writer for it. reason nil: the fact is rendered from the population's
     # own values. "patient" is the demographic record. Cohorts are harness
     # labels and stay out of this table. gpra_taxonomy is site setup, refused
-    # per patient whose community is outside gpra_communities.
+    # when the population and the twin's taxonomy setup disagree about the
+    # patient's community. That reason is formatted with the community name.
     SEEDING = {
       "patient" => { method: :seed_patient, reason: nil }.freeze,
       "visits" => { method: :seed_visit, reason: nil }.freeze,
@@ -46,14 +62,15 @@ module ParityHarness
       "deceased" => { method: nil, reason: "FilemanSeeder has no method that writes it" }.freeze,
       "gpra_taxonomy" => {
         method: nil,
-        reason: "GPRA taxonomy membership is site setup, not a FilemanSeeder call, " \
-                "and the twin's taxonomy setup does not take it from the population"
+        reason: "population and the twin's GPRA taxonomy setup disagree about %{community}"
       }.freeze
     }.freeze
 
     # How each patient member and visit key is treated. :rendered values go
     # into a call, :refused facts carry a SEEDING reason, :label fields are
-    # harness identity. render rejects a population field this table omits.
+    # harness identity. check_fields rejects a member this table omits, an
+    # unknown disposition, a refused field with no reason, and an args table
+    # that does not match the rendered keywords.
     PATIENT_FIELDS = {
       "parity_id" => :label,
       "name" => :rendered,
@@ -77,44 +94,118 @@ module ParityHarness
       "clinic" => :rendered
     }.freeze
 
+    # Population field => FilemanSeeder keyword. Rendering builds call args
+    # from these tables. name becomes the chart id with NAME_PREFIX removed;
+    # every other value is the population's own. visits are seed_visit calls,
+    # so they are not patient keywords. A visit's dfn is the patient's ref,
+    # added beside VISIT_ARGS.
+    PATIENT_ARGS = {
+      "name" => :id,
+      "sex" => :sex,
+      "dob" => :dob,
+      "beneficiary" => :beneficiary,
+      "community" => :community
+    }.freeze
+
+    VISIT_ARGS = {
+      "date" => :date,
+      "service_category" => :service_category,
+      "clinic" => :clinic
+    }.freeze
+
     def initialize(population) = @population = population
 
     def render
-      check_field_tables
+      self.class.check_fields(
+        patient_members: ParityPopulation::Patient.members.map(&:to_s),
+        visit_keys: ParityPopulation::VISIT_KEYS
+      )
       refused = unseedable_facts
-      raise UnseedableFact, refused if refused.any?
+      raise UnseedableFact.new(refused, communities: communities_by_parity_id) if refused.any?
 
       calls = @population.patients.flat_map { |patient| calls_for(patient) }
       reject_duplicate_refs(calls)
       calls.freeze
     end
 
-    private
+    # Returns nil when the field tables, the args tables, and the population's
+    # members agree. A rendered field with a SEEDING method is its own call
+    # (visits); every other rendered field is a keyword in the args table.
+    def self.check_fields(patient_members:, visit_keys:,
+      patient_fields: PATIENT_FIELDS, visit_fields: VISIT_FIELDS,
+      patient_args: PATIENT_ARGS, visit_args: VISIT_ARGS)
+      check_declared(patient_members, patient_fields, "patient", "PATIENT_FIELDS")
+      check_declared(visit_keys, visit_fields, "visit", "VISIT_FIELDS")
+      check_dispositions(patient_fields, "patient")
+      check_dispositions(visit_fields, "visit")
+      check_refused_reasons(patient_fields, "patient")
+      check_refused_reasons(visit_fields, "visit")
+      check_args(patient_fields, patient_args, "patient")
+      check_args(visit_fields, visit_args, "visit")
+      nil
+    end
 
-    # A new Patient member or visit key must be declared here, and a refused
-    # patient field must name its SEEDING reason, or the fact would be dropped.
-    def check_field_tables
-      missing_patient = ParityPopulation::Patient.members.map(&:to_s) - PATIENT_FIELDS.keys
-      if missing_patient.any?
-        raise ArgumentError, "patient fields #{missing_patient.inspect} are not declared in PATIENT_FIELDS"
+    class << self
+      private
+
+      def check_declared(names, fields, kind, table_name)
+        missing = names - fields.keys
+        return if missing.empty?
+
+        raise ArgumentError, "#{kind} fields #{missing.inspect} are not declared in #{table_name}"
       end
 
-      missing_visit = ParityPopulation::VISIT_KEYS - VISIT_FIELDS.keys
-      if missing_visit.any?
-        raise ArgumentError, "visit fields #{missing_visit.inspect} are not declared in VISIT_FIELDS"
+      def check_dispositions(fields, kind)
+        fields.each do |field, disposition|
+          next if %i[rendered refused label].include?(disposition)
+
+          raise ArgumentError, "#{kind} field #{field.inspect} has unknown disposition #{disposition.inspect}"
+        end
       end
 
-      PATIENT_FIELDS.each do |field, disposition|
-        next unless disposition == :refused
-        next unless SEEDING.dig(field, :reason).nil?
+      def check_refused_reasons(fields, kind)
+        fields.each do |field, disposition|
+          next unless disposition == :refused
+          next unless SEEDING.dig(field, :reason).nil?
 
-        raise ArgumentError, "refused patient field #{field.inspect} has no SEEDING reason"
+          raise ArgumentError, "refused #{kind} field #{field.inspect} has no SEEDING reason"
+        end
+      end
+
+      # argument fields: rendered, and not a SEEDING call of their own.
+      def check_args(fields, args, kind)
+        expected = argument_fields(fields)
+        missing = expected - args.keys
+        unless missing.empty?
+          raise ArgumentError, "rendered #{kind} field #{missing.first.inspect} has no args entry"
+        end
+
+        extra = args.keys - expected
+        return if extra.empty?
+
+        raise ArgumentError, "#{kind} args entry #{extra.first.inspect} is not a rendered field"
+      end
+
+      def argument_fields(fields)
+        fields.filter_map { |field, disposition|
+          next unless disposition == :rendered
+          next unless SEEDING.dig(field, :method).nil?
+
+          field
+        }
       end
     end
 
+    private
+
+    def communities_by_parity_id
+      @population.patients.to_h { |patient| [ patient.parity_id, patient.community ] }
+    end
+
     # Patient order, and within a patient the order of SEEDING. nil and empty
-    # lists are absent; a set deceased date is present. A community outside
-    # gpra_communities is present as gpra_taxonomy.
+    # lists are absent; a set deceased date is present. gpra_taxonomy is
+    # present when gpra_communities and CommunityTaxonomySetup::COMMUNITIES
+    # disagree about the patient's community.
     def unseedable_facts
       @population.patients.flat_map { |patient|
         SEEDING.filter_map { |fact, row|
@@ -133,10 +224,16 @@ module ParityHarness
       when "labs" then list_carried?(patient.labs)
       when "vitals" then list_carried?(patient.vitals)
       when "deceased" then !patient.deceased.nil?
-      when "gpra_taxonomy" then !@population.gpra_communities.include?(patient.community)
+      when "gpra_taxonomy" then gpra_membership_disagrees?(patient.community)
       else
         raise ArgumentError, "no presence rule for population fact #{fact.inspect}"
       end
+    end
+
+    def gpra_membership_disagrees?(community)
+      listed = @population.gpra_communities.include?(community)
+      twin_listed = CommunityTaxonomySetup::COMMUNITIES.include?(community)
+      listed != twin_listed
     end
 
     def list_carried?(list) = !list.nil? && !list.empty?
@@ -189,22 +286,26 @@ module ParityHarness
     end
 
     def patient_args(patient)
-      {
-        id: patient.name.delete_prefix(ParityPopulation::NAME_PREFIX),
-        sex: patient.sex,
-        dob: patient.dob,
-        beneficiary: patient.beneficiary,
-        community: patient.community
-      }
+      args = PATIENT_ARGS.to_h { |field, keyword| [ keyword, argument_value(patient, field) ] }
+      id = args.fetch(PATIENT_ARGS.fetch("name"))
+      return args if id.match?(FilemanSeeder::ID_FORMAT)
+
+      raise ArgumentError, "#{patient.parity_id} seed_patient id #{id.inspect} does not match FilemanSeeder::ID_FORMAT"
+    end
+
+    # name is the chart id; the population prefix is not part of that id.
+    # Every other field passes the population value through unchanged.
+    def argument_value(patient, field)
+      value = patient.public_send(field)
+      return value unless field == "name"
+
+      value.delete_prefix(ParityPopulation::NAME_PREFIX)
     end
 
     def visit_args(parity_id, visit)
-      {
-        dfn: { ref: parity_id },
-        date: visit.fetch("date"),
-        service_category: visit.fetch("service_category"),
-        clinic: visit.fetch("clinic")
-      }
+      { dfn: { ref: parity_id } }.merge(
+        VISIT_ARGS.to_h { |field, keyword| [ keyword, visit.fetch(field) ] }
+      )
     end
   end
 end
