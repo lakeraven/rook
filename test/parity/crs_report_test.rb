@@ -818,14 +818,23 @@ class CrsReportTest < Minitest::Test
 
   def fixture_page_header_block_without_rule
     all = fixture_lines
-    start = all.index.with_index { |l, i| l.include?("\f") && all[i + 2].to_s.include?("Page 7") }
-    return [] if start.nil?
+    start = all.index.with_index { |l, i|
+      next unless l.include?("\f")
+
+      (1..4).any? { |offset| all[i + offset].to_s.include?("Page 7") }
+    }
+    flunk("fixture has no form-feed page header with Page 7 within the next 4 lines") if start.nil?
 
     block = []
     all[start..].each do |line|
       block << line
       break if line.include?("All Patients")
     end
+    flunk("fixture page header block is empty") if block.empty?
+    unless block.last.to_s.include?("All Patients")
+      flunk("fixture page header block does not end with All Patients")
+    end
+
     block
   end
 
