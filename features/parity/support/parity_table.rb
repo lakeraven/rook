@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "date"
+require "digest"
 require "fileutils"
 require "json"
 require "yaml"
@@ -16,7 +17,11 @@ module ParityHarness
   # direction; anything else fails. A cause on a not-determined cell is
   # ignored. A rendered platform must list every parity id, and a platform
   # with supplemental facts must include a non-empty supplemental feed. A
-  # hand-written fixture is never reported as CRS output.
+  # hand-written fixture is never reported as CRS output. A crs-recording
+  # names the release, the date (not after today), a report file beside the
+  # golden master, and that file's SHA-256. Mismatch lines say golden in/out
+  # for a fixture and CRS in/out for a recording. None of the measures defines
+  # an exclusion population.
   class ParityTable
     MEASURES = [
       "Poor Glycemic Control",
@@ -35,7 +40,7 @@ module ParityHarness
     TOP_KEYS = %w[source description period measures].freeze
     PERIOD_KEYS = %w[start end].freeze
     MEASURE_KEYS = %w[denominator numerator exclusion].freeze
-    RECORDING_KEYS = %w[openrpms_release recorded_on report_sha256].freeze
+    RECORDING_KEYS = %w[openrpms_release recorded_on report_file report_sha256].freeze
     CAUSE_KEYS = %w[causes].freeze
     CAUSE_ENTRY_KEYS = %w[measure platform population rook parity_ids cause note].freeze
 
@@ -138,7 +143,9 @@ module ParityHarness
 
       def read_yaml(path)
         text = File.read(path, encoding: "UTF-8")
-        reject_duplicate_keys!(path, text)
+        stream = Psych.parse_stream(text)
+        reject_multiple_documents!(path, stream)
+        reject_duplicate_keys!(path, stream)
         data = YAML.safe_load(text, permitted_classes: [ Date ], aliases: false)
         problem!(path, "did not contain a document") unless data.is_a?(Hash)
 
@@ -151,8 +158,15 @@ module ParityHarness
         problem!(path, "YAML problem: #{error.message}")
       end
 
-      def reject_duplicate_keys!(path, text)
-        keys = duplicate_mapping_keys(Psych.parse_stream(text))
+      def reject_multiple_documents!(path, stream)
+        count = stream.children.count { |node| node.is_a?(Psych::Nodes::Document) }
+        return if count <= 1
+
+        problem!(path, "contains more than one YAML document")
+      end
+
+      def reject_duplicate_keys!(path, stream)
+        keys = duplicate_mapping_keys(stream)
         return if keys.empty?
 
         problem!(path, "has duplicate YAML mapping key #{keys.first.inspect}")
@@ -213,22 +227,65 @@ module ParityHarness
         missing = RECORDING_KEYS.reject { |key| recording.key?(key) }
         problem!(path, "recording is missing #{missing.first}") if missing.any?
 
-        release = recording["openrpms_release"]
-        unless release.is_a?(String) && !release.strip.empty?
-          problem!(path, "recording openrpms_release must be a non-empty string")
-        end
-
-        recorded_on = date_of(recording["recorded_on"], path, "recorded_on")
-        sha = recording["report_sha256"]
-        unless sha.is_a?(String) && sha.match?(/\A[0-9a-f]{64}\z/)
-          problem!(path, "recording report_sha256 must be 64 lowercase hex characters")
-        end
+        release = recording_release(recording, path)
+        recorded_on = recording_date(recording, path)
+        sha = recording_sha(recording, path)
+        report_file = recording_report_file(recording, path, sha)
 
         {
           "openrpms_release" => release,
-          "recorded_on" => recorded_on.iso8601,
+          "recorded_on" => recorded_on,
+          "report_file" => report_file,
           "report_sha256" => sha
         }.freeze
+      end
+
+      def recording_release(recording, path)
+        release = recording["openrpms_release"]
+        return release if release.is_a?(String) && !release.strip.empty?
+
+        problem!(path, "recording openrpms_release must be a non-empty string")
+      end
+
+      def recording_date(recording, path)
+        recorded_on = date_of(recording["recorded_on"], path, "recorded_on")
+        if recorded_on > Date.today
+          problem!(path, "recording recorded_on #{recorded_on.iso8601} is after today")
+        end
+
+        recorded_on.iso8601
+      end
+
+      def recording_sha(recording, path)
+        sha = recording["report_sha256"]
+        return sha if sha.is_a?(String) && sha.match?(/\A[0-9a-f]{64}\z/)
+
+        problem!(path, "recording report_sha256 must be 64 lowercase hex characters")
+      end
+
+      def recording_report_file(recording, path, sha)
+        value = recording["report_file"]
+        unless value.is_a?(String) && !value.empty?
+          problem!(path, "recording report_file must be a non-empty relative path")
+        end
+        problem!(path, "recording report_file #{value} is absolute") if absolute_report_path?(value)
+        problem!(path, "recording report_file #{value} contains ..") if report_path_has_parent?(value)
+
+        resolved = File.expand_path(value, File.dirname(path))
+        problem!(path, "recording report_file #{value} does not exist") unless File.file?(resolved)
+
+        actual = Digest::SHA256.file(resolved).hexdigest
+        return value if actual == sha
+
+        problem!(path, "recording report_sha256 does not match report file #{value}")
+      end
+
+      def absolute_report_path?(value)
+        File.absolute_path?(value)
+      end
+
+      def report_path_has_parent?(value)
+        value.split(File::SEPARATOR).include?("..")
       end
 
       def description_of(data, path)
@@ -292,15 +349,7 @@ module ParityHarness
       def reject_exclusion!(label, row, path)
         return unless row.key?("exclusion")
 
-        if defines_exclusion?(label)
-          problem!(path, "measure #{label} exclusion cannot be scored")
-        else
-          problem!(path, "measure #{label} has an exclusion key but defines no exclusion population")
-        end
-      end
-
-      def defines_exclusion?(label)
-        Rook::Crs::NationalGpraReport::MEASURES.fetch(label).call.respond_to?(:in_exclusion?)
+        problem!(path, "measure #{label} has an exclusion key but defines no exclusion population")
       end
 
       def parity_list(values, path, label, field, population)
@@ -389,9 +438,12 @@ module ParityHarness
       def cause_note(raw, path, measure, platform)
         note = raw["note"]
         problem!(path, "cause for #{measure} on #{platform} is missing a note") unless raw.key?("note")
-        return note if note.is_a?(String) && !note.strip.empty?
+        problem!(path, "cause for #{measure} on #{platform} has an empty note") unless note.is_a?(String) && !note.strip.empty?
+        if note.include?("\n") || note.include?("\r") || note.include?("|")
+          problem!(path, "cause note for #{measure} on #{platform} contains a newline, carriage return, or |")
+        end
 
-        problem!(path, "cause for #{measure} on #{platform} has an empty note")
+        note
       end
 
       def cause_ids(raw, path, population, measure, platform)
@@ -793,7 +845,8 @@ module ParityHarness
       when "fixture" then "Golden master: hand-written fixture, not CRS output."
       when "crs-recording"
         "Golden master: crs-recording openrpms_release #{@recording.fetch("openrpms_release")} " \
-          "recorded_on #{@recording.fetch("recorded_on")} report_sha256 #{@recording.fetch("report_sha256")}."
+          "recorded_on #{@recording.fetch("recorded_on")} report_file #{@recording.fetch("report_file")} " \
+          "report_sha256 #{@recording.fetch("report_sha256")}."
       else "Golden master missing: #{@golden_basename}."
       end
     end
@@ -830,9 +883,10 @@ module ParityHarness
 
     def mismatch_line(measure, platform, row)
       rook = row["rook"] ? "in" : "out"
-      crs = row["crs"] ? "in" : "out"
+      other = row["crs"] ? "in" : "out"
+      side = @source == "crs-recording" ? "CRS" : "golden"
       "- #{measure} | #{platform} | #{row["parity_id"]} | #{row["population"]} | " \
-        "rook #{rook} | CRS #{crs} | #{row["cause"]} | #{row["note"]}"
+        "rook #{rook} | #{side} #{other} | #{row["cause"]} | #{row["note"]}"
     end
 
     def incomplete_section

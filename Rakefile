@@ -51,7 +51,7 @@ module ParityTasks
 
   def run
     yield
-  rescue ParityHarness::ParityTable::Error => error
+  rescue ParityHarness::ParityTable::Error, ArgumentError => error
     abort error.message
   end
 end
