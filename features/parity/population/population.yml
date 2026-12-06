@@ -1,0 +1,48 @@
+# Synthetic parity population for one report period (rook#144).
+# Invented patients only: no real people, places, clinics, or tribes.
+# Facts follow features/parity/VOCABULARY.md. Rendered NDJSON is produced at test time.
+period: { start: 2025-01-01, end: 2025-12-31 }
+communities:
+  - { name: ZZROOKPARITY ALPHA, gpra_taxonomy: true }
+  - { name: ZZROOKPARITY BRAVO, gpra_taxonomy: true }
+patients:
+  - { parity_id: RP001, name: "ZZROOKPARITY,ALVA", sex: F, dob: 1975-07-01, beneficiary: "01", community: ZZROOKPARITY ALPHA, cohorts: [baseline],
+      visits: [ { key: v1, date: 2025-03-01, service_category: A, clinic: "01" }, { key: v2, date: 2025-08-29, service_category: A, clinic: "01" } ],
+      povs: [ { code: E11.9, visit: v1 }, { code: E11.9, visit: v2 } ],
+      problems: [ { code: E11.9, status: active, entered: 2018-06-15 } ], labs: [ { loinc: "4548-4", value: 9.5, resulted: "2025-05-01T09:00:00" } ], vitals: [] }
+  - { parity_id: RP002, name: "ZZROOKPARITY,BRAM", sex: M, dob: 1963-07-01, beneficiary: "01", community: ZZROOKPARITY BRAVO, cohorts: [baseline],
+      visits: [ { key: v1, date: 2025-01-31, service_category: A, clinic: "01" }, { key: v2, date: 2025-09-01, service_category: A, clinic: "01" },
+        { key: v3, date: 2025-11-01, service_category: A, clinic: "30" } ],
+      povs: [ { code: I10, visit: v1 } ], problems: [], labs: [],
+      vitals: [ { type: BP, systolic: 128, diastolic: 78, visit: v2 }, { type: BP, systolic: 160, diastolic: 100, visit: v3 } ] }
+  - { parity_id: RP003, name: "ZZROOKPARITY,CORA", sex: F, dob: 2011-07-01, beneficiary: "01", community: ZZROOKPARITY ALPHA, cohorts: [baseline],
+      visits: [ { key: v1, date: 2025-04-15, service_category: A, clinic: "01" } ], povs: [], problems: [], labs: [], vitals: [ { type: PHQ9, score: 4, visit: v1 } ] }
+  - { parity_id: RP004, name: "ZZROOKPARITY,DAX", sex: M, dob: 2007-12-31, beneficiary: "01", community: ZZROOKPARITY BRAVO, cohorts: [age-boundary],
+      visits: [ { key: v1, date: 2025-06-01, service_category: A, clinic: "01" } ], povs: [ { code: Z13.31, visit: v1 } ], problems: [], labs: [], vitals: [] }
+  - { parity_id: RP005, name: "ZZROOKPARITY,ELM", sex: F, dob: 2008-01-01, beneficiary: "01", community: ZZROOKPARITY ALPHA, cohorts: [age-boundary],
+      visits: [ { key: v1, date: 2025-05-01, service_category: A, clinic: "01" } ], povs: [], problems: [], labs: [], vitals: [ { type: PHQ9, score: 4, visit: v1 } ] }
+  - { parity_id: RP006, name: "ZZROOKPARITY,FORN", sex: M, dob: 1940-12-31, beneficiary: "01", community: ZZROOKPARITY BRAVO, cohorts: [age-boundary],
+      visits: [ { key: v1, date: 2025-02-01, service_category: A, clinic: "01" }, { key: v2, date: 2025-10-01, service_category: A, clinic: "01" } ],
+      povs: [ { code: I10, visit: v1 } ], problems: [], labs: [], vitals: [ { type: BP, systolic: 150, diastolic: 95, visit: v2 } ] }
+  - { parity_id: RP007, name: "ZZROOKPARITY,GWIN", sex: F, dob: 1980-07-01, beneficiary: "07", community: ZZROOKPARITY ALPHA, cohorts: [beneficiary-fence],
+      visits: [ { key: v1, date: 2025-03-15, service_category: A, clinic: "01" } ], povs: [ { code: E11.9, visit: v1 } ], problems: [], labs: [], vitals: [] }
+  - { parity_id: RP008, name: "ZZROOKPARITY,HALD", sex: M, dob: 1970-07-01, beneficiary: "01", community: ZZROOKPARITY ALPHA, cohorts: [taxonomy-edge],
+      visits: [ { key: v1, date: 2025-02-10, service_category: A, clinic: "01" }, { key: v2, date: 2025-07-10, service_category: A, clinic: "01" } ],
+      povs: [ { code: E13.9, visit: v1 }, { code: E13.9, visit: v2 } ], problems: [], labs: [ { loinc: "17856-6", value: 7.2, resulted: "2025-07-10T09:00:00" } ], vitals: [] }
+  - { parity_id: RP009, name: "ZZROOKPARITY,IVEY", sex: F, dob: 1972-07-01, beneficiary: "01", community: ZZROOKPARITY BRAVO, cohorts: [taxonomy-edge],
+      visits: [ { key: v1, date: 2025-02-12, service_category: A, clinic: "01" }, { key: v2, date: 2025-07-12, service_category: A, clinic: "01" } ],
+      povs: [ { code: E08.9, visit: v1 }, { code: E08.9, visit: v2 } ], problems: [], labs: [ { loinc: "59261-8", value: 8.1, resulted: "2025-07-12T09:00:00" } ], vitals: [] }
+  - { parity_id: RP010, name: "ZZROOKPARITY,JOR", sex: M, dob: 1960-07-01, beneficiary: "01", community: ZZROOKPARITY ALPHA, cohorts: [mid-period-change], deceased: 2025-06-30,
+      visits: [ { key: v1, date: 2025-02-20, service_category: A, clinic: "01" }, { key: v2, date: 2025-03-10, service_category: H, clinic: "01" } ],
+      povs: [ { code: E11.9, visit: v1 } ], problems: [ { code: E11.9, status: active, entered: 2015-04-01 } ], labs: [], vitals: [] }
+  - { parity_id: RP011, name: "ZZROOKPARITY,KEST", sex: F, dob: 1985-07-01, beneficiary: "01", community: ZZROOKPARITY BRAVO, cohorts: [mid-period-change],
+      visits: [ { key: v1, date: 2025-11-15, service_category: A, clinic: "01" } ], povs: [ { code: I10, visit: v1 } ], problems: [], labs: [],
+      vitals: [ { type: BP, systolic: 138, diastolic: 88, visit: v1 } ] }
+  - { parity_id: RP012, name: "ZZROOKPARITY,LUMEN", sex: M, dob: 1990-07-01, beneficiary: "01", community: ZZROOKPARITY ALPHA, cohorts: [visit-window-boundary],
+      visits: [ { key: v1, date: 2022-12-30, service_category: A, clinic: "01" } ], povs: [], problems: [], labs: [], vitals: [] }
+  - { parity_id: RP013, name: "ZZROOKPARITY,MERR", sex: F, dob: 1991-07-01, beneficiary: "01", community: ZZROOKPARITY BRAVO, cohorts: [visit-window-boundary],
+      visits: [ { key: v1, date: 2022-12-31, service_category: A, clinic: "01" } ], povs: [], problems: [], labs: [], vitals: [] }
+  - { parity_id: RP014, name: "ZZROOKPARITY,NYX", sex: F, dob: 1978-07-01, beneficiary: "01", community: ZZROOKPARITY ALPHA, cohorts: [mid-period-change],
+      visits: [ { key: v1, date: 2025-07-15, service_category: A, clinic: "01" }, { key: v2, date: 2025-10-15, service_category: A, clinic: "01" } ],
+      povs: [ { code: E11.9, visit: v1 }, { code: E11.9, visit: v2 } ],
+      problems: [ { code: E11.9, status: active, onset: 2025-07-01, entered: 2025-07-15 } ], labs: [ { loinc: "4548-4", resulted: "2025-10-15T08:00:00" } ], vitals: [] }
