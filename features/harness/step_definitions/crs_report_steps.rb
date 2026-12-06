@@ -67,7 +67,8 @@ Given("a seeded diabetic patient with no A1c in the period") do
   ParityHarness::RpcDoubles.rpms_rpc!
   community = first_community_name
   @community = community
-  id = "CRS#{Time.now.strftime('%H%M%S')}#{rand(100)}"
+  letters = ("A".."Z").to_a
+  id = "CRS" + 6.times.map { letters.sample }.join
   @dfn = seeder.seed_patient(id: id, sex: "F", dob: Date.new(1970, 3, 3), community: community)
   visit1 = seeder.seed_visit(dfn: @dfn, date: Date.new(2025, 3, 15), clinic: "28")
   seeder.seed_pov(visit_ien: visit1, dfn: @dfn, icd_code: "E11.9", snomed_ct: "44054006")
@@ -92,7 +93,8 @@ end
 
 Then("the patient is not in the poor glycemic control numerator") do
   numerators = @report_result.dig("Diabetes: Glycemic Control", "numerator", "Poor Glycemic Control (GPRA)")
-  harness_assert numerators == [] || !numerators.include?(@hrn),
+  harness_assert numerators.is_a?(Array), "numerator must be an Array, got #{numerators.inspect}"
+  harness_assert !numerators.include?(@hrn),
     "expected HRN #{@hrn} not in poor glycemic control numerator, got #{numerators.inspect}"
 end
 
@@ -129,12 +131,12 @@ When("the CRS National GPRA report runs with a server error from report output")
   report = crs_report_class.new(twin)
   period = PERIOD
   site = [ { location: { ien: ParityHarness::RpcDoubles::DIVISION.fetch(:ien) },
-             community_taxonomy: { ien: 7, name: "SURVEILLANCE DIABETES" } } ]
+             community_taxonomy: { ien: 7, name: "ZZROOK PARITY COMMUNITIES" } } ]
 
   @run_error = nil
   RpmsRpc::Crs.stub(:site_parameters, site) do
     RpmsRpc::Crs.stub(:queue_patient_lists, ->(**) { { report_ien: 1, raw: "" } }) do
-      RpmsRpc::Crs.stub(:wait_for_report, ->(*) { { status: "COMPLETE" } }) do
+      RpmsRpc::Crs.stub(:wait_for_report, ->(*) { { status: RpmsRpc::Crs::COMPLETED } }) do
         RpmsRpc::Crs.stub(:report_output, ->(*) { raise RpmsRpc::Crs::ServerError, "MUMPS error at PRINT+1" }) do
           RpmsRpc::DdrFileman.stub(:gets_entry, ->(*) {
             { fields: { "1101" => { text: [ "List" ] } }, error: false, malformed: false }

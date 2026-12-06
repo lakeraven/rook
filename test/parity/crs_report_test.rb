@@ -10,7 +10,9 @@ class CrsReportTest < Minitest::Test
   include ParityHarness::RpcDoubles
 
   REPORT = ParityHarness::CrsReport
+  REPORT_ERROR = ParityHarness::CrsReport::Error
   OUTPUT_ERROR = ParityHarness::CrsReport::OutputError
+  BQI_OK_REPLY = "7\u0000I00010RESULT^T01024MSG^I00010CTXIEN\u001E1^^3472\u001E"
   SUPPORT_DIR = File.expand_path("../../features/parity/support", __dir__)
   FIXTURE = File.expand_path("fixtures/crs_npl_glycemic_control.txt", __dir__)
 
@@ -181,6 +183,243 @@ class CrsReportTest < Minitest::Test
     assert_equal Date.new(2025, 12, 31), queued.dig(:period, :ends)
   end
 
+  def test_run_calls_crs_apis_as_the_operator
+    twin = FakeTwin.new
+    report = REPORT.new(twin)
+    period = Date.new(2025, 1, 1)..Date.new(2025, 12, 31)
+
+    with_run_stubs(twin) { report.run(period: period) }
+
+    %i[site_parameters queue_patient_lists wait_for_report report_output].each do |api|
+      assert_operator_persona(twin, api)
+    end
+  end
+
+  def test_run_raises_output_error_when_report_output_is_empty
+    twin = FakeTwin.new
+    report = REPORT.new(twin)
+    period = Date.new(2025, 1, 1)..Date.new(2025, 12, 31)
+
+    assert_raises(OUTPUT_ERROR) do
+      with_run_stubs(twin, report_output: ->(*) { [] }) { report.run(period: period) }
+    end
+  end
+
+  def test_run_parsed_result_matches_parse_of_fixture_descriptions
+    twin = FakeTwin.new
+    report = REPORT.new(twin)
+    period = Date.new(2025, 1, 1)..Date.new(2025, 12, 31)
+
+    result = with_run_stubs(twin) { report.run(period: period) }
+    expected = parse(fixture_lines)
+
+    assert_equal expected, result
+  end
+
+  def test_run_raises_when_list_description_lookup_returns_nil
+    twin = FakeTwin.new
+    report = REPORT.new(twin)
+    period = Date.new(2025, 1, 1)..Date.new(2025, 12, 31)
+
+    error = assert_raises(REPORT_ERROR) do
+      with_run_stubs(twin, gets: ->(*) { nil }) { report.run(period: period) }
+    end
+    assert_match(/\b4\b/, error.message)
+  end
+
+  def test_run_raises_when_list_description_lookup_reports_error
+    twin = FakeTwin.new
+    report = REPORT.new(twin)
+    period = Date.new(2025, 1, 1)..Date.new(2025, 12, 31)
+
+    error = assert_raises(REPORT_ERROR) do
+      with_run_stubs(twin, gets: ->(*) { { fields: {}, error: true, malformed: false } }) { report.run(period: period) }
+    end
+    assert_match(/\b2\b|\b3\b|\b4\b/, error.message)
+  end
+
+  def test_run_raises_when_list_description_has_no_1101_text
+    twin = FakeTwin.new
+    report = REPORT.new(twin)
+    period = Date.new(2025, 1, 1)..Date.new(2025, 12, 31)
+
+    error = assert_raises(REPORT_ERROR) do
+      with_run_stubs(twin, gets: lambda { |*, **|
+        { fields: { "1101" => { text: [] } }, error: false, malformed: false }
+      }) { report.run(period: period) }
+    end
+    assert_match(/\b2\b|\b3\b|\b4\b/, error.message)
+  end
+
+  # -- hrn -----------------------------------------------------------------------
+
+  def test_hrn_returns_hrn_at_the_operator_division
+    rpms_rpc!
+
+    twin = FakeTwin.new
+    report = REPORT.new(twin)
+    dfn = 101
+
+    list_stub = lambda do |*_, **kwargs|
+      twin.record(:list_all, [], kwargs)
+      [ { ien: "5", pieces: [ "5", "111" ] }, { ien: "2", pieces: [ "2", "990060" ] } ]
+    end
+
+    RpmsRpc::DdrFileman.stub(:list_all, list_stub) do
+      assert_equal "990060", report.hrn(dfn)
+    end
+
+    call = twin.calls_to(:list_all).first
+    assert_equal :operator, call.persona
+    assert_equal "9000001.41", call.kwargs.fetch(:file)
+    assert_equal ",#{dfn},", call.kwargs.fetch(:iens)
+  end
+
+  def test_hrn_raises_when_the_operator_division_has_no_facility_entry
+    rpms_rpc!
+
+    twin = FakeTwin.new
+    report = REPORT.new(twin)
+
+    list_stub = lambda do |*_, **kwargs|
+      twin.record(:list_all, [], kwargs)
+      [ { ien: "5", pieces: [ "5", "111" ] } ]
+    end
+
+    assert_raises(REPORT_ERROR) do
+      RpmsRpc::DdrFileman.stub(:list_all, list_stub) { report.hrn(101) }
+    end
+  end
+
+  # -- ensure_site! --------------------------------------------------------------
+
+  def test_ensure_site_returns_existing_taxonomy_without_operator_writes
+    rpms_rpc!
+
+    twin = FakeTwin.new
+    recorder = attach_operator_rpc_recorder(twin)
+    report = REPORT.new(twin)
+    taxonomy = { ien: 88, name: "ZZROOK PARITY COMMUNITIES" }
+
+    site_stub = lambda do |*_, **|
+      twin.record(:site_parameters, [], {})
+      [ { location: { ien: DIVISION.fetch(:ien) }, community_taxonomy: taxonomy } ]
+    end
+
+    RpmsRpc::Crs.stub(:site_parameters, site_stub) do
+      assert_equal taxonomy, report.ensure_site!(community: "EXAMPLE TOWN")
+    end
+    assert_empty recorder.writes
+  end
+
+  def test_ensure_site_creates_taxonomy_and_parameters_when_the_division_has_none
+    rpms_rpc!
+
+    twin = FakeTwin.new
+    recorder = attach_operator_rpc_recorder(twin)
+    report = REPORT.new(twin)
+    reads = 0
+    site_stub = lambda do |*_, **|
+      twin.record(:site_parameters, [], {})
+      reads += 1
+      reads == 1 ? [] : [ { location: { ien: DIVISION.fetch(:ien) },
+                          community_taxonomy: { ien: 3472, name: "ZZROOK PARITY COMMUNITIES" } } ]
+    end
+    list_stub = lambda do |*_, **kwargs|
+      twin.record(:list_all, [], kwargs)
+      [ { ien: "12", pieces: [ "EXAMPLE TOWN" ] } ]
+    end
+
+    RpmsRpc::Crs.stub(:site_parameters, site_stub) do
+      RpmsRpc::DdrFileman.stub(:list_all, list_stub) do
+        result = report.ensure_site!(community: "EXAMPLE TOWN")
+        assert_equal({ ien: 3472, name: "ZZROOK PARITY COMMUNITIES" }, result)
+      end
+    end
+
+    assert_equal 2, recorder.writes.size
+    assert_includes recorder.writes[0].flatten.join, "BQI UPDATE COMM TAXONOMY"
+    assert_includes recorder.writes[0].flatten.join, "AMQQTNAR=ZZROOK PARITY COMMUNITIES"
+    assert_equal "BQIRPC", recorder.contexts[0]
+    assert_includes recorder.writes[1].flatten.join, "BGPG 25 SAVE SITE PARAMETERS"
+    assert_includes recorder.writes[1].flatten.join, "2|3472|2|N"
+    assert_equal "BGPGRPC", recorder.contexts[1]
+  end
+
+  def test_ensure_site_raises_not_configured_when_read_back_has_no_division_entry
+    rpms_rpc!
+
+    twin = FakeTwin.new
+    attach_operator_rpc_recorder(twin)
+    report = REPORT.new(twin)
+    site_stub = lambda do |*_, **|
+      twin.record(:site_parameters, [], {})
+      []
+    end
+    list_stub = lambda do |*_, **kwargs|
+      twin.record(:list_all, [], kwargs)
+      [ { ien: "12", pieces: [ "EXAMPLE TOWN" ] } ]
+    end
+
+    assert_raises(REPORT::NotConfigured) do
+      RpmsRpc::Crs.stub(:site_parameters, site_stub) do
+        RpmsRpc::DdrFileman.stub(:list_all, list_stub) do
+          report.ensure_site!(community: "EXAMPLE TOWN")
+        end
+      end
+    end
+  end
+
+  def test_ensure_site_raises_when_bqi_result_is_not_success
+    rpms_rpc!
+
+    twin = FakeTwin.new
+    attach_operator_rpc_recorder(twin, bqi_reply: "7\u0000I00010RESULT^T010240MSG^\u001E")
+    report = REPORT.new(twin)
+
+    site_stub = lambda do |*_, **|
+      twin.record(:site_parameters, [], {})
+      []
+    end
+    list_stub = lambda do |*_, **kwargs|
+      twin.record(:list_all, [], kwargs)
+      [ { ien: "12", pieces: [ "EXAMPLE TOWN" ] } ]
+    end
+
+    assert_raises(REPORT_ERROR) do
+      RpmsRpc::Crs.stub(:site_parameters, site_stub) do
+        RpmsRpc::DdrFileman.stub(:list_all, list_stub) do
+          report.ensure_site!(community: "EXAMPLE TOWN")
+        end
+      end
+    end
+  end
+
+  def test_ensure_site_raises_for_unknown_community_before_any_write
+    rpms_rpc!
+
+    twin = FakeTwin.new
+    recorder = attach_operator_rpc_recorder(twin)
+    report = REPORT.new(twin)
+    site_stub = lambda do |*_, **|
+      twin.record(:site_parameters, [], {})
+      []
+    end
+    list_stub = lambda do |*_, **kwargs|
+      twin.record(:list_all, [], kwargs)
+      [ { ien: "13", pieces: [ "OTHER TOWN" ] } ]
+    end
+
+    assert_raises(REPORT_ERROR) do
+      RpmsRpc::Crs.stub(:site_parameters, site_stub) do
+        RpmsRpc::DdrFileman.stub(:list_all, list_stub) do
+          report.ensure_site!(community: "EXAMPLE TOWN")
+        end
+      end
+    end
+    assert_empty recorder.writes
+  end
+
   # -- harness lint --------------------------------------------------------------
 
   def test_crs_report_support_carries_no_direct_mode_m
@@ -203,16 +442,38 @@ class CrsReportTest < Minitest::Test
     out
   end
 
-  def with_run_stubs(twin, site_parameters: nil, queue: nil, wait: nil, report_output: nil)
+  def assert_operator_persona(twin, api)
+    calls = twin.calls_to(api)
+    refute_empty calls, "#{api} must be called"
+    calls.each { |c| assert_equal :operator, c.persona, "#{api} must run as :operator" }
+  end
+
+  OperatorRpcRecorder = Struct.new(:writes, :contexts, keyword_init: true)
+
+  def attach_operator_rpc_recorder(twin, bqi_reply: BQI_OK_REPLY)
+    writes = []
+    contexts = []
+    twin.operator_cia.define_singleton_method(:call_rpc_global_array) do |*a|
+      writes << a
+      bqi_reply
+    end
+    twin.operator_cia.define_singleton_method(:with_context) do |ctx|
+      contexts << ctx
+      yield
+    end
+    OperatorRpcRecorder.new(writes: writes, contexts: contexts)
+  end
+
+  def with_run_stubs(twin, site_parameters: nil, queue: nil, wait: nil, report_output: nil, gets: nil)
     rpms_rpc!
     require "rpms_rpc/api/crs"
 
     site_parameters ||= [
       { location: { ien: DIVISION.fetch(:ien) },
-        community_taxonomy: { ien: 7, name: "SURVEILLANCE DIABETES" } }
+        community_taxonomy: { ien: 7, name: "ZZROOK PARITY COMMUNITIES" } }
     ]
     queue ||= ->(**) { { report_ien: 1, raw: "" } }
-    wait ||= ->(*) { { status: "COMPLETE" } }
+    wait ||= ->(*) { { status: RpmsRpc::Crs::COMPLETED } }
     report_output ||= ->(*) { fixture_lines }
 
     site_stub = lambda do |*_, **|
@@ -221,10 +482,8 @@ class CrsReportTest < Minitest::Test
     end
 
     queue_stub = lambda do |*_, **kwargs|
-      twin.as_operator do
-        twin.record(:queue_patient_lists, [], kwargs)
-        queue.call(**kwargs)
-      end
+      twin.record(:queue_patient_lists, [], kwargs)
+      queue.call(**kwargs)
     end
 
     wait_stub = lambda do |*args, **kwargs|
@@ -237,11 +496,19 @@ class CrsReportTest < Minitest::Test
       report_output.call(*args, **kwargs)
     end
 
-    gets_stub = lambda do |*, **kwargs|
+    default_gets = lambda do |*, **kwargs|
       twin.record(:gets_entry, [], kwargs)
       ien = kwargs.fetch(:iens).to_s.delete_suffix(",").to_i
       text = GLYCEMIC_DESCRIPTIONS.fetch(ien) { raise "unexpected list ien #{ien}" }
       { fields: { "1101" => { internal: text, external: text, text: [ text ] } }, error: false, malformed: false }
+    end
+    gets_stub = if gets
+      lambda do |*args, **kwargs|
+        twin.record(:gets_entry, [], kwargs)
+        gets.call(*args, **kwargs)
+      end
+    else
+      default_gets
     end
 
     RpmsRpc::Crs.stub(:site_parameters, site_stub) do
