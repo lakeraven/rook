@@ -1,0 +1,70 @@
+# Minimal synthetic parity population: visits only (rook#170 seed-renderer specs).
+# Scenarios that need a seedable population use this file; the shipped
+# population.yml still carries labs, vitals, POVs, problems and deceased dates.
+period:
+  start: 2025-01-01
+  end: 2025-12-31
+
+communities:
+  - name: ZZROOKPARITY ALPHA
+    gpra_taxonomy: true
+  - name: ZZROOKPARITY BRAVO
+    gpra_taxonomy: true
+
+patients:
+  - parity_id: RP801
+    name: "ZZROOKPARITY,ALVA"
+    sex: F
+    dob: 1975-07-01
+    beneficiary: "01"
+    community: ZZROOKPARITY ALPHA
+    cohorts: [baseline]
+    visits:
+      - { key: v1, date: 2025-03-01, service_category: A, clinic: "01" }
+      - { key: v2, date: 2025-08-29, service_category: A, clinic: "01" }
+    povs: []
+    problems: []
+    labs: []
+    vitals: []
+
+  - parity_id: RP802
+    name: "ZZROOKPARITY,BRAM"
+    sex: M
+    dob: 1963-07-01
+    beneficiary: "07"
+    community: ZZROOKPARITY BRAVO
+    cohorts: [baseline]
+    visits:
+      - { key: v1, date: 2025-01-31, service_category: A, clinic: "01" }
+    povs: []
+    problems: []
+    labs: []
+    vitals: []
+
+  - parity_id: RP803
+    name: "ZZROOKPARITY,CORA"
+    sex: F
+    dob: 2011-07-01
+    beneficiary: "01"
+    community: ZZROOKPARITY ALPHA
+    cohorts: [baseline]
+    visits:
+      - { key: v1, date: 2025-04-15, service_category: A, clinic: "30" }
+    povs: []
+    problems: []
+    labs: []
+    vitals: []
+
+  - parity_id: RP804
+    name: "ZZROOKPARITY,DAX"
+    sex: M
+    dob: 2007-12-31
+    beneficiary: "07"
+    community: ZZROOKPARITY BRAVO
+    cohorts: [age-boundary]
+    visits:
+      - { key: v1, date: 2025-06-01, service_category: H, clinic: "01" }
+    povs: []
+    problems: []
+    labs: []
+    vitals: []
