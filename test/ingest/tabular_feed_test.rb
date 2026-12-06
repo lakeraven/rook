@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "csv"
 require "rook/ingest/report_mapping"
 require "rook/ingest/tabular_feed"
 require "yaml"
@@ -422,12 +423,13 @@ class Rook::Ingest::TabularFeedTest < Minitest::Test
   end
 
   def test_rejects_date_year_out_of_allowed_range
-    [ "0000-01-01", "20250-01-01", "-2025-01-01" ].each_with_index do |bad_date, index|
+    [ "0000-01-01", "20250-01-01", "-2025-01-01" ].each do |bad_date|
       error = assert_raises(Rook::Ingest::ExtractRejectedError) do
         with_extract([ data_row(visit_date: bad_date) ]) { |feed| feed.each_resource.to_a }
       end
       assert_equal "visit_date", error.column
-      assert_equal index + 1, error.row
+      assert_equal 1, error.row
+      assert_includes error.message, "row 1"
     end
   end
 
@@ -455,11 +457,23 @@ class Rook::Ingest::TabularFeedTest < Minitest::Test
   end
 
   def test_rejects_control_character_in_cell
-    error = assert_raises(Rook::Ingest::ExtractRejectedError) do
-      with_extract([ data_row(dx_code: "E11\n.9") ]) { |feed| feed.each_resource.to_a }
+    Dir.mktmpdir do |dir|
+      path = File.join(dir, "encounters.csv")
+      newline_row = CSV.generate_line(%w[pt-0001 2025-06-01 DEPT-Z] + [ "E11\n.9", "ICD-10-CM" ])
+      File.write(path, "#{header_row}\n#{newline_row}")
+      error = assert_raises(Rook::Ingest::ExtractRejectedError) { feed_for_file(path).each_resource.to_a }
+      assert_equal "dx_code", error.column
+      assert_equal 1, error.row
     end
-    assert_equal "dx_code", error.column
-    assert_equal 1, error.row
+
+    Dir.mktmpdir do |dir|
+      path = File.join(dir, "encounters.csv")
+      tab_row = CSV.generate_line(%w[pt-0001 2025-06-01] + [ "D\t1", "E11.9", "ICD-10-CM" ])
+      File.write(path, "#{header_row}\n#{tab_row}")
+      error = assert_raises(Rook::Ingest::ExtractRejectedError) { feed_for_file(path).each_resource.to_a }
+      assert_equal "department_code", error.column
+      assert_equal 1, error.row
+    end
   end
 
   def test_rejects_code_column_with_non_graph_characters
