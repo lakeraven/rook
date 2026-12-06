@@ -13,9 +13,7 @@ require_relative "../../parity/support/parity_table"
 module ParityTableHarnessWorld
   TABLE = ParityHarness::ParityTable
   FIXTURE_GOLDEN = File.expand_path("../../parity/golden_master/fixture.yml", __dir__).freeze
-  SUPPLEMENTAL_NOTE =
-    "Beneficiary class and GPRA community reach parity only on the supplemental feed; " \
-    "Rook::Crs::Population does not ingest it yet."
+  COMMITTED_CAUSES = File.expand_path("../../parity/mismatch_causes.yml", __dir__).freeze
 
   def parity_table_assert(condition, message)
     raise "parity table assertion failed: #{message}" unless condition
@@ -41,6 +39,13 @@ module ParityTableHarnessWorld
     end
   end
 
+  def supplemental_note
+    @supplemental_note ||= begin
+      data = YAML.safe_load_file(COMMITTED_CAUSES, permitted_classes: [ Date ], aliases: false)
+      data.fetch("causes").first.fetch("note")
+    end
+  end
+
   def commercial_causes_yaml
     commercial = ParityHarness::PopulationRenderer::PLATFORMS - %w[rpms]
     golden = YAML.safe_load_file(golden_master_path, permitted_classes: [ Date ], aliases: false)
@@ -57,7 +62,7 @@ module ParityTableHarnessWorld
           "rook" => "out",
           "parity_ids" => denom,
           "cause" => "supplemental-fact",
-          "note" => SUPPLEMENTAL_NOTE
+          "note" => supplemental_note
         }
       end
       next if numer.empty?
@@ -69,7 +74,7 @@ module ParityTableHarnessWorld
         "rook" => "out",
         "parity_ids" => numer,
         "cause" => "supplemental-fact",
-        "note" => SUPPLEMENTAL_NOTE
+        "note" => supplemental_note
       }
     end
     { "causes" => entries }

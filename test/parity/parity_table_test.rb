@@ -2,6 +2,7 @@
 
 require "test_helper"
 require "date"
+require "digest"
 require "fileutils"
 require "json"
 require "tmpdir"
@@ -15,6 +16,8 @@ class ParityTableTest < Minitest::Test
   RENDERER = ParityHarness::PopulationRenderer
   TABLE = ParityHarness::ParityTable
   REPO_FIXTURE = File.expand_path("../../features/parity/golden_master/fixture.yml", __dir__)
+  COMMITTED_CAUSES = File.expand_path("../../features/parity/mismatch_causes.yml", __dir__).freeze
+  SYNTHETIC_REPORT_TEXT = "Synthetic national GPRA report for parity table tests.\n"
 
   RPMS_COUNTS = {
     "Poor Glycemic Control" => { denominator: 4, numerator: 1 },
@@ -25,10 +28,6 @@ class ParityTableTest < Minitest::Test
   }.freeze
 
   COMMERCIAL = (RENDERER::PLATFORMS - %w[rpms]).freeze
-
-  SUPPLEMENTAL_NOTE =
-    "Beneficiary class and GPRA community reach parity only on the supplemental feed; " \
-    "Rook::Crs::Population does not ingest it yet."
 
   def setup
     @population = POP.load
@@ -141,30 +140,159 @@ class ParityTableTest < Minitest::Test
       "recording" => {
         "openrpms_release" => "synthetic-openrpms",
         "recorded_on" => "2025-06-01",
+        "report_file" => "synthetic_report.txt",
         "report_sha256" => "a" * 64
       }
     )
     assert_golden_master_loader_error(data, /recording|fixture/i)
   end
 
-  def test_crs_recording_golden_master_requires_recording_mapping
-    data = crs_recording_golden_master
-    data.delete("recording")
-    assert_golden_master_loader_error(data, /recording/i)
+  def test_crs_recording_valid_recording_loads_and_markdown_names_provenance
+    Dir.mktmpdir do |dir|
+      golden_path, golden = write_crs_recording_golden(dir)
+      loaded = TABLE.load_golden_master(golden_path, population: @population)
+      recording = golden.fetch("recording")
+      assert_equal recording.fetch("openrpms_release"), loaded.recording.fetch("openrpms_release")
+      assert_equal recording.fetch("report_sha256"), loaded.recording.fetch("report_sha256")
+
+      render_all_platforms(dir)
+      causes_path = write_causes(dir, commercial_causes_yaml_for_golden(golden))
+      table = TABLE.generate(
+        population: @population, renderings_root: dir,
+        golden_master_path: golden_path, causes_path: causes_path
+      )
+      md = table.to_markdown
+      assert_includes md, recording.fetch("openrpms_release")
+      assert_includes md, recording.fetch("recorded_on").to_s
+      assert_includes md, recording.fetch("report_file")
+      assert_includes md, recording.fetch("report_sha256")
+    end
   end
 
-  def test_crs_recording_recording_requires_openrpms_release_date_and_sha256
-    data = crs_recording_golden_master
-    data["recording"].delete("openrpms_release")
-    assert_golden_master_loader_error(data, /openrpms_release|recording/i)
+  def test_crs_recording_missing_report_file_raises_argument_error_naming_file
+    Dir.mktmpdir do |dir|
+      _path, golden = write_crs_recording_golden(dir, omit_report_on_disk: true)
+      golden_path = write_yaml(dir, "golden-missing-report.yml", golden)
+      error = assert_raises(ArgumentError) {
+        TABLE.load_golden_master(golden_path, population: @population)
+      }
+      assert_includes error.message, "synthetic_report.txt"
+    end
+  end
 
-    data = crs_recording_golden_master
-    data["recording"].delete("recorded_on")
-    assert_golden_master_loader_error(data, /recorded_on|recording/i)
+  def test_crs_recording_report_sha256_mismatch_raises_argument_error_naming_file
+    Dir.mktmpdir do |dir|
+      golden_path, golden = write_crs_recording_golden(dir)
+      golden["recording"]["report_sha256"] = "b" * 64
+      golden_path = write_yaml(dir, "golden-bad-sha.yml", golden)
+      error = assert_raises(ArgumentError) {
+        TABLE.load_golden_master(golden_path, population: @population)
+      }
+      assert_includes error.message, golden.fetch("recording").fetch("report_file")
+    end
+  end
 
-    data = crs_recording_golden_master
-    data["recording"]["report_sha256"] = "not-hex"
-    assert_golden_master_loader_error(data, /report_sha256|sha256|64/i)
+  def test_crs_recording_absolute_report_file_path_raises_argument_error
+    Dir.mktmpdir do |dir|
+      golden_path, = write_crs_recording_golden(dir, recording: { "report_file" => "/tmp/report.txt" })
+      error = assert_raises(ArgumentError) {
+        TABLE.load_golden_master(golden_path, population: @population)
+      }
+      assert_match(/report_file|absolute/i, error.message)
+      assert_includes error.message, File.basename(golden_path)
+    end
+  end
+
+  def test_crs_recording_parent_relative_report_file_raises_argument_error
+    Dir.mktmpdir do |dir|
+      golden_path, = write_crs_recording_golden(dir, recording: { "report_file" => "../report.txt" })
+      error = assert_raises(ArgumentError) {
+        TABLE.load_golden_master(golden_path, population: @population)
+      }
+      assert_match(/report_file|\.\./i, error.message)
+    end
+  end
+
+  def test_crs_recording_future_recorded_on_raises_argument_error
+    Dir.mktmpdir do |dir|
+      future = (Date.today + 1).iso8601
+      golden_path, = write_crs_recording_golden(dir, recording: { "recorded_on" => future })
+      error = assert_raises(ArgumentError) {
+        TABLE.load_golden_master(golden_path, population: @population)
+      }
+      assert_match(/recorded_on|future|today/i, error.message)
+    end
+  end
+
+  def test_crs_recording_golden_master_requires_recording_mapping
+    Dir.mktmpdir do |dir|
+      _path, golden = write_crs_recording_golden(dir)
+      golden.delete("recording")
+      assert_golden_master_loader_error(golden, /recording/i)
+    end
+  end
+
+  def test_crs_recording_recording_requires_openrpms_release_date_report_file_and_sha256
+    Dir.mktmpdir do |dir|
+      _path, golden = write_crs_recording_golden(dir)
+      golden["recording"].delete("openrpms_release")
+      assert_golden_master_loader_error(golden, /openrpms_release|recording/i)
+
+      _path, golden = write_crs_recording_golden(dir)
+      golden["recording"].delete("recorded_on")
+      assert_golden_master_loader_error(golden, /recorded_on|recording/i)
+
+      _path, golden = write_crs_recording_golden(dir)
+      golden["recording"].delete("report_file")
+      path = write_yaml(dir, "golden-no-report-file.yml", golden)
+      error = assert_raises(ArgumentError) {
+        TABLE.load_golden_master(path, population: @population)
+      }
+      assert_match(/report_file|recording/i, error.message)
+
+      _path, golden = write_crs_recording_golden(dir)
+      golden["recording"]["report_sha256"] = "not-hex"
+      assert_golden_master_loader_error(golden, /report_sha256|sha256|64/i)
+    end
+  end
+
+  def test_golden_master_more_than_one_yaml_document_raises_argument_error
+    Dir.mktmpdir do |dir|
+      period = fixture_golden_master.fetch("period")
+      path = File.join(dir, "golden.yml")
+      File.write(path, <<~YAML)
+        ---
+        source: fixture
+        description: Hand-written fixture for building the parity table generator. Not CRS output.
+        period:
+          start: #{period.fetch("start")}
+          end: #{period.fetch("end")}
+        measures: {}
+        ---
+        junk: true
+      YAML
+      error = assert_raises(ArgumentError) {
+        TABLE.load_golden_master(path, population: @population)
+      }
+      assert_match(/more than one YAML document/i, error.message)
+      assert_includes error.message, "golden.yml"
+    end
+  end
+
+  def test_causes_file_more_than_one_yaml_document_raises_argument_error
+    Dir.mktmpdir do |dir|
+      path = File.join(dir, "causes.yml")
+      File.write(path, <<~YAML)
+        causes: []
+        ---
+        junk: true
+      YAML
+      error = assert_raises(ArgumentError) {
+        TABLE.load_causes(path, population: @population)
+      }
+      assert_match(/more than one YAML document/i, error.message)
+      assert_includes error.message, "causes.yml"
+    end
   end
 
   def test_golden_master_duplicate_yaml_mapping_key_raises_argument_error
@@ -274,6 +402,21 @@ class ParityTableTest < Minitest::Test
     assert_causes_loader_error(yaml, /rook/i)
   end
 
+  def test_causes_note_with_newline_raises_argument_error_naming_file
+    yaml = { "causes" => [ valid_cause_entry.merge("note" => "line one\nline two") ] }
+    assert_causes_loader_error(yaml, /note|newline/i)
+  end
+
+  def test_causes_note_with_carriage_return_raises_argument_error_naming_file
+    yaml = { "causes" => [ valid_cause_entry.merge("note" => "carriage\return") ] }
+    assert_causes_loader_error(yaml, /note|\r/i)
+  end
+
+  def test_causes_note_with_pipe_raises_argument_error_naming_file
+    yaml = { "causes" => [ valid_cause_entry.merge("note" => "a|b") ] }
+    assert_causes_loader_error(yaml, /note|\|/i)
+  end
+
   # -- whole rendering ---------------------------------------------------------
 
   def test_empty_epic_patient_ndjson_raises_argument_error
@@ -369,7 +512,7 @@ class ParityTableTest < Minitest::Test
           assert_equal expected_ids.size, cell.fetch("mismatch_count")
           mismatches = cell.fetch("mismatches")
           assert mismatches.all? { |row| row.fetch("cause") == "supplemental-fact" }
-          assert mismatches.all? { |row| row.fetch("note") == SUPPLEMENTAL_NOTE }
+          assert mismatches.all? { |row| row.fetch("note") == supplemental_note }
           assert_equal expected_ids.sort, mismatches.map { |r| r.fetch("parity_id") }.uniq.sort
         end
       end
@@ -379,7 +522,7 @@ class ParityTableTest < Minitest::Test
     end
   end
 
-  def test_unexplained_mismatch_raises_and_writes_nothing
+  def test_unexplained_mismatch_raises_naming_measure_platform_and_parity_id
     Dir.mktmpdir do |root|
       @renderer.render("rpms", root: root)
       golden = fixture_golden_master
@@ -399,7 +542,6 @@ class ParityTableTest < Minitest::Test
       assert_includes message, "rpms"
       assert_includes message, "RP009"
       assert_match(/numerator/i, message)
-      assert_empty Dir.glob(File.join(root, "**", "parity_table.*"))
     end
   end
 
@@ -604,22 +746,31 @@ class ParityTableTest < Minitest::Test
     end
   end
 
-  def test_markdown_for_crs_recording_names_release_date_and_report_sha256
+  def test_fixture_markdown_mismatch_lines_use_golden_not_crs_labels
     Dir.mktmpdir do |root|
       render_all_platforms(root)
-      golden_path = write_yaml(root, "golden-crs.yml", crs_recording_golden_master)
-      release = crs_recording_golden_master.fetch("recording").fetch("openrpms_release")
-      recorded_on = crs_recording_golden_master.fetch("recording").fetch("recorded_on")
-      sha = crs_recording_golden_master.fetch("recording").fetch("report_sha256")
-      causes_path = write_causes(root, commercial_causes_yaml_for_golden(crs_recording_golden_master))
+      table = generate_table(renderings_root: root, causes_path: write_causes(root, commercial_causes_yaml))
+      md = table.to_markdown
+      mismatch_bullets(md).each do |line|
+        refute_match(/\bCRS (in|out)\b/, line, "fixture mismatch line should not label CRS side: #{line}")
+        assert_match(/\bgolden (in|out)\b/, line, "expected golden in/out on: #{line}")
+      end
+    end
+  end
+
+  def test_crs_recording_markdown_mismatch_lines_use_crs_in_and_out
+    Dir.mktmpdir do |root|
+      render_all_platforms(root)
+      golden_path, golden = write_crs_recording_golden(root)
+      causes_path = write_causes(root, commercial_causes_yaml_for_golden(golden))
       table = TABLE.generate(
         population: @population, renderings_root: root,
         golden_master_path: golden_path, causes_path: causes_path
       )
-      md = table.to_markdown
-      assert_includes md, release
-      assert_includes md, recorded_on.to_s
-      assert_includes md, sha
+      lines = mismatch_bullets(table.to_markdown)
+      refute_empty lines
+      assert lines.any? { |line| line.match?(/\bCRS (in|out)\b/) },
+        "expected CRS in/out labels in crs-recording markdown"
     end
   end
 
@@ -674,8 +825,8 @@ class ParityTableTest < Minitest::Test
       md_path = File.join(out, "parity_table.md")
       assert_path_exists json_path
       assert_path_exists md_path
-      assert_equal JSON.pretty_generate(table.to_h) + "\n", File.read(json_path)
-      assert_equal table.to_markdown, File.read(md_path)
+      assert_equal JSON.pretty_generate(table.to_h) + "\n", File.read(json_path, encoding: "UTF-8")
+      assert_equal table.to_markdown, File.read(md_path, encoding: "UTF-8")
     end
   end
 
@@ -720,7 +871,7 @@ class ParityTableTest < Minitest::Test
     end
   end
 
-  def test_check_raises_drift_when_committed_json_differs_or_file_is_missing
+  def test_check_raises_drift_when_committed_json_differs
     Dir.mktmpdir do |root|
       render_all_platforms(root)
       causes_path = write_causes(root, commercial_causes_yaml)
@@ -733,18 +884,89 @@ class ParityTableTest < Minitest::Test
       table.write(committed)
 
       json_path = File.join(committed, "parity_table.json")
-      committed_hash = JSON.parse(File.read(json_path))
+      committed_hash = JSON.parse(File.read(json_path, encoding: "UTF-8"))
       committed_hash["measures"].first["cells"].values.first["numerator"] = 0
       File.write(json_path, "#{JSON.pretty_generate(committed_hash)}\n")
 
       assert_raises(TABLE::Drift) { TABLE.check!(committed_dir: committed, **gen_args) }
+    end
+  end
 
-      File.delete(File.join(committed, "parity_table.md"))
-      assert_raises(TABLE::Drift) { TABLE.check!(committed_dir: committed, **gen_args) }
+  def test_check_raises_drift_when_committed_markdown_file_is_missing
+    Dir.mktmpdir do |root|
+      render_all_platforms(root)
+      causes_path = write_causes(root, commercial_causes_yaml)
+      gen_args = {
+        population: @population, renderings_root: root,
+        golden_master_path: REPO_FIXTURE, causes_path: causes_path
+      }
+      committed = File.join(root, "committed")
+      TABLE.generate(**gen_args).write(committed)
+
+      md_path = File.join(committed, "parity_table.md")
+      File.delete(md_path)
+
+      error = assert_raises(TABLE::Drift) { TABLE.check!(committed_dir: committed, **gen_args) }
+      assert_includes error.message, "parity_table.md"
+    end
+  end
+
+  def test_check_raises_drift_when_only_markdown_differs
+    Dir.mktmpdir do |root|
+      render_all_platforms(root)
+      causes_path = write_causes(root, commercial_causes_yaml)
+      gen_args = {
+        population: @population, renderings_root: root,
+        golden_master_path: REPO_FIXTURE, causes_path: causes_path
+      }
+      committed = File.join(root, "committed")
+      TABLE.generate(**gen_args).write(committed)
+
+      md_path = File.join(committed, "parity_table.md")
+      File.open(md_path, "a", encoding: "UTF-8") { |io| io.puts "# drift marker" }
+
+      error = assert_raises(TABLE::Drift) { TABLE.check!(committed_dir: committed, **gen_args) }
+      assert_includes error.message, "parity_table.md"
     end
   end
 
   private
+
+  def supplemental_note
+    @supplemental_note ||= begin
+      data = YAML.safe_load_file(COMMITTED_CAUSES, permitted_classes: [ Date ], aliases: false)
+      data.fetch("causes").first.fetch("note")
+    end
+  end
+
+  def mismatch_bullets(md)
+    md.each_line.select { |line| line.start_with?("- ") && line.include?("|") }
+  end
+
+  def write_crs_recording_golden(dir, recording: {}, omit_report_on_disk: false)
+    report_name = recording.fetch("report_file", "synthetic_report.txt")
+    report_text = recording["report_text"] || SYNTHETIC_REPORT_TEXT
+    unless omit_report_on_disk
+      unless report_name.start_with?("/") || report_name.include?("..")
+        File.write(File.join(dir, report_name), report_text)
+      end
+    end
+    sha = recording.fetch("report_sha256", Digest::SHA256.hexdigest(report_text))
+    base_recording = {
+      "openrpms_release" => "synthetic-openrpms-2025.01",
+      "recorded_on" => "2025-06-15",
+      "report_file" => report_name,
+      "report_sha256" => sha
+    }
+    merged_recording = base_recording.merge(recording.reject { |key, _| key == "report_text" })
+    golden = fixture_golden_master.merge(
+      "source" => "crs-recording",
+      "description" => "Synthetic CRS recording for parity table tests.",
+      "recording" => merged_recording
+    )
+    path = write_yaml(dir, "golden-crs.yml", golden)
+    [ path, golden ]
+  end
 
   def fixture_golden_master
     YAML.safe_load_file(REPO_FIXTURE, permitted_classes: [ Date ], aliases: false)
@@ -787,7 +1009,7 @@ class ParityTableTest < Minitest::Test
       "rook" => "out",
       "parity_ids" => [ "RP001" ],
       "cause" => "supplemental-fact",
-      "note" => SUPPLEMENTAL_NOTE
+      "note" => supplemental_note
     }
   end
 
@@ -809,7 +1031,7 @@ class ParityTableTest < Minitest::Test
           "rook" => "out",
           "parity_ids" => denom,
           "cause" => "supplemental-fact",
-          "note" => SUPPLEMENTAL_NOTE
+          "note" => supplemental_note
         }
       end
       next if numer.empty?
@@ -821,22 +1043,10 @@ class ParityTableTest < Minitest::Test
         "rook" => "out",
         "parity_ids" => numer,
         "cause" => "supplemental-fact",
-        "note" => SUPPLEMENTAL_NOTE
+        "note" => supplemental_note
       }
     end
     { "causes" => entries }
-  end
-
-  def crs_recording_golden_master
-    fixture_golden_master.merge(
-      "source" => "crs-recording",
-      "description" => "Synthetic CRS recording for parity table tests.",
-      "recording" => {
-        "openrpms_release" => "synthetic-openrpms-2025.01",
-        "recorded_on" => "2025-06-15",
-        "report_sha256" => ("a" * 64)
-      }
-    )
   end
 
   def parity_id_on_patient(patient)

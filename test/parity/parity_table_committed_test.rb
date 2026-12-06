@@ -34,15 +34,15 @@ class ParityTableCommittedTest < Minitest::Test
       assert_path_exists json_path, "committed parity_table.json missing"
       assert_path_exists md_path, "committed parity_table.md missing"
 
-      assert_equal "#{JSON.pretty_generate(table.to_h)}\n", File.read(json_path)
-      assert_equal table.to_markdown, File.read(md_path)
+      assert_equal "#{JSON.pretty_generate(table.to_h)}\n", File.read(json_path, encoding: "UTF-8")
+      assert_equal table.to_markdown, File.read(md_path, encoding: "UTF-8")
     end
   end
 
   def test_committed_json_is_fixture_incomplete
     json_path = File.join(REPORT_DIR, "parity_table.json")
     assert_path_exists json_path, "committed parity_table.json missing"
-    json = JSON.parse(File.read(json_path))
+    json = JSON.parse(File.read(json_path, encoding: "UTF-8"))
     refute json.fetch("complete"), "committed table should not be marked complete"
     assert_equal "fixture", json.dig("golden_master", "source")
     reasons = json.fetch("incomplete_reasons")
