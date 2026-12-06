@@ -421,7 +421,8 @@ class CrsReportTest < Minitest::Test
     lines = fixture_lines.dup
     start_idx = list_header_start(lines, without_documented_a1c_header)
     patient_idx = lines.index.with_index { |l, i| i > start_idx && l.include?("990060") }
-    lines[patient_idx] = blank_patient_line_columns(lines[patient_idx], [ [ 62, 69 ] ])
+    lines[patient_idx] = blanked = blank_patient_line_columns(lines[patient_idx], [ [ 62, 69 ] ])
+    assert blanked[62, 8].strip.empty?
 
     result = parse(lines)
     assert_includes result.dig("Diabetes: Glycemic Control", "denominator"), "990060"
@@ -431,7 +432,9 @@ class CrsReportTest < Minitest::Test
     lines = fixture_lines.dup
     start_idx = list_header_start(lines, without_documented_a1c_header)
     patient_idx = lines.index.with_index { |l, i| i > start_idx && l.include?("990060") }
-    lines[patient_idx] = blank_patient_line_columns(lines[patient_idx], [ [ 62, 69 ], [ 72, 79 ] ])
+    lines[patient_idx] = blanked = blank_patient_line_columns(lines[patient_idx], [ [ 62, 69 ], [ 72, 79 ] ])
+    assert blanked[62, 8].strip.empty?
+    assert blanked[72, 8].strip.empty?
 
     result = parse(lines)
     assert_includes result.dig("Diabetes: Glycemic Control", "denominator"), "990060"
@@ -441,7 +444,23 @@ class CrsReportTest < Minitest::Test
     lines = fixture_lines.dup
     start_idx = list_header_start(lines, without_documented_a1c_header)
     patient_idx = lines.index.with_index { |l, i| i > start_idx && l.include?("990060") }
-    lines[patient_idx] = blank_patient_line_columns(lines[patient_idx], [ [ 53, 60 ] ])
+    lines[patient_idx] = blanked = blank_patient_line_columns(lines[patient_idx], [ [ 53, 60 ] ])
+    assert blanked[53, 8].strip.empty?
+
+    error = assert_raises(OUTPUT_ERROR) { parse(lines) }
+    assert_includes error.message, "Diabetes: Glycemic Control"
+    assert_includes error.message, "cannot classify"
+  end
+
+  def test_parse_raises_cannot_classify_when_last_medical_visit_column_holds_lone_digit
+    lines = fixture_lines.dup
+    start_idx = list_header_start(lines, without_documented_a1c_header)
+    patient_idx = lines.index.with_index { |l, i| i > start_idx && l.include?("990060") }
+    partial = blank_patient_line_columns(lines[patient_idx], [ [ 62, 68 ] ])
+    buf = partial.dup
+    buf[69] = "5"
+    lines[patient_idx] = buf
+    refute buf[62, 8].strip.empty?
 
     error = assert_raises(OUTPUT_ERROR) { parse(lines) }
     assert_includes error.message, "Diabetes: Glycemic Control"
@@ -1274,7 +1293,7 @@ class CrsReportTest < Minitest::Test
   def blank_patient_line_columns(line, column_ranges)
     buf = line.dup
     column_ranges.each do |first_col, last_col|
-      (first_col..last_col).each { |col| buf[col - 1] = " " }
+      (first_col..last_col).each { |col| buf[col] = " " }
     end
     buf
   end
