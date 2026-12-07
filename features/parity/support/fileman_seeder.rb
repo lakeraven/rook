@@ -14,9 +14,10 @@ module ParityHarness
   # DEL) to roll a planted problem back, and DDR reads for lookups and
   # read-back. Lakeraven authors no M and the harness runs no direct-mode M,
   # so FileMan's input transforms and cross-references fire inside RPMS's own
-  # entry points and BGP sees real PCC data. seed_lab is the exception: no stock
-  # RPC files V LAB, so it files internal values through DDR FILER (no input
-  # transform).
+  # entry points and BGP sees real PCC data. Both seed_lab (V LAB, no stock RPC
+  # files it) and seed_problem's DATE ENTERED (.08, not an argument of
+  # Problem.add) file internal values through DDR FILER without an input
+  # transform.
   #
   # Every seed that is refused, or that names something the twin does not
   # have, raises SeedRejected and sends nothing after it — a rejected seed
