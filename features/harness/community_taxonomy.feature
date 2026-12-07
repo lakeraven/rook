@@ -3,7 +3,7 @@
 # twin when ParityHarness::CrsTwin is configured and otherwise the RPC double
 # at the rpms-rpc module boundary; both assert from FileMan reads, not the
 # setup report alone.
-@harness
+@harness @site_file
 Feature: GPRA community taxonomy on the twin
 
   Scenario: The parity communities are in the taxonomy
