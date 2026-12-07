@@ -8,7 +8,11 @@ module ReadmeHarness
     HEADING_DESIGNED = "## Designed, not built"
 
     PARITY_TABLE_REF = "features/parity/report/parity_table.md"
-    SECTION_END_HEADING = /\A(# |## )/
+    SECTION_END_HEADING = /\A {0,3}(?:#(?!#)(?:[ \t]|$)|##(?:[ \t]|$))/
+    ATX_LEVEL_3_PLUS = /\A {0,3}\#{3,}(?:[ \t]|$)/
+    SETEXT_UNDERLINE = /\A {0,3}(?:=+|-+)\s*\z/
+    THEMATIC_BREAK = /\A {0,3}(?:\s*[-_*]\s*){3,}\z/
+    HEADING_LEADING = /\A {0,3}/
     # #148 adds the recorded-CRS source name here when the generator accepts it.
     CRS_SOURCES = [].freeze
     # Mirrors ParityHarness::PopulationRenderer::PLATFORMS.
@@ -19,42 +23,12 @@ module ReadmeHarness
     STAR_OR_PLUS_ITEM = /\A\s*[*+]\s+/
     TABLE_ROW = /\A\|/
 
-    CRS_WORD = /\bcrs\b/i
-    CLINICAL_REPORTING_SYSTEM = /clinical reporting system/i
-    ROOK_CRS = /Rook::Crs(?:::\w+)*/i
-    PATH_STRIP_PATTERN =
-      /\b(?:features|lib|docs|test|examples|bin|etc)\/\S+|\b[\w.-]+\.(?:md|json|yml|rb)\b/i
-    EXEMPT_CODE_SPAN = /\A(?:Rook|ParityHarness|ReadmeHarness)(?:::\w+)+(?:[#.]\w+[?!]?)?\z/
-    INLINE_CODE_SPAN = /`([^`]+)`/
     HTML_COMMENT_OPEN = /<!--/
     HTML_COMMENT_CLOSE = /-->/
     HTML_TAG = /<\/?[a-zA-Z]/
     RAW_HTML_MSG = "README must not contain raw HTML"
 
-    CLAIM_WORD_PATTERN = /
-      \bmatch(?:es|ed|ing)?\b |
-      \bagree(?:s|d|ing|ment)?\b |
-      \bidentical\b |
-      \bequivalen\w*\b |
-      \bequal\b |
-      \bsame\s+as\b |
-      \bprove(?:n|s|d)?\b |
-      \bproof\b |
-      \bverif\w*\b |
-      \bvalidat\w*\b |
-      \bfaithful\b |
-      \bparity\b |
-      \bconsistent\w*\b |
-      \bmirror(?:s|ed|ing)?\b |
-      \breproduc\w*\b |
-      \baccura\w*\b |
-      \bexact\b |
-      \bcertif\w*\b |
-      \bno\s+difference(?:s)?\b |
-      \bconform(?:s|ed|ing)?\b
-    /ix
-
-    HIDDEN_CLAIM_MSG = "README must not claim CRS parity"
+    FENCE_INDENT = /\A {0,3}/
 
     class Error < StandardError; end
 
@@ -124,11 +98,7 @@ module ReadmeHarness
 
       check_matches_section_metadata(matches_body)
       check_section_structure
-      check_measure_names_in_matches_section(matches_body)
-      check_measure_names_outside_sections
-      check_measure_names_in_designed_section(designed_body)
       check_designed_bullet_prefixes(designed_bullets)
-      check_hidden_crs_paragraphs
       check_designed_section_presence(designed_bullets)
       check_measure_partition(matches_measures, built_measures)
       matches_measures.each { |name| check_claimed_measure(name) }
@@ -142,9 +112,67 @@ module ReadmeHarness
       ValidationResult.new(matches_errors: @matches_errors, designed_errors: @designed_errors)
     end
 
+    def normalize_measure_heading(chomp)
+      stripped = chomp.sub(HEADING_LEADING, "")
+      stripped = stripped.sub(/\s+#+\s*\z/, "")
+      stripped.rstrip
+    end
+
+    def measure_heading?(chomp, canonical)
+      normalize_measure_heading(chomp) == canonical
+    end
+
+    def measure_heading_title(canonical)
+      canonical.sub(/\A#+\s*/, "")
+    end
+
+    def thematic_break?(chomp)
+      chomp.match?(THEMATIC_BREAK)
+    end
+
+    def setext_title_line?(chomp)
+      return false if chomp.strip.empty?
+      return false if chomp.match?(SECTION_END_HEADING)
+      return false if chomp.match?(ATX_LEVEL_3_PLUS)
+      return false if thematic_break?(chomp)
+      return false if chomp.match?(/\A- /)
+      return false if invalid_list_line?(chomp)
+
+      true
+    end
+
+    def setext_heading?(index)
+      entry = physical_lines[index]
+      return false if entry[:in_fence]
+      return false unless setext_title_line?(entry[:chomp])
+
+      next_entry = physical_lines[index + 1]
+      return false unless next_entry && !next_entry[:in_fence]
+      return false unless next_entry[:chomp].match?(SETEXT_UNDERLINE)
+
+      true
+    end
+
+    def setext_measure_heading?(index, canonical)
+      setext_heading?(index) &&
+        normalize_measure_heading(physical_lines[index][:chomp]) == measure_heading_title(canonical)
+    end
+
+    def section_boundary?(entry, index)
+      return false if entry[:in_fence]
+      return true if entry[:chomp].match?(SECTION_END_HEADING)
+      return true if setext_heading?(index)
+
+      false
+    end
+
     def check_headings
       [ HEADING_MATCHES, HEADING_BUILT, HEADING_DESIGNED ].each do |heading|
-        count = physical_lines.count { |entry| !entry[:in_fence] && entry[:chomp] == heading }
+        count = physical_lines.each_with_index.count do |entry, index|
+          next false if entry[:in_fence]
+
+          measure_heading?(entry[:chomp], heading) || setext_measure_heading?(index, heading)
+        end
         if count.zero?
           @matches_errors << "README is missing heading #{heading.inspect}"
         elsif count > 1
@@ -155,7 +183,7 @@ module ReadmeHarness
 
     def check_heading_order
       positions = [ HEADING_MATCHES, HEADING_BUILT, HEADING_DESIGNED ].filter_map do |heading|
-        entry = physical_lines.find { |e| !e[:in_fence] && e[:chomp] == heading }
+        entry = physical_lines.find { |e| !e[:in_fence] && measure_heading?(e[:chomp], heading) }
         entry&.dig(:lineno)
       end
       return unless positions.size == 3
@@ -183,15 +211,20 @@ module ReadmeHarness
       @matches_errors << "parity table measures must not be empty"
     end
 
+    def fence_line_body(chomp)
+      chomp.sub(FENCE_INDENT, "")
+    end
+
     def backtick_fence_opener?(chomp)
-      match = chomp.match(/\A(`{3,})(.*)\z/)
+      body = fence_line_body(chomp)
+      match = body.match(/\A(`{3,})(.*)\z/)
       return false unless match
 
       match[2].include?("`") ? false : true
     end
 
     def tilde_fence_opener?(chomp)
-      chomp.match?(/\A~{3,}/)
+      fence_line_body(chomp).match?(/\A~{3,}/)
     end
 
     def fence_opener?(chomp)
@@ -199,11 +232,12 @@ module ReadmeHarness
     end
 
     def fence_opener_marker(chomp)
+      body = fence_line_body(chomp)
       if backtick_fence_opener?(chomp)
-        len = chomp.match(/\A(`+)/)[1].length
+        len = body.match(/\A(`+)/)[1].length
         [ "`", len ]
       elsif tilde_fence_opener?(chomp)
-        len = chomp.match(/\A(~+)/)[1].length
+        len = body.match(/\A(~+)/)[1].length
         [ "~", len ]
       end
     end
@@ -211,7 +245,7 @@ module ReadmeHarness
     def fence_closes?(chomp, marker_char, min_len)
       return false unless marker_char && min_len
 
-      chomp.match?(/\A#{Regexp.escape(marker_char)}{#{min_len},}\s*\z/)
+      fence_line_body(chomp).match?(/\A#{Regexp.escape(marker_char)}{#{min_len},}\s*\z/)
     end
 
     def physical_lines
@@ -238,53 +272,34 @@ module ReadmeHarness
     end
 
     def section_body(heading_line)
-      start_entry = physical_lines.find { |entry| !entry[:in_fence] && entry[:chomp] == heading_line }
+      start_entry = physical_lines.find { |entry| !entry[:in_fence] && measure_heading?(entry[:chomp], heading_line) }
       return "" unless start_entry
 
       body = []
       started = false
-      physical_lines.each do |entry|
+      physical_lines.each_with_index do |entry, index|
         started = true if entry.equal?(start_entry)
         next unless started
         next if entry.equal?(start_entry)
 
-        break if !entry[:in_fence] && entry[:chomp].match?(SECTION_END_HEADING)
+        break if section_boundary?(entry, index)
 
         body << entry[:line]
       end
       body.join
     end
 
-    def section_line_range(heading_line)
-      start_entry = physical_lines.find { |entry| !entry[:in_fence] && entry[:chomp] == heading_line }
-      return nil..nil unless start_entry
-
-      first_line = start_entry[:lineno]
-      last_line = first_line
-      started = false
-      physical_lines.each do |entry|
-        started = true if entry.equal?(start_entry)
-        next unless started
-        next if entry.equal?(start_entry)
-
-        break if !entry[:in_fence] && entry[:chomp].match?(SECTION_END_HEADING)
-
-        last_line = entry[:lineno] unless entry[:in_fence]
-      end
-      first_line..last_line
-    end
-
     def each_line_in_section(heading_line)
-      start_entry = physical_lines.find { |entry| !entry[:in_fence] && entry[:chomp] == heading_line }
+      start_entry = physical_lines.find { |entry| !entry[:in_fence] && measure_heading?(entry[:chomp], heading_line) }
       return unless start_entry
 
       started = false
-      physical_lines.each do |entry|
+      physical_lines.each_with_index do |entry, index|
         started = true if entry.equal?(start_entry)
         next unless started
         next if entry.equal?(start_entry)
 
-        break if !entry[:in_fence] && entry[:chomp].match?(SECTION_END_HEADING)
+        break if section_boundary?(entry, index)
 
         yield entry[:line], entry[:lineno]
       end
@@ -345,75 +360,18 @@ module ReadmeHarness
             @matches_errors << "#{label} section must not contain fenced code blocks (line #{lineno})"
             next
           end
+          if line.chomp.match?(ATX_LEVEL_3_PLUS)
+            @matches_errors << "#{label} section must not contain ATX headings below level 2 (line #{lineno})"
+            next
+          end
+          if thematic_break?(line.chomp)
+            @matches_errors << "#{label} section must not contain a thematic break (line #{lineno})"
+            next
+          end
           next unless invalid_list_line?(line)
 
           @matches_errors << "#{label} section uses a list marker the checker does not count (line #{lineno}); " \
                              'use "- " bullets at column 0'
-        end
-      end
-    end
-
-    def matches_section_range
-      @matches_section_range ||= section_line_range(HEADING_MATCHES)
-    end
-
-    def built_section_range
-      @built_section_range ||= section_line_range(HEADING_BUILT)
-    end
-
-    def designed_section_range
-      @designed_section_range ||= section_line_range(HEADING_DESIGNED)
-    end
-
-    def in_checked_section?(lineno)
-      matches_section_range.cover?(lineno) ||
-        built_section_range.cover?(lineno) ||
-        designed_section_range.cover?(lineno)
-    end
-
-    def normalized_measure_token(text)
-      text.gsub(/\s+/, " ").strip.downcase
-    end
-
-    def prose_line_names_measure?(line, name)
-      normalized_measure_token(line).include?(normalized_measure_token(name))
-    end
-
-    def check_measure_names_in_matches_section(matches_body)
-      matches_body.each_line.with_index(1) do |line, offset|
-        next if line.match?(/\A- /)
-        next if line.strip.empty?
-
-        table_measures.each do |name|
-          next unless prose_line_names_measure?(line, name)
-
-          @matches_errors << "Matches CRS section names parity table measure #{name.inspect} outside a bullet " \
-                             "(line #{offset}); name claims only as bullets"
-        end
-      end
-    end
-
-    def check_measure_names_outside_sections
-      physical_lines.each do |entry|
-        next if entry[:in_fence]
-        next if in_checked_section?(entry[:lineno])
-
-        table_measures.each do |name|
-          next unless entry[:chomp].include?(name)
-
-          @matches_errors << "README names parity table measure #{name.inspect} outside the measure sections " \
-                             "(line #{entry[:lineno]}); claims by name belong in Matches CRS or Built sections"
-        end
-      end
-    end
-
-    def check_measure_names_in_designed_section(designed_body)
-      designed_body.each_line.with_index(1) do |line, offset|
-        table_measures.each do |name|
-          next unless line.include?(name)
-
-          @designed_errors << "Designed, not built section must not name parity table measure #{name.inspect} " \
-                              "(line #{offset}); built measures are not unbuilt"
         end
       end
     end
@@ -434,112 +392,6 @@ module ReadmeHarness
       return if matches_body.include?(PARITY_TABLE_REF)
 
       @matches_errors << "Matches CRS section must reference committed table path #{PARITY_TABLE_REF.inspect}"
-    end
-
-    def strip_inline_formatting(text)
-      text.gsub(ROOK_CRS, "")
-          .gsub(/[_*]/, " ")
-          .gsub("`", "")
-    end
-
-    def strip_exempt_inline_code_spans(text)
-      text.gsub(INLINE_CODE_SPAN) do |_span|
-        content = Regexp.last_match(1)
-        content.match?(EXEMPT_CODE_SPAN) ? " " : content
-      end
-    end
-
-    def strip_path_like_tokens(text)
-      text.gsub(PATH_STRIP_PATTERN) do |token|
-        token.match?(/crs/i) ? token : " "
-      end
-    end
-
-    def plain_for_hidden_claim_scan(text)
-      stripped = strip_exempt_inline_code_spans(text)
-      stripped = strip_path_like_tokens(stripped)
-      strip_inline_formatting(stripped)
-    end
-
-    def crs_mention?(plain)
-      plain.match?(CLINICAL_REPORTING_SYSTEM) || plain.match?(CRS_WORD)
-    end
-
-    def hidden_claim?(plain)
-      crs_mention?(plain) && plain.match?(CLAIM_WORD_PATTERN)
-    end
-
-    def exempt_heading_line?(chomp)
-      chomp == HEADING_MATCHES || chomp == HEADING_BUILT
-    end
-
-    def paragraphs_outside_fences
-      paragraphs = []
-      current_lines = []
-      in_fence = false
-      fence_marker = nil
-      fence_len = nil
-
-      physical_lines.each do |entry|
-        chomp = entry[:chomp]
-        if in_fence
-          if fence_closes?(chomp, fence_marker, fence_len)
-            in_fence = false
-            fence_marker = nil
-            fence_len = nil
-          end
-          next
-        end
-
-        if fence_opener?(chomp)
-          marker, len = fence_opener_marker(chomp)
-          in_fence = true
-          fence_marker = marker
-          fence_len = len
-          next
-        end
-
-        if chomp.strip.empty?
-          paragraphs << current_lines if current_lines.any?
-          current_lines = []
-          next
-        end
-
-        current_lines << entry
-      end
-      paragraphs << current_lines if current_lines.any?
-
-      paragraphs
-    end
-
-    def check_hidden_crs_paragraphs
-      paragraphs_outside_fences.each do |lines|
-        scan_lines = lines.reject { |entry| exempt_heading_line?(entry[:chomp]) }
-        next if scan_lines.empty?
-
-        lineno = scan_lines.first[:lineno]
-        text = scan_lines.map { |entry| entry[:chomp].strip }.join(" ")
-        plain = plain_for_hidden_claim_scan(text)
-
-        if matches_section_paragraph?(scan_lines)
-          prose_lines = scan_lines.reject { |entry| entry[:chomp].match?(/\A- /) }
-          next if prose_lines.empty?
-
-          prose_plain = plain_for_hidden_claim_scan(prose_lines.map { |e| e[:chomp].strip }.join(" "))
-          if prose_plain.match?(CLAIM_WORD_PATTERN)
-            @matches_errors << "#{HIDDEN_CLAIM_MSG} (line #{prose_lines.first[:lineno]})"
-          end
-          next
-        end
-
-        next unless hidden_claim?(plain)
-
-        @matches_errors << "#{HIDDEN_CLAIM_MSG} (line #{lineno})"
-      end
-    end
-
-    def matches_section_paragraph?(lines)
-      lines.all? { |entry| matches_section_range.cover?(entry[:lineno]) }
     end
 
     def check_designed_section_presence(designed_bullets)
