@@ -4,15 +4,19 @@ module Rook
   # Immutable value object identifying a data source feeding Rook: which EHR
   # platform the data comes from, and over which channel.
   #
-  # +channel+ distinguishes the two feeds every platform adapter produces:
+  # +channel+ distinguishes the feeds a platform adapter can produce:
   #
-  # +:primary_fhir+::  the platform's FHIR API export (Bulk Data NDJSON).
-  # +:supplemental+::  the second channel — extra-FHIR attributes UDS
-  #                    reporting needs that vendor FHIR APIs don't expose
-  #                    (sliding-fee class, payer category, housing status,
-  #                    migratory/seasonal agricultural worker status,
-  #                    veteran status, ...), fetched per-platform and
-  #                    normalized into FHIR shapes before reaching Rook.
+  # +:primary_fhir+::   the platform's FHIR API export (Bulk Data NDJSON).
+  # +:supplemental+::   extra-FHIR attributes UDS reporting needs that vendor
+  #                     FHIR APIs don't expose (sliding-fee class, payer
+  #                     category, housing status, migratory/seasonal
+  #                     agricultural worker status, veteran status, ...),
+  #                     fetched per-platform and normalized into FHIR shapes
+  #                     before reaching Rook.
+  # +:report_extract+:: a site-pulled tabular report export, mapped to FHIR by
+  #                     a declared ReportMapping. Distinguishable from a FHIR
+  #                     export, so a report pull is never mistaken for the
+  #                     platform's API feed.
   #
   # Keeping the channels distinguishable per resource is what lets measure
   # evaluation and UDS table generation substantiate which channel and
@@ -34,9 +38,9 @@ module Rook
   class SourceDescriptor
     # EHR platforms with planned adapters. Not a closed set — any lowercase
     # token is accepted so a new platform doesn't require a Rook release.
-    KNOWN_PLATFORMS = %i[rpms epic nextgen greenway ecw].freeze
+    KNOWN_PLATFORMS = %i[rpms epic nextgen greenway ecw cerner].freeze
 
-    CHANNELS = %i[primary_fhir supplemental].freeze
+    CHANNELS = %i[primary_fhir supplemental report_extract].freeze
 
     # +meta.source+ is a URI in FHIR; stamp source ids under this scheme.
     URI_PREFIX = "urn:lakeraven:source:"
@@ -74,6 +78,10 @@ module Rook
 
     def supplemental?
       channel == :supplemental
+    end
+
+    def report_extract?
+      channel == :report_extract
     end
 
     # URI form used to stamp resources' +meta.source+, so lineage survives on

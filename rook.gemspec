@@ -26,5 +26,8 @@ Gem::Specification.new do |spec|
     Dir["lib/**/*", "LICENSE", "NOTICE", "Rakefile", "README.md"]
   end
 
+  # csv is a bundled gem, not a default gem, on Ruby 4.0. Under Bundler,
+  # `require "csv"` fails unless the dependency is declared.
+  spec.add_dependency "csv", "~> 3.3"
   spec.add_dependency "fhir_models", "~> 4.3"
 end

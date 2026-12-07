@@ -1,0 +1,532 @@
+# frozen_string_literal: true
+
+module ReadmeHarness
+  # Machine-checks README.md measure claims against a parity table hash (rook#151).
+  class ReadmeClaims
+    HEADING_MATCHES = "## Matches CRS"
+    HEADING_BUILT = "## Built, not yet shown to match CRS"
+    HEADING_DESIGNED = "## Designed, not built"
+
+    CANONICAL_HEADINGS = [ HEADING_MATCHES, HEADING_BUILT, HEADING_DESIGNED ].freeze
+
+    PARITY_TABLE_REF = "features/parity/report/parity_table.md"
+    SECTION_END_ATX = /\A(?:# |## )/
+    CANONICAL_BULLET = /\A- [^\s].*\z/
+    PRINTABLE_ASCII = /\A[ -~]+\z/
+    NUMBERED_LIST_ITEM = /\A\d+[.)](?:\s|\z)/
+    LINK_REFERENCE_DEF = /\A\[[^\]]+\]:/
+    PROSE_FORBIDDEN_START = /\A(?:>|\||<|\[|-|\*|\+|#|=|_|~|```)/
+    HTML_ENTITY = /&(?:#\d+|#x[0-9a-fA-F]+|[a-zA-Z]+);/
+
+    # #148 adds the recorded-CRS source name here when the generator accepts it.
+    CRS_SOURCES = [].freeze
+    NEVER_CRS_SOURCES = %w[fixture].freeze
+    # Mirrors ParityHarness::PopulationRenderer::PLATFORMS.
+    PLATFORMS = %w[rpms epic greenway ecw nextgen cerner].freeze
+
+    HTML_COMMENT_OPEN = /<!--/
+    HTML_COMMENT_CLOSE = /-->/
+    HTML_TAG = /<\/?[a-zA-Z]/
+    RAW_HTML_MSG = "README must not contain raw HTML"
+
+    FENCE_INDENT = /\A {0,3}/
+
+    class Error < StandardError; end
+
+    class ValidationResult
+      include Enumerable
+
+      def initialize(matches_errors:, designed_errors:)
+        @matches_errors = matches_errors
+        @designed_errors = designed_errors
+      end
+
+      attr_reader :matches_errors, :designed_errors
+
+      def each(&block)
+        all_errors.each(&block)
+      end
+
+      def all_errors
+        @matches_errors + @designed_errors
+      end
+
+      def empty?
+        all_errors.empty?
+      end
+
+      def any?
+        all_errors.any?
+      end
+
+      def join(separator = $,)
+        all_errors.join(separator)
+      end
+    end
+
+    def self.validate!(readme_text, table_hash, crs_sources: [])
+      result = validate(readme_text, table_hash, crs_sources: crs_sources)
+      raise Error, result.join("\n") if result.any?
+    end
+
+    def self.validate(readme_text, table_hash, crs_sources: [])
+      new(readme_text, table_hash, crs_sources: crs_sources).run
+    end
+
+    def initialize(readme_text, table_hash, crs_sources: [])
+      @readme = readme_text
+      @table = table_hash
+      @crs_sources = crs_sources
+      @matches_errors = []
+      @designed_errors = []
+    end
+
+    def run
+      check_headings
+      check_heading_order
+      check_raw_html
+      check_empty_measures
+      check_duplicate_table_measures
+      check_section_structure
+      return result if @matches_errors.any?
+
+      matches_body = section_body(HEADING_MATCHES)
+      built_body = section_body(HEADING_BUILT)
+      designed_body = section_body(HEADING_DESIGNED)
+
+      matches_measures = bullet_names(matches_body)
+      built_measures = bullet_names(built_body)
+      designed_bullets = bullet_names(designed_body)
+
+      check_matches_section_metadata(matches_body)
+      check_designed_bullet_prefixes(designed_bullets)
+      check_designed_section_presence(designed_bullets)
+      check_measure_partition(matches_measures, built_measures)
+      matches_measures.each { |name| check_claimed_measure(name) }
+
+      result
+    end
+
+    private
+
+    def result
+      ValidationResult.new(matches_errors: @matches_errors, designed_errors: @designed_errors)
+    end
+
+    def normalized_heading_map
+      @normalized_heading_map ||= CANONICAL_HEADINGS.to_h { |heading| [ normalize_heading_line(heading), heading ] }
+    end
+
+    def decode_html_entities(text)
+      text = text.gsub(/&#x([0-9a-fA-F]+);/) { [ ::Regexp.last_match(1).to_i(16) ].pack("U") }
+      text = text.gsub(/&#(\d+);/) { [ ::Regexp.last_match(1).to_i ].pack("U") }
+      text.gsub("&nbsp;", "\u00A0")
+    end
+
+    def normalize_heading_line(chomp)
+      stripped = decode_html_entities(chomp)
+      stripped = stripped.delete("\\")
+      stripped = stripped.delete("*`_#=")
+      stripped = stripped.gsub(/\p{Cf}/, "")
+      stripped.gsub(/[\t\s\u00A0]+/, " ").strip.downcase
+    end
+
+    def check_headings
+      counts = CANONICAL_HEADINGS.to_h { |heading| [ heading, 0 ] }
+
+      physical_lines.each do |entry|
+        norm = normalize_heading_line(entry[:chomp])
+        canonical = normalized_heading_map[norm]
+        next unless canonical
+
+        if entry[:chomp] == canonical
+          counts[canonical] += 1
+        else
+          @matches_errors << "README line #{entry[:lineno]} normalizes to measure heading #{canonical.inspect} " \
+                             "but must match that heading exactly"
+        end
+      end
+
+      CANONICAL_HEADINGS.each do |heading|
+        count = counts[heading]
+        if count.zero?
+          @matches_errors << "README is missing heading #{heading.inspect}"
+        elsif count > 1
+          @matches_errors << "README heading #{heading.inspect} must appear exactly once (found #{count})"
+        end
+      end
+    end
+
+    def check_heading_order
+      positions = CANONICAL_HEADINGS.filter_map do |heading|
+        entry = physical_lines.find { |e| e[:chomp] == heading }
+        entry&.dig(:lineno)
+      end
+      return unless positions.size == 3
+
+      return if positions[0] < positions[1] && positions[1] < positions[2]
+
+      @matches_errors << "README measure headings must appear in order: Matches CRS, then " \
+                          "Built, not yet shown to match CRS, then Designed, not built"
+    end
+
+    def check_raw_html
+      physical_lines.each do |entry|
+        next if entry[:in_fence]
+
+        chomp = entry[:chomp]
+        next unless chomp.match?(HTML_COMMENT_OPEN) || chomp.match?(HTML_COMMENT_CLOSE) || chomp.match?(HTML_TAG)
+
+        @matches_errors << "#{RAW_HTML_MSG} (line #{entry[:lineno]})"
+      end
+    end
+
+    def check_empty_measures
+      return unless @table.fetch("measures").empty?
+
+      @matches_errors << "parity table measures must not be empty"
+    end
+
+    def fence_line_body(chomp)
+      chomp.sub(FENCE_INDENT, "")
+    end
+
+    def backtick_fence_opener?(chomp)
+      body = fence_line_body(chomp)
+      match = body.match(/\A(`{3,})(.*)\z/)
+      return false unless match
+
+      match[2].include?("`") ? false : true
+    end
+
+    def tilde_fence_opener?(chomp)
+      fence_line_body(chomp).match?(/\A~{3,}/)
+    end
+
+    def fence_opener?(chomp)
+      backtick_fence_opener?(chomp) || tilde_fence_opener?(chomp)
+    end
+
+    def fence_opener_marker(chomp)
+      body = fence_line_body(chomp)
+      if backtick_fence_opener?(chomp)
+        len = body.match(/\A(`+)/)[1].length
+        [ "`", len ]
+      elsif tilde_fence_opener?(chomp)
+        len = body.match(/\A(~+)/)[1].length
+        [ "~", len ]
+      end
+    end
+
+    def fence_closes?(chomp, marker_char, min_len)
+      return false unless marker_char && min_len
+
+      fence_line_body(chomp).match?(/\A#{Regexp.escape(marker_char)}{#{min_len},}\s*\z/)
+    end
+
+    def physical_lines
+      @physical_lines ||= begin
+        state = { in_fence: false, marker: nil, fence_len: nil }
+        @readme.each_line.with_index(1).map do |line, lineno|
+          chomp = line.chomp
+          entry_in_fence = state[:in_fence]
+          if state[:in_fence]
+            if fence_closes?(chomp, state[:marker], state[:fence_len])
+              state[:in_fence] = false
+              state[:marker] = nil
+              state[:fence_len] = nil
+            end
+          elsif fence_opener?(chomp)
+            marker, len = fence_opener_marker(chomp)
+            state[:in_fence] = true
+            state[:marker] = marker
+            state[:fence_len] = len
+          end
+          { line: line, chomp: chomp, lineno: lineno, in_fence: entry_in_fence }
+        end
+      end
+    end
+
+    def section_boundary?(chomp)
+      chomp.match?(SECTION_END_ATX)
+    end
+
+    def section_body(heading_line)
+      start_entry = physical_lines.find { |entry| entry[:chomp] == heading_line }
+      return "" unless start_entry
+
+      body = []
+      started = false
+      physical_lines.each do |entry|
+        started = true if entry.equal?(start_entry)
+        next unless started
+        next if entry.equal?(start_entry)
+
+        break if section_boundary?(entry[:chomp])
+
+        body << entry[:line]
+      end
+      body.join
+    end
+
+    def each_line_in_section(heading_line)
+      start_entry = physical_lines.find { |entry| entry[:chomp] == heading_line }
+      return unless start_entry
+
+      started = false
+      physical_lines.each do |entry|
+        started = true if entry.equal?(start_entry)
+        next unless started
+        next if entry.equal?(start_entry)
+
+        break if section_boundary?(entry[:chomp])
+
+        yield entry[:chomp], entry[:lineno]
+      end
+    end
+
+    def canonical_bullet?(chomp)
+      chomp.match?(CANONICAL_BULLET) && chomp.match?(PRINTABLE_ASCII)
+    end
+
+    def prose_line?(chomp)
+      return false if chomp.empty?
+      return false if chomp.include?("\t") || chomp.match?(/\p{Cf}/)
+      return false unless chomp.match?(PRINTABLE_ASCII)
+      return false unless chomp.match?(/\A[a-zA-Z0-9`]/)
+      return false if chomp.match?(NUMBERED_LIST_ITEM)
+      return false if chomp.match?(PROSE_FORBIDDEN_START)
+      return false if chomp.match?(LINK_REFERENCE_DEF)
+
+      true
+    end
+
+    def section_display_name(heading_line)
+      case heading_line
+      when HEADING_MATCHES then "Matches CRS"
+      when HEADING_BUILT then "Built, not yet shown to match CRS"
+      when HEADING_DESIGNED then "Designed, not built"
+      else heading_line
+      end
+    end
+
+    def check_section_structure
+      CANONICAL_HEADINGS.each do |heading|
+        label = section_display_name(heading)
+        seen_bullets = {}
+        prev_nonblank_was_bullet = false
+        each_line_in_section(heading) do |chomp, lineno|
+          if chomp.strip.empty?
+            prev_nonblank_was_bullet = false
+            next
+          end
+
+          if fence_opener?(chomp)
+            @matches_errors << "#{label} section must not contain fenced code blocks (line #{lineno})"
+            prev_nonblank_was_bullet = false
+            next
+          end
+
+          if chomp.include?("<") || chomp.match?(HTML_ENTITY)
+            @matches_errors << "#{label} section must not contain HTML or entities (line #{lineno})"
+            prev_nonblank_was_bullet = false
+            next
+          end
+
+          if canonical_bullet?(chomp)
+            name = chomp.sub(/\A- /, "")
+            if seen_bullets[name]
+              @matches_errors << "#{label} section lists #{name.inspect} more than once (line #{lineno})"
+            else
+              seen_bullets[name] = lineno
+            end
+            prev_nonblank_was_bullet = true
+            next
+          end
+
+          if prose_line?(chomp)
+            if prev_nonblank_was_bullet
+              @matches_errors << "#{label} section must not use lazy line continuation after a bullet " \
+                                 "(line #{lineno})"
+            end
+            prev_nonblank_was_bullet = false
+            next
+          end
+
+          @matches_errors << "#{label} section has a line the checker does not allow (line #{lineno})"
+          prev_nonblank_was_bullet = false
+        end
+      end
+    end
+
+    def bullet_names(section_text)
+      section_text.each_line.filter_map do |line|
+        match = line.match(/\A- (.+?)\s*\z/)
+        match&.[](1)
+      end
+    end
+
+    def table_measures
+      @table_measures ||= @table.fetch("measures").map { |row| row.fetch("measure") }
+    end
+
+    def measure_row(name)
+      @table.fetch("measures").find { |row| row.fetch("measure") == name }
+    end
+
+    def check_duplicate_table_measures
+      seen = {}
+      @table.fetch("measures").each do |row|
+        name = row.fetch("measure")
+        seen[name] ||= 0
+        seen[name] += 1
+      end
+      seen.each do |name, count|
+        next if count == 1
+
+        @matches_errors << "parity table lists measure #{name.inspect} in #{count} rows (must appear once)"
+      end
+    end
+
+    def check_designed_bullet_prefixes(designed_bullets)
+      designed_bullets.each do |bullet|
+        next if bullet.match?(/\A#\d+/)
+
+        @designed_errors << "Designed, not built bullet #{bullet.inspect} must start with an issue reference " \
+                            'like "#123"'
+      end
+    end
+
+    def check_matches_section_metadata(matches_body)
+      unless matches_body.match?(/synthetic/i)
+        @matches_errors << "Matches CRS section must mention that the population is synthetic"
+      end
+      return if matches_body.include?(PARITY_TABLE_REF)
+
+      @matches_errors << "Matches CRS section must reference committed table path #{PARITY_TABLE_REF.inspect}"
+    end
+
+    def check_designed_section_presence(designed_bullets)
+      return if designed_bullets.any?
+
+      @designed_errors << "Designed, not built section must list at least one roadmap capability"
+    end
+
+    def check_measure_partition(matches_measures, built_measures)
+      unknown = (matches_measures + built_measures) - table_measures
+      unknown.each do |name|
+        @matches_errors << "README lists #{name.inspect} but it is not a parity table measure"
+      end
+
+      overlap = matches_measures & built_measures
+      overlap.each do |name|
+        @matches_errors << "README lists #{name.inspect} under both Matches CRS and Built, not yet shown to match CRS"
+      end
+
+      listed = matches_measures | built_measures
+      table_measures.each do |name|
+        next if listed.include?(name)
+
+        @matches_errors << "parity table measure #{name.inspect} is not listed under Matches CRS or " \
+                            "Built, not yet shown to match CRS"
+      end
+    end
+
+    def check_claimed_measure(name)
+      row = measure_row(name)
+      unless row
+        @matches_errors << "README claims #{name.inspect} matches CRS but it is not in the parity table"
+        return
+      end
+
+      source = @table.dig("golden_master", "source")
+      if source.nil? || source.to_s.empty?
+        @matches_errors << "README claims #{name.inspect} matches CRS but golden_master.source is missing"
+      elsif !@crs_sources.include?(source.to_s)
+        @matches_errors << "README claims #{name.inspect} matches CRS but golden_master.source #{source.inspect} " \
+                           "is not an accepted CRS source"
+      elsif NEVER_CRS_SOURCES.include?(source.to_s)
+        @matches_errors << "README claims #{name.inspect} matches CRS but golden_master.source #{source.inspect} " \
+                           "is never an accepted CRS source"
+      end
+
+      unless @table.fetch("complete") == true
+        @matches_errors << "README claims #{name.inspect} matches CRS but the parity table is not complete"
+      end
+
+      incomplete_reasons = @table.fetch("incomplete_reasons")
+      unless incomplete_reasons.is_a?(Array) && incomplete_reasons.empty?
+        @matches_errors << "README claims #{name.inspect} matches CRS but parity table incomplete_reasons " \
+                            "must be an empty Array"
+      end
+
+      table_platforms = @table.fetch("platforms")
+      unless table_platforms == PLATFORMS
+        @matches_errors << "README claims #{name.inspect} matches CRS but parity table platforms must equal " \
+                           "#{PLATFORMS.inspect}"
+      end
+
+      golden = row["golden"]
+      if golden.nil?
+        @matches_errors << "README claims #{name.inspect} matches CRS but golden counts are missing"
+      else
+        %w[numerator denominator].each do |key|
+          if golden[key].nil?
+            @matches_errors << "README claims #{name.inspect} matches CRS but golden #{key} is missing"
+          end
+        end
+      end
+
+      cells = row.fetch("cells")
+      unless cells.keys.sort == PLATFORMS.sort
+        @matches_errors << "README claims #{name.inspect} matches CRS but measure cells must include exactly " \
+                           "#{PLATFORMS.inspect}"
+      end
+
+      PLATFORMS.each do |platform|
+        cell = cells[platform]
+        unless cell
+          @matches_errors << "README claims #{name.inspect} matches CRS but #{platform} cell is missing"
+          next
+        end
+
+        status = cell.fetch("status")
+        unless status == "determined"
+          @matches_errors << "README claims #{name.inspect} matches CRS but #{platform} status is #{status.inspect}"
+        end
+
+        mismatches = cell["mismatches"]
+        unless mismatches.is_a?(Array)
+          @matches_errors << "README claims #{name.inspect} matches CRS but #{platform} mismatches must be an Array"
+          next
+        end
+
+        mismatch_count = cell["mismatch_count"]
+        unless mismatch_count.is_a?(Integer) && mismatch_count == mismatches.size
+          @matches_errors << "README claims #{name.inspect} matches CRS but #{platform} mismatch_count must equal " \
+                             "mismatches.size (got mismatch_count=#{mismatch_count.inspect}, " \
+                             "mismatches.size=#{mismatches.size})"
+        end
+
+        unless mismatch_count.is_a?(Integer) && mismatch_count.zero? && mismatches.empty?
+          @matches_errors << "README claims #{name.inspect} matches CRS but #{platform} must have no mismatches"
+        end
+
+        next unless status == "determined" && golden
+
+        golden_exclusion = golden["exclusion"]
+        if cell["exclusion"] != golden_exclusion
+          @matches_errors << "README claims #{name.inspect} matches CRS but #{platform} exclusion " \
+                             "#{cell["exclusion"].inspect} must match golden #{golden_exclusion.inspect}"
+        end
+
+        %w[numerator denominator].each do |key|
+          next unless golden[key].nil? || cell[key] != golden[key]
+
+          @matches_errors << "README claims #{name.inspect} matches CRS but #{platform} #{key} " \
+                             "#{cell[key].inspect} must match golden #{golden[key].inspect}"
+        end
+      end
+    end
+  end
+end
