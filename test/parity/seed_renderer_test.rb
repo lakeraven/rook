@@ -138,6 +138,12 @@ class SeedRendererTest < Minitest::Test
     assert_equal "E11.9", first_pov.fetch(:icd_code)
     assert_equal "44054006", first_pov.fetch(:snomed_ct)
 
+    patient.povs.each_with_index do |pov_row, index|
+      args = pov_calls.fetch(index).fetch(:args)
+      assert_equal pov_row.fetch("snomed_ct"), args.fetch(:snomed_ct),
+        "seed_pov for #{pov_row.fetch('code')} must carry the population SNOMED CT"
+    end
+
     first_problem = problem_calls.first.fetch(:args)
     assert_equal "Chronic", first_problem.fetch(:status)
     assert_equal Date.new(2018, 6, 15), first_problem.fetch(:entered)
@@ -147,6 +153,12 @@ class SeedRendererTest < Minitest::Test
     assert_equal "Inactive", second_problem.fetch(:status)
     assert_equal Date.new(2018, 12, 1), second_problem.fetch(:onset)
     assert_equal Date.new(2019, 1, 10), second_problem.fetch(:entered)
+
+    patient.problems.each_with_index do |problem_row, index|
+      args = problem_calls.fetch(index).fetch(:args)
+      assert_equal problem_row.fetch("snomed_ct"), args.fetch(:snomed_ct),
+        "seed_problem for #{problem_row.fetch('code')} must carry the population SNOMED CT"
+    end
   end
 
   def test_povs_and_problems_with_snomed_do_not_raise_unseedable_for_those_facts

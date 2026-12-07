@@ -347,6 +347,22 @@ class FilemanSeederTest < Minitest::Test
     assert_empty twin.calls_to(:save)
   end
 
+  def test_seed_pov_snomed_ct_must_match_rpms_pattern_before_any_rpc
+    bad_values = [ nil, "", 4_405_4006, "04054006", "12345", "44054006X" ]
+    stubbed do
+      visit = seeder.seed_visit(dfn: 5, date: Date.new(2025, 6, 10), clinic: "01")
+      bad_values.each do |snomed_ct|
+        pov_saves_before = twin.calls_to(:save).count { |c| Array(c.kwargs[:diagnoses]).any? }
+        assert_raises(ArgumentError, "snomed_ct #{snomed_ct.inspect} must be refused before BEHOENPC SAVE") do
+          seeder.seed_pov(visit_ien: visit, dfn: 5, icd_code: "E11.9", snomed_ct: snomed_ct)
+        end
+        pov_saves_after = twin.calls_to(:save).count { |c| Array(c.kwargs[:diagnoses]).any? }
+        assert_equal pov_saves_before, pov_saves_after,
+          "snomed_ct #{snomed_ct.inspect} must send no POV RPC after validation"
+      end
+    end
+  end
+
   # BEHOENPC SAVE derives the ICD from the SNOMED concept and ignores the code
   # sent (ZZZ.99 with the diabetes concept files a POV as E11.9), so a check
   # after the save is too late: the code is looked up in ICD DIAGNOSIS (#80)
@@ -523,6 +539,44 @@ class FilemanSeederTest < Minitest::Test
     assert_match(/-1049|Location required/, error.message)
   end
 
+  # rpms-rpc Problem.add may save an entry yet answer success: false with
+  # error :not_filed when BGOPROB SET's own read-back did not verify.
+  def test_seed_problem_add_not_filed_with_saved_ien_raises_seed_rejected_and_rolls_back
+    reply = { success: false, ien: FIRST_PROBLEM, raw: "0^read-back missed", error: :not_filed }
+    error = stubbed(add: ->(_dfn, _problem) { reply }) do
+      assert_raises(REJECTED) do
+        seeder.seed_problem(
+          dfn: 7, icd_code: "E11.9", snomed_ct: "44054006", status: "Chronic", entered: Date.new(2018, 6, 15)
+        )
+      end
+    end
+
+    assert_match(/not_filed/, error.message)
+    deletes = twin.calls_to(:delete)
+    assert_equal 1, deletes.size, "not_filed with an integer IEN must roll back through Problem.delete"
+    assert_equal FIRST_PROBLEM, deletes.first.args[1].to_i
+    assert_match(/rolled back|remains on the twin/i, error.message)
+  end
+
+  def test_seed_problem_add_not_filed_without_integer_ien_raises_seed_rejected_and_sends_no_delete
+    replies = [
+      { success: false, ien: nil, raw: "0^not filed", error: :not_filed },
+      { success: false, ien: "not-an-ien", raw: "0^not filed", error: :not_filed }
+    ]
+    replies.each do |reply|
+      twin = FakeTwin.new
+      local = SEEDER.new(twin)
+      ParityHarness::RpcDoubles.with_rpc_stubs(twin, add: ->(_dfn, _problem) { reply }) do
+        assert_raises(REJECTED) do
+          local.seed_problem(
+            dfn: 7, icd_code: "E11.9", snomed_ct: "44054006", status: "Chronic", entered: Date.new(2018, 6, 15)
+          )
+        end
+      end
+      assert_empty twin.calls_to(:delete), "not_filed without an integer IEN has nothing to remove: #{reply.inspect}"
+    end
+  end
+
   def test_seed_problem_files_date_entered_and_read_back_matches
     entered = Date.new(2018, 6, 15)
     fm_internal = seeder.fm_date(entered)
@@ -563,6 +617,41 @@ class FilemanSeederTest < Minitest::Test
     assert_match(/2018-06-15/, error.message)
     assert_equal 1, twin.calls_to(:add).size, "Problem.add runs before the DATE ENTERED filer"
     assert_equal 1, twin.calls_to(:filer).size
+  end
+
+  # DATE ENTERED (.08) internal must match the bare FileMan date DDR FILER filed,
+  # not a longer or punctuated string that merely shares the same seven digits.
+  def test_seed_problem_date_entered_readback_verifies_exact_bare_fileman_internal
+    entered = Date.new(2018, 6, 15)
+    bare = seeder.fm_date(entered).to_s
+    assert_equal "3180615", bare
+    gets = date_entered_internal_gets(bare)
+    ien = stubbed(gets_entry: gets) do
+      seeder.seed_problem(
+        dfn: 7, icd_code: "E11.9", snomed_ct: "44054006", status: "Chronic", entered: entered
+      )
+    end
+    assert_equal FIRST_PROBLEM, ien
+  end
+
+  def test_seed_problem_date_entered_readback_does_not_verify_time_or_junk_after_bare_date
+    entered = Date.new(2018, 6, 15)
+    %w[3180615XYZ 31806159 3180615.12].each do |internal|
+      gets = date_entered_internal_gets(internal)
+      local_twin = FakeTwin.new
+      local_seeder = SEEDER.new(local_twin)
+      error = ParityHarness::RpcDoubles.with_rpc_stubs(local_twin, gets_entry: gets) do
+        assert_raises(REJECTED) do
+          local_seeder.seed_problem(
+            dfn: 7, icd_code: "E11.9", snomed_ct: "44054006", status: "Chronic", entered: entered
+          )
+        end
+      end
+      assert_match(/problem #{FIRST_PROBLEM}\b/, error.message)
+      assert_match(/2018-06-15/, error.message)
+      assert_equal 1, local_twin.calls_to(:delete).size,
+        "internal #{internal.inspect} must not verify as DATE ENTERED #{entered.iso8601}"
+    end
   end
 
   def test_seed_problem_entered_readback_mismatch_raises_seed_rejected
@@ -648,6 +737,43 @@ class FilemanSeederTest < Minitest::Test
     end
     assert_match(/problem #{FIRST_PROBLEM}\b/, error.message)
     assert_match(/2018-06-15/, error.message)
+  end
+
+  # Filer reply gates DATE ENTERED even when a stubbed PROBLEM read-back would match.
+  def test_seed_problem_date_entered_filer_refusal_cannot_be_saved_by_matching_read_back_stub
+    entered = Date.new(2018, 6, 15)
+    fm_internal = seeder.fm_date(entered).to_s
+    matching_read_back = problem_read_back_gets(fm_internal:, icd_ien: "5001")
+    filer_replies = [
+      nil,
+      { success: false, errors: [ "filer refused DATE ENTERED" ] },
+      { iens: {}, errors: [ "no success key" ] }
+    ]
+    filer_replies.each do |filer_reply|
+      read_back_calls = 0
+      traced_read_back = lambda do |**kw|
+        if kw.fetch(:file).to_s == "9000011" && %w[.08 .01].include?(kw.fetch(:fields).to_s)
+          read_back_calls += 1
+        end
+        matching_read_back.call(**kw)
+      end
+      local_twin = FakeTwin.new
+      local_seeder = SEEDER.new(local_twin)
+      error = ParityHarness::RpcDoubles.with_rpc_stubs(
+        local_twin, filer: ->(**) { filer_reply }, gets_entry: traced_read_back
+      ) do
+        assert_raises(REJECTED) do
+          local_seeder.seed_problem(
+            dfn: 7, icd_code: "E11.9", snomed_ct: "44054006", status: "Chronic", entered: entered
+          )
+        end
+      end
+      assert_match(/problem #{FIRST_PROBLEM}\b/, error.message)
+      assert_match(/2018-06-15/, error.message)
+      assert_equal 0, read_back_calls,
+        "filer reply #{filer_reply.inspect} must not be overridden by a matching .08/.01 read-back stub"
+      assert_equal 1, local_twin.calls_to(:delete).size, "post-add DATE ENTERED filer failure must roll back"
+    end
   end
 
   def test_seed_problem_date_entered_gets_entry_error_raises_seed_rejected
@@ -1071,6 +1197,53 @@ class FilemanSeederTest < Minitest::Test
   end
 
   private
+
+  def date_entered_internal_gets(internal)
+    e11_icd_ien = ParityHarness::RpcDoubles.icd_diagnosis_ien(ParityHarness::RpcDoubles.fileman, "E11.9")
+    lambda do |file:, iens:, fields:, flags: "", **kw|
+      if file.to_s == "9000011" && flags.to_s.include?("I")
+        case fields.to_s
+        when ".08"
+          return {
+            fields: { ".08" => { internal: internal.to_s, external: "JUN 15, 2018" } },
+            error: false, malformed: false
+          }
+        when ".01"
+          return {
+            fields: { ".01" => { internal: e11_icd_ien.to_s, external: "E11.9" } },
+            error: false, malformed: false
+          }
+        end
+      end
+
+      ParityHarness::RpcDoubles.default_gets_entry(ParityHarness::RpcDoubles.fileman).call(
+        file: file, iens: iens, fields: fields, flags: flags, **kw
+      )
+    end
+  end
+
+  def problem_read_back_gets(fm_internal:, icd_ien:)
+    lambda do |file:, iens:, fields:, flags: "", **kw|
+      if file.to_s == "9000011" && flags.to_s.include?("I")
+        case fields.to_s
+        when ".08"
+          return {
+            fields: { ".08" => { internal: fm_internal.to_s, external: "JUN 15, 2018" } },
+            error: false, malformed: false
+          }
+        when ".01"
+          return {
+            fields: { ".01" => { internal: icd_ien.to_s, external: "E11.9" } },
+            error: false, malformed: false
+          }
+        end
+      end
+
+      ParityHarness::RpcDoubles.default_gets_entry(ParityHarness::RpcDoubles.fileman).call(
+        file: file, iens: iens, fields: fields, flags: flags, **kw
+      )
+    end
+  end
 
   # Encounter.save takes a Time/DateTime or a FileMan date-time string.
   def seed_date(datetime)
