@@ -263,8 +263,15 @@ module ParityHarness
     def require_measurement_value(type, value, spec)
       return if measurement_value?(value, spec)
 
-      shown = value.inspect
-      raise SeedRejected, "#{type} value #{shown} is not valid (#{type}#{shown}; #{Regexp.escape(value.to_s)})"
+      raise SeedRejected, "#{type} value #{value.inspect} is not valid; #{type} accepts #{accepted_measurement_value(spec)}"
+    end
+
+    def accepted_measurement_value(spec)
+      if spec.key?(:range)
+        "an Integer in #{spec[:range]}"
+      else
+        "a \"systolic/diastolic\" string of unsigned integers"
+      end
     end
 
     def measurement_value?(value, spec)
