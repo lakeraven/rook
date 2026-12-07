@@ -5,21 +5,25 @@ require "date"
 require_relative "support/rpc_fake_twin"
 require_relative "../../features/parity/support/crs_twin"
 require_relative "../../features/parity/support/fileman_seeder"
+require_relative "support/live_gate"
 
 # Environment gate for the #99 CRS driver, as RPC checks (rook#142): the
 # parity oracle — an openrpms twin with the pinned BGP build — is reached
 # through rpms-rpc's brokers, all three personas sign on, the server's clock
-# answers, CRS answers through RpmsRpc::Crs, and a seed round-trips. Skips
-# (loudly) without ROOK_RPMS_HOST; runs REAL RPCs when configured. Nothing
-# here runs direct-mode M.
+# answers, CRS answers through RpmsRpc::Crs, and a seed round-trips. With no
+# twin variables set the suite skips, and a skip is not a pass. A partial
+# configuration fails, naming each missing variable. Nothing here runs
+# direct-mode M.
 #
 # Seeding runs as the registration and provider personas. The CRS checks run
 # as the OPERATOR over CIA: on these images BGPGRPC is held by the operator
 # alone (openrpms#1306 asks which persona should hold it), and the BGPG
 # report output is readable over CIA only (RpmsRpc::Crs).
 class CrsTwinSmokeTest < Minitest::Test
+  include ParityHarness::LiveGate
+
   def setup
-    skip "set ROOK_RPMS_HOST (and the persona codes) to run the CRS twin smoke" unless ParityHarness::CrsTwin.configured?
+    require_live_twin!
     ParityHarness::RpcDoubles.rpms_rpc!
   end
 

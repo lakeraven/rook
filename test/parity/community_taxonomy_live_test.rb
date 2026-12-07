@@ -4,18 +4,22 @@ require "test_helper"
 require_relative "support/rpc_fake_twin"
 require_relative "../../features/parity/support/crs_twin"
 require_relative "../../features/parity/support/community_taxonomy_setup"
+require_relative "support/live_gate"
 
-# Live twin check for GPRA community taxonomy harness setup (rook#147). Skips
-# without ROOK_RPMS_HOST; every assertion reads through rpms-rpc, not the
-# setup report alone.
+# Live twin check for GPRA community taxonomy harness setup (rook#147). With
+# no twin variables set the suite skips, and a skip is not a pass. A partial
+# configuration fails, naming each missing variable. Every assertion reads
+# through rpms-rpc, not the setup report alone.
 class CommunityTaxonomyLiveTest < Minitest::Test
+  include ParityHarness::LiveGate
+
   SETUP = ParityHarness::CommunityTaxonomySetup
   COMMUNITIES = SETUP::COMMUNITIES
   PREFIX = SETUP::PREFIX
   TAXONOMY_NAME = SETUP::TAXONOMY_NAME
 
   def setup
-    skip "set ROOK_RPMS_HOST (and the persona codes) to run the community taxonomy live check" unless ParityHarness::CrsTwin.configured?
+    require_live_twin!
     ParityHarness::RpcDoubles.rpms_rpc!
   end
 

@@ -39,10 +39,9 @@ def crs_driver? = ENV["DRIVER"].to_s.strip.downcase == "crs"
 Before("@crs-v25") do |_scenario|
   next unless crs_driver?
 
-  unless ParityHarness::CrsTwin.configured?
-    raise ParityHarness::CrsTwin::Unavailable,
-      "DRIVER=crs needs ROOK_RPMS_HOST and the persona codes (see features/parity/support/crs_twin.rb)"
-  end
+  # DRIVER=crs asked for a live run, so a missing variable is a failure that
+  # names each one — the same lines live_check raises for a partial setup.
+  ParityHarness::CrsTwin.live_check(required: true)
 
   # Prove the oracle is really there before reporting pending — a missing
   # twin is a failure, not a quiet pending. Sign-on and the server's clock
