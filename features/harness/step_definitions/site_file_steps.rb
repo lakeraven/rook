@@ -7,7 +7,7 @@ require_relative "../../../test/parity/support/rpc_fake_twin"
 require_relative "../../parity/support/crs_twin"
 require_relative "../../parity/support/community_taxonomy_setup"
 module HarnessSiteFileWorld
-  CUCUMBER_TAGS = 'not @wip'
+  CUCUMBER_TAGS = '@site_file and not @wip'
   SITE_FILE_REFUSAL_REASON = "site file 90241.02 refused"
   FRESH_TWIN_RESET = "docker volume rm rpms-rpc_rpms-data"
   COMMUNITY_SETUP = ParityHarness::CommunityTaxonomySetup
