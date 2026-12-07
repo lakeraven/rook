@@ -13,6 +13,9 @@ module ParityHarness
   # so FileMan's input transforms and cross-references fire inside RPMS's own
   # entry points and BGP sees real PCC data.
   #
+  # A date of death goes through DDR FILER on PATIENT .351 as the registration
+  # persona because no AG window files it, and only onto a harness chart.
+  #
   # Every seed that is refused, or that names something the twin does not
   # have, raises SeedRejected and sends nothing after it — a rejected seed
   # must never look planted.
@@ -78,6 +81,22 @@ module ParityHarness
         raise SeedRejected, "registration of #{attrs[:name]} refused: #{describe(result)}" unless result[:success]
 
         Integer(result.fetch(:dfn))
+      end
+    end
+
+    # DATE OF DEATH (PATIENT #2, .351). One DDR FILER edit as the registration
+    # persona: AG's registration update does not offer the field. The chart
+    # must already be a harness patient, with no date of death on file, and
+    # the date must not fall before the date of birth. A refused filer stops
+    # before the read-back, so a rejection never looks planted.
+    # @return [Date] the date filed
+    def seed_death(dfn:, date:)
+      @twin.as_registration do
+        chart = require_death_args(dfn, date)
+        refuse_unseedable_death(chart, date)
+        file_death(chart, date)
+        read_back_death(chart, date)
+        date
       end
     end
 
@@ -330,6 +349,62 @@ module ParityHarness
       raise SeedRejected, "could not read ##{file} entry #{dfn}" if entry.nil? || entry[:error] || entry[:fields].empty?
 
       entry[:fields]
+    end
+
+    # Argument checks run before any DDR call. date must be a Date (a
+    # DateTime is a Date, so the class itself has to match). dfn is a
+    # positive integer or a string of digits.
+    def require_death_args(dfn, date)
+      raise SeedRejected, "date #{date.inspect} must be a Date" unless date.instance_of?(Date)
+
+      chart = Integer(dfn.to_s, 10, exception: false)
+      raise SeedRejected, "dfn #{dfn.inspect} must be a positive integer" if chart.nil? || chart <= 0
+
+      chart
+    end
+
+    def refuse_unseedable_death(dfn, date)
+      patient = gets(PATIENT_FILE, dfn, ".01;.03;.351")
+      name = patient.dig(".01", :internal).to_s
+      raise SeedRejected, "patient #{dfn} has no .01 name" if name.empty?
+      unless name.start_with?(PATIENT_PREFIX)
+        raise SeedRejected, "patient #{dfn} name #{name.inspect} does not start with #{PATIENT_PREFIX}; " \
+                            "the harness writes deaths only on its own charts"
+      end
+
+      on_file = patient.dig(".351", :internal).to_s
+      raise SeedRejected, "patient #{dfn} already has a date of death" unless on_file.empty?
+
+      dob_internal = patient.dig(".03", :internal).to_s
+      return if dob_internal.empty?
+
+      dob = fm_to_date(dob_internal)
+      raise SeedRejected, "date of death #{date} is before dob #{dob}" if date < dob
+    end
+
+    def file_death(dfn, date)
+      row = { file: PATIENT_FILE, field: ".351", iens: "#{dfn},", value: fm_date(date) }
+      filed = RpmsRpc::DdrFileman.filer(mode: "EDIT", rows: [ row ])
+      raise SeedRejected, "date of death for patient #{dfn} had no reply" if filed.nil?
+      return if filed[:success]
+
+      raise SeedRejected, "date of death for patient #{dfn} refused: #{Array(filed[:errors]).join(" ")}"
+    end
+
+    def read_back_death(dfn, date)
+      entry = RpmsRpc::DdrFileman.gets_entry(file: PATIENT_FILE, iens: "#{dfn},", fields: ".351", flags: "I")
+      if entry.nil? || entry[:error] || !entry[:fields].is_a?(Hash)
+        raise SeedRejected, "date of death for patient #{dfn} was not read back: #{describe(entry)}"
+      end
+
+      internal = entry.dig(:fields, ".351", :internal)
+      raise SeedRejected, "date of death .351 for patient #{dfn} was not read back" if internal.nil? || internal.to_s.empty?
+
+      sent = fm_date(date).to_s
+      read = internal.to_s[/\A\d{7}/]
+      return if read == sent
+
+      raise SeedRejected, "date of death .351 sent #{sent.inspect} read back #{internal.inspect}"
     end
 
     # One line naming why an rpms-rpc result says no.
