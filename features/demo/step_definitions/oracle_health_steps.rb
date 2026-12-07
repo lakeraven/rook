@@ -38,7 +38,7 @@ module OracleHealthSteps
   end
 end
 
-Given("the {string} synthetic fixture set") do |fixture_name|
+Given(/^the "(?!rpms|epic|greenway)([^"]+)" synthetic fixture set$/) do |fixture_name|
   primary, supplemental = OracleHealthSteps.synthetic_sources_for(fixture_name)
   fixtures_dir = Rook::Demo::SyntheticPopulation::FIXTURES_DIR
   @fixture_feeds = [
