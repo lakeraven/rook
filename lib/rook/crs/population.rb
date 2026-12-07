@@ -74,6 +74,26 @@ module Rook
 
       # -- Registration facts -------------------------------------------------
 
+      # Patient.name[0].text when that is a non-empty string; otherwise
+      # "FAMILY,GIVEN1 GIVEN2" from family and given. Nil when no part of
+      # that name is a non-empty string.
+      def name
+        entry = @patient.dig("name", 0)
+        return nil unless entry.is_a?(Hash)
+
+        text = entry["text"]
+        return text if text.is_a?(String) && !text.empty?
+
+        family = entry["family"]
+        family = nil unless family.is_a?(String) && !family.empty?
+        given = Array(entry["given"]).select { |part| part.is_a?(String) && !part.empty? }
+        return nil if family.nil? && given.empty?
+        return family if given.empty?
+        return given.join(" ") if family.nil?
+
+        "#{family},#{given.join(" ")}"
+      end
+
       def birth_date
         Date.parse(@patient.fetch("birthDate"))
       end
