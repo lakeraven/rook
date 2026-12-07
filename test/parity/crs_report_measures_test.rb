@@ -220,6 +220,85 @@ class CrsReportMeasuresTest < Minitest::Test
       "Depression Screening list Documented Depression Screening (18+ UP) (GPRA): description not found"
   end
 
+  def test_parse_raises_when_patient_row_follows_summary_shaped_continuation_after_list_41
+    lines = three_measures_fixture_lines.dup
+    up_ac_idx = lines.index.with_index { |line, idx|
+      line.to_s.strip == "UP,AC" && lines[idx - 1].to_s.include?("990060")
+    }
+    flunk("fixture missing list 41 UP,AC evidence line for 990060") if up_ac_idx.nil?
+
+    insert_at = up_ac_idx + 1
+    lines.insert(insert_at, *summary_shaped_continuation_page_with_extra_depression_patient)
+
+    assert_parse_summary_skip_guard_raises(lines)
+  end
+
+  def test_parse_raises_when_form_feed_before_page_19_is_glued_to_sensitive_banner
+    lines = three_measures_fixture_lines.dup
+    page_19_ff = page_form_feed_index(lines, page_number: 19)
+    sensitive_idx = page_19_ff + 1
+    sensitive_idx += 1 while sensitive_idx < lines.size && lines[sensitive_idx].to_s.strip.empty?
+
+    lines[sensitive_idx] = "\f#{lines[sensitive_idx]}"
+    lines.slice!(page_19_ff)
+
+    assert_parse_summary_skip_guard_raises(lines)
+  end
+
+  def test_parse_raises_when_form_feed_before_page_19_is_deleted
+    lines = three_measures_fixture_lines.dup
+    page_19_ff = page_form_feed_index(lines, page_number: 19)
+    lines.slice!(page_19_ff)
+
+    assert_parse_summary_skip_guard_raises(lines)
+  end
+
+  def test_parse_raises_when_list_364_resumes_after_summary_page_on_bp_control
+    lines = three_measures_fixture_lines.dup
+    htn_pt_idx = lines.index { |line| line.start_with?("HTN PT") && line.include?("128/78") }
+    flunk("fixture missing list 364 HTN PT evidence line") if htn_pt_idx.nil?
+
+    page_18_block = summary_page_block(lines, page_number: 18)
+    list_364_preamble = list_page_lines_through_column_rule(lines, page_number: 19)
+    resume_patient = "ZZSYNTH,RESUME          990078 UNKNOWN       M   60  04/04/65 06/10/25  06/10/25"
+    resume_evidence = "HTN PT                        128/78"
+
+    lines.insert(htn_pt_idx + 1, *page_18_block, *list_364_preamble, resume_patient, resume_evidence)
+
+    assert_parse_summary_skip_guard_raises(lines)
+  end
+
+  def test_parse_raises_when_forbidden_line_appears_in_summary_page_body
+    template = three_measures_fixture_lines
+    patient_row = "ZZSYNTH,PAGE7           990070 UNKNOWN       F   44  05/05/80 04/02/25  04/02/25"
+    evidence_row = "UP                            SCREEN: 04/02/25 Meas PHQ9"
+    cases = {
+      "patient row and evidence" => [ patient_row, evidence_row ],
+      "legend line" => [
+        "UP=User Pop; AC=Active Clinical; UPDM=User Pop Diabetic; AD=Active Diabetic;"
+      ],
+      "column header line" => [
+        "PATIENT NAME            HRN    COMMUNITY     SEX AGE DOB      LAST MEDI-  LAST "
+      ],
+      "total patients on list" => [ "Total # of patients on list: 0" ],
+      "end of section" => [ "END OF SECTION 2" ],
+      "list description at column 1" => [ "List of hypertensive patients with BP <140/90." ],
+      "sensitive information banner" => [ "                       ***** SENSITIVE INFORMATION *****" ]
+    }
+
+    cases.each do |label, inserted_lines|
+      lines = template.dup
+      insert_at = summary_page_body_insert_index(lines, page_number: 7)
+      lines.insert(insert_at, *inserted_lines)
+
+      error = assert_raises(OUTPUT_ERROR, "expected OutputError for #{label} in summary body") do
+        parse_three_measures(lines)
+      end
+      refute_includes error.message, "description not found",
+        "summary body #{label} should not fail as missing description (#{error.message})"
+    end
+  end
+
   # -- run queue payload --------------------------------------------------------
 
   def test_run_with_default_measures_queues_all_three_indicator_lists
@@ -265,26 +344,106 @@ class CrsReportMeasuresTest < Minitest::Test
 
   def dashes_rule?(line) = line.to_s.strip.match?(/\A-{5,}\z/)
 
-  def summary_page_form_feed_index(lines, page_number:)
+  def page_form_feed_index(lines, page_number:)
     page_re = /Page #{page_number}\s*\z/
-    lines.each_with_index do |line, index|
-      next unless bare_form_feed?(line)
+    page_line_idx = lines.index { |line| line.strip.match?(page_re) }
+    flunk("fixture has no page line matching /Page #{page_number}\\s*\\z/") if page_line_idx.nil?
 
-      header_lines = []
-      offset = 1
-      while index + offset < lines.size && !dashes_rule?(lines[index + offset])
-        header_lines << lines[index + offset].to_s
-        offset += 1
-      end
-      next unless index + offset < lines.size && dashes_rule?(lines[index + offset])
-      next if header_lines.empty?
-
-      summary_page = header_lines.any? { |text| text.strip.match?(page_re) } &&
-        header_lines.any? { |text| text.include?("Previous Year Period:") } &&
-        !header_lines.any? { |text| text.include?("All Patients") }
-      return index if summary_page
+    idx = page_line_idx
+    idx -= 1 while idx.positive? && !bare_form_feed?(lines[idx])
+    unless bare_form_feed?(lines[idx])
+      flunk("fixture page #{page_number}: no bare form feed preceding the page line")
     end
-    nil
+
+    idx
+  end
+
+  def summary_page_form_feed_index(lines, page_number:)
+    index = page_form_feed_index(lines, page_number: page_number)
+    header_lines = header_lines_through_dashed_rule(lines, form_feed_index: index)
+    page_re = /Page #{page_number}\s*\z/
+
+    summary_page = header_lines.any? { |text| text.strip.match?(page_re) } &&
+      header_lines.any? { |text| text.include?("Previous Year Period:") } &&
+      header_lines.none? { |text| text.include?("All Patients") }
+    unless summary_page
+      flunk("fixture page #{page_number} is not a summary page (need Previous Year Period and no All Patients)")
+    end
+
+    index
+  end
+
+  def header_lines_through_dashed_rule(lines, form_feed_index:)
+    out = []
+    cursor = form_feed_index + 1
+    while cursor < lines.size && !dashes_rule?(lines[cursor])
+      out << lines[cursor].to_s
+      cursor += 1
+    end
+    flunk("fixture page at form feed #{form_feed_index} has no closing dashed rule") unless dashes_rule?(lines[cursor])
+
+    out
+  end
+
+  def summary_page_body_insert_index(lines, page_number:)
+    start = summary_page_form_feed_index(lines, page_number: page_number)
+    cursor = start + 1
+    while cursor < lines.size && !dashes_rule?(lines[cursor])
+      cursor += 1
+    end
+    cursor + 1
+  end
+
+  def summary_page_block(lines, page_number:)
+    start = summary_page_form_feed_index(lines, page_number: page_number)
+    finish = lines.index.with_index { |line, idx| idx > start && bare_form_feed?(line) }
+    flunk("fixture summary page #{page_number} has no following form feed") if finish.nil?
+
+    lines[start...finish]
+  end
+
+  def list_page_lines_through_column_rule(lines, page_number:)
+    start = page_form_feed_index(lines, page_number: page_number)
+    dashed_count = 0
+    out = []
+    lines[start..].each do |line|
+      out << line
+      next unless dashes_rule?(line)
+
+      dashed_count += 1
+      break if dashed_count >= 2
+    end
+    unless dashed_count >= 2
+      flunk("fixture list page #{page_number} has no column-header dashed rule after preamble")
+    end
+
+    out
+  end
+
+  def summary_shaped_continuation_page_with_extra_depression_patient
+    patient_line = "ZZSYNTH,EXTRA           990077 UNKNOWN       M   59  04/04/65 02/10/25  02/10/25"
+    evidence_line = "UP                            "
+    [
+      "\f",
+      "",
+      "                       ***** SENSITIVE INFORMATION *****",
+      "   SM                              Dec 07, 2026   Section 2 of 2, Page 15",
+      "",
+      "                   *** IHS 2025 GPRA/GPRAMA Patient List ***",
+      "                                DEMO IHS CLINIC",
+      "                  Report Period: Jan 01, 2025 to Dec 31, 2025",
+      "              Previous Year Period:  Jan 01, 2024 to Dec 31, 2024",
+      "                 Baseline Period:  Jan 01, 2010 to Dec 31, 2010",
+      "-" * 80,
+      patient_line,
+      evidence_line
+    ]
+  end
+
+  def assert_parse_summary_skip_guard_raises(lines)
+    error = assert_raises(OUTPUT_ERROR) { parse_three_measures(lines) }
+    refute_includes error.message, "description not found"
+    error
   end
 
   def lines_without_list_blocks(lines, *description_prefixes)
