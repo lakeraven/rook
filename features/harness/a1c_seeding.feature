@@ -1,7 +1,8 @@
 # Harness spec (rook#189): seed an A1c result on the CRS twin through V LAB.
-# The CRS scenario needs a configured twin. Idempotency and read-back rejection
-# use the live twin when ParityHarness::CrsTwin is configured and otherwise the
-# RPC double at the rpms-rpc module boundary.
+# The CRS scenario is a live run. Live runs need every variable CLAUDE.md
+# lists, a partial set fails naming the missing ones, and none set skips.
+# Idempotency and read-back rejection use the live twin when every listed
+# variable is set, and the RPC double when none are.
 @harness
 Feature: Seed an A1c result on the twin
 

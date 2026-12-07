@@ -85,7 +85,7 @@ Parity renders one synthetic population six ways and compares each rendering wit
 
 The golden master committed today is the hand-written fixture `features/parity/golden_master/fixture.yml`. It is not output recorded from CRS.
 
-The population is synthetic, and the RPMS twin used for a live run is synthetic. `CLAUDE.md` describes how to run these checks against the twin (`ROOK_CRS_TWIN_CMD`). The twin is disposable and holds only synthetic patients.
+The population is synthetic, and the RPMS twin used for a live run is synthetic. `CLAUDE.md` lists every variable the live tests need. The twin is disposable and holds only synthetic patients.
 
 ## Matches CRS
 

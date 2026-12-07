@@ -1,8 +1,9 @@
 # Harness spec (rook#146): CRS National GPRA report patient-list membership through
 # RpmsRpc::Crs (BGPG 25). Not a measure dossier — this pins the REPORT PATH: queues
 # and reads patient lists as the operator, parses per-patient numerator/denominator
-# membership, and authors no direct-mode M. Live scenarios need a configured twin
-# (ROOK_RPMS_HOST); offline ones use captured output or RPC stubs at the module boundary.
+# membership, and authors no direct-mode M. Live runs need every variable CLAUDE.md
+# lists, a partial set fails naming the missing ones, and none set skips; offline
+# ones use captured output or RPC stubs at the module boundary.
 @harness
 Feature: CRS National GPRA report on the twin
 

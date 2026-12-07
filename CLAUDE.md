@@ -18,10 +18,20 @@ session:
    `../lakeraven-ehr/compose.yml`).
 2. Run `/home/user/rpms-rpc/bin/cloud_rpms up` as its own Bash call (`PINNED=1` in front for the
    lock pin). The container is `rpms-rpc-rpms-1`.
-3. Run parity tests with the twin set, as one command:
-   `ROOK_CRS_TWIN_CMD="docker exec rpms-rpc-rpms-1" bundle exec cucumber features/parity`
-   (or `... bundle exec rake test`). Unset, the CRS driver reports pending and the twin smoke
-   tests skip; that is not a pass.
+3. After `cloud_rpms up`, get the container's address with
+   `docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' rpms-rpc-rpms-1`.
+   `localhost` and `127.0.0.1` reach only the published CIA port 9100, not BMX on 9101, so they
+   do not work. Live tests need `ROOK_RPMS_HOST` (that address), the six persona codes, and
+   `VISTA_RPC_ENV=development` (rpms-rpc refuses the development provider pair without it).
+   Published openrpms demo pairs: registration `PREG123` / `PREG123!!`, provider `PROV123` /
+   `PROV123!!`, operator `SYS123` / `RPMS.000`. Optional `ROOK_RPMS_CIA_PORT` and
+   `ROOK_RPMS_BMX_PORT` default to 9100 and 9101. `ROOK_CRS_TWIN_CMD` alone turns nothing on.
+   A run with only some of the variables fails, naming each missing one. With none set the live
+   tests skip, and a skip is not a pass.
+   `ROOK_RPMS_HOST=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' rpms-rpc-rpms-1) ROOK_RPMS_REGISTRATION_ACCESS=PREG123 ROOK_RPMS_REGISTRATION_VERIFY='PREG123!!' ROOK_RPMS_PROVIDER_ACCESS=PROV123 ROOK_RPMS_PROVIDER_VERIFY='PROV123!!' ROOK_RPMS_OPERATOR_ACCESS=SYS123 ROOK_RPMS_OPERATOR_VERIFY='RPMS.000' VISTA_RPC_ENV=development bundle exec cucumber features/harness`
+   `ROOK_RPMS_HOST=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' rpms-rpc-rpms-1) ROOK_RPMS_REGISTRATION_ACCESS=PREG123 ROOK_RPMS_REGISTRATION_VERIFY='PREG123!!' ROOK_RPMS_PROVIDER_ACCESS=PROV123 ROOK_RPMS_PROVIDER_VERIFY='PROV123!!' ROOK_RPMS_OPERATOR_ACCESS=SYS123 ROOK_RPMS_OPERATOR_VERIFY='RPMS.000' VISTA_RPC_ENV=development bundle exec rake test`
+   `features/parity` checks Rook against the BDD, not the twin, unless `DRIVER=crs` is set
+   (which today reports pending), so a green `features/parity` run is not live evidence.
 4. `/home/user/rpms-rpc/bin/cloud_rpms down` before you finish.
 
 The twin is disposable and holds only synthetic patients.

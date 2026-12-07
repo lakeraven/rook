@@ -15,7 +15,7 @@ module HarnessCommunityTaxonomyWorld
     raise "harness assertion failed: #{message}" unless condition
   end
 
-  def live_twin? = ParityHarness::CrsTwin.configured?
+  def live_twin? = ParityHarness::CrsTwin.live_check == :run
 
   def parity_twin
     @parity_twin ||= live_twin? ? ParityHarness::CrsTwin.from_env : ParityHarness::RpcDoubles::FakeTwin.new

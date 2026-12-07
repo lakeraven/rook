@@ -73,16 +73,14 @@ end
 World(HarnessSiteFileWorld)
 
 Before("@site_file") do
-  next unless ParityHarness::CrsTwin.configured?
+  next unless ParityHarness::CrsTwin.live_check == :run
 
   ParityHarness::RpcDoubles.rpms_rpc!
   site_file_hook!(-> { ParityHarness::CrsTwin.from_env })
 end
 
 Given("a fresh twin") do
-  unless ParityHarness::CrsTwin.configured?
-    skip_this_scenario("set ROOK_RPMS_HOST (and the persona codes) to run live parity order checks")
-  end
+  skip_this_scenario(ParityHarness::CrsTwin::OFFLINE_MESSAGE) if ParityHarness::CrsTwin.live_check == :offline
   ParityHarness::RpcDoubles.rpms_rpc!
   if twin_already_has_site_file_data?
     skip_this_scenario(HarnessSiteFileFreshness.not_fresh_message)

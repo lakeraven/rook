@@ -9,8 +9,10 @@ require_relative "../../features/parity/support/crs_twin"
 # nothing else: it cannot run or install M. Configuration is by environment
 # so no machine is hardcoded:
 #
-#   ROOK_RPMS_HOST                      the twin's address; unset = no twin,
-#                                       live tests skip
+#   ROOK_RPMS_HOST                      the twin's address. Live runs need
+#                                       every variable CLAUDE.md lists, a
+#                                       partial set fails naming the missing
+#                                       ones, and none set skips
 #   ROOK_RPMS_CIA_PORT                  CIA broker (default 9100)
 #   ROOK_RPMS_BMX_PORT                  BMX broker (default 9101)
 #   ROOK_RPMS_REGISTRATION_ACCESS/_VERIFY   the registration persona (CIA + BMX)

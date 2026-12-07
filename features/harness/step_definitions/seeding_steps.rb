@@ -74,7 +74,7 @@ end
 # -- Scenario: The live round trip still holds --------------------------------
 
 Given("a configured RPMS twin") do
-  skip_this_scenario("set ROOK_RPMS_HOST and the persona codes to run the live round trip") unless ParityHarness::CrsTwin.configured?
+  skip_this_scenario(ParityHarness::CrsTwin::OFFLINE_MESSAGE) if ParityHarness::CrsTwin.live_check == :offline
 end
 
 When("the CRS twin smoke suite runs") do

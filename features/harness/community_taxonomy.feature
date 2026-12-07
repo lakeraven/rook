@@ -1,8 +1,8 @@
 # Harness spec (rook#147): GPRA community taxonomy on the CRS twin. Scenario 1
-# runs on a configured twin (ROOK_RPMS_HOST). Scenarios 2 and 3 use the live
-# twin when ParityHarness::CrsTwin is configured and otherwise the RPC double
-# at the rpms-rpc module boundary; both assert from FileMan reads, not the
-# setup report alone.
+# is a live run. Live runs need every variable CLAUDE.md lists, a partial set
+# fails naming the missing ones, and none set skips. Scenarios 2 and 3 use the
+# live twin when every listed variable is set, and the RPC double when none
+# are; both assert from FileMan reads, not the setup report alone.
 @harness @site_file
 Feature: GPRA community taxonomy on the twin
 
