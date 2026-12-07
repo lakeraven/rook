@@ -6,7 +6,9 @@ require "open3"
 require_relative "../../../test/parity/support/rpc_fake_twin"
 require_relative "../../parity/support/crs_twin"
 require_relative "../../parity/support/community_taxonomy_setup"
+require_relative "cucumber_summary"
 module HarnessSiteFileWorld
+  include HarnessCucumberSummary
   CUCUMBER_TAGS = '@site_file and not @wip'
   SITE_FILE_REFUSAL_REASON = "site file 90241.02 refused"
   FRESH_TWIN_RESET = "docker volume rm rpms-rpc_rpms-data"
@@ -52,18 +54,6 @@ module HarnessSiteFileWorld
     path = File.join(repo_root, relative_path)
     Open3.capture2e(ENV.to_h, "bundle", "exec", "cucumber", "--publish-quiet", "--tags", CUCUMBER_TAGS, path,
                     chdir: repo_root)
-  end
-
-  def cucumber_run_passed?(output, status)
-    summary = output.match(/(\d+) scenarios \((.+)\)/)
-    return false unless summary && status.success?
-
-    total = summary[1].to_i
-    detail = summary[2]
-    return false unless total.positive?
-
-    passed = detail.match(/\A(\d+) passed\z/)
-    passed && passed[1].to_i == total
   end
 
   def twin_already_has_site_file_data?
