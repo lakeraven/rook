@@ -16,8 +16,7 @@ module CrsGpraReportSteps
   NOT_VERIFIED = "not verified"
   COMMITTED_TABLE = File.expand_path("../../parity/report/parity_table.json", __dir__).freeze
   NO_A1C = "diabetic patients without a documented A1c"
-
-  module_function
+  CONTROL_TITLE = "Controlling High Blood Pressure — Million Hearts"
 
   def crs_assert(condition, message)
     raise "BDD assertion failed: #{message}" unless condition
@@ -71,6 +70,59 @@ module CrsGpraReportSteps
     [ @text_output, @html_output ]
   end
 
+  def html_body_plain(html)
+    body = html[/\<body\>(.*)\<\/body\>/m, 1]
+    crs_assert(body, "HTML missing body")
+    CGI.unescapeHTML(body.gsub(/<[^>]*>/, " ")).squeeze(" ").strip
+  end
+
+  def text_measure_row(title)
+    row = @text_output.lines.find { |line| line.include?(title) }
+    crs_assert(row, "no single-line text row for #{title.inspect}")
+    row.chomp
+  end
+
+  def html_measure_row_html(title)
+    escaped = CGI.escapeHTML(title)
+    row = @html_output.scan(/<tr[^>]*>.*?<\/tr>/mi).find { |tr| tr.include?(escaped) }
+    crs_assert(row, "no HTML table row for #{title.inspect}")
+    row
+  end
+
+  def row_tokens_after_title(line, title)
+    line.sub(title, "").split(/\s+/)
+  end
+
+  def assert_text_row_counts(line, title, numerator, denominator)
+    tokens = row_tokens_after_title(line, title)
+    num_idx = tokens.index(numerator.to_s)
+    den_idx = tokens.index(denominator.to_s)
+    crs_assert(num_idx && den_idx && num_idx < den_idx,
+      "expected numerator #{numerator} then denominator #{denominator} on row #{line.inspect}, tokens: #{tokens.inspect}")
+  end
+
+  def rate_text_for(result)
+    result.denominator.zero? ? "n/a" : format("%.1f%%", result.rate_percent)
+  end
+
+  def assert_text_row_rate(line, title, result)
+    rate = rate_text_for(result)
+    tokens = row_tokens_after_title(line, title)
+    crs_assert(tokens.include?(rate), "row #{line.inspect} missing rate #{rate.inspect}")
+  end
+
+  def assert_html_row_counts(tr_html, numerator, denominator)
+    crs_assert(tr_html.include?(numerator.to_s), "HTML row missing numerator #{numerator}")
+    crs_assert(tr_html.include?(denominator.to_s), "HTML row missing denominator #{denominator}")
+  end
+
+  def assert_html_row_rate(tr_html, result)
+    rate = rate_text_for(result)
+    escaped = CGI.escapeHTML(rate)
+    crs_assert(tr_html.include?(escaped) || tr_html.include?(rate),
+      "HTML row missing rate #{rate.inspect}")
+  end
+
   def result_for_title(title)
     result = @crs_report.results.find { |r| r.measure.title == title }
     crs_assert(result, "no CRS measure titled #{title.inspect}")
@@ -102,8 +154,8 @@ end
 
 World(CrsGpraReportSteps)
 
-Given(/^the "(rpms|epic|greenway)" synthetic fixture set$/) do |platform|
-  population, resources, sources, root = CrsGpraReportSteps.load_parity_fixture(platform)
+Given(/^the "(rpms|epic|greenway)" synthetic parity fixture set$/) do |platform|
+  population, resources, sources, root = load_parity_fixture(platform)
   @parity_fixture_root = root
   @fixture_platform = platform
   @period = population.period
@@ -116,44 +168,48 @@ Given("the reporting period {int}-{int}-{int} to {int}-{int}-{int}") do |ys, ms,
 end
 
 When("I render the CRS National GPRA report") do
-  CrsGpraReportSteps.render_report
+  render_report
 end
 
 Then("the text and HTML output both begin with the CRS verification banner") do
-  CrsGpraReportSteps.output_both.each do |output|
-    CrsGpraReportSteps.crs_assert(output.start_with?(CrsGpraReportSteps::BANNER),
-      "output did not begin with the verification banner")
-  end
+  text, html = output_both
+  crs_assert(text.lines.first.chomp == BANNER, "text first line was not the verification banner")
+  crs_assert(html_body_plain(html).start_with?(BANNER),
+    "HTML body plain text did not begin with the verification banner")
 end
 
-Then("the output names the fixture set {string}") do |platform|
-  CrsGpraReportSteps.output_both.each do |output|
-    CrsGpraReportSteps.crs_assert(output.include?(platform),
-      "output did not name fixture set #{platform.inspect}")
+Then("the output names each parity fixture source") do
+  output_both
+  crs_assert(@fixture_sources, "missing parity fixture sources")
+  @fixture_sources.each do |source|
+    [ @text_output, @html_output ].each do |output|
+      crs_assert(output.include?(source.id),
+        "output did not include source id #{source.id.inspect}")
+    end
   end
 end
 
 Then("the output shows the period {string} to {string}") do |start_date, end_date|
-  CrsGpraReportSteps.output_both.each do |output|
-    CrsGpraReportSteps.crs_assert(output.include?(start_date), "missing period start #{start_date}")
-    CrsGpraReportSteps.crs_assert(output.include?(end_date), "missing period end #{end_date}")
+  output_both.each do |output|
+    crs_assert(output.include?(start_date), "missing period start #{start_date}")
+    crs_assert(output.include?(end_date), "missing period end #{end_date}")
   end
 end
 
 Then("the output does not contain {string}") do |phrase|
-  CrsGpraReportSteps.output_both.each do |output|
-    CrsGpraReportSteps.crs_assert(!output.downcase.include?(phrase.downcase),
+  output_both.each do |output|
+    crs_assert(!output.downcase.include?(phrase.downcase),
       "output unexpectedly contained #{phrase.inspect}")
   end
 end
 
 Then("the output has a row for each of the 5 CRS measures") do
-  CrsGpraReportSteps.crs_assert(@crs_report.results.size == 5,
+  crs_assert(@crs_report.results.size == 5,
     "expected 5 CRS measure results, got #{@crs_report.results.size}")
   @crs_report.results.each do |result|
-    CrsGpraReportSteps.crs_assert(@text_output.include?(result.measure.title),
+    crs_assert(@text_output.include?(result.measure.title),
       "text missing #{result.measure.title}")
-    CrsGpraReportSteps.crs_assert(@html_output.include?(CGI.escapeHTML(result.measure.title)),
+    crs_assert(@html_output.include?(CGI.escapeHTML(result.measure.title)),
       "HTML missing #{result.measure.title}")
   end
 end
@@ -161,28 +217,28 @@ end
 Then("each row shows the same numerator and denominator as NationalGpraReport#results") do
   @crs_report.results.each do |result|
     title = result.measure.title
-    CrsGpraReportSteps.crs_assert(@text_output.include?(title), "missing row for #{title}")
-    CrsGpraReportSteps.crs_assert(@text_output.include?(result.numerator.to_s),
-      "#{title}: numerator #{result.numerator} missing from text")
-    CrsGpraReportSteps.crs_assert(@text_output.include?(result.denominator.to_s),
-      "#{title}: denominator #{result.denominator} missing from text")
-    unless result.denominator.zero?
-      CrsGpraReportSteps.crs_assert(@text_output.include?(format("%.1f%%", result.rate_percent)),
-        "#{title}: rate missing from text")
-    end
+    line = text_measure_row(title)
+    assert_text_row_counts(line, title, result.numerator, result.denominator)
+    assert_text_row_rate(line, title, result)
+    crs_assert(line.include?(NOT_VERIFIED), "row #{line.inspect} missing #{NOT_VERIFIED.inspect}")
+    tr = html_measure_row_html(title)
+    assert_html_row_counts(tr, result.numerator, result.denominator)
+    assert_html_row_rate(tr, result)
+    crs_assert(tr.include?(CGI.escapeHTML(NOT_VERIFIED)),
+      "HTML row for #{title} missing #{NOT_VERIFIED.inspect}")
   end
 end
 
 Then("the output lists every patient for whom on_patient_list? {string} is true") do |list_name|
   expected = @crs_report.patient_list(list_name)
   expected.each do |patient|
-    CrsGpraReportSteps.crs_assert(@text_output.include?(patient.id),
+    crs_assert(@text_output.include?(patient.id),
       "text missing patient id #{patient.id}")
     if patient.name.nil?
-      CrsGpraReportSteps.crs_assert(@text_output.include?("(no name recorded)"),
+      crs_assert(@text_output.include?("(no name recorded)"),
         "text missing placeholder for #{patient.id}")
     else
-      CrsGpraReportSteps.crs_assert(@text_output.include?(patient.name),
+      crs_assert(@text_output.include?(patient.name),
         "text missing patient name for #{patient.id}")
     end
   end
@@ -190,58 +246,61 @@ end
 
 Then("no other patients appear in that list") do
   section = @text_output[/Diabetic patients without a documented A1c.*/m] || @text_output
-  listed_ids = @crs_report.patient_list(CrsGpraReportSteps::NO_A1C).map(&:id)
+  listed_ids = @crs_report.patient_list(NO_A1C).map(&:id)
   Rook::Crs::Population.new(@resources).patients.each do |patient|
     next if listed_ids.include?(patient.id)
     next unless @text_output.include?(patient.id)
 
-    CrsGpraReportSteps.crs_assert(!section.include?(patient.id),
+    crs_assert(!section.include?(patient.id),
       "patient #{patient.id} appeared in no-A1c section but is not on patient_list")
   end
 end
 
 Given("a fixture set where no patient is in the {string} denominator") do |measure_label|
-  population, resources, sources, root = CrsGpraReportSteps.load_parity_fixture("rpms")
+  population, resources, sources, root = load_parity_fixture("rpms")
   @parity_fixture_root = root
   @fixture_platform = "rpms"
   @fixture_sources = sources
   @period = population.period
-  @resources = CrsGpraReportSteps.prune_patients_aged_12_through_17(resources, @period)
+  @resources = prune_patients_aged_12_through_17(resources, @period)
   report = Rook::Crs::NationalGpraReport.new(resources: @resources, period: @period)
   dep12 = report.results.find { |r| r.measure.title == "Depression Screening (12-17)" }
-  CrsGpraReportSteps.crs_assert(dep12, "Depression Screening (12-17) result missing")
-  CrsGpraReportSteps.crs_assert(dep12.denominator.zero?,
+  crs_assert(dep12, "Depression Screening (12-17) result missing")
+  crs_assert(dep12.denominator.zero?,
     "expected zero Depression Screening 12-17 denominator after pruning, got #{dep12.denominator}")
 end
 
 Then("the {string} row shows {string} for its rate") do |title, rate_text|
-  row = @text_output.lines.find { |line| line.include?(title) }
-  CrsGpraReportSteps.crs_assert(row, "no text row for #{title.inspect}")
-  CrsGpraReportSteps.crs_assert(row.include?(rate_text),
-    "row #{row.inspect} did not show rate #{rate_text.inspect}")
+  line = text_measure_row(title)
+  crs_assert(line.include?(rate_text),
+    "row #{line.inspect} did not show rate #{rate_text.inspect}")
+  tr = html_measure_row_html(title)
+  escaped = CGI.escapeHTML(rate_text)
+  crs_assert(tr.include?(escaped) || tr.include?(rate_text),
+    "HTML row for #{title} did not show rate #{rate_text.inspect}")
 end
 
 Given("the committed parity table for CRS verification scenarios") do
-  @parity_table_base = JSON.parse(File.read(CrsGpraReportSteps::COMMITTED_TABLE, encoding: "UTF-8"))
+  @parity_table_base = JSON.parse(File.read(COMMITTED_TABLE, encoding: "UTF-8"))
 end
 
 Given("the CRS GPRA report is rendered from the rpms parity fixture set") do
-  population, resources, sources, root = CrsGpraReportSteps.load_parity_fixture("rpms")
+  population, resources, sources, root = load_parity_fixture("rpms")
   @parity_fixture_root = root
   @fixture_sources = sources
   @period = population.period
   @resources = resources
-  @parity_table = CrsGpraReportSteps.verified_table(@parity_table_base || @parity_table)
+  @parity_table = verified_table(@parity_table_base || @parity_table)
 end
 
 Given("the committed parity table has no unexplained mismatch for controlling high blood pressure") do
-  @parity_table = CrsGpraReportSteps.verified_table(@parity_table_base)
+  @parity_table = verified_table(@parity_table_base)
   @verification_measure_label = "Controlling High Blood Pressure"
-  @verification_measure_title = "Controlling High Blood Pressure — Million Hearts"
+  @verification_measure_title = CONTROL_TITLE
 end
 
 Given("the parity table lists an unexplained mismatch for depression screening 18+") do
-  @parity_table = CrsGpraReportSteps.verified_table(@parity_table_base)
+  @parity_table = verified_table(@parity_table_base)
   row = @parity_table.fetch("measures").find { |m| m.fetch("measure") == "Depression Screening 18+" }
   cell = row.fetch("cells").fetch("rpms")
   cell.fetch("mismatches") << {
@@ -249,7 +308,6 @@ Given("the parity table lists an unexplained mismatch for depression screening 1
     "population" => "denominator",
     "rook" => true,
     "golden" => false,
-    "cause" => "rook-bug",
     "note" => "synthetic unexplained mismatch for scenario"
   }
   cell["mismatch_count"] = cell.fetch("mismatches").size
@@ -258,7 +316,7 @@ Given("the parity table lists an unexplained mismatch for depression screening 1
 end
 
 Given("the parity table has no row for a measure in the report") do
-  @parity_table = CrsGpraReportSteps.verified_table(@parity_table_base)
+  @parity_table = verified_table(@parity_table_base)
   @parity_table.fetch("measures").reject! { |m| m.fetch("measure") == "Poor Glycemic Control" }
   @verification_measure_label = "Poor Glycemic Control"
   poor = Rook::Crs::NationalGpraReport::MEASURES.fetch("Poor Glycemic Control").call
@@ -266,14 +324,13 @@ Given("the parity table has no row for a measure in the report") do
 end
 
 When("the CRS report renders") do
-  CrsGpraReportSteps.render_report
+  render_report
 end
 
 Then("that measure reads {string}") do |status|
   title = @verification_measure_title
-  line = @text_output.lines.find { |l| l.include?(title) }
-  CrsGpraReportSteps.crs_assert(line, "no text row for #{title.inspect}")
-  CrsGpraReportSteps.crs_assert(line.include?(status),
+  line = text_measure_row(title)
+  crs_assert(line.include?(status),
     "expected #{status.inspect} for #{title}, got #{line.inspect}")
 end
 

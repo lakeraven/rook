@@ -1,13 +1,13 @@
 @demo
 Feature: CRS National GPRA report rendering
   Background:
-    Given the "rpms" synthetic fixture set
+    Given the "rpms" synthetic parity fixture set
     And the reporting period 2025-01-01 to 2025-12-31
     When I render the CRS National GPRA report
 
   Scenario: The report states what it is and what is not yet verified
     Then the text and HTML output both begin with the CRS verification banner
-    And the output names the fixture set "rpms"
+    And the output names each parity fixture source
     And the output shows the period "2025-01-01" to "2025-12-31"
     And the output does not contain "fiscal year"
 

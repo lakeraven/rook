@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require "cgi/escape"
 require "json"
 require "date"
 require "fileutils"
@@ -17,8 +18,10 @@ module CrsReportRendererTestSupport
   NOT_VERIFIED = "not verified"
   NO_A1C_HEADING = "Diabetic patients without a documented A1c"
   DEP12_TITLE = "Depression Screening (12-17)"
-
-  module_function
+  DEP18_TITLE = "Depression Screening (18+)"
+  CONTROL_LABEL = "Controlling High Blood Pressure"
+  CONTROL_TITLE = "Controlling High Blood Pressure — Million Hearts"
+  DEP18_LABEL = "Depression Screening 18+"
 
   def load_rpms_report
     population = POP.load
@@ -46,9 +49,9 @@ module CrsReportRendererTestSupport
     case measure
     when Rook::Crs::Measures::PoorGlycemicControl then "Poor Glycemic Control"
     when Rook::Crs::Measures::GoodGlycemicControl then "Good Glycemic Control"
-    when Rook::Crs::Measures::ControllingHighBloodPressure then "Controlling High Blood Pressure"
+    when Rook::Crs::Measures::ControllingHighBloodPressure then CONTROL_LABEL
     when Rook::Crs::Measures::DepressionScreening
-      measure.stratum_label == "12-17" ? "Depression Screening 12-17" : "Depression Screening 18+"
+      measure.stratum_label == "12-17" ? "Depression Screening 12-17" : DEP18_LABEL
     else
       raise "unknown measure #{measure.class}"
     end
@@ -59,21 +62,85 @@ module CrsReportRendererTestSupport
     Rook::Crs::ReportRenderer.new(report, sources: sources, parity_table: parity_table)
   end
 
-  def row_fragment(text, result)
-    text.include?(result.measure.title) &&
-      text.include?(result.denominator.to_s) &&
-      text.include?(result.numerator.to_s)
+  def html_body_plain(html)
+    body = html[/\<body\>(.*)\<\/body\>/m, 1]
+    raise "HTML missing body" unless body
+
+    CGI.unescapeHTML(body.gsub(/<[^>]*>/, " ")).squeeze(" ").strip
   end
 
-  def rate_cell_for_row(text, title)
-    section = text[/#{Regexp.escape(title)}.*/]
-    return nil unless section
+  def text_measure_row(text, title)
+    row = text.lines.find { |line| line.include?(title) }
+    raise "no text row for #{title}" unless row
 
-    if section.include?("n/a")
-      "n/a"
-    else
-      section[/\d+\.\d%/]
-    end
+    row.chomp
+  end
+
+  def html_measure_row(html, title)
+    escaped = CGI.escapeHTML(title)
+    row = html.scan(/<tr[^>]*>.*?<\/tr>/mi).find { |tr| tr.include?(escaped) }
+    raise "no HTML row for #{title}" unless row
+
+    row
+  end
+
+  def row_tokens_after_title(line, title)
+    line.sub(title, "").split(/\s+/)
+  end
+
+  def row_fragment(text, result)
+    title = result.measure.title
+    line = text.lines.find { |l| l.include?(title) }
+    return false unless line
+
+    line = line.chomp
+    tokens = row_tokens_after_title(line, title)
+    num_idx = tokens.index(result.numerator.to_s)
+    den_idx = tokens.index(result.denominator.to_s)
+    num_idx && den_idx && num_idx < den_idx
+  end
+
+  def rate_text_for(result)
+    result.denominator.zero? ? "n/a" : format("%.1f%%", result.rate_percent)
+  end
+
+  def assert_text_row_rate(line, title, result)
+    rate = rate_text_for(result)
+    tokens = row_tokens_after_title(line, title)
+    assert_includes tokens, rate, "row #{line.inspect} missing rate #{rate}"
+  end
+
+  def assert_text_row_status(line, status)
+    assert_includes line, status
+  end
+
+  def assert_html_row_contains(tr_html, *strings)
+    strings.each { |s| assert_includes tr_html, s }
+  end
+
+  def assert_measure_reads(text, html, title, status)
+    line = text_measure_row(text, title)
+    assert_text_row_status(line, status)
+    tr = html_measure_row(html, title)
+    assert_html_row_contains(tr, CGI.escapeHTML(status))
+  end
+
+  def assert_measure_not_verified(text, html, title)
+    assert_measure_reads(text, html, title, NOT_VERIFIED)
+    line = text_measure_row(text, title)
+    refute_includes line, MATCHES
+    tr = html_measure_row(html, title)
+    refute_includes tr, CGI.escapeHTML(MATCHES)
+  end
+
+  def assert_measure_matches(text, html, title)
+    assert_measure_reads(text, html, title, MATCHES)
+    line = text_measure_row(text, title)
+    refute_includes line, NOT_VERIFIED
+  end
+
+  def dep18_table_row(table)
+    table.fetch("measures").find { |m| m.fetch("measure") == DEP18_LABEL }
   end
 
   def html_escape_patient_fixture_resources
