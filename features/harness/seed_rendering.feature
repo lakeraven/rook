@@ -35,3 +35,12 @@ Feature: Parity population as RPMS seed calls
     Given a configured RPMS twin
     When a problem is seeded with entered 2018-06-15
     Then the twin's problem reads back date entered 2018-06-15
+
+  Scenario: Problems are rendered before POVs for each patient
+    When the SNOMED seedable population is rendered as RPMS seeds
+    Then every seed_problem call precedes every seed_pov call for each patient
+
+  Scenario: A nil problem status fails with an explicit nil message
+    Given a problem whose status is absent in the population
+    When it is rendered as a seed call
+    Then rendering fails naming the patient and status nil

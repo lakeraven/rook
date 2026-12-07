@@ -139,7 +139,7 @@ module ParityHarness
                   "10" => { ".01" => "EXAMPLE OLD NUTRITION", "2" => "C", "8" => "12", "2505" => "3240101", "2506" => "" },
                   "11" => { ".01" => "EXAMPLE SURGICAL WARD", "2" => "W", "8" => "13" },
                   "12" => { ".01" => "EXAMPLE LAB MODULE", "2" => "M", "8" => "13" } },
-        "80" => { "5001" => { ".01" => "E11.9" }, "5002" => { ".01" => "I10" }, "5003" => { ".01" => "ZZZ.999" } },
+        "80" => { "5001" => { ".01" => "E11.9" }, "5002" => { ".01" => "I10." }, "5003" => { ".01" => "ZZZ.999" } },
         "2" => { "99" => { ".01" => "ZZROOKPARITY,T10", ".02" => "F", ".03" => "2750701" } },
         "9000001" => { "99" => { "1111" => "1" } }
       }
@@ -169,6 +169,7 @@ module ParityHarness
         [ RpmsRpc::Registration, :register ] => answers.fetch(:register) { default_register(state) },
         [ RpmsRpc::Encounter, :save ] => answers.fetch(:save) { default_save(state) },
         [ RpmsRpc::Problem, :add ] => answers.fetch(:add) { default_add(state) },
+        [ RpmsRpc::Problem, :delete ] => answers.fetch(:delete) { default_delete(state) },
         [ RpmsRpc::DdrFileman, :list_all ] => answers.fetch(:list_all) { default_list_all(fm) },
         [ RpmsRpc::DdrFileman, :lister ] => answers.fetch(:lister) { default_lister(fm) },
         [ RpmsRpc::DdrFileman, :gets_entry ] => answers.fetch(:gets_entry) { default_gets_entry(fm) },
@@ -252,13 +253,43 @@ module ParityHarness
     end
 
     def self.default_add(state)
-      lambda do |_dfn, _problem|
+      lambda do |_dfn, problem|
         ien = (state[:problem] += 1) - 1
         fm = state[:fileman]
+        icd_ien = icd_diagnosis_ien(fm, problem[:icd_code].to_s)
         fm["9000011"] ||= {}
-        fm["9000011"][ien.to_s] = { ".01" => "E11.9" }
+        fm["9000011"][ien.to_s] = { ".01" => icd_ien.to_s }
         { success: true, ien: ien, raw: "" }
       end
+    end
+
+    def self.default_delete(state)
+      lambda do |_dfn, ien, reason:|
+        fm = state[:fileman]
+        table = fm["9000011"] ||= {}
+        entry = table[ien.to_s]
+        return { success: false, ien: ien } if entry.nil?
+        raise ArgumentError, "delete reason must be non-empty" if reason.to_s.empty?
+
+        entry[".12"] = "D"
+        { success: true, ien: ien }
+      end
+    end
+
+    # PROBLEM .01 points at ICD DIAGNOSIS (#80); match the code filed, including
+    # RPMS's trailing-dot spelling for codes without a subdivision.
+    def self.icd_diagnosis_ien(fm, code)
+      table = fm.fetch("80", {})
+      pair = table.find { |_, fields| fields[".01"].to_s == code }
+      return pair.first if pair
+
+      if !code.include?(".")
+        dotted = "#{code}."
+        pair = table.find { |_, fields| fields[".01"].to_s == dotted }
+        return pair.first if pair
+      end
+
+      raise ArgumentError, "fake twin has no ICD DIAGNOSIS (#80) entry for #{code.inspect}"
     end
 
     def self.default_clinic_stops(fm)

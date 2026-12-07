@@ -12,6 +12,7 @@ require_relative "../../parity/support/seed_renderer"
 
 module SeedRenderingHarnessWorld
   SEEDABLE_FIXTURE = File.expand_path("../../../test/parity/fixtures/seedable_population.yml", __dir__).freeze
+  SNOMED_SEEDABLE_FIXTURE = File.expand_path("../../../test/parity/fixtures/snomed_seedable_population.yml", __dir__).freeze
   SEEDER = ParityHarness::FilemanSeeder
   RENDERER = ParityHarness::SeedRenderer
 
@@ -67,6 +68,34 @@ Given("a population fact that no FilemanSeeder method writes") do
   @seed_population = ParityHarness::ParityPopulation.new(data)
   @seed_calls = nil
   @seed_render_error = nil
+end
+
+When("the SNOMED seedable population is rendered as RPMS seeds") do
+  @seed_population = ParityHarness::ParityPopulation.load(SNOMED_SEEDABLE_FIXTURE)
+  begin
+    @seed_calls = SeedRenderingHarnessWorld::RENDERER.new(@seed_population).render
+    @seed_render_error = nil
+  rescue SeedRenderingHarnessWorld::RENDERER::UnseedableFact => error
+    @seed_render_error = error
+    @seed_calls = nil
+  rescue ArgumentError => error
+    @seed_render_error = error
+    @seed_calls = nil
+  end
+end
+
+Then("every seed_problem call precedes every seed_pov call for each patient") do
+  seed_assert(@seed_render_error.nil?, "render raised #{@seed_render_error.inspect}")
+  calls = seed_calls
+  seed_assert(calls.is_a?(Array), "expected seed calls")
+  calls.map { |c| c.fetch(:parity_id) }.uniq.each do |pid|
+    problem_ix = calls.each_with_index.filter_map { |c, i| i if c.fetch(:parity_id) == pid && c.fetch(:method) == :seed_problem }
+    pov_ix = calls.each_with_index.filter_map { |c, i| i if c.fetch(:parity_id) == pid && c.fetch(:method) == :seed_pov }
+    next if problem_ix.empty? || pov_ix.empty?
+
+    seed_assert(problem_ix.max < pov_ix.min,
+      "for #{pid} seed_problem indices #{problem_ix.inspect} must all precede seed_pov #{pov_ix.inspect}")
+  end
 end
 
 When("the parity population is rendered as RPMS seeds") do
@@ -149,6 +178,36 @@ Then("the only UnseedableFact naming a pov or problem is {string} {string}") do 
     "expected only [#{parity_id.inspect}, #{fact.inspect}] among pov/problem refusals, got #{clinical.inspect}"
 end
 
+Given("a problem whose status is absent in the population") do
+  @seed_problem_status = nil
+  @seed_problem_parity_id = "RP189"
+  visit = { "key" => "v1", "date" => Date.new(2025, 3, 1), "service_category" => "A", "clinic" => "01" }
+  problem = {
+    "code" => "E11.9",
+    "status" => nil,
+    "entered" => Date.new(2018, 6, 15),
+    "snomed_ct" => "44054006"
+  }
+  patient = ParityHarness::ParityPopulation::Patient.new(
+    parity_id: @seed_problem_parity_id,
+    name: "ZZROOKPARITY,SEED",
+    sex: "F",
+    dob: Date.new(1975, 7, 1),
+    beneficiary: "01",
+    community: "ZZROOKPARITY ALPHA",
+    cohorts: [ "baseline" ],
+    visits: [ visit ],
+    povs: nil,
+    problems: [ problem ],
+    labs: nil,
+    vitals: nil,
+    deceased: nil
+  )
+  @seed_population = seed_population_stub([ patient ], [ "ZZROOKPARITY ALPHA" ])
+  @seed_calls = nil
+  @seed_render_error = nil
+end
+
 Given(/^a problem with status "(.*)"$/) do |status|
   @seed_problem_status = status
   @seed_problem_parity_id = "RP188"
@@ -203,6 +262,16 @@ Then(/^the call files status "(.*)"$/) do |status|
   call = @seed_problem_call
   seed_assert(call, "expected a seed_problem call among #{@seed_calls&.map { |c| c.fetch(:ref) }.inspect}")
   seed_assert_equal status, call.fetch(:args).fetch(:status).to_s, "seed_problem status"
+end
+
+Then("rendering fails naming the patient and status nil") do
+  error = @seed_render_error
+  seed_assert(error.is_a?(ArgumentError), "expected ArgumentError, got #{error.inspect}")
+  seed_assert(@seed_problem_parity_id, "Given step must set parity id")
+  seed_assert(error.message.include?(@seed_problem_parity_id),
+    "message #{error.message.inspect} must name #{@seed_problem_parity_id}")
+  seed_assert(error.message.include?("status nil"),
+    "message #{error.message.inspect} must include status nil")
 end
 
 Then("rendering fails naming the patient and the status") do
