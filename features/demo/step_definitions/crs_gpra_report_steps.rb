@@ -93,11 +93,19 @@ module CrsGpraReportSteps
     line.sub(title, "").split(/\s+/)
   end
 
+  def tokens_have_num_then_den?(tokens, numerator, denominator)
+    num_s = numerator.to_s
+    den_s = denominator.to_s
+    tokens.each_index.any? do |i|
+      next unless tokens[i] == num_s
+
+      ((i + 1)...tokens.length).any? { |j| tokens[j] == den_s }
+    end
+  end
+
   def assert_text_row_counts(line, title, numerator, denominator)
     tokens = row_tokens_after_title(line, title)
-    num_idx = tokens.index(numerator.to_s)
-    den_idx = tokens.index(denominator.to_s)
-    crs_assert(num_idx && den_idx && num_idx < den_idx,
+    crs_assert(tokens_have_num_then_den?(tokens, numerator, denominator),
       "expected numerator #{numerator} then denominator #{denominator} on row #{line.inspect}, tokens: #{tokens.inspect}")
   end
 
@@ -173,8 +181,9 @@ end
 
 Then("the text and HTML output both begin with the CRS verification banner") do
   text, html = output_both
-  crs_assert(text.lines.first.chomp == BANNER, "text first line was not the verification banner")
-  crs_assert(html_body_plain(html).start_with?(BANNER),
+  crs_assert(text.lines.first.chomp == CrsGpraReportSteps::BANNER,
+    "text first line was not the verification banner")
+  crs_assert(html_body_plain(html).start_with?(CrsGpraReportSteps::BANNER),
     "HTML body plain text did not begin with the verification banner")
 end
 
@@ -220,12 +229,13 @@ Then("each row shows the same numerator and denominator as NationalGpraReport#re
     line = text_measure_row(title)
     assert_text_row_counts(line, title, result.numerator, result.denominator)
     assert_text_row_rate(line, title, result)
-    crs_assert(line.include?(NOT_VERIFIED), "row #{line.inspect} missing #{NOT_VERIFIED.inspect}")
+    crs_assert(line.include?(CrsGpraReportSteps::NOT_VERIFIED),
+      "row #{line.inspect} missing #{CrsGpraReportSteps::NOT_VERIFIED.inspect}")
     tr = html_measure_row_html(title)
     assert_html_row_counts(tr, result.numerator, result.denominator)
     assert_html_row_rate(tr, result)
-    crs_assert(tr.include?(CGI.escapeHTML(NOT_VERIFIED)),
-      "HTML row for #{title} missing #{NOT_VERIFIED.inspect}")
+    crs_assert(tr.include?(CGI.escapeHTML(CrsGpraReportSteps::NOT_VERIFIED)),
+      "HTML row for #{title} missing #{CrsGpraReportSteps::NOT_VERIFIED.inspect}")
   end
 end
 
@@ -246,7 +256,7 @@ end
 
 Then("no other patients appear in that list") do
   section = @text_output[/Diabetic patients without a documented A1c.*/m] || @text_output
-  listed_ids = @crs_report.patient_list(NO_A1C).map(&:id)
+  listed_ids = @crs_report.patient_list(CrsGpraReportSteps::NO_A1C).map(&:id)
   Rook::Crs::Population.new(@resources).patients.each do |patient|
     next if listed_ids.include?(patient.id)
     next unless @text_output.include?(patient.id)
@@ -281,7 +291,7 @@ Then("the {string} row shows {string} for its rate") do |title, rate_text|
 end
 
 Given("the committed parity table for CRS verification scenarios") do
-  @parity_table_base = JSON.parse(File.read(COMMITTED_TABLE, encoding: "UTF-8"))
+  @parity_table_base = JSON.parse(File.read(CrsGpraReportSteps::COMMITTED_TABLE, encoding: "UTF-8"))
 end
 
 Given("the CRS GPRA report is rendered from the rpms parity fixture set") do
@@ -296,7 +306,7 @@ end
 Given("the committed parity table has no unexplained mismatch for controlling high blood pressure") do
   @parity_table = verified_table(@parity_table_base)
   @verification_measure_label = "Controlling High Blood Pressure"
-  @verification_measure_title = CONTROL_TITLE
+  @verification_measure_title = CrsGpraReportSteps::CONTROL_TITLE
 end
 
 Given("the parity table lists an unexplained mismatch for depression screening 18+") do

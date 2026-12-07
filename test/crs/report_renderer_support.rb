@@ -88,6 +88,16 @@ module CrsReportRendererTestSupport
     line.sub(title, "").split(/\s+/)
   end
 
+  def tokens_have_num_then_den?(tokens, numerator, denominator)
+    num_s = numerator.to_s
+    den_s = denominator.to_s
+    tokens.each_index.any? do |i|
+      next unless tokens[i] == num_s
+
+      ((i + 1)...tokens.length).any? { |j| tokens[j] == den_s }
+    end
+  end
+
   def row_fragment(text, result)
     title = result.measure.title
     line = text.lines.find { |l| l.include?(title) }
@@ -95,9 +105,7 @@ module CrsReportRendererTestSupport
 
     line = line.chomp
     tokens = row_tokens_after_title(line, title)
-    num_idx = tokens.index(result.numerator.to_s)
-    den_idx = tokens.index(result.denominator.to_s)
-    num_idx && den_idx && num_idx < den_idx
+    tokens_have_num_then_den?(tokens, result.numerator, result.denominator)
   end
 
   def rate_text_for(result)
