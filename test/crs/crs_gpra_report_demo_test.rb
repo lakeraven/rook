@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require "cgi/escape"
 require "fileutils"
 require "open3"
 require "test_helper"
@@ -7,11 +8,41 @@ require "test_helper"
 class CrsGpraReportDemoTest < Minitest::Test
   REPO_ROOT = File.expand_path("../..", __dir__).freeze
   DEMO = File.join(REPO_ROOT, "examples/crs_gpra_report_demo.rb").freeze
-  BANNER = "Synthetic data. CRS v25 logic for 5 measures, tested against scenarios written from the " \
-           "CRS v25 specification. Not yet compared with an actual CRS run."
+
+  def renderer_constants
+    require "rook/crs/report_renderer"
+    Rook::Crs::ReportRenderer
+  end
 
   def test_demo_script_exists
     assert_path_exists DEMO, "expected examples/crs_gpra_report_demo.rb"
+  end
+
+  def test_rpms_stdout_fixture_set_line_measures_not_verified_and_html_banner
+    assert_path_exists DEMO, "expected examples/crs_gpra_report_demo.rb"
+    Dir.mktmpdir do |tmpdir|
+      html_path = File.join(tmpdir, "crs_gpra_report.html")
+      out, err, status = Open3.capture3(
+        "ruby", "-Ilib", DEMO, "rpms", html_path,
+        chdir: REPO_ROOT
+      )
+      assert status.success?, "expected exit 0 for rpms; stderr:\n#{err}\nstdout:\n#{out}"
+      assert_equal "Fixture set: rpms", out.lines.map(&:chomp).find { |l| l.start_with?("Fixture set:") }
+
+      banner = renderer_constants::BANNER
+      not_verified = renderer_constants::NOT_VERIFIED
+      assert_includes out, banner
+      measure_lines = out.lines.select { |l| l.match?(/\d+\s+\d+/) && l.include?(not_verified) }
+      assert_equal 5, measure_lines.size, "expected five measure lines ending with not verified"
+      measure_lines.each do |line|
+        assert line.rstrip.end_with?(not_verified), "measure line did not end with not verified: #{line.inspect}"
+      end
+
+      html = File.read(html_path, encoding: "UTF-8")
+      refute_empty html
+      assert_includes html, CGI.escapeHTML(banner)
+      assert_includes html, CGI.escapeHTML(not_verified)
+    end
   end
 
   def test_rpms_epic_and_greenway_exit_zero_and_print_fixture_set
@@ -24,8 +55,8 @@ class CrsGpraReportDemoTest < Minitest::Test
           chdir: REPO_ROOT
         )
         assert status.success?, "expected exit 0 for #{fixture_set}; stderr:\n#{err}\nstdout:\n#{out}"
-        assert_includes out, fixture_set
-        assert_includes out, BANNER
+        assert_equal "Fixture set: #{fixture_set}",
+          out.lines.map(&:chomp).find { |l| l.start_with?("Fixture set:") }
         assert_path_exists html_path
         refute_empty File.read(html_path, encoding: "UTF-8")
       end

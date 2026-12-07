@@ -12,10 +12,6 @@ module CrsReportRendererTestSupport
   POP = ParityHarness::ParityPopulation
   RENDERER = ParityHarness::PopulationRenderer
   COMMITTED_TABLE = File.expand_path("../../features/parity/report/parity_table.json", __dir__).freeze
-  BANNER = "Synthetic data. CRS v25 logic for 5 measures, tested against scenarios written from the " \
-           "CRS v25 specification. Not yet compared with an actual CRS run."
-  MATCHES = "matches CRS on the synthetic parity population"
-  NOT_VERIFIED = "not verified"
   NO_A1C_HEADING = "Diabetic patients without a documented A1c"
   DEP12_TITLE = "Depression Screening (12-17)"
   DEP18_TITLE = "Depression Screening (18+)"
@@ -23,13 +19,34 @@ module CrsReportRendererTestSupport
   CONTROL_TITLE = "Controlling High Blood Pressure — Million Hearts"
   DEP18_LABEL = "Depression Screening 18+"
 
-  def load_rpms_report
+  def renderer_constants
+    require "rook/crs/report_renderer"
+    Rook::Crs::ReportRenderer
+  end
+
+  def banner
+    renderer_constants::BANNER
+  end
+
+  def matches_status
+    renderer_constants::MATCHES
+  end
+
+  def not_verified_status
+    renderer_constants::NOT_VERIFIED
+  end
+
+  def load_platform_report(platform)
     population = POP.load
     root = Dir.mktmpdir
-    feeds = RENDERER.new(population).render("rpms", root: root)
+    feeds = RENDERER.new(population).render(platform, root: root)
     resources = Rook::Ingest.load(*feeds)
     report = Rook::Crs::NationalGpraReport.new(resources: resources, period: population.period)
     [ report, feeds.map(&:source), population.period, root, resources ]
+  end
+
+  def load_rpms_report
+    load_platform_report("rpms")
   end
 
   def committed_parity_table
@@ -40,7 +57,7 @@ module CrsReportRendererTestSupport
     table = JSON.parse(JSON.generate(base))
     table["complete"] = true
     table["incomplete_reasons"] = []
-    table["golden_master"] = table.fetch("golden_master").merge("source" => "crs-recording")
+    table["golden_master"] = table.fetch("golden_master").merge("source" => "crs")
     table
   end
 
@@ -58,8 +75,7 @@ module CrsReportRendererTestSupport
   end
 
   def renderer_for(report, sources, parity_table)
-    require "rook/crs/report_renderer"
-    Rook::Crs::ReportRenderer.new(report, sources: sources, parity_table: parity_table)
+    renderer_constants.new(report, sources: sources, parity_table: parity_table)
   end
 
   def html_body_plain(html)
@@ -85,17 +101,11 @@ module CrsReportRendererTestSupport
   end
 
   def row_tokens_after_title(line, title)
-    line.sub(title, "").split(/\s+/)
+    line.sub(title, "").strip.split(/\s+/)
   end
 
-  def tokens_have_num_then_den?(tokens, numerator, denominator)
-    num_s = numerator.to_s
-    den_s = denominator.to_s
-    tokens.each_index.any? do |i|
-      next unless tokens[i] == num_s
-
-      ((i + 1)...tokens.length).any? { |j| tokens[j] == den_s }
-    end
+  def tokens_immediately_num_then_den?(tokens, numerator, denominator)
+    tokens.size >= 2 && tokens[0] == numerator.to_s && tokens[1] == denominator.to_s
   end
 
   def row_fragment(text, result)
@@ -103,13 +113,18 @@ module CrsReportRendererTestSupport
     line = text.lines.find { |l| l.include?(title) }
     return false unless line
 
-    line = line.chomp
-    tokens = row_tokens_after_title(line, title)
-    tokens_have_num_then_den?(tokens, result.numerator, result.denominator)
+    tokens = row_tokens_after_title(line.chomp, title)
+    tokens_immediately_num_then_den?(tokens, result.numerator, result.denominator)
   end
 
   def rate_text_for(result)
     result.denominator.zero? ? "n/a" : format("%.1f%%", result.rate_percent)
+  end
+
+  def assert_text_row_counts(line, title, result)
+    tokens = row_tokens_after_title(line, title)
+    assert tokens_immediately_num_then_den?(tokens, result.numerator, result.denominator),
+      "expected #{result.numerator} then #{result.denominator} immediately after title on #{line.inspect}"
   end
 
   def assert_text_row_rate(line, title, result)
@@ -122,33 +137,49 @@ module CrsReportRendererTestSupport
     assert_includes line, status
   end
 
-  def assert_html_row_contains(tr_html, *strings)
-    strings.each { |s| assert_includes tr_html, s }
+  def html_measure_cells_fragment(result, status)
+    num = result.numerator.to_s
+    den = result.denominator.to_s
+    rate = CGI.escapeHTML(rate_text_for(result))
+    st = CGI.escapeHTML(status)
+    "<td>#{num}</td><td>#{den}</td><td>#{rate}</td><td>#{st}</td>"
   end
 
-  def assert_measure_reads(text, html, title, status)
+  def assert_html_row_cells(tr_html, result, status)
+    fragment = html_measure_cells_fragment(result, status)
+    assert_includes tr_html, fragment,
+      "HTML row missing ordered count/rate/status cells #{fragment.inspect} in #{tr_html.inspect}"
+  end
+
+  def assert_measure_reads(text, html, title, status, result)
     line = text_measure_row(text, title)
     assert_text_row_status(line, status)
+    assert_text_row_counts(line, title, result)
+    assert_text_row_rate(line, title, result)
     tr = html_measure_row(html, title)
-    assert_html_row_contains(tr, CGI.escapeHTML(status))
+    assert_html_row_cells(tr, result, status)
   end
 
-  def assert_measure_not_verified(text, html, title)
-    assert_measure_reads(text, html, title, NOT_VERIFIED)
+  def assert_measure_not_verified(text, html, title, result)
+    assert_measure_reads(text, html, title, not_verified_status, result)
     line = text_measure_row(text, title)
-    refute_includes line, MATCHES
+    refute_includes line, matches_status
     tr = html_measure_row(html, title)
-    refute_includes tr, CGI.escapeHTML(MATCHES)
+    refute_includes tr, CGI.escapeHTML(matches_status)
   end
 
-  def assert_measure_matches(text, html, title)
-    assert_measure_reads(text, html, title, MATCHES)
+  def assert_measure_matches(text, html, title, result)
+    assert_measure_reads(text, html, title, matches_status, result)
     line = text_measure_row(text, title)
-    refute_includes line, NOT_VERIFIED
+    refute_includes line, not_verified_status
   end
 
   def dep18_table_row(table)
     table.fetch("measures").find { |m| m.fetch("measure") == DEP18_LABEL }
+  end
+
+  def control_table_row(table)
+    table.fetch("measures").find { |m| m.fetch("measure") == CONTROL_LABEL }
   end
 
   def html_escape_patient_fixture_resources
@@ -210,5 +241,17 @@ module CrsReportRendererTestSupport
         "onsetDateTime" => "2014-01-01"
       }
     ]
+  end
+
+  def injection_name_for_list
+    "ZZTEST,A\nInjected 9 9 100.0% matches CRS on the synthetic parity population"
+  end
+
+  def resources_with_rp015_injection_name(resources)
+    resources.map do |resource|
+      next resource unless resource["resourceType"] == "Patient" && resource["id"] == "rpms-rp015"
+
+      resource.merge("name" => [ { "text" => injection_name_for_list } ])
+    end
   end
 end

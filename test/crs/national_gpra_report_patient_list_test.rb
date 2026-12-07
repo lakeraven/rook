@@ -41,6 +41,11 @@ class NationalGpraReportPatientListTest < Minitest::Test
     assert_equal expected_ids, list.map(&:id).sort
   end
 
+  def test_rpms_parity_no_a1c_list_is_rp015_only
+    list = @report.patient_list(NO_A1C)
+    assert_equal [ "rpms-rp015" ], list.map(&:id)
+  end
+
   def test_unknown_patient_list_raises_argument_error
     flunk("missing NationalGpraReport#patient_list") unless @report.respond_to?(:patient_list)
 
@@ -55,12 +60,70 @@ class NationalGpraReportPatientListTest < Minitest::Test
     assert_equal "ZZTEST,INLINE DISPLAY", record.name
   end
 
+  def test_patient_record_name_strips_text_and_nil_when_blank
+    record = patient_record_for("rpms-rp096", "name" => [ { "text" => "   " } ])
+    assert_nil record.name
+  end
+
+  def test_patient_record_name_nil_when_patient_name_is_string
+    record = patient_record_for("rpms-rp095", "name" => "ZZTEST,LITERAL")
+    assert_nil record.name
+  end
+
+  def test_patient_record_name_nil_when_patient_name_is_integer
+    record = patient_record_for("rpms-rp094", "name" => 42)
+    assert_nil record.name
+  end
+
+  def test_patient_record_name_nil_when_text_is_integer
+    record = patient_record_for("rpms-rp093", "name" => [ { "text" => 99 } ])
+    assert_nil record.name
+  end
+
   def test_patient_record_name_builds_rpms_style_from_family_and_given
     record = patient_record_for(
       "rpms-rp098",
       "name" => [ { "family" => "ZZTEST", "given" => [ "<script>", "O'Neil & \"Q\"" ] } ]
     )
     assert_equal "ZZTEST,<script> O'Neil & \"Q\"", record.name
+  end
+
+  def test_patient_record_name_ignores_blank_family_and_given_parts
+    record = patient_record_for(
+      "rpms-rp092",
+      "name" => [ { "family" => " ", "given" => [ "ZZGIVEN" ] } ]
+    )
+    assert_equal "ZZGIVEN", record.name
+  end
+
+  def test_patient_record_name_uses_first_hash_entry_after_skipping_non_hashes
+    record = patient_record_for(
+      "rpms-rp091",
+      "name" => [ nil, { "text" => "ZZTEST,TWO" } ]
+    )
+    assert_equal "ZZTEST,TWO", record.name
+  end
+
+  def test_patient_record_name_prefers_official_use_over_earlier_entries
+    record = patient_record_for(
+      "rpms-rp090",
+      "name" => [
+        { "use" => "old", "text" => "ZZTEST,OLD" },
+        { "use" => "official", "text" => "ZZTEST,OFFICIAL" }
+      ]
+    )
+    assert_equal "ZZTEST,OFFICIAL", record.name
+  end
+
+  def test_patient_record_name_otherwise_uses_first_hash_entry
+    record = patient_record_for(
+      "rpms-rp089",
+      "name" => [
+        { "text" => "ZZTEST,FIRST" },
+        { "text" => "ZZTEST,SECOND" }
+      ]
+    )
+    assert_equal "ZZTEST,FIRST", record.name
   end
 
   def test_patient_record_name_is_nil_without_usable_name

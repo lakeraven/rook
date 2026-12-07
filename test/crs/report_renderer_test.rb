@@ -16,6 +16,7 @@ class CrsReportRendererTest < Minitest::Test
 
   def teardown
     FileUtils.rm_rf(@root) if @root
+    FileUtils.rm_rf(@extra_root) if @extra_root
   end
 
   def report_renderer_available?
@@ -30,12 +31,16 @@ class CrsReportRendererTest < Minitest::Test
   end
 
   def test_banner_constant_is_verbatim
-    assert_equal BANNER, Rook::Crs::ReportRenderer::BANNER
+    assert_equal banner, Rook::Crs::ReportRenderer::BANNER
+  end
+
+  def test_crs_sources_allowlist_is_crs_only
+    assert_equal [ "crs" ], Rook::Crs::ReportRenderer::CRS_SOURCES
   end
 
   def test_to_text_starts_with_banner
     text = @renderer.to_text
-    assert_equal BANNER, text.lines.first.chomp
+    assert_equal banner, text.lines.first.chomp
   end
 
   def test_to_html_is_full_document_with_escaped_banner_before_h1_and_measures
@@ -43,7 +48,7 @@ class CrsReportRendererTest < Minitest::Test
     assert html.start_with?("<!DOCTYPE html>")
     body = html[/\<body\>(.*)\<\/body\>/m, 1]
     refute_nil body
-    escaped_banner = CGI.escapeHTML(BANNER)
+    escaped_banner = CGI.escapeHTML(banner)
     banner_at = body.index(escaped_banner)
     refute_nil banner_at, "HTML body missing escaped banner"
     h1_at = body.index("<h1")
@@ -80,19 +85,33 @@ class CrsReportRendererTest < Minitest::Test
       line = text_measure_row(text, title)
       assert row_fragment(text, result), "text missing row tokens for #{title}"
       assert_text_row_rate(line, title, result)
-      assert_text_row_status(line, NOT_VERIFIED)
+      assert_text_row_status(line, not_verified_status)
       tr = html_measure_row(html, title)
-      assert_html_row_contains(tr, result.numerator.to_s, result.denominator.to_s,
-        CGI.escapeHTML(rate_text_for(result)), CGI.escapeHTML(NOT_VERIFIED))
+      assert_html_row_cells(tr, result, not_verified_status)
     end
   end
 
-  def test_measure_with_clear_parity_table_reads_matches
+  def test_verified_parity_table_rpms_cells_match_golden_and_rook_for_all_measures
     table = verified_parity_table
     renderer = renderer_for(@report, @sources, table)
     text = renderer.to_text
     html = renderer.to_html
-    assert_measure_matches(text, html, CONTROL_TITLE)
+    @report.results.each do |result|
+      label = parity_label_for(result)
+      row = table.fetch("measures").find { |m| m.fetch("measure") == label }
+      refute_nil row, "missing table row for #{label}"
+      cell = row.fetch("cells").fetch("rpms")
+      golden = row.fetch("golden")
+      assert_equal 0, cell.fetch("mismatch_count")
+      assert_empty cell.fetch("mismatches")
+      assert_equal golden.fetch("numerator"), cell.fetch("numerator")
+      assert_equal golden.fetch("denominator"), cell.fetch("denominator")
+      assert_equal result.numerator, cell.fetch("numerator")
+      assert_equal result.denominator, cell.fetch("denominator")
+      assert_operator result.denominator, :>, 0
+      title = result.measure.title
+      assert_measure_matches(text, html, title, result)
+    end
   end
 
   def test_measure_with_uncaused_mismatch_reads_not_verified
@@ -110,8 +129,32 @@ class CrsReportRendererTest < Minitest::Test
     renderer = renderer_for(@report, @sources, table)
     text = renderer.to_text
     html = renderer.to_html
-    assert_measure_not_verified(text, html, DEP18_TITLE)
-    assert_measure_matches(text, html, CONTROL_TITLE)
+    dep18 = @report.results.find { |r| r.measure.title == DEP18_TITLE }
+    assert_measure_not_verified(text, html, DEP18_TITLE, dep18)
+    control = @report.results.find { |r| r.measure.title == CONTROL_TITLE }
+    assert_measure_matches(text, html, CONTROL_TITLE, control)
+  end
+
+  def test_measure_with_supplemental_fact_mismatch_reads_not_verified
+    table = verified_parity_table
+    row = dep18_table_row(table)
+    cell = row.fetch("cells").fetch("rpms")
+    cell.fetch("mismatches") << {
+      "parity_id" => "RP099",
+      "population" => "denominator",
+      "rook" => true,
+      "golden" => false,
+      "cause" => "supplemental-fact",
+      "note" => "explained mismatch still blocks match"
+    }
+    cell["mismatch_count"] = cell.fetch("mismatches").size
+    renderer = renderer_for(@report, @sources, table)
+    text = renderer.to_text
+    html = renderer.to_html
+    dep18 = @report.results.find { |r| r.measure.title == DEP18_TITLE }
+    assert_measure_not_verified(text, html, DEP18_TITLE, dep18)
+    control = @report.results.find { |r| r.measure.title == CONTROL_TITLE }
+    assert_measure_matches(text, html, CONTROL_TITLE, control)
   end
 
   def test_measure_with_rook_bug_mismatch_reads_not_verified
@@ -130,28 +173,10 @@ class CrsReportRendererTest < Minitest::Test
     renderer = renderer_for(@report, @sources, table)
     text = renderer.to_text
     html = renderer.to_html
-    assert_measure_not_verified(text, html, DEP18_TITLE)
-    assert_measure_matches(text, html, CONTROL_TITLE)
-  end
-
-  def test_measure_with_unknown_cause_mismatch_reads_not_verified
-    table = verified_parity_table
-    row = dep18_table_row(table)
-    cell = row.fetch("cells").fetch("rpms")
-    cell.fetch("mismatches") << {
-      "parity_id" => "RP099",
-      "population" => "denominator",
-      "rook" => true,
-      "golden" => false,
-      "cause" => "unknown-cause-token",
-      "note" => "synthetic"
-    }
-    cell["mismatch_count"] = cell.fetch("mismatches").size
-    renderer = renderer_for(@report, @sources, table)
-    text = renderer.to_text
-    html = renderer.to_html
-    assert_measure_not_verified(text, html, DEP18_TITLE)
-    assert_measure_matches(text, html, CONTROL_TITLE)
+    dep18 = @report.results.find { |r| r.measure.title == DEP18_TITLE }
+    assert_measure_not_verified(text, html, DEP18_TITLE, dep18)
+    control = @report.results.find { |r| r.measure.title == CONTROL_TITLE }
+    assert_measure_matches(text, html, CONTROL_TITLE, control)
   end
 
   def test_measure_with_not_determined_cell_reads_not_verified
@@ -161,28 +186,10 @@ class CrsReportRendererTest < Minitest::Test
     renderer = renderer_for(@report, @sources, table)
     text = renderer.to_text
     html = renderer.to_html
-    assert_measure_not_verified(text, html, DEP18_TITLE)
-    assert_measure_matches(text, html, CONTROL_TITLE)
-  end
-
-  def test_measure_with_mismatch_count_mismatch_reads_not_verified
-    table = verified_parity_table
-    row = dep18_table_row(table)
-    cell = row.fetch("cells").fetch("rpms")
-    cell.fetch("mismatches") << {
-      "parity_id" => "RP099",
-      "population" => "denominator",
-      "rook" => true,
-      "golden" => false,
-      "cause" => "supplemental-fact",
-      "note" => "explained mismatch"
-    }
-    cell["mismatch_count"] = cell.fetch("mismatches").size + 1
-    renderer = renderer_for(@report, @sources, table)
-    text = renderer.to_text
-    html = renderer.to_html
-    assert_measure_not_verified(text, html, DEP18_TITLE)
-    assert_measure_matches(text, html, CONTROL_TITLE)
+    dep18 = @report.results.find { |r| r.measure.title == DEP18_TITLE }
+    assert_measure_not_verified(text, html, DEP18_TITLE, dep18)
+    control = @report.results.find { |r| r.measure.title == CONTROL_TITLE }
+    assert_measure_matches(text, html, CONTROL_TITLE, control)
   end
 
   def test_measure_with_missing_platform_cell_reads_not_verified
@@ -192,8 +199,40 @@ class CrsReportRendererTest < Minitest::Test
     renderer = renderer_for(@report, @sources, table)
     text = renderer.to_text
     html = renderer.to_html
-    assert_measure_not_verified(text, html, DEP18_TITLE)
-    assert_measure_matches(text, html, CONTROL_TITLE)
+    dep18 = @report.results.find { |r| r.measure.title == DEP18_TITLE }
+    assert_measure_not_verified(text, html, DEP18_TITLE, dep18)
+    control = @report.results.find { |r| r.measure.title == CONTROL_TITLE }
+    assert_measure_matches(text, html, CONTROL_TITLE, control)
+  end
+
+  def test_measure_with_cell_numerator_differs_from_golden_reads_not_verified
+    table = verified_parity_table
+    row = dep18_table_row(table)
+    golden = row.fetch("golden")
+    cell = row.fetch("cells").fetch("rpms")
+    cell["numerator"] = golden.fetch("numerator") + 1
+    renderer = renderer_for(@report, @sources, table)
+    text = renderer.to_text
+    html = renderer.to_html
+    dep18 = @report.results.find { |r| r.measure.title == DEP18_TITLE }
+    assert_measure_not_verified(text, html, DEP18_TITLE, dep18)
+    control = @report.results.find { |r| r.measure.title == CONTROL_TITLE }
+    assert_measure_matches(text, html, CONTROL_TITLE, control)
+  end
+
+  def test_measure_with_golden_and_cell_agree_but_not_rendered_reads_not_verified
+    table = verified_parity_table
+    row = control_table_row(table)
+    control = @report.results.find { |r| r.measure.title == CONTROL_TITLE }
+    bogus = control.numerator + 99
+    row["golden"] = row.fetch("golden").merge("numerator" => bogus)
+    row.fetch("cells").fetch("rpms")["numerator"] = bogus
+    renderer = renderer_for(@report, @sources, table)
+    text = renderer.to_text
+    html = renderer.to_html
+    assert_measure_not_verified(text, html, CONTROL_TITLE, control)
+    dep18 = @report.results.find { |r| r.measure.title == DEP18_TITLE }
+    assert_measure_matches(text, html, DEP18_TITLE, dep18)
   end
 
   def test_duplicate_measure_labels_read_not_verified_for_that_measure
@@ -204,8 +243,10 @@ class CrsReportRendererTest < Minitest::Test
     renderer = renderer_for(@report, @sources, table)
     text = renderer.to_text
     html = renderer.to_html
-    assert_measure_not_verified(text, html, DEP18_TITLE)
-    assert_measure_matches(text, html, CONTROL_TITLE)
+    dep18 = @report.results.find { |r| r.measure.title == DEP18_TITLE }
+    assert_measure_not_verified(text, html, DEP18_TITLE, dep18)
+    control = @report.results.find { |r| r.measure.title == CONTROL_TITLE }
+    assert_measure_matches(text, html, CONTROL_TITLE, control)
   end
 
   def test_measure_missing_from_table_reads_not_verified
@@ -214,17 +255,30 @@ class CrsReportRendererTest < Minitest::Test
     renderer = renderer_for(@report, @sources, table)
     text = renderer.to_text
     html = renderer.to_html
-    poor_title = @report.results.find { |r|
-      parity_label_for(r) == "Poor Glycemic Control"
-    }.measure.title
-    assert_measure_not_verified(text, html, poor_title)
-    assert_measure_matches(text, html, CONTROL_TITLE)
+    poor = @report.results.find { |r| parity_label_for(r) == "Poor Glycemic Control" }
+    assert_measure_not_verified(text, html, poor.measure.title, poor)
+    control = @report.results.find { |r| r.measure.title == CONTROL_TITLE }
+    assert_measure_matches(text, html, CONTROL_TITLE, control)
   end
 
-  def test_verified_table_source_fixture_reads_not_verified_for_all_measures
+  def test_measure_row_with_nil_golden_reads_not_verified
     table = verified_parity_table
-    table["golden_master"] = table.fetch("golden_master").merge("source" => "fixture")
-    assert_all_measures_not_verified(renderer_for(@report, @sources, table))
+    dep18_table_row(table)["golden"] = nil
+    renderer = renderer_for(@report, @sources, table)
+    text = renderer.to_text
+    html = renderer.to_html
+    dep18 = @report.results.find { |r| r.measure.title == DEP18_TITLE }
+    assert_measure_not_verified(text, html, DEP18_TITLE, dep18)
+    control = @report.results.find { |r| r.measure.title == CONTROL_TITLE }
+    assert_measure_matches(text, html, CONTROL_TITLE, control)
+  end
+
+  %w[fixture Fixture crs-recording unknown].each do |bad_source|
+    define_method("test_verified_table_source_#{bad_source.tr("-", "_")}_reads_not_verified_for_all_measures") do
+      table = verified_parity_table
+      table["golden_master"] = table.fetch("golden_master").merge("source" => bad_source)
+      assert_all_measures_not_verified(renderer_for(@report, @sources, table), "source=#{bad_source.inspect}")
+    end
   end
 
   def test_incomplete_table_reads_not_verified_for_all_measures
@@ -254,10 +308,56 @@ class CrsReportRendererTest < Minitest::Test
     end
   end
 
-  def test_empty_platforms_reads_not_verified_for_all_measures
+  def test_golden_master_non_string_source_reads_not_verified_for_all_measures
     table = verified_parity_table
-    table["platforms"] = []
+    table["golden_master"] = table.fetch("golden_master").merge("source" => 42)
     assert_all_measures_not_verified(renderer_for(@report, @sources, table))
+  end
+
+  def test_platforms_without_rpms_reads_not_verified_for_all_measures
+    table = verified_parity_table
+    table["platforms"] = table.fetch("platforms") - [ "rpms" ]
+    assert_all_measures_not_verified(renderer_for(@report, @sources, table))
+  end
+
+  def test_table_period_mismatch_reads_not_verified_for_all_measures
+    table = verified_parity_table
+    table["period"] = { "start" => "2024-01-01", "end" => "2024-12-31" }
+    assert_all_measures_not_verified(renderer_for(@report, @sources, table))
+  end
+
+  def test_table_period_missing_reads_not_verified_for_all_measures
+    table = verified_parity_table
+    table.delete("period")
+    assert_all_measures_not_verified(renderer_for(@report, @sources, table))
+  end
+
+  def test_sources_with_two_platforms_reads_not_verified_for_all_measures
+    table = verified_parity_table
+    base = @sources.first
+    other = Rook::SourceDescriptor.new(
+      id: "urn:lakeraven:source:synthetic-epic-primary",
+      platform: :epic,
+      channel: base.channel
+    )
+    assert_all_measures_not_verified(renderer_for(@report, @sources + [ other ], table))
+  end
+
+  def test_empty_sources_reads_not_verified_for_all_measures
+    table = verified_parity_table
+    assert_all_measures_not_verified(renderer_for(@report, [], table))
+  end
+
+  def test_empty_report_against_verified_table_reads_not_verified_for_all_measures
+    table = verified_parity_table
+    empty = Rook::Crs::NationalGpraReport.new(resources: [], period: @period)
+    assert_all_measures_not_verified(renderer_for(empty, @sources, table), report: empty)
+  end
+
+  def test_epic_report_against_verified_table_reads_not_verified_for_all_measures
+    table = verified_parity_table
+    epic_report, epic_sources, _period, @extra_root, = load_platform_report("epic")
+    assert_all_measures_not_verified(renderer_for(epic_report, epic_sources, table), report: epic_report)
   end
 
   def test_nil_parity_table_never_raises_and_reads_not_verified
@@ -266,8 +366,8 @@ class CrsReportRendererTest < Minitest::Test
     html = renderer.to_html
     @report.results.each do |result|
       assert_includes text, result.measure.title
-      refute_includes text_measure_row(text, result.measure.title), MATCHES
-      refute_includes html_measure_row(html, result.measure.title), CGI.escapeHTML(MATCHES)
+      refute_includes text_measure_row(text, result.measure.title), matches_status
+      refute_includes html_measure_row(html, result.measure.title), CGI.escapeHTML(matches_status)
     end
   end
 
@@ -331,6 +431,30 @@ class CrsReportRendererTest < Minitest::Test
     assert_includes html, "&amp;"
   end
 
+  def test_injected_control_characters_in_patient_name_do_not_forge_measure_line
+    resources = resources_with_rp015_injection_name(@resources)
+    report = Rook::Crs::NationalGpraReport.new(resources: resources, period: @period)
+    renderer = renderer_for(report, @sources, committed_parity_table)
+    text = renderer.to_text
+    refute text.lines.any? { |line| line.start_with?("Injected") },
+      "newline in name forged a fake measure status line"
+    html = renderer.to_html
+    refute_includes html, "<li>rpms-rp015 Injected"
+    assert_includes html, CGI.escapeHTML(injection_name_for_list.gsub(/\s+/, " "))
+  end
+
+  def test_injected_control_characters_in_source_id_render_on_one_line
+    base = @sources.first
+    messy_id = "rpms-primary\nInjected"
+    source = Rook::SourceDescriptor.new(id: messy_id, platform: base.platform, channel: base.channel)
+    renderer = renderer_for(@report, [ source ], committed_parity_table)
+    text = renderer.to_text
+    html = renderer.to_html
+    refute text.lines.any? { |line| line.start_with?("Injected") }
+    assert_includes text, messy_id.gsub(/[\n\r\t]/, " ")
+    assert_includes html, CGI.escapeHTML(messy_id.gsub(/[\n\r\t]/, " "))
+  end
+
   def test_zero_denominator_row_shows_na_not_zero_percent
     remove_ids = @resources.select { |r| r["resourceType"] == "Patient" }.filter_map do |patient|
       birth = Date.parse(patient.fetch("birthDate"))
@@ -358,24 +482,24 @@ class CrsReportRendererTest < Minitest::Test
     assert_includes line, "n/a"
     refute_match(/0\.0%/, line)
     tr = html_measure_row(html, DEP12_TITLE)
-    assert_includes tr, "n/a"
+    assert_includes tr, "<td>n/a</td>"
     refute_includes tr, "0.0%"
   end
 
   private
 
-  def assert_all_measures_not_verified(renderer, context = nil)
+  def assert_all_measures_not_verified(renderer, context = nil, report: @report)
     text = renderer.to_text
     html = renderer.to_html
-    @report.results.each do |result|
+    report.results.each do |result|
       title = result.measure.title
-      msg = context ? "#{title} (#{context})" : title
+      msg = context.is_a?(String) ? "#{title} (#{context})" : title
       line = text_measure_row(text, title)
-      assert_includes line, NOT_VERIFIED, msg
-      refute_includes line, MATCHES, msg
+      assert_includes line, not_verified_status, msg
+      refute_includes line, matches_status, msg
       tr = html_measure_row(html, title)
-      assert_includes tr, CGI.escapeHTML(NOT_VERIFIED), msg
-      refute_includes tr, CGI.escapeHTML(MATCHES), msg
+      assert_includes tr, CGI.escapeHTML(not_verified_status), msg
+      refute_includes tr, CGI.escapeHTML(matches_status), msg
     end
   end
 end
