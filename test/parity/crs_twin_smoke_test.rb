@@ -135,6 +135,29 @@ class CrsTwinSmokeTest < Minitest::Test
     assert_equal "A", listed[:status].to_s, "ORQQPL LIST shows the same code DDR read"
   end
 
+  def test_measurement_seeding_round_trip
+    dfn = seeder.seed_patient(id: unique_id, sex: "F", dob: Date.new(1975, 7, 1))
+    visit = seeder.seed_visit(dfn: dfn, date: Date.new(2025, 6, 1), clinic: "28")
+    bp_ien = seeder.seed_measurement(visit_ien: visit, dfn: dfn, type: "BP", value: "128/78")
+    phq_ien = seeder.seed_measurement(visit_ien: visit, dfn: dfn, type: "PHQ9", value: 4)
+
+    assert_operator bp_ien, :>, 0
+    assert_operator phq_ien, :>, 0
+
+    rows = twin.as_provider { RpmsRpc::Measurement.for_visit(visit) }
+    refute_nil rows, "visit measurements must be readable through BGOVMSR GET"
+    bp_row = rows.find { |r| r[:type].to_s == "BP" }
+    phq_row = rows.find { |r| r[:type].to_s == "PHQ9" }
+    refute_nil bp_row, "expected a BP row on the visit: #{rows.inspect}"
+    refute_nil phq_row, "expected a PHQ9 row on the visit: #{rows.inspect}"
+    assert_equal "128/78", bp_row[:value].to_s
+    assert_equal "4", phq_row[:value].to_s
+    assert_equal bp_ien, bp_row[:measurement_ien].to_i
+    assert_equal phq_ien, phq_row[:measurement_ien].to_i
+    assert_equal visit, bp_row[:visit_ien].to_i
+    assert_equal visit, phq_row[:visit_ien].to_i
+  end
+
   # -- a failed lookup writes nothing ------------------------------------------
 
   def test_an_unknown_community_files_no_patient

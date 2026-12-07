@@ -21,10 +21,14 @@ module ParityHarness
   # a concept mapped to another ICD-10 code, or a problem status outside
   # PROBLEM_STATUS raises ArgumentError before any call list is returned.
   # A nil status is named with inspect, so the message says nil.
+  # Vitals are seed_measurement calls, one per vital after that patient's
+  # visits: BP as "systolic/diastolic", a PHQ score unchanged.
   # gpra_taxonomy is refused when the population and
   # CommunityTaxonomySetup::COMMUNITIES disagree about the patient's
   # community; the message names that community. A seed_patient id outside
   # FilemanSeeder::ID_FORMAT raises ArgumentError naming the parity id.
+  # A rendered vital that FilemanSeeder.measurement_refusal refuses raises
+  # ArgumentError naming the parity id, the type, the value, and that reason.
   # Replaying the calls on the twin is #148's job. Rendering calls no RPC.
   # Loading the seeder and the taxonomy setup loads the RPC client; render
   # does not call it.
@@ -54,11 +58,13 @@ module ParityHarness
     # reason this renderer refuses the fact. method nil: FilemanSeeder has
     # no writer for it. reason nil: the fact is rendered from the population's
     # own values. povs and problems keep a reason and are refused only when a
-    # row lacks snomed_ct; otherwise each row is its own call. "patient" is
-    # the demographic record. Cohorts are harness labels and stay out of this
-    # table. gpra_taxonomy is site setup, refused when the population and the
-    # twin's taxonomy setup disagree about the patient's community. That
-    # reason is formatted with the community name.
+    # row lacks snomed_ct; otherwise each row is its own call. visits and
+    # vitals are calls of their own (seed_visit, seed_measurement), not
+    # patient keywords. "patient" is the demographic record. Cohorts are
+    # harness labels and stay out of this table. gpra_taxonomy is site setup,
+    # refused when the population and the twin's taxonomy setup disagree
+    # about the patient's community. That reason is formatted with the
+    # community name.
     SEEDING = {
       "patient" => { method: :seed_patient, reason: nil }.freeze,
       "visits" => { method: :seed_visit, reason: nil }.freeze,
@@ -71,7 +77,7 @@ module ParityHarness
         reason: "seed_problem needs a SNOMED CT concept the population does not carry"
       }.freeze,
       "labs" => { method: nil, reason: "FilemanSeeder has no method that writes it" }.freeze,
-      "vitals" => { method: nil, reason: "FilemanSeeder has no method that writes it" }.freeze,
+      "vitals" => { method: :seed_measurement, reason: nil }.freeze,
       "deceased" => { method: nil, reason: "FilemanSeeder has no method that writes it" }.freeze,
       "gpra_taxonomy" => {
         method: nil,
@@ -114,7 +120,7 @@ module ParityHarness
       "povs" => :refused,
       "problems" => :refused,
       "labs" => :refused,
-      "vitals" => :refused,
+      "vitals" => :rendered,
       "deceased" => :refused
     }.freeze
 
@@ -127,9 +133,9 @@ module ParityHarness
 
     # Population field => FilemanSeeder keyword. Rendering builds call args
     # from these tables. name becomes the chart id with NAME_PREFIX removed;
-    # every other value is the population's own. visits are seed_visit calls,
-    # so they are not patient keywords. A visit's dfn is the patient's ref,
-    # added beside VISIT_ARGS.
+    # every other value is the population's own. visits are seed_visit calls
+    # and vitals are seed_measurement calls, so neither is a patient keyword.
+    # A visit's dfn is the patient's ref, added beside VISIT_ARGS.
     PATIENT_ARGS = {
       "name" => :id,
       "sex" => :sex,
@@ -155,6 +161,7 @@ module ParityHarness
       refused = unseedable_facts
       raise UnseedableFact.new(refused, communities: communities_by_parity_id) if refused.any?
 
+      reject_refused_vitals
       calls = @population.patients.flat_map { |patient| calls_for(patient) }
       reject_duplicate_refs(calls)
       calls.freeze
@@ -234,11 +241,13 @@ module ParityHarness
       @population.patients.to_h { |patient| [ patient.parity_id, patient.community ] }
     end
 
-    # Patient order, and within a patient the order of SEEDING. nil and empty
-    # lists are absent; a set deceased date is present. povs and problems are
-    # present when any row lacks a String snomed_ct. gpra_taxonomy is present
-    # when gpra_communities and CommunityTaxonomySetup::COMMUNITIES disagree
-    # about the patient's community.
+    # Patient order, and within a patient the order of SEEDING. A fact with a
+    # nil reason is rendered, not refused (patient, visits, vitals). nil and
+    # empty lists are absent; a set deceased date is present. povs and
+    # problems are present when any row lacks a String snomed_ct.
+    # gpra_taxonomy is present when gpra_communities and
+    # CommunityTaxonomySetup::COMMUNITIES disagree about the patient's
+    # community.
     def unseedable_facts
       @population.patients.flat_map { |patient|
         SEEDING.filter_map { |fact, row|
@@ -250,12 +259,13 @@ module ParityHarness
       }
     end
 
+    # Presence of a refused fact. Vitals are rendered, so they are not a
+    # refusal here; a list check would claim a vital list is unseedable.
     def carried?(patient, fact)
       case fact
       when "povs" then missing_snomed?(patient.povs)
       when "problems" then missing_snomed?(patient.problems)
       when "labs" then list_carried?(patient.labs)
-      when "vitals" then list_carried?(patient.vitals)
       when "deceased" then !patient.deceased.nil?
       when "gpra_taxonomy" then gpra_membership_disagrees?(patient.community)
       else
@@ -314,6 +324,7 @@ module ParityHarness
       parity_id = patient.parity_id
       [ call(parity_id, parity_id, "patient", patient_args(patient)) ] +
         visit_calls(patient) +
+        vital_calls(patient) +
         problem_calls(patient) +
         pov_calls(patient)
     end
@@ -365,6 +376,58 @@ module ParityHarness
       }
       args[:onset] = problem.fetch("onset") if problem.key?("onset")
       args
+    end
+
+    # Before any call is returned: the value seed_measurement would file must
+    # be one FilemanSeeder.measurement_refusal accepts. Same shape as the
+    # ID_FORMAT check — parity id, then the refused value.
+    def reject_refused_vitals
+      @population.patients.each do |patient|
+        vitals = patient.vitals
+        next if vitals.nil? || vitals.empty?
+
+        vitals.each do |vital|
+          type = vital.fetch("type")
+          value = vital_value(vital)
+          reason = FilemanSeeder.measurement_refusal(type, value)
+          next if reason.nil?
+
+          raise ArgumentError, "#{patient.parity_id} vital #{type} #{value.inspect}: #{reason}"
+        end
+      end
+    end
+
+    def vital_calls(patient)
+      vitals = patient.vitals
+      return [] if vitals.nil? || vitals.empty?
+
+      parity_id = patient.parity_id
+      vitals.each_with_index.map { |vital, index|
+        ref = "#{parity_id}/vitals/#{index + 1}"
+        call(parity_id, ref, "vitals", vital_args(parity_id, vital))
+      }
+    end
+
+    def vital_args(parity_id, vital)
+      {
+        dfn: { ref: parity_id },
+        visit_ien: { ref: "#{parity_id}/#{vital.fetch("visit")}" },
+        type: vital.fetch("type"),
+        value: vital_value(vital)
+      }
+    end
+
+    # BP files as systolic/diastolic text. PHQ9, and PHQ2 if the population
+    # gains it, files the score the population already carries.
+    def vital_value(vital)
+      case vital.fetch("type")
+      when "BP"
+        "#{vital.fetch("systolic")}/#{vital.fetch("diastolic")}"
+      when "PHQ9", "PHQ2"
+        vital.fetch("score")
+      else
+        raise ArgumentError, "vital type #{vital.fetch("type").inspect} has no seed value"
+      end
     end
 
     # Every call ref, not only visits. Two calls with one ref are an error

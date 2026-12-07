@@ -161,19 +161,21 @@ Then("rendering fails naming the fact and its parity id") do
     "error.facts #{pairs.inspect} must include [#{parity_id.inspect}, #{fact.inspect}]")
 end
 
+# Shared with features/harness/seed_measurements.feature (rook#190): one
+# definition sets both scenarios' variables. An ArgumentError is not an
+# UnseedableFact and fails the step.
 When("the shipped parity population is rendered as RPMS seeds") do
   @seed_population = ParityHarness::ParityPopulation.load(ParityHarness::ParityPopulation::DEFAULT_PATH)
   @expected_render_error_class = SeedRenderingHarnessWorld::RENDERER::UnseedableFact
+  @seed_calls = nil
+  @seed_render_error = nil
   begin
     @seed_calls = SeedRenderingHarnessWorld::RENDERER.new(@seed_population).render
-    @seed_render_error = nil
   rescue SeedRenderingHarnessWorld::RENDERER::UnseedableFact => error
     @seed_render_error = error
-    @seed_calls = nil
-  rescue ArgumentError => error
-    @seed_render_error = error
-    @seed_calls = nil
   end
+  @ms_render_calls = @seed_calls
+  @ms_render_error = @seed_render_error
 end
 
 Then("the only UnseedableFact naming a pov or problem is {string} {string}") do |parity_id, fact|

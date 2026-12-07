@@ -7,12 +7,13 @@ module ParityHarness
   # Seeds canonical RPMS records into the CRS twin (#99 P2, rook#142) through
   # rpms-rpc's symbolic APIs over stock RPCs, and through nothing else:
   # Registration.register (AGG ADD NEW PATIENT) as the registration persona,
-  # Encounter.save (BEHOENPC SAVE) and Problem.add (BGOPROB SET) as the
-  # provider, DDR FILER for a problem's DATE ENTERED on the disposable twin,
-  # Problem.delete (BGOPROB DEL) to roll a planted problem back, and DDR reads
-  # for lookups and read-back. Lakeraven authors no M and the harness runs no
-  # direct-mode M, so FileMan's input transforms and cross-references fire
-  # inside RPMS's own entry points and BGP sees real PCC data.
+  # Encounter.save (BEHOENPC SAVE), Problem.add (BGOPROB SET) and
+  # Measurement.add (BGOVMSR SET) as the provider, DDR FILER for a
+  # problem's DATE ENTERED on the disposable twin, Problem.delete (BGOPROB
+  # DEL) to roll a planted problem back, and DDR reads for lookups and
+  # read-back. Lakeraven authors no M and the harness runs no direct-mode M,
+  # so FileMan's input transforms and cross-references fire inside RPMS's own
+  # entry points and BGP sees real PCC data.
   #
   # Every seed that is refused, or that names something the twin does not
   # have, raises SeedRejected and sends nothing after it — a rejected seed
@@ -51,6 +52,16 @@ module ParityHarness
     # DDR GETS ENTRY DATA flags. When one is set, a #9000011 read-back does not verify.
     REPLY_UNTRUSTED = %i[stray altered malformed].freeze
     IHS_PATIENT_FILE = "9000001"
+    V_MEASUREMENT_FILE = "9000010.01"
+    # Abbreviation => the unit BGOVMSR SET does not transmit (rpms-rpc still
+    # requires units:) and, for a scored instrument, the inclusive total.
+    # BP's value is "<systolic>/<diastolic>": both unsigned integers without
+    # leading zeros, and systolic greater than diastolic. PHQ values are integers.
+    MEASUREMENT_TYPES = {
+      "BP" => { units: "mmHg", pattern: /\A[1-9]\d*\/[1-9]\d*\z/ }.freeze,
+      "PHQ9" => { units: "score", range: 0..27 }.freeze,
+      "PHQ2" => { units: "score", range: 0..6 }.freeze
+    }.freeze
 
     def initialize(twin)
       @twin = twin
@@ -135,6 +146,72 @@ module ParityHarness
         reject_extra_diagnoses(filed, icd_code, visit_ien)
 
         { ien: Integer(filed.fetch(:ien)), problem_ien: Integer(filed.fetch(:problem_ien)) }
+      end
+    end
+
+    # Nil when the type and value may be filed; otherwise the refusal reason.
+    # seed_measurement raises that reason, and SeedRenderer uses the same rule.
+    def self.measurement_refusal(type, value)
+      spec = MEASUREMENT_TYPES[type] if type.is_a?(String)
+      return "unknown measurement type #{type.inspect}" if spec.nil?
+      return if measurement_accepted?(value, spec)
+
+      "#{type} value #{value.inspect} is not valid; #{type} accepts #{accepted_measurement_description(spec)}"
+    end
+
+    class << self
+      private
+
+      def measurement_accepted?(value, spec)
+        if spec.key?(:range)
+          value.is_a?(Integer) && spec[:range].cover?(value)
+        else
+          value.is_a?(String) && value.match?(spec.fetch(:pattern)) && systolic_greater_than_diastolic?(value)
+        end
+      end
+
+      def accepted_measurement_description(spec)
+        if spec.key?(:range)
+          "an Integer in #{spec[:range]}"
+        else
+          "a \"systolic/diastolic\" string of unsigned integers without leading zeros, " \
+            "with systolic greater than diastolic"
+        end
+      end
+
+      # Pattern has already required one slash and two integers without leading zeros.
+      def systolic_greater_than_diastolic?(value)
+        systolic, diastolic = value.split("/", 2).map { |part| Integer(part, 10) }
+        systolic > diastolic
+      end
+    end
+
+    # Files one V MEASUREMENT (#9000010.01) on a visit this seeder opened.
+    # BGOVMSR SET is the stock PCC measurement RPC; its event date (1201) is
+    # the filing time, and CRS reads V MEASUREMENT by the visit
+    # (^AUPNVMSR("AD",visit)) and by visit date ("AA" index), so the seed
+    # counts on the visit's date. A refused type or value raises SeedRejected
+    # with measurement_refusal's reason before the visit check and before any
+    # twin call.
+    # @return [Integer] V MEASUREMENT ien
+    def seed_measurement(visit_ien:, dfn:, type:, value:)
+      reason = self.class.measurement_refusal(type, value)
+      raise SeedRejected, reason if reason
+
+      spec = MEASUREMENT_TYPES.fetch(type)
+      visit = @visits[Integer(visit_ien)]
+      raise SeedRejected, "visit #{visit_ien} was not seeded by this seeder" if visit.nil?
+      raise SeedRejected, "visit #{visit_ien} belongs to patient #{visit[:dfn]}, not #{dfn}" unless visit[:dfn] == Integer(dfn)
+
+      @twin.as_provider do
+        filed = RpmsRpc::Measurement.add(Integer(dfn), Integer(visit_ien), type, value.to_s, units: spec.fetch(:units))
+        unless filed && filed[:success]
+          raise SeedRejected, "measurement #{type} on visit #{visit_ien} refused: #{describe(filed)}"
+        end
+
+        ien = Integer(filed.fetch(:ien))
+        read_back_measurement(ien, type: type, value: value.to_s, visit_ien: visit_ien, dfn: dfn)
+        ien
       end
     end
 
@@ -439,6 +516,35 @@ module ParityHarness
       return true if inactivated.to_s.empty? || inactivated.to_f > on
 
       !reactivated.to_s.empty? && reactivated.to_f <= on
+    end
+
+    def read_back_measurement(ien, type:, value:, visit_ien:, dfn:)
+      entry = RpmsRpc::DdrFileman.gets_entry(file: V_MEASUREMENT_FILE, iens: "#{ien},",
+                                              fields: ".01;.02;.03;.04", flags: "IE")
+      fields = measurement_fields(entry, type, visit_ien)
+      check_measurement_field(fields, ".01", :external, type)
+      check_measurement_field(fields, ".04", :internal, value)
+      check_measurement_field(fields, ".03", :internal, Integer(visit_ien).to_s)
+      check_measurement_field(fields, ".02", :internal, Integer(dfn).to_s)
+    end
+
+    def measurement_fields(entry, type, visit_ien)
+      if entry.nil? || entry[:error] || !entry[:fields].is_a?(Hash)
+        raise SeedRejected, "measurement #{type} on visit #{visit_ien} was not read back: #{describe(entry)}"
+      end
+
+      fields = entry[:fields]
+      missing = %w[.01 .02 .03 .04].reject { |field| fields.key?(field) }
+      return fields if missing.empty?
+
+      raise SeedRejected, "measurement #{type} on visit #{visit_ien} read-back missing #{missing.join(" ")}"
+    end
+
+    def check_measurement_field(fields, field, side, sent)
+      got = fields.dig(field, side)
+      return if got.to_s == sent.to_s
+
+      raise SeedRejected, "measurement #{field} sent #{sent.inspect} read back #{got.inspect}"
     end
 
     def gets(file, dfn, fields)
