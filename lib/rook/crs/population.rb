@@ -74,24 +74,19 @@ module Rook
 
       # -- Registration facts -------------------------------------------------
 
-      # Patient.name[0].text when that is a non-empty string; otherwise
-      # "FAMILY,GIVEN1 GIVEN2" from family and given. Nil when no part of
-      # that name is a non-empty string.
+      # name must be an Array, or this is nil. Only Hash entries count. Prefer
+      # the first with use "official", otherwise the first Hash entry. Use
+      # text, stripped, when it is non-empty; otherwise stripped family and
+      # given parts as "FAMILY,GIVEN1 GIVEN2", or whichever side is present.
+      # Nil when nothing usable. Never raises.
       def name
-        entry = @patient.dig("name", 0)
-        return nil unless entry.is_a?(Hash)
+        entry = chosen_name_entry
+        return nil unless entry
 
-        text = entry["text"]
-        return text if text.is_a?(String) && !text.empty?
+        text = present_string(entry["text"])
+        return text if text
 
-        family = entry["family"]
-        family = nil unless family.is_a?(String) && !family.empty?
-        given = Array(entry["given"]).select { |part| part.is_a?(String) && !part.empty? }
-        return nil if family.nil? && given.empty?
-        return family if given.empty?
-        return given.join(" ") if family.nil?
-
-        "#{family},#{given.join(" ")}"
+        join_name(present_string(entry["family"]), given_names(entry))
       end
 
       def birth_date
@@ -287,6 +282,36 @@ module Rook
       end
 
       private
+
+      def chosen_name_entry
+        entries = @patient["name"]
+        return nil unless entries.is_a?(Array)
+
+        hashes = entries.select { |entry| entry.is_a?(Hash) }
+        hashes.find { |entry| entry["use"] == "official" } || hashes.first
+      end
+
+      def given_names(entry)
+        given = entry["given"]
+        return [] unless given.is_a?(Array)
+
+        given.filter_map { |part| present_string(part) }
+      end
+
+      def join_name(family, given)
+        return nil if family.nil? && given.empty?
+        return family if given.empty?
+        return given.join(" ") if family.nil?
+
+        "#{family},#{given.join(" ")}"
+      end
+
+      def present_string(value)
+        return nil unless value.is_a?(String)
+
+        stripped = value.strip
+        stripped.empty? ? nil : stripped
+      end
 
       def screened_by_measurement?(period)
         observations.any? do |o|

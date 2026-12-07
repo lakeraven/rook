@@ -12,6 +12,10 @@ module Rook
                "CRS v25 specification. Not yet compared with an actual CRS run."
       MATCHES = "matches CRS on the synthetic parity population"
       NOT_VERIFIED = "not verified"
+      # The parity generator only emits "fixture" today, which is hand-written
+      # and not CRS output, so nothing verifies until a CRS recording pipeline
+      # writes source "crs".
+      CRS_SOURCES = [ "crs" ].freeze
       NO_A1C_LIST = "diabetic patients without a documented A1c"
       NO_A1C_HEADING = "Diabetic patients without a documented A1c"
       NO_NAME = "(no name recorded)"
@@ -19,12 +23,12 @@ module Rook
       def initialize(report, sources:, parity_table:)
         @report = report
         @sources = sources
-        @parity = ParityTableCheck.new(parity_table)
+        @parity = ParityTableCheck.new(parity_table, report: report, sources: sources)
       end
 
       def to_text
         lines = [ BANNER, "", "Sources" ]
-        @sources.each { |source| lines << "#{source.id} #{source.platform}" }
+        @sources.each { |source| lines << "#{plain(source.id)} #{plain(source.platform)}" }
         lines << ""
         lines << "Period: #{period_start} to #{period_end}"
         lines << ""
@@ -55,86 +59,85 @@ module Rook
         ].join("\n")
       end
 
-      # Fail closed. A measure reads MATCHES only when every condition holds.
-      # nil, a String, an Array, missing keys, and wrong types all read
-      # NOT_VERIFIED, and none of these checks raise.
+      # Fail closed. MATCHES only when every condition below holds; otherwise
+      # NOT_VERIFIED. A nil table, a String, an Array, missing keys, and wrong
+      # types all read NOT_VERIFIED, and none of these checks raise.
       class ParityTableCheck
-        EXPLAINED_CAUSES = %w[supplemental-fact intentional-modernization crs-bug].freeze
-
-        def initialize(table)
+        def initialize(table, report:, sources:)
           @table = table
+          @report = report
+          @sources = sources
         end
 
-        def matches?(label)
-          return false unless acceptable_table?
+        def matches?(result)
+          platform = shared_platform
+          return false unless platform
 
-          row = sole_row(label)
-          return false if row.nil?
+          row = sole_row(@report.parity_label(result))
+          return false unless row
 
-          verified_cells?(row)
+          golden = integer_counts(row["golden"])
+          counted = integer_counts(determined_cell(row, platform))
+          return false unless golden && counted == golden && counted[1].positive?
+
+          result.numerator == golden[0] && result.denominator == golden[1]
         end
 
         private
 
-        # a. complete, with no incomplete reasons.
-        # b. golden master from a real source. A fixture golden master is
-        #    hand-written, not CRS output, so it never verifies.
-        # c. at least one platform, and measures is an Array (the single
-        #    matching row is checked per label).
         def acceptable_table?
           return false unless @table.is_a?(Hash)
-          return false unless @table["complete"] == true
+          return false unless @table["complete"] == true && @table["incomplete_reasons"] == []
 
-          reasons = @table["incomplete_reasons"]
-          return false unless reasons.is_a?(Array) && reasons.empty?
-          return false unless credible_golden_master?
+          golden_master = @table["golden_master"]
+          return false unless golden_master.is_a?(Hash) && CRS_SOURCES.include?(golden_master["source"])
 
-          platforms = @table["platforms"]
-          return false unless platforms.is_a?(Array) && !platforms.empty?
-
-          @table["measures"].is_a?(Array)
+          period = @table["period"]
+          period.is_a?(Hash) &&
+            period["start"] == @report.period.start_date.iso8601 &&
+            period["end"] == @report.period.end_date.iso8601
         end
 
-        def credible_golden_master?
-          golden = @table["golden_master"]
-          return false unless golden.is_a?(Hash)
+        def shared_platform
+          return unless acceptable_table?
+          return unless @sources.is_a?(Array) && !@sources.empty?
 
-          source = golden["source"]
-          # A fixture golden master is hand-written, not CRS output, so it never verifies.
-          source.is_a?(String) && !source.empty? && source != "fixture"
+          names = @sources.map { |source| source.platform.to_s }.uniq
+          return unless names.one?
+
+          name = names.first
+          platforms = @table["platforms"]
+          name if platforms.is_a?(Array) && platforms.include?(name)
         end
 
         def sole_row(label)
-          rows = @table["measures"].select { |row| row.is_a?(Hash) && row["measure"] == label }
-          rows.one? ? rows.first : nil
+          measures = @table["measures"]
+          return unless measures.is_a?(Array)
+
+          rows = measures.select { |row| row.is_a?(Hash) && row["measure"] == label }
+          rows.first if rows.one?
         end
 
-        # d. a Hash cell for every listed platform, each determined.
-        # e. mismatches agree with mismatch_count, and each cause is explained.
-        def verified_cells?(row)
+        def determined_cell(row, platform)
           cells = row["cells"]
-          return false unless cells.is_a?(Hash)
+          return unless cells.is_a?(Hash)
 
-          @table["platforms"].all? { |platform| verified_cell?(cells[platform]) }
+          cell = cells[platform]
+          return unless cell.is_a?(Hash)
+          return unless cell["status"] == "determined"
+          return unless cell["mismatch_count"] == 0 && cell["mismatches"] == []
+
+          cell
         end
 
-        def verified_cell?(cell)
-          return false unless cell.is_a?(Hash)
-          return false unless cell["status"] == "determined"
+        def integer_counts(entry)
+          return unless entry.is_a?(Hash)
 
-          mismatches = cell["mismatches"]
-          return false unless mismatches.is_a?(Array)
-          return false unless mismatches.all? { |mismatch| explained?(mismatch) }
-          return false unless cell["mismatch_count"].is_a?(Integer)
+          numerator = entry["numerator"]
+          denominator = entry["denominator"]
+          return unless numerator.is_a?(Integer) && denominator.is_a?(Integer)
 
-          # mismatch_count is the number of distinct parity ids. One patient
-          # can mismatch in both populations, so the array may be longer than
-          # the count; a count that matches the distinct ids agrees.
-          mismatches.map { |mismatch| mismatch["parity_id"] }.uniq.size == cell["mismatch_count"]
-        end
-
-        def explained?(mismatch)
-          mismatch.is_a?(Hash) && EXPLAINED_CAUSES.include?(mismatch["cause"])
+          [ numerator, denominator ]
         end
       end
       private_constant :ParityTableCheck
@@ -142,7 +145,7 @@ module Rook
       private
 
       def measure_line(result)
-        "#{result.measure.title} #{result.numerator} #{result.denominator} " \
+        "#{plain(result.measure.title)} #{result.numerator} #{result.denominator} " \
           "#{rate_text(result)} #{status_text(result)}"
       end
 
@@ -153,7 +156,7 @@ module Rook
       end
 
       def status_text(result)
-        @parity.matches?(@report.parity_label(result)) ? MATCHES : NOT_VERIFIED
+        @parity.matches?(result) ? MATCHES : NOT_VERIFIED
       end
 
       def period_start
@@ -170,7 +173,7 @@ module Rook
         if patients.empty?
           lines << "The list is empty."
         else
-          patients.each { |patient| lines << "#{patient.id} #{display_name(patient)}" }
+          patients.each { |patient| lines << "#{plain(patient.id)} #{plain(display_name(patient))}" }
         end
         lines
       end
@@ -213,7 +216,12 @@ module Rook
       end
 
       def h(value)
-        CGI.escapeHTML(value.to_s)
+        CGI.escapeHTML(plain(value))
+      end
+
+      # Data must not be able to insert lines into the text report.
+      def plain(value)
+        value.to_s.gsub(/[[:cntrl:]]+/, " ")
       end
 
       def css
