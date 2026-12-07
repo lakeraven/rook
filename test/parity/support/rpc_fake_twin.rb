@@ -111,9 +111,9 @@ module ParityHarness
     #   80         ICD DIAGNOSIS      .01 CODE NUMBER — ZZZ.999 is a trap: a
     #                                 prefix match on "ZZZ.99" finds it, an
     #                                 exact match does not
-#   2          PATIENT            .01 NAME, .02 SEX, .03 DOB, .351 DATE OF DEATH
-#                                 (filled by register; ZZROOKPARITY,T10 is already
-#                                 there, a trap for a prefix match on T1)
+    #   2          PATIENT            .01 NAME, .02 SEX, .03 DOB, .351 DATE OF DEATH
+    #                                 (filled by register; ZZROOKPARITY,T10 is already
+    #                                 there, a trap for a prefix match on T1)
     #   9000001    IHS PATIENT        1111 CLASSIFICATION/BENEFICIARY (ptr 9999999.25)
     #   9999999.07 MEASUREMENT TYPE   .01 TYPE abbreviation (BP, PHQ2, PHQ9, …)
     #   9000010.01 V MEASUREMENT      .01 ptr 9999999.07, .02 PATIENT, .03 VISIT, .04 VALUE
