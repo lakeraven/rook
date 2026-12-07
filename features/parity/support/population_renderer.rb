@@ -51,6 +51,20 @@ module ParityHarness
       feeds
     end
 
+    # Feeds for a rendering already on disk at +root+/+platform+.
+    # +primary_fhir+ is required; +supplemental+ is included when that
+    # directory is present. Source ids and channels match #feed.
+    def feeds_for(platform, root:)
+      platform = platform.to_s
+      raise ArgumentError, "unknown platform #{platform.inspect}" unless PLATFORMS.include?(platform)
+
+      primary_dir = File.join(root, platform, "primary_fhir")
+      feeds = [ feed(primary_dir, platform, :primary_fhir) ]
+      supplemental_dir = File.join(root, platform, "supplemental")
+      feeds << feed(supplemental_dir, platform, :supplemental) if File.directory?(supplemental_dir)
+      feeds
+    end
+
     private
 
     def primary_resources(platform)

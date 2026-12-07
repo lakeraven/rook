@@ -12,3 +12,66 @@ Rake::TestTask.new(:test) do |t|
 end
 
 task default: :test
+
+# Cross-EHR parity table (rook#149). The harness is required inside the
+# tasks so listing tasks does not load it.
+module ParityTasks
+  ROOT = File.expand_path(__dir__)
+  module_function
+
+  def report_dir = File.join(ROOT, "features/parity/report")
+
+  def generation_args
+    require_relative "features/parity/support/parity_population"
+    require_relative "features/parity/support/population_renderer"
+    require_relative "features/parity/support/parity_table"
+
+    population = ParityHarness::ParityPopulation.load
+    {
+      population: population,
+      renderings_root: ParityHarness::PopulationRenderer::DEFAULT_ROOT,
+      golden_master_path: golden_master_path,
+      causes_path: File.join(ROOT, "features/parity/mismatch_causes.yml")
+    }
+  end
+
+  def render_platforms(population, root)
+    renderer = ParityHarness::PopulationRenderer.new(population)
+    ParityHarness::PopulationRenderer::PLATFORMS.each do |platform|
+      renderer.render(platform, root: root)
+    end
+  end
+
+  def golden_master_path
+    override = ENV.fetch("GOLDEN_MASTER", "")
+    return override unless override.empty?
+
+    File.join(ROOT, "features/parity/golden_master/fixture.yml")
+  end
+
+  def run
+    yield
+  rescue ParityHarness::ParityTable::Error, ArgumentError => error
+    abort error.message
+  end
+end
+
+namespace :parity do
+  desc "Render the six platforms and write the cross-EHR parity table to features/parity/report"
+  task :table do
+    ParityTasks.run do
+      args = ParityTasks.generation_args
+      ParityTasks.render_platforms(args.fetch(:population), args.fetch(:renderings_root))
+      ParityHarness::ParityTable.generate(**args).write(ParityTasks.report_dir)
+    end
+  end
+
+  desc "Regenerate the cross-EHR parity table and abort when the committed report drifts"
+  task :check do
+    ParityTasks.run do
+      args = ParityTasks.generation_args
+      ParityTasks.render_platforms(args.fetch(:population), args.fetch(:renderings_root))
+      ParityHarness::ParityTable.check!(committed_dir: ParityTasks.report_dir, **args)
+    end
+  end
+end
