@@ -86,13 +86,16 @@ module ParityHarness
 
     # DATE OF DEATH (PATIENT #2, .351). One DDR FILER edit as the registration
     # persona: AG's registration update does not offer the field. The chart
-    # must already be a harness patient, with no date of death on file, and
-    # the date must not fall before the date of birth. A refused filer stops
-    # before the read-back, so a rejection never looks planted.
+    # must already be a harness patient, with no date of death on file. The
+    # date must not fall before the date of birth, and a date after today is
+    # refused before any twin call. A refused filer stops before the
+    # read-back, so a rejection never looks planted. A read-back failure
+    # leaves the filed date named in the message, so it cannot be mistaken
+    # for nothing written.
     # @return [Date] the date filed
     def seed_death(dfn:, date:)
+      chart = require_death_args(dfn, date)
       @twin.as_registration do
-        chart = require_death_args(dfn, date)
         refuse_unseedable_death(chart, date)
         file_death(chart, date)
         read_back_death(chart, date)
@@ -252,9 +255,18 @@ module ParityHarness
 
     private
 
+    # Imprecise FileMan dates (month or day 0, such as "2750000") are not
+    # calendar dates. Refuse them here so every caller gets SeedRejected
+    # rather than Date::Error.
     def fm_to_date(internal)
-      value = Integer(internal.to_s[/\A\d{7}/] || raise(SeedRejected, "not a FileMan date: #{internal.inspect}"))
-      Date.new((value / 10_000) + 1700, (value / 100) % 100, value % 100)
+      digits = internal.to_s[/\A\d{7}/] or raise SeedRejected, "not a FileMan date: #{internal.inspect}"
+      value = Integer(digits, 10)
+      year = (value / 10_000) + 1700
+      month = (value / 100) % 100
+      day = value % 100
+      raise SeedRejected, "not a FileMan date: #{internal.inspect}" unless Date.valid_date?(year, month, day)
+
+      Date.new(year, month, day)
     end
 
     def save_encounter(visit, diagnoses)
@@ -346,21 +358,37 @@ module ParityHarness
 
     def gets(file, dfn, fields)
       entry = RpmsRpc::DdrFileman.gets_entry(file: file, iens: "#{Integer(dfn)},", fields: fields, flags: "I")
-      raise SeedRejected, "could not read ##{file} entry #{dfn}" if entry.nil? || entry[:error] || entry[:fields].empty?
+      read_fields(entry, fields) || raise(SeedRejected, "could not read ##{file} entry #{dfn}")
+    end
+
+    # Nil, an error, stray, altered, or a missing requested field is a failed
+    # read. An empty row is data; a missing key is not.
+    def read_fields(entry, requested)
+      return unless entry.is_a?(Hash)
+      return if entry[:error] || entry[:stray] || entry[:altered]
+      return unless entry[:fields].is_a?(Hash)
+
+      wanted = requested.to_s.split(";")
+      return unless wanted.all? { |field| entry[:fields].key?(field) }
 
       entry[:fields]
     end
 
     # Argument checks run before any DDR call. date must be a Date (a
-    # DateTime is a Date, so the class itself has to match). dfn is a
-    # positive integer or a string of digits.
+    # DateTime is a Date, so the class itself has to match) and not after
+    # today. dfn is a positive Integer, or a string of digits with no sign,
+    # underscore, space, or leading zero.
     def require_death_args(dfn, date)
       raise SeedRejected, "date #{date.inspect} must be a Date" unless date.instance_of?(Date)
+      raise SeedRejected, "date #{date.inspect} is in the future" if date > Date.today
 
-      chart = Integer(dfn.to_s, 10, exception: false)
-      raise SeedRejected, "dfn #{dfn.inspect} must be a positive integer" if chart.nil? || chart <= 0
-
-      chart
+      if dfn.instance_of?(Integer) && dfn.positive?
+        dfn
+      elsif dfn.instance_of?(String) && dfn.match?(/\A[1-9]\d*\z/)
+        Integer(dfn, 10)
+      else
+        raise SeedRejected, "dfn #{dfn.inspect} must be a positive integer"
+      end
     end
 
     def refuse_unseedable_death(dfn, date)
@@ -376,7 +404,7 @@ module ParityHarness
       raise SeedRejected, "patient #{dfn} already has a date of death" unless on_file.empty?
 
       dob_internal = patient.dig(".03", :internal).to_s
-      return if dob_internal.empty?
+      raise SeedRejected, "patient #{dfn} has no date of birth" if dob_internal.empty?
 
       dob = fm_to_date(dob_internal)
       raise SeedRejected, "date of death #{date} is before dob #{dob}" if date < dob
@@ -392,19 +420,12 @@ module ParityHarness
     end
 
     def read_back_death(dfn, date)
-      entry = RpmsRpc::DdrFileman.gets_entry(file: PATIENT_FILE, iens: "#{dfn},", fields: ".351", flags: "I")
-      if entry.nil? || entry[:error] || !entry[:fields].is_a?(Hash)
-        raise SeedRejected, "date of death for patient #{dfn} was not read back: #{describe(entry)}"
-      end
-
-      internal = entry.dig(:fields, ".351", :internal)
-      raise SeedRejected, "date of death .351 for patient #{dfn} was not read back" if internal.nil? || internal.to_s.empty?
-
       sent = fm_date(date).to_s
-      read = internal.to_s[/\A\d{7}/]
-      return if read == sent
+      entry = RpmsRpc::DdrFileman.gets_entry(file: PATIENT_FILE, iens: "#{dfn},", fields: ".351", flags: "I")
+      internal = read_fields(entry, ".351")&.dig(".351", :internal)
+      return if !internal.nil? && !internal.to_s.empty? && internal.to_s.split(".", 2).first == sent
 
-      raise SeedRejected, "date of death .351 sent #{sent.inspect} read back #{internal.inspect}"
+      raise SeedRejected, "DDR FILER reported .351 filed for patient #{dfn} as #{sent}; read back #{internal.inspect}"
     end
 
     # One line naming why an rpms-rpc result says no.
