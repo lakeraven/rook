@@ -3,7 +3,7 @@
 # fails naming the missing ones, and none set skips. Scenarios 2 and 3 use the
 # live twin when every listed variable is set, and the RPC double when none
 # are; both assert from FileMan reads, not the setup report alone.
-@harness
+@harness @site_file
 Feature: GPRA community taxonomy on the twin
 
   Scenario: The parity communities are in the taxonomy

@@ -9,6 +9,7 @@ require_relative "../../parity/support/crs_twin"
 require_relative "../../parity/support/crs_report"
 require_relative "../../parity/support/fileman_seeder"
 require_relative "../../parity/support/lab_taxonomy_setup"
+require_relative "../../parity/support/site_file_setup"
 
 module HarnessCrsReportWorld
   FIXTURE = File.expand_path("../../../test/parity/fixtures/crs_npl_glycemic_control.txt", __dir__)
@@ -31,15 +32,6 @@ module HarnessCrsReportWorld
 
   def crs_seeder = (@crs_seeder ||= ParityHarness::FilemanSeeder.new(crs_live_twin))
 
-  def crs_first_community_name
-    ParityHarness::RpcDoubles.rpms_rpc!
-    crs_live_twin.as_registration do
-      rows = RpmsRpc::DdrFileman.list_all(file: "9999999.05", fields: "@;.01", xref: "#", page: 500)
-      harness_assert rows.any?, "COMMUNITY file 9999999.05 must list at least one entry on the twin"
-      rows.first.fetch(:pieces).first
-    end
-  end
-
   def crs_lines_without_poor_control_section(lines)
     out = lines.dup
     start_idx = out.index { |l| l.include?("poor Glycemic control") }
@@ -57,7 +49,7 @@ After("@harness") { @crs_live_twin&.close }
 Given("a seeded diabetic patient with an A1c of 10 in the period") do
   ParityHarness::RpcDoubles.rpms_rpc!
   ParityHarness::LabTaxonomySetup.new(crs_live_twin).run
-  community = crs_first_community_name
+  community = ParityHarness::SiteFileSetup::COMMUNITY
   @community = community
   letters = ("A".."Z").to_a
   id = "CRS" + 6.times.map { letters.sample }.join
@@ -74,7 +66,7 @@ Given("a seeded diabetic patient with an A1c of 10 in the period") do
   crs_seeder.seed_lab(visit_ien: visit2, dfn: @dfn, loinc: "4548-4", value: "10", resulted: resulted)
 
   report = crs_report_class.new(crs_live_twin)
-  report.ensure_site!(community: community)
+  report.ensure_site!(community: ParityHarness::SiteFileSetup::COMMUNITY)
   @hrn = report.hrn(@dfn)
 end
 
@@ -87,7 +79,7 @@ end
 
 Given("a seeded diabetic patient with no A1c in the period") do
   ParityHarness::RpcDoubles.rpms_rpc!
-  community = crs_first_community_name
+  community = ParityHarness::SiteFileSetup::COMMUNITY
   @community = community
   letters = ("A".."Z").to_a
   id = "CRS" + 6.times.map { letters.sample }.join
@@ -102,7 +94,7 @@ Given("a seeded diabetic patient with no A1c in the period") do
   crs_seeder.seed_pov(visit_ien: visit2, dfn: @dfn, icd_code: "E11.9", snomed_ct: "44054006", problem_ien: problem_ien)
 
   report = crs_report_class.new(crs_live_twin)
-  report.ensure_site!(community: community)
+  report.ensure_site!(community: ParityHarness::SiteFileSetup::COMMUNITY)
   @hrn = report.hrn(@dfn)
 end
 
@@ -186,7 +178,7 @@ end
 
 Given("a seeded hypertensive patient with a BP of 128\\/78 in the period") do
   ParityHarness::RpcDoubles.rpms_rpc!
-  community = crs_first_community_name
+  community = ParityHarness::SiteFileSetup::COMMUNITY
   @community = community
   letters = ("A".."Z").to_a
   id = "CRS" + 6.times.map { letters.sample }.join
@@ -202,13 +194,13 @@ Given("a seeded hypertensive patient with a BP of 128\\/78 in the period") do
   crs_seeder.seed_measurement(visit_ien: visit2, dfn: @dfn, type: "BP", value: "128/78")
 
   report = crs_report_class.new(crs_live_twin)
-  report.ensure_site!(community: community)
+  report.ensure_site!(community: ParityHarness::SiteFileSetup::COMMUNITY)
   @hrn = report.hrn(@dfn)
 end
 
 Given("a seeded adult patient with a PHQ-9 screening in the period") do
   ParityHarness::RpcDoubles.rpms_rpc!
-  community = crs_first_community_name
+  community = ParityHarness::SiteFileSetup::COMMUNITY
   @community = community
   letters = ("A".."Z").to_a
   id = "CRS" + 6.times.map { letters.sample }.join
@@ -217,7 +209,7 @@ Given("a seeded adult patient with a PHQ-9 screening in the period") do
   crs_seeder.seed_measurement(visit_ien: visit, dfn: @dfn, type: "PHQ9", value: 3)
 
   report = crs_report_class.new(crs_live_twin)
-  report.ensure_site!(community: community)
+  report.ensure_site!(community: ParityHarness::SiteFileSetup::COMMUNITY)
   @hrn = report.hrn(@dfn)
 end
 

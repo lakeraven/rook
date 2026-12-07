@@ -1,0 +1,143 @@
+# frozen_string_literal: true
+
+# Steps for features/harness/site_file_order.feature (rook#200).
+
+require "open3"
+require_relative "../../../test/parity/support/rpc_fake_twin"
+require_relative "../../parity/support/crs_twin"
+require_relative "../../parity/support/community_taxonomy_setup"
+require_relative "cucumber_summary"
+require_relative "site_file_features"
+require_relative "site_file_freshness"
+
+module HarnessSiteFileWorld
+  include HarnessCucumberSummary
+  CUCUMBER_TAGS = '@site_file and not @wip'
+  SITE_FILE_REFUSAL_REASON = "site file 90241.02 refused"
+  COMMUNITY_SETUP = ParityHarness::CommunityTaxonomySetup
+
+  COMMUNITY_FIRST_FEATURES = HarnessSiteFileFeatures.community_first_features.freeze
+  CRS_FIRST_FEATURES = HarnessSiteFileFeatures.crs_first_features.freeze
+
+  def harness_assert(condition, message)
+    raise "harness assertion failed: #{message}" unless condition
+  end
+
+  def prepare_site_file!(twin)
+    require_relative "../../parity/support/site_file_setup"
+    ParityHarness::SiteFileSetup.new(twin).run
+  end
+
+  def site_file_hook!(open_twin)
+    twin = open_twin.call
+    begin
+      prepare_site_file!(twin)
+    ensure
+      twin.close if twin.respond_to?(:close)
+    end
+  end
+
+  def repo_root
+    File.expand_path("../../..", __dir__)
+  end
+
+  def run_harness_feature(relative_path)
+    path = File.join(repo_root, relative_path)
+    Open3.capture2e(ENV.to_h, "bundle", "exec", "cucumber", "--publish-quiet", "--tags", CUCUMBER_TAGS, path,
+                    chdir: repo_root)
+  end
+
+  def twin_already_has_site_file_data?
+    twin = ParityHarness::CrsTwin.from_env
+    begin
+      twin.as_operator do |cia|
+        division_ien = cia.division[:ien].to_s
+        site_rows = RpmsRpc::DdrFileman.list_all(file: COMMUNITY_SETUP::SITE_FILE, fields: "@;.01", xref: "#")
+        community_rows_by_name = COMMUNITY_SETUP::COMMUNITIES.to_h do |name|
+          rows = RpmsRpc::DdrFileman.list_all(
+            file: COMMUNITY_SETUP::COMMUNITY_FILE, fields: "@;.01", part: name, xref: "B"
+          )
+          [ name, rows ]
+        end
+        HarnessSiteFileFreshness.site_file_data?(
+          division_ien: division_ien,
+          site_rows: site_rows,
+          community_rows_by_name: community_rows_by_name
+        )
+      end
+    ensure
+      twin.close
+    end
+  end
+end
+World(HarnessSiteFileWorld)
+
+Before("@site_file") do
+  next unless ParityHarness::CrsTwin.configured?
+
+  ParityHarness::RpcDoubles.rpms_rpc!
+  site_file_hook!(-> { ParityHarness::CrsTwin.from_env })
+end
+
+Given("a fresh twin") do
+  unless ParityHarness::CrsTwin.configured?
+    skip_this_scenario("set ROOK_RPMS_HOST (and the persona codes) to run live parity order checks")
+  end
+  ParityHarness::RpcDoubles.rpms_rpc!
+  if twin_already_has_site_file_data?
+    skip_this_scenario(HarnessSiteFileFreshness.not_fresh_message)
+  end
+end
+
+When("the community taxonomy scenarios run and then the CRS report scenarios run") do
+  @cucumber_runs = HarnessSiteFileWorld::COMMUNITY_FIRST_FEATURES.map { |path| run_harness_feature(path) }
+end
+
+When("the CRS report scenarios run and then the community taxonomy scenarios run") do
+  @cucumber_runs = HarnessSiteFileWorld::CRS_FIRST_FEATURES.map { |path| run_harness_feature(path) }
+end
+
+Then("every scenario passes") do
+  @cucumber_runs.each do |output, status|
+    harness_assert cucumber_run_passed?(output, status),
+      "expected every scenario to pass:\n#{output}"
+  end
+end
+
+Given("the site file 90241.02 cannot be written") do
+  @site_file_twin = ParityHarness::RpcDoubles::FakeTwin.new
+  @site_file_filer_base = nil
+end
+
+When("any live parity scenario starts") do
+  @site_file_error = nil
+  @site_file_skipped = nil
+  ParityHarness::RpcDoubles.with_rpc_stubs(@site_file_twin, filer: lambda do |**kwargs|
+    if kwargs.fetch(:rows).any? { |row| row[:file].to_s == "90241.02" }
+      { success: false, iens: {}, errors: [ HarnessSiteFileWorld::SITE_FILE_REFUSAL_REASON ] }
+    else
+      @site_file_filer_base.call(**kwargs)
+    end
+  end) do |state|
+    @site_file_filer_base = ParityHarness::RpcDoubles.default_filer(state)
+    begin
+      site_file_hook!(-> { @site_file_twin })
+    rescue Cucumber::Core::Test::Result::Skipped => e
+      @site_file_skipped = e
+    rescue StandardError => e
+      @site_file_error = e
+    end
+  end
+end
+
+Then(%(it fails with {string}, never a pass or a skip)) do |fragment|
+  require_relative "../../parity/support/site_file_setup"
+  harness_assert @site_file_skipped.nil?, "a site-file failure must not skip"
+  harness_assert @site_file_error, "expected SiteFileSetup::Failed, got a normal return"
+  harness_assert @site_file_error.is_a?(ParityHarness::SiteFileSetup::Failed),
+    "expected SiteFileSetup::Failed, got #{@site_file_error.class}: #{@site_file_error.message}"
+  harness_assert @site_file_error.message.include?(fragment),
+    "expected message to include #{fragment.inspect}, got #{@site_file_error.message.inspect}"
+  harness_assert @site_file_error.message.include?(HarnessSiteFileWorld::SITE_FILE_REFUSAL_REASON),
+    "expected message to include underlying filer reason #{HarnessSiteFileWorld::SITE_FILE_REFUSAL_REASON.inspect}, got #{@site_file_error.message.inspect}"
+end

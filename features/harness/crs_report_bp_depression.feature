@@ -1,4 +1,4 @@
-@harness
+@harness @site_file
 Feature: CRS membership for BP control and depression screening
 
   Background:

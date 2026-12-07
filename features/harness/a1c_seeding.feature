@@ -6,6 +6,7 @@
 @harness
 Feature: Seed an A1c result on the twin
 
+  @site_file
   Scenario: A seeded A1c counts for CRS
     Given a configured RPMS twin
     And a seeded diabetic patient with an A1c of 10 in the period
