@@ -39,8 +39,9 @@ World(SeedMeasurementsHarnessWorld)
 
 # -- Live: BP round trip -------------------------------------------------------
 
-When('a BP of 128/78 is seeded on a visit') do
+When('a BP of {int}\/{int} is seeded on a visit') do |systolic, diastolic|
   ParityHarness::RpcDoubles.rpms_rpc!
+  bp_value = "#{systolic}/#{diastolic}"
   @measurement_dfn = ms_live_seeder.seed_patient(
     id: ms_unique_id, sex: "F", dob: Date.new(1975, 7, 1)
   )
@@ -48,7 +49,7 @@ When('a BP of 128/78 is seeded on a visit') do
     dfn: @measurement_dfn, date: Date.new(2025, 6, 1), clinic: "28"
   )
   @measurement_ien = ms_live_seeder.seed_measurement(
-    visit_ien: @measurement_visit, dfn: @measurement_dfn, type: "BP", value: "128/78"
+    visit_ien: @measurement_visit, dfn: @measurement_dfn, type: "BP", value: bp_value
   )
 end
 
