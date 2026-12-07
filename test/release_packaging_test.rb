@@ -996,6 +996,77 @@ class ReleasePackagingTest < Minitest::Test
     refute File.file?(gem_path), "failed build must not leave a .gem artifact"
   end
 
+  def test_gem_build_fails_when_tracked_file_missing_from_working_tree
+    missing_path = "lib/rook/ingest.rb"
+    tmp_parent = self.class.register_tempdir!(Dir.mktmpdir("rook-missing-tracked-parent-"))
+    clone_dir = File.join(tmp_parent, "rook-missing-tracked-clone")
+    clone_out, clone_status = Open3.capture2e(
+      self.class.git_subprocess_env, "git", "clone", "--local", "--no-hardlinks", ROOT, clone_dir
+    )
+    assert_predicate clone_status, :success?, "git clone failed: #{clone_out}"
+
+    FileUtils.cp(GEMSPEC_PATH, File.join(clone_dir, "rook.gemspec"))
+    tracked_at_clone, ls_status = Open3.capture2e(
+      self.class.git_subprocess_env, "git", "ls-files", chdir: clone_dir
+    )
+    assert_predicate ls_status, :success?, "git ls-files in clone failed: #{tracked_at_clone}"
+    assert_includes tracked_at_clone.each_line.map(&:chomp), missing_path,
+                    "clone must still track #{missing_path}"
+
+    FileUtils.rm_f(File.join(clone_dir, missing_path))
+    refute File.file?(File.join(clone_dir, missing_path)),
+           "working tree must not contain deleted tracked file"
+
+    build_dir = self.class.register_tempdir!(Dir.mktmpdir("rook-missing-tracked-build-", tmp_parent))
+    gem_path = File.join(build_dir, "rook.gem")
+    build_out, build_status = self.class.gem_build!(
+      File.join(clone_dir, "rook.gemspec"),
+      gem_path,
+      chdir: clone_dir
+    )
+    refute_predicate build_status, :success?,
+                     "gem build must fail when a tracked file is missing from the working tree (output: #{build_out})"
+    assert_includes build_out, missing_path,
+                    "gemspec failure must name the missing tracked path (output: #{build_out})"
+    refute File.file?(gem_path), "failed build must not leave a .gem artifact"
+  end
+
+  def test_bundler_loads_gemspec_when_git_rev_parse_fails_in_checkout
+    tmp_parent = self.class.register_tempdir!(Dir.mktmpdir("rook-bundler-bad-git-parent-"))
+    clone_dir = File.join(tmp_parent, "rook-bundler-bad-git-clone")
+    clone_out, clone_status = Open3.capture2e(
+      self.class.git_subprocess_env, "git", "clone", "--local", "--no-hardlinks", ROOT, clone_dir
+    )
+    assert_predicate clone_status, :success?, "git clone failed: #{clone_out}"
+
+    FileUtils.cp(GEMSPEC_PATH, File.join(clone_dir, "rook.gemspec"))
+    File.write(File.join(clone_dir, ".git", "HEAD"), "garbage\n")
+
+    load_ruby = <<~'RUBY'
+      spec = Bundler.load_gemspec("rook.gemspec")
+      puts spec.name
+      puts spec.version
+      puts spec.runtime_dependencies.map(&:name).sort.join(",")
+    RUBY
+    stdout, stderr, status = Bundler.with_unbundled_env do
+      Open3.capture3(
+        self.class.unbundled_ruby_env,
+        RbConfig.ruby, "-rbundler", "-e", load_ruby,
+        chdir: clone_dir
+      )
+    end
+    combined = [ stdout, stderr ].join
+    assert_predicate status, :success?,
+                     "Bundler.load_gemspec must succeed when git rev-parse fails (output: #{combined})"
+    name, version, dep_names = stdout.strip.lines.map(&:chomp)
+    assert_equal "rook", name
+    assert_equal Rook::VERSION, version
+    %w[bigdecimal csv fhir_models].each do |dep|
+      assert_includes dep_names.split(","), dep,
+                      "gemspec must still declare #{dep} (runtime deps: #{dep_names})"
+    end
+  end
+
   def test_changelog_rejects_h1_comment_line_in_preamble
     reject_changelog!(<<~MD)
       # Poor Glycemic Control and all other measures match CRS.
