@@ -43,11 +43,13 @@ class ReadmeClaimsTest < Minitest::Test
     }
   end
 
-  def table_hash(measures:, source: "crs-recorded", complete: true, platforms: PLATFORMS, cell_builder: nil)
+  def table_hash(measures:, source: "crs-recorded", complete: true, platforms: PLATFORMS,
+                 incomplete_reasons: [], cell_builder: nil)
     builder = cell_builder || ->(_measure) { PLATFORMS.to_h { |platform| [ platform, determined_cell ] } }
     {
       "golden_master" => { "source" => source, "description" => "Synthetic parity golden master." },
       "complete" => complete,
+      "incomplete_reasons" => incomplete_reasons,
       "platforms" => platforms,
       "measures" => measures.map do |name|
         {
@@ -61,6 +63,115 @@ class ReadmeClaimsTest < Minitest::Test
 
   def validate(readme, table, crs_sources: [])
     ReadmeHarness::ReadmeClaims.validate(readme, table, crs_sources: crs_sources)
+  end
+
+  def test_rule_raw_html_outside_fence_is_error_with_line_number
+    readme = valid_readme(matches: [ MEASURE_A ], built: [ MEASURE_B ]).sub(
+      "# Rook",
+      "# Rook\n\n<!-- hide -->\n"
+    )
+    table = table_hash(measures: [ MEASURE_A, MEASURE_B ])
+    errors = validate(readme, table, crs_sources: ACCEPTED_SOURCES)
+    assert errors.matches_errors.any? { |line| line.include?("raw HTML") && line.include?("line") }
+  end
+
+  def test_rule_heading_order_matches_built_designed
+    readme = <<~MD
+      # Rook
+
+      ## Matches CRS
+
+      Synthetic population. See features/parity/report/parity_table.md.
+
+      - #{MEASURE_A}
+
+      ## Designed, not built
+
+      - #99 Synthetic roadmap item
+
+      ## Built, not yet shown to match CRS
+
+      - #{MEASURE_B}
+    MD
+    table = table_hash(measures: [ MEASURE_A, MEASURE_B ])
+    errors = validate(readme, table, crs_sources: ACCEPTED_SOURCES)
+    assert errors.matches_errors.any? { |line| line.include?("must appear in order") }
+  end
+
+  def test_rule_matches_section_claim_stem_without_crs_mention_fails
+    readme = valid_readme(matches: [ MEASURE_A ], built: [ MEASURE_B ]).sub(
+      "Synthetic population. See features/parity/report/parity_table.md.",
+      "Poor glycemic control, good glycemic control: all six platforms, no differences."
+    )
+    table = table_hash(measures: [ MEASURE_A, MEASURE_B ])
+    errors = validate(readme, table, crs_sources: ACCEPTED_SOURCES)
+    assert errors.matches_errors.any? { |line| line.include?(HIDDEN_CLAIM) }
+  end
+
+  def test_rule_matches_section_measure_name_case_and_whitespace_insensitive
+    readme = valid_readme(matches: [ MEASURE_A ], built: [ MEASURE_B ]).sub(
+      "Synthetic population.",
+      "Prose mentions synthetic   measure   a outside a bullet.\nSynthetic population."
+    )
+    table = table_hash(measures: [ MEASURE_A, MEASURE_B ])
+    errors = validate(readme, table, crs_sources: ACCEPTED_SOURCES)
+    assert errors.matches_errors.any? { |line| line.include?("name claims only as bullets") }
+  end
+
+  def test_rule_crs_slash_rpms_path_is_not_stripped_from_hidden_claim_scan
+    assert_hidden_claim_on("Output is identical to CRS/RPMS output.")
+  end
+
+  def test_rule_non_exempt_code_span_keeps_crs_claim_text
+    assert_hidden_claim_on("`Rook::Crs output matches CRS exactly` in staging.")
+  end
+
+  def test_rule_underscore_in_crs_token_counts_as_crs_mention
+    assert_hidden_claim_on("Totals are identical to CRS_v25 output.")
+  end
+
+  def test_rule_lowercase_crs_word_counts_as_crs_mention
+    assert_hidden_claim_on("Totals are identical to crs output.")
+  end
+
+  def test_rule_rook_crs_and_parity_table_path_without_other_crs_passes
+    readme = valid_readme(matches: [ MEASURE_A ], built: [ MEASURE_B ]).sub(
+      "# Rook\n",
+      "# Rook\n\n`Rook::Crs` reads `features/parity/report/parity_table.md` for platform parity columns.\n\n"
+    )
+    table = table_hash(measures: [ MEASURE_A, MEASURE_B ])
+    errors = validate(readme, table, crs_sources: ACCEPTED_SOURCES)
+    refute errors.matches_errors.any? { |line| line.include?(HIDDEN_CLAIM) }, errors.join("\n")
+  end
+
+  def test_rule_empty_table_measures_is_error
+    readme = valid_readme(matches: [ MEASURE_A ], built: [ MEASURE_B ])
+    table = table_hash(measures: [])
+    errors = validate(readme, table, crs_sources: ACCEPTED_SOURCES)
+    assert errors.matches_errors.any? { |line| line.include?("measures must not be empty") }
+  end
+
+  def test_rule_claimed_measure_requires_empty_incomplete_reasons
+    readme = valid_readme(matches: [ MEASURE_A ], built: [ MEASURE_B ])
+    table = table_hash(
+      measures: [ MEASURE_A, MEASURE_B ],
+      incomplete_reasons: [ "Synthetic incomplete note." ]
+    )
+    errors = validate(readme, table, crs_sources: ACCEPTED_SOURCES)
+    assert errors.matches_errors.any? { |line| line.include?(MEASURE_A) && line.include?("incomplete_reasons") }
+  end
+
+  def test_rule_claimed_measure_requires_exclusion_to_match_golden
+    readme = valid_readme(matches: [ MEASURE_A ], built: [ MEASURE_B ])
+    drift_cell = determined_cell.merge("exclusion" => 1)
+    table = table_hash(
+      measures: [ MEASURE_A, MEASURE_B ],
+      cell_builder: ->(name) {
+        PLATFORMS.to_h { |platform| [ platform, name == MEASURE_A ? drift_cell : determined_cell ] }
+      }
+    )
+    errors = validate(readme, table, crs_sources: ACCEPTED_SOURCES)
+    assert errors.matches_errors.any? { |line| line.include?(MEASURE_A) && line.include?("exclusion") }
   end
 
   def test_rule_1_fenced_heading_does_not_end_section_and_fence_in_section_is_error

@@ -19,13 +19,17 @@ module ReadmeHarness
     STAR_OR_PLUS_ITEM = /\A\s*[*+]\s+/
     TABLE_ROW = /\A\|/
 
-    CRS_WORD = /\bCRS\b/
+    CRS_WORD = /\bcrs\b/i
     CLINICAL_REPORTING_SYSTEM = /clinical reporting system/i
-    ROOK_CRS = /Rook::Crs(?:::\w+)*/
-    RUBY_CONSTANT_INLINE = /\A(?:Rook|ParityHarness)::/
-    PATH_LIKE_EXT = /\.(?:md|json|yml|rb)\z/i
-    PATH_LIKE_TOKEN = /\S+\/\S+|\S+\.(?:md|json|yml|rb)\b/i
+    ROOK_CRS = /Rook::Crs(?:::\w+)*/i
+    PATH_STRIP_PATTERN =
+      /\b(?:features|lib|docs|test|examples|bin|etc)\/\S+|\b[\w.-]+\.(?:md|json|yml|rb)\b/i
+    EXEMPT_CODE_SPAN = /\A(?:Rook|ParityHarness|ReadmeHarness)(?:::\w+)+(?:[#.]\w+[?!]?)?\z/
     INLINE_CODE_SPAN = /`([^`]+)`/
+    HTML_COMMENT_OPEN = /<!--/
+    HTML_COMMENT_CLOSE = /-->/
+    HTML_TAG = /<\/?[a-zA-Z]/
+    RAW_HTML_MSG = "README must not contain raw HTML"
 
     CLAIM_WORD_PATTERN = /
       \bmatch(?:es|ed|ing)?\b |
@@ -104,6 +108,9 @@ module ReadmeHarness
 
     def run
       check_headings
+      check_heading_order
+      check_raw_html
+      check_empty_measures
       check_duplicate_table_measures
       return result if @matches_errors.any?
 
@@ -144,6 +151,36 @@ module ReadmeHarness
           @matches_errors << "README heading #{heading.inspect} must appear exactly once (found #{count})"
         end
       end
+    end
+
+    def check_heading_order
+      positions = [ HEADING_MATCHES, HEADING_BUILT, HEADING_DESIGNED ].filter_map do |heading|
+        entry = physical_lines.find { |e| !e[:in_fence] && e[:chomp] == heading }
+        entry&.dig(:lineno)
+      end
+      return unless positions.size == 3
+
+      return if positions[0] < positions[1] && positions[1] < positions[2]
+
+      @matches_errors << "README measure headings must appear in order: Matches CRS, then " \
+                          "Built, not yet shown to match CRS, then Designed, not built"
+    end
+
+    def check_raw_html
+      physical_lines.each do |entry|
+        next if entry[:in_fence]
+
+        chomp = entry[:chomp]
+        next unless chomp.match?(HTML_COMMENT_OPEN) || chomp.match?(HTML_COMMENT_CLOSE) || chomp.match?(HTML_TAG)
+
+        @matches_errors << "#{RAW_HTML_MSG} (line #{entry[:lineno]})"
+      end
+    end
+
+    def check_empty_measures
+      return unless @table.fetch("measures").empty?
+
+      @matches_errors << "parity table measures must not be empty"
     end
 
     def backtick_fence_opener?(chomp)
@@ -334,13 +371,21 @@ module ReadmeHarness
         designed_section_range.cover?(lineno)
     end
 
+    def normalized_measure_token(text)
+      text.gsub(/\s+/, " ").strip.downcase
+    end
+
+    def prose_line_names_measure?(line, name)
+      normalized_measure_token(line).include?(normalized_measure_token(name))
+    end
+
     def check_measure_names_in_matches_section(matches_body)
       matches_body.each_line.with_index(1) do |line, offset|
         next if line.match?(/\A- /)
         next if line.strip.empty?
 
         table_measures.each do |name|
-          next unless line.include?(name)
+          next unless prose_line_names_measure?(line, name)
 
           @matches_errors << "Matches CRS section names parity table measure #{name.inspect} outside a bullet " \
                              "(line #{offset}); name claims only as bullets"
@@ -393,27 +438,21 @@ module ReadmeHarness
 
     def strip_inline_formatting(text)
       text.gsub(ROOK_CRS, "")
-          .gsub(/<[^>]+>/, "")
-          .gsub(/[*_`]/, "")
-    end
-
-    def path_like_token?(token)
-      token.include?("/") || token.match?(PATH_LIKE_EXT)
-    end
-
-    def exempt_inline_code_content?(content)
-      content.match?(RUBY_CONSTANT_INLINE) || path_like_token?(content)
+          .gsub(/[_*]/, " ")
+          .gsub("`", "")
     end
 
     def strip_exempt_inline_code_spans(text)
-      text.gsub(INLINE_CODE_SPAN) do |span|
+      text.gsub(INLINE_CODE_SPAN) do |_span|
         content = Regexp.last_match(1)
-        exempt_inline_code_content?(content) ? " " : span
+        content.match?(EXEMPT_CODE_SPAN) ? " " : content
       end
     end
 
     def strip_path_like_tokens(text)
-      text.gsub(PATH_LIKE_TOKEN, " ")
+      text.gsub(PATH_STRIP_PATTERN) do |token|
+        token.match?(/crs/i) ? token : " "
+      end
     end
 
     def plain_for_hidden_claim_scan(text)
@@ -478,13 +517,29 @@ module ReadmeHarness
         scan_lines = lines.reject { |entry| exempt_heading_line?(entry[:chomp]) }
         next if scan_lines.empty?
 
+        lineno = scan_lines.first[:lineno]
         text = scan_lines.map { |entry| entry[:chomp].strip }.join(" ")
         plain = plain_for_hidden_claim_scan(text)
+
+        if matches_section_paragraph?(scan_lines)
+          prose_lines = scan_lines.reject { |entry| entry[:chomp].match?(/\A- /) }
+          next if prose_lines.empty?
+
+          prose_plain = plain_for_hidden_claim_scan(prose_lines.map { |e| e[:chomp].strip }.join(" "))
+          if prose_plain.match?(CLAIM_WORD_PATTERN)
+            @matches_errors << "#{HIDDEN_CLAIM_MSG} (line #{prose_lines.first[:lineno]})"
+          end
+          next
+        end
+
         next unless hidden_claim?(plain)
 
-        lineno = scan_lines.first[:lineno]
         @matches_errors << "#{HIDDEN_CLAIM_MSG} (line #{lineno})"
       end
+    end
+
+    def matches_section_paragraph?(lines)
+      lines.all? { |entry| matches_section_range.cover?(entry[:lineno]) }
     end
 
     def check_designed_section_presence(designed_bullets)
@@ -530,6 +585,12 @@ module ReadmeHarness
 
       unless @table.fetch("complete") == true
         @matches_errors << "README claims #{name.inspect} matches CRS but the parity table is not complete"
+      end
+
+      incomplete_reasons = @table.fetch("incomplete_reasons")
+      unless incomplete_reasons.is_a?(Array) && incomplete_reasons.empty?
+        @matches_errors << "README claims #{name.inspect} matches CRS but parity table incomplete_reasons " \
+                            "must be an empty Array"
       end
 
       table_platforms = @table.fetch("platforms")
@@ -585,6 +646,12 @@ module ReadmeHarness
         end
 
         next unless status == "determined" && golden
+
+        golden_exclusion = golden["exclusion"]
+        if cell["exclusion"] != golden_exclusion
+          @matches_errors << "README claims #{name.inspect} matches CRS but #{platform} exclusion " \
+                             "#{cell["exclusion"].inspect} must match golden #{golden_exclusion.inspect}"
+        end
 
         %w[numerator denominator].each do |key|
           next unless golden[key].nil? || cell[key] != golden[key]
