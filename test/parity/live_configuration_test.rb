@@ -117,13 +117,31 @@ class LiveConfigurationTest < Minitest::Test
 
   def test_claude_parity_command_sets_every_live_variable_in_one_command
     section = claude_twin_section
-    command_lines = section.lines.select { |line| line.match?(/bundle exec (cucumber features\/parity|rake test)/) }
-    refute_empty command_lines, "twin section must show a parity command"
+    command_lines = section.lines.select do |line|
+      line.match?(%r{bundle exec (cucumber features/(parity|harness)|rake test)})
+    end
+    refute_empty command_lines, "twin section must show a live command"
     command_lines.each do |line|
       LIVE_VARIABLES.each do |name|
-        assert_includes line, "#{name}=", "parity command must set #{name} in the same line: #{line.strip}"
+        assert_includes line, "#{name}=", "live command must set #{name} in the same line: #{line.strip}"
       end
+      assert_includes line, "VISTA_RPC_ENV=", "live command must set VISTA_RPC_ENV in the same line: #{line.strip}"
     end
+  end
+
+  def test_claude_documents_the_harness_live_command_and_that_parity_needs_driver_crs
+    section = claude_twin_section
+    harness_lines = section.lines.select { |line| line.match?(%r{bundle exec cucumber features/harness}) }
+    assert_predicate harness_lines, :any?, "twin section must document bundle exec cucumber features/harness"
+
+    section.lines.each do |line|
+      next unless line.match?(%r{bundle exec cucumber features/parity})
+
+      assert_match(/DRIVER=crs/, line,
+                   "features/parity cucumber must set DRIVER=crs on the same line: #{line.strip}")
+    end
+
+    assert_match(/DRIVER=crs/, section, "twin section must mention DRIVER=crs")
   end
 
   def test_smoke_suite_with_only_twin_cmd_fails_loudly_with_zero_skips

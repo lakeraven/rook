@@ -74,6 +74,9 @@ When("the live parity tests are run with exactly the variables CLAUDE.md lists")
     env[name] = ENV.fetch(name)
   end
   env["ROOK_CRS_TWIN_CMD"] = ENV["ROOK_CRS_TWIN_CMD"] if ENV["ROOK_CRS_TWIN_CMD"].to_s.strip != ""
+  %w[ROOK_RPMS_CIA_PORT ROOK_RPMS_BMX_PORT].each do |name|
+    env[name] = ENV.fetch(name) if ENV[name].to_s.strip != ""
+  end
 
   @live_run_results = HarnessLiveSetupWorld::LIVE_MINITESTS.map do |relative_path|
     output, status = Open3.capture2e(
