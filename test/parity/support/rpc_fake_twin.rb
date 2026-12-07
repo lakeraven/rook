@@ -199,6 +199,13 @@ module ParityHarness
       state[:vlab_gets_spoofs][field.to_s] = internal
     end
 
+    # When set on +state+ passed to +with_rpc_stubs+, the next POV-bearing
+    # Encounter.save answers this problem-list IEN on the filed diagnosis
+    # instead of allocating the next counter.
+    def self.pov_problem_link!(state, ien)
+      state[:pov_problem_link] = Integer(ien)
+    end
+
     UNKNOWN_COMMUNITY_IEN = "1"
     FIRST_TAXONOMY_IEN = 1
     FIRST_DFN = 101
@@ -291,7 +298,8 @@ module ParityHarness
         found ||= { dfn: dfn.to_s, location: location_ien.to_s, category: service_category.to_s, at: at,
                     ien: (state[:visit] += 1) - 1 }.tap { |v| state[:visits] << v }
         linked = Array(diagnoses).map do |d|
-          { ien: (state[:pov] += 1) - 1, icd: d[:icd], snomed: d[:snomed], problem_ien: (state[:problem] += 1) - 1 }
+          link = state.delete(:pov_problem_link) || (state[:problem] += 1) - 1
+          { ien: (state[:pov] += 1) - 1, icd: d[:icd], snomed: d[:snomed], problem_ien: link }
         end
         { success: true, raw: "0", visit_ien: found[:ien], diagnoses: linked, procedures: [], health_factors: [],
           provider: { duz: PROVIDER_DUZ, primary: true, pre_existing: false }, not_filed: [], unattributed: [] }

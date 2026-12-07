@@ -480,6 +480,93 @@ class FilemanSeederTest < Minitest::Test
     end
   end
 
+  OTHER_PROBLEM = 9002
+
+  def test_seed_pov_with_problem_ien_matching_the_filed_link_succeeds
+    stubbed do |state|
+      visit = seeder.seed_visit(dfn: 5, date: Date.new(2025, 6, 10), clinic: "01")
+      problem_ien = seeder.seed_problem(
+        dfn: 5, icd_code: "E11.9", snomed_ct: "44054006", status: "Chronic", entered: Date.new(2018, 6, 15)
+      )
+      ParityHarness::RpcDoubles.pov_problem_link!(state, problem_ien)
+      pov = seeder.seed_pov(
+        visit_ien: visit, dfn: 5, icd_code: "E11.9", snomed_ct: "44054006", problem_ien: problem_ien
+      )
+
+      assert_equal FIRST_POV, pov[:ien]
+      assert_equal problem_ien, pov[:problem_ien]
+    end
+  end
+
+  def test_seed_pov_accepts_problem_ien_as_an_integer_string_when_it_matches_the_link
+    stubbed do |state|
+      visit = seeder.seed_visit(dfn: 5, date: Date.new(2025, 6, 10), clinic: "01")
+      ParityHarness::RpcDoubles.pov_problem_link!(state, FIRST_PROBLEM)
+      pov = seeder.seed_pov(
+        visit_ien: visit, dfn: 5, icd_code: "E11.9", snomed_ct: "44054006", problem_ien: FIRST_PROBLEM.to_s
+      )
+
+      assert_equal FIRST_PROBLEM, pov[:problem_ien]
+    end
+  end
+
+  def test_seed_pov_with_problem_ien_mismatch_raises_seed_rejected_naming_both_iens
+    error = stubbed do |state|
+      visit = seeder.seed_visit(dfn: 5, date: Date.new(2025, 6, 10), clinic: "01")
+      seeder.seed_problem(
+        dfn: 5, icd_code: "E11.9", snomed_ct: "44054006", status: "Chronic", entered: Date.new(2018, 6, 15)
+      )
+      ParityHarness::RpcDoubles.pov_problem_link!(state, OTHER_PROBLEM)
+      assert_raises(REJECTED) do
+        seeder.seed_pov(
+          visit_ien: visit, dfn: 5, icd_code: "E11.9", snomed_ct: "44054006", problem_ien: FIRST_PROBLEM
+        )
+      end
+    end
+
+    assert_match(/#{FIRST_PROBLEM}\b/, error.message, "the rejection names the problem asked for")
+    assert_match(/#{OTHER_PROBLEM}\b/, error.message, "the rejection names the problem BEHOENPC linked")
+    assert_match(/E11\.9/, error.message)
+    assert_match(/#{FIRST_VISIT}\b/, error.message)
+  end
+
+  def test_seed_pov_non_integer_problem_ien_raises_argument_error_before_pov_save
+    bad_values = [ "abc", 1.5, "" ]
+    stubbed do
+      visit = seeder.seed_visit(dfn: 5, date: Date.new(2025, 6, 10), clinic: "01")
+      bad_values.each do |problem_ien|
+        pov_saves_before = twin.calls_to(:save).count { |c| Array(c.kwargs[:diagnoses]).any? }
+        error = assert_raises(ArgumentError, "problem_ien #{problem_ien.inspect} must be refused before BEHOENPC SAVE") do
+          seeder.seed_pov(
+            visit_ien: visit, dfn: 5, icd_code: "E11.9", snomed_ct: "44054006", problem_ien: problem_ien
+          )
+        end
+        refute_match(/unknown keyword/i, error.message)
+        pov_saves_after = twin.calls_to(:save).count { |c| Array(c.kwargs[:diagnoses]).any? }
+        assert_equal pov_saves_before, pov_saves_after,
+          "problem_ien #{problem_ien.inspect} must send no POV RPC after validation"
+      end
+    end
+  end
+
+  def test_seed_pov_missing_problem_link_still_wins_when_problem_ien_given
+    unlinked = lambda do |_dfn, diagnoses: [], **_|
+      { success: diagnoses.empty?, error: (diagnoses.empty? ? nil : :partial), raw: "0", visit_ien: FIRST_VISIT,
+        diagnoses: diagnoses.map { |d| { ien: FIRST_POV, icd: d[:icd], snomed: d[:snomed], problem_ien: nil } } }
+    end
+
+    error = stubbed(save: unlinked) do
+      visit = seeder.seed_visit(dfn: 5, date: Date.new(2025, 6, 10), clinic: "01")
+      assert_raises(REJECTED) do
+        seeder.seed_pov(
+          visit_ien: visit, dfn: 5, icd_code: "E11.9", snomed_ct: "44054006", problem_ien: FIRST_PROBLEM
+        )
+      end
+    end
+
+    assert_match(/has no problem-list link/, error.message)
+  end
+
   # -- seed_problem: Problem.add as the provider, status by name ---------------
 
   def test_seed_problem_adds_through_bgoprob_set_as_the_provider_with_the_status_by_name
