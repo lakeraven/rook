@@ -6,8 +6,6 @@
 @harness
 Feature: CRS National GPRA report on the twin
 
-  # Blocked on seeding an A1c through rpms-rpc (twin CPT has no 83036/3044F-3046F).
-  @wip
   Scenario: Patient-level membership comes back for a seeded patient
     Given a configured RPMS twin
     And a seeded diabetic patient with an A1c of 10 in the period

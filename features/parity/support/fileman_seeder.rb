@@ -2,6 +2,7 @@
 
 require "date"
 require_relative "crs_twin"
+require_relative "lab_taxonomy_setup"
 
 module ParityHarness
   # Seeds canonical RPMS records into the CRS twin (#99 P2, rook#142) through
@@ -13,11 +14,14 @@ module ParityHarness
   # DEL) to roll a planted problem back, and DDR reads for lookups and
   # read-back. Lakeraven authors no M and the harness runs no direct-mode M,
   # so FileMan's input transforms and cross-references fire inside RPMS's own
-  # entry points and BGP sees real PCC data.
+  # entry points and BGP sees real PCC data. seed_lab is the exception: no stock
+  # RPC files V LAB, so it files internal values through DDR FILER (no input
+  # transform).
   #
   # Every seed that is refused, or that names something the twin does not
   # have, raises SeedRejected and sends nothing after it — a rejected seed
-  # must never look planted. DATE ENTERED is not an argument of Problem.add,
+  # must never look planted. A seed_lab read-back rejection leaves the filed
+  # row on the disposable twin. DATE ENTERED is not an argument of Problem.add,
   # so DDR FILER writes it afterwards and the diagnosis pointer is read back.
   # Any failure after the add is rolled back through BGOPROB DEL. When that
   # delete does not succeed, or when it raises, SeedRejected names the
@@ -59,6 +63,9 @@ module ParityHarness
     # DDR GETS ENTRY DATA flags. When one is set, a #9000011 read-back does not verify.
     REPLY_UNTRUSTED = %i[stray altered malformed].freeze
     IHS_PATIENT_FILE = "9000001"
+    V_LAB_FILE = "9000010.09"
+    LAB_TEST_FILE = "60"
+    LAB_LOINC_FILE = "95.3"
     V_MEASUREMENT_FILE = "9000010.01"
     # Abbreviation => the unit BGOVMSR SET does not transmit (rpms-rpc still
     # requires units:) and, for a scored instrument, the inclusive total.
@@ -222,6 +229,51 @@ module ParityHarness
         ien = Integer(filed.fetch(:ien))
         read_back_measurement(ien, type: type, value: value.to_s, visit_ien: visit_ien, dfn: dfn)
         ien
+      end
+    end
+
+    # Files one V LAB (#9000010.09) result on a visit this seeder opened.
+    # BGP reads ^AUPNVLAB("AE",patient,inverse VISIT date,...), so the visit's
+    # date is what CRS counts; the collection time filed from +resulted+ does
+    # not choose which visit the result is attributed to.
+    #
+    # Guards raise SeedRejected before any RPC, in this order: the visit must
+    # be one this seeder opened and belong to the patient; only
+    # LabTaxonomySetup::LOINC has a harness laboratory test; a nil, empty, or
+    # whitespace-only +value+, one with leading or trailing whitespace, or one
+    # containing "^" is rejected naming the lab; +resulted+ that is not a Time
+    # or DateTime (a Date, a String) is rejected naming the lab; a
+    # +resulted+ whose FileMan calendar date differs from the visit date is
+    # rejected naming the lab and both dates. The 95.3 entry and the file-60
+    # test are looked up by exact match; a missing one means lab setup has not
+    # run. A filer that answers success with no resolved V LAB IEN raises
+    # SeedRejected naming the lab. FileMan time is HHMMSS with trailing zeros
+    # dropped (2025-05-01 09:00 is "3250501.09").
+    # @return [Integer] V LAB IEN
+    def seed_lab(visit_ien:, dfn:, loinc:, value:, resulted:)
+      visit = @visits[Integer(visit_ien)]
+      raise SeedRejected, "visit #{visit_ien} was not seeded by this seeder" if visit.nil?
+      raise SeedRejected, "visit #{visit_ien} belongs to patient #{visit[:dfn]}, not #{dfn}" unless visit[:dfn] == Integer(dfn)
+      unless loinc.to_s == LabTaxonomySetup::LOINC
+        raise SeedRejected, "no harness laboratory test for LOINC #{loinc}"
+      end
+      raise SeedRejected, "lab #{lab_name} value is blank" if value.to_s.strip.empty?
+      # M reads " 10" numerically as 0, and "^" shifts the pieces of the V LAB node.
+      raise SeedRejected, "lab #{lab_name} value has leading or trailing whitespace" if value.to_s != value.to_s.strip
+      raise SeedRejected, "lab #{lab_name} value contains ^" if value.to_s.include?("^")
+      unless resulted.is_a?(Time) || resulted.is_a?(DateTime)
+        raise SeedRejected, "lab #{lab_name} resulted is not a Time or DateTime"
+      end
+
+      visit_day = visit[:datetime].to_s[/\A\d{7}/]
+      result_day = fm_date(resulted).to_s
+      if visit_day != result_day
+        raise SeedRejected, "lab #{lab_name} resulted #{result_day}, not visit date #{visit_day}"
+      end
+
+      @twin.as_provider do
+        test_ien, loinc_ien = harness_lab_pointers
+        file_v_lab(test_ien: test_ien, loinc_ien: loinc_ien, dfn: dfn, visit_ien: visit_ien, value: value, resulted: resulted)
       end
     end
 
@@ -611,6 +663,85 @@ module ParityHarness
       raise SeedRejected, "could not read ##{file} entry #{dfn}" if entry.nil? || entry[:error] || entry[:fields].empty?
 
       entry[:fields]
+    end
+
+    # The 95.3 row for the harness LOINC number (no check digit; DINUM) and the
+    # file-60 row named LabTaxonomySetup::TEST_NAME. Either missing means lab
+    # setup has not run. Two exact matches is not one entry.
+    def harness_lab_pointers
+      number = LabTaxonomySetup::LOINC_NUMBER
+      loinc_entry = exact_indexed(LAB_LOINC_FILE, "B", number)
+      test_entry = exact_indexed(LAB_TEST_FILE, "B", LabTaxonomySetup::TEST_NAME)
+      missing = []
+      missing << "LOINC #{LabTaxonomySetup::LOINC}" if loinc_entry.nil?
+      missing << "laboratory test #{LabTaxonomySetup::TEST_NAME}" if test_entry.nil?
+      raise SeedRejected, "lab setup has not run: no #{missing.join(' or ')} on the twin" unless missing.empty?
+
+      [ Integer(test_entry[:ien]), Integer(loinc_entry[:ien]) ]
+    end
+
+    def exact_indexed(file, xref, value)
+      matches = RpmsRpc::DdrFileman.list_all(file: file, fields: "@;.01", part: value, xref: xref)
+        .select { |entry| entry[:pieces].first == value }
+      raise SeedRejected, "duplicate entry for #{value}" if matches.size > 1
+
+      matches.first
+    end
+
+    def file_v_lab(test_ien:, loinc_ien:, dfn:, visit_ien:, value:, resulted:)
+      iens = "+1,"
+      expected = {
+        ".01" => test_ien.to_s,
+        ".02" => Integer(dfn).to_s,
+        ".03" => Integer(visit_ien).to_s,
+        ".04" => value.to_s,
+        "1201" => fm_collected(resulted),
+        "1113" => loinc_ien.to_s
+      }
+      rows = expected.map { |field, filed| { file: V_LAB_FILE, field: field, iens: iens, value: filed } }
+      result = RpmsRpc::DdrFileman.filer(mode: "ADD", rows: rows)
+      unless result && result[:success]
+        raise SeedRejected, "lab #{lab_name} filer refused: #{lab_refusal(result)}"
+      end
+
+      ien = (result.fetch(:iens, {}).to_h[1] || result.dig(:iens, "1")).to_s.split(",").first
+      raise SeedRejected, "lab #{lab_name} could not be read" if ien.to_s.empty?
+
+      require_v_lab(ien, expected)
+      Integer(ien)
+    end
+
+    # FileMan date plus HHMMSS with trailing zeros dropped. Midnight, all
+    # zeros, is the date alone.
+    def fm_collected(time)
+      date = fm_date(time)
+      clock = format("%02d%02d%02d", time.hour, time.min, time.sec).sub(/0+\z/, "")
+      clock.empty? ? date.to_s : "#{date}.#{clock}"
+    end
+
+    def require_v_lab(ien, expected)
+      got = RpmsRpc::DdrFileman.gets_entry(
+        file: V_LAB_FILE, iens: "#{ien},", fields: expected.keys.join(";"), flags: "I"
+      )
+      raise SeedRejected, "lab #{lab_name} could not be read" if got.nil? || got[:error]
+
+      expected.each do |field, wanted|
+        actual = got[:fields].to_h.dig(field, :internal)
+        next if !actual.nil? && actual.to_s == wanted.to_s
+
+        raise SeedRejected, "lab #{lab_name} field #{field} is #{actual.inspect}, not #{wanted}"
+      end
+    end
+
+    def lab_name
+      "#{LabTaxonomySetup::TEST_NAME} (#{LabTaxonomySetup::LOINC})"
+    end
+
+    def lab_refusal(result)
+      return "no reply" if result.nil?
+
+      parts = Array(result[:errors]).map(&:to_s).reject(&:empty?)
+      parts.empty? ? describe(result) : parts.join(" ")
     end
 
     # One line naming why an rpms-rpc result says no.

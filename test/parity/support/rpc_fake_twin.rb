@@ -115,6 +115,14 @@ module ParityHarness
     #                                 register; ZZROOKPARITY,T10 is already
     #                                 there, a trap for a prefix match on T1)
     #   9000001    IHS PATIENT        1111 CLASSIFICATION/BENEFICIARY (ptr 9999999.25)
+    #   60         LABORATORY TEST     .01 NAME, 3 TYPE, 17 HIGHEST URGENCY, 4
+    #                                 SUBSCRIPT, 51 PRINT NAME, 999999902 IHS LOINC
+    #   95.3       LAB LOINC          .01 LOINC code prefix
+    #   9002228    LAB TAXONOMY       .01 NAME
+    #   9002228.02101 members         .01 LAB TEST (ptr 60)
+    #   9000010.09 V LAB              .01 LAB TEST, .02 PATIENT, .03 VISIT, .04
+    #                                 RESULTS, 1201 COLLECTION DATE/TIME,
+    #                                 1113 LOINC CODE (ptr 95.3)
     #   9999999.07 MEASUREMENT TYPE   .01 TYPE abbreviation (BP, PHQ2, PHQ9, …)
     #   9000010.01 V MEASUREMENT      .01 ptr 9999999.07, .02 PATIENT, .03 VISIT, .04 VALUE
     def self.fileman
@@ -144,9 +152,51 @@ module ParityHarness
         "80" => { "5001" => { ".01" => "E11.9" }, "5002" => { ".01" => "I10." }, "5003" => { ".01" => "ZZZ.999" } },
         "2" => { "99" => { ".01" => "ZZROOKPARITY,T10", ".02" => "F", ".03" => "2750701" } },
         "9000001" => { "99" => { "1111" => "1" } },
+        "60" => { "10" => { ".01" => "SYNTHETIC GLUCOSE", "3" => "I", "17" => "9", "4" => "CH",
+                             "51" => "SYNTHETIC GLUCOSE", "999999902" => "8001" },
+                  "11" => { ".01" => "SYNTHETIC CBC", "3" => "I", "17" => "9", "4" => "CH",
+                            "51" => "SYNTHETIC CBC", "999999902" => "8002" },
+                  "12" => { ".01" => "ZZROOKPARITY HGB A1C EXTRA", "3" => "I", "17" => "9", "4" => "CH",
+                            "51" => "SYNTHETIC EXTRA A1C", "999999902" => "8001" } },
+        "95.3" => { "4548" => { ".01" => "4548" }, "45481" => { ".01" => "45481" },
+                    "8001" => { ".01" => "2345" }, "8002" => { ".01" => "5702" } },
+        "9002228" => { "5" => { ".01" => "DM AUDIT HGB A1C TAX" },
+                       "6" => { ".01" => "OTHER LAB TAXONOMY" },
+                       "7" => { ".01" => "DM AUDIT HGB A1C TAX OLD" } },
+        # Stock member of DM AUDIT HGB A1C TAX (IEN 5): synthetic glucose, not the harness test.
+        "9002228.02101" => { "1,5," => { ".01" => "10" } },
+        "9000010.09" => {},
         "9999999.07" => { "4" => { ".01" => "BP" }, "41" => { ".01" => "PHQ2" }, "42" => { ".01" => "PHQ9" } },
         "9000010.01" => {}
       }
+    end
+
+    LAB_TAXONOMY_IEN = "5"
+    STOCK_TAXONOMY_MEMBER_TEST_IEN = "10"
+    LOINC_4548_IEN = "4548"
+    ROUTINE_URGENCY_IEN = "9"
+
+    # When set on the +state+ passed to +with_rpc_stubs+, V LAB filer rows for
+    # +field+ store +stored_value+ instead of the one sent (read-back mismatch tests).
+    def self.spoof_vlab_field!(state, field, stored_value)
+      state[:vlab_spoofs] ||= {}
+      state[:vlab_spoofs][field.to_s] = stored_value.to_s
+    end
+
+    def self.spoof_vlab_results!(state, stored_value)
+      spoof_vlab_field!(state, ".04", stored_value)
+    end
+
+    def self.spoof_vlab_collected!(state, stored_value)
+      spoof_vlab_field!(state, "1201", stored_value)
+    end
+
+    # On DDR GETS ENTRY for V LAB (#9000010.09), force +field+ to answer as
+    # +internal+ (e.g. "" for an unfiled .04 on the wire) while other fields
+    # still read from FileMan.
+    def self.spoof_vlab_gets!(state, field, internal)
+      state[:vlab_gets_spoofs] ||= {}
+      state[:vlab_gets_spoofs][field.to_s] = internal
     end
 
     UNKNOWN_COMMUNITY_IEN = "1"
@@ -155,6 +205,7 @@ module ParityHarness
     FIRST_VISIT = 301
     FIRST_POV = 501
     FIRST_PROBLEM = 9001
+    FIRST_VLAB = 601
     FIRST_MEASUREMENT = 427
 
     # Runs the block with the rpms-rpc modules stubbed to answer from +twin+'s
@@ -169,7 +220,8 @@ module ParityHarness
       rpms_rpc!
       fm = fileman
       state = { dfn: FIRST_DFN, visit: FIRST_VISIT, pov: FIRST_POV, problem: FIRST_PROBLEM,
-                measurement: FIRST_MEASUREMENT, fileman: fm }
+                measurement: FIRST_MEASUREMENT, fileman: fm,
+                vlab: FIRST_VLAB, vlab_spoofs: {}, vlab_gets_spoofs: {} }
 
       stubs = {
         [ RpmsRpc::Registration, :register ] => answers.fetch(:register) { default_register(state) },
@@ -179,7 +231,7 @@ module ParityHarness
         [ RpmsRpc::Measurement, :add ] => answers.fetch(:measurement_add) { default_measurement_add(state) },
         [ RpmsRpc::DdrFileman, :list_all ] => answers.fetch(:list_all) { default_list_all(fm) },
         [ RpmsRpc::DdrFileman, :lister ] => answers.fetch(:lister) { default_lister(fm) },
-        [ RpmsRpc::DdrFileman, :gets_entry ] => answers.fetch(:gets_entry) { default_gets_entry(fm) },
+        [ RpmsRpc::DdrFileman, :gets_entry ] => answers.fetch(:gets_entry) { default_gets_entry(fm, state) },
         [ RpmsRpc::DdrFileman, :filer ] => answers.fetch(:filer) { default_filer(state) },
         [ RpmsRpc::SchedulingSetup, :clinic_stops ] => answers.fetch(:clinic_stops) { default_clinic_stops(fm) },
         [ RpmsRpc::Crs, :site_parameters ] => answers.fetch(:site_parameters) { default_site_parameters(fm) }
@@ -332,15 +384,20 @@ module ParityHarness
       end
     end
 
-    def self.default_gets_entry(fm)
+    def self.default_gets_entry(fm, state = nil)
       lambda do |file:, iens:, fields:, flags: "", **_|
         entry = entry_for_iens(fm, file.to_s, iens.to_s)
         return { fields: {}, error: true, malformed: false } if entry.nil?
 
         wanted = field_list(fields)
         got = entry.select { |field, _| wanted.include?(field) }
-        { fields: got.to_h { |field, v| [ field, { internal: v, external: external(file, field, v) } ] },
-          error: false, malformed: false }
+        fields_out = got.to_h { |field, v| [ field, { internal: v, external: external(file, field, v) } ] }
+        if state && file.to_s == "9000010.09"
+          state.fetch(:vlab_gets_spoofs, {}).each do |field, internal|
+            fields_out[field] = { internal: internal, external: internal.to_s } if wanted.include?(field)
+          end
+        end
+        { fields: fields_out, error: false, malformed: false }
       end
     end
 
@@ -398,6 +455,9 @@ module ParityHarness
         field = row[:field].to_s
         row_iens = row[:iens].to_s
         value = row[:value].to_s
+        if file == "9000010.09" && state[:vlab_spoofs].key?(field)
+          value = state[:vlab_spoofs][field].to_s
+        end
         entry_key, placeholder, resolved_ien = resolve_filer_iens(row_iens, pins, resolved, fm, file)
         resolved[placeholder] = resolved_ien if placeholder
         fm[file] ||= {}
@@ -522,6 +582,7 @@ module ParityHarness
 
     def self.index_field_for(file, xref)
       return ".08" if file.to_s == "9999999.05" && xref.to_s == "C"
+      return "51" if file.to_s == "60" && xref.to_s == "D"
 
       { "B" => ".01", "C" => ".02", "#" => nil }.fetch(xref.to_s) { ".01" }
     end
