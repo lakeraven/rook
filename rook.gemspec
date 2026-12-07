@@ -23,7 +23,7 @@ Gem::Specification.new do |spec|
   spec.required_ruby_version = ">= 4.0.0"
 
   spec.files = Dir.chdir(File.expand_path(__dir__)) do
-    Dir["lib/**/*", "MIT-LICENSE", "Rakefile", "README.md"]
+    Dir["lib/**/*", "MIT-LICENSE", "README.md"].select { |path| File.file?(path) }
   end
 
   # csv is a bundled gem, not a default gem, on Ruby 4.0. Under Bundler,
