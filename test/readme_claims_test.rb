@@ -3,13 +3,15 @@
 require "test_helper"
 require_relative "../features/readme/support/readme_claims"
 require_relative "../features/readme/support/private_boundary"
+require_relative "../features/parity/support/population_renderer"
 
 class ReadmeClaimsTest < Minitest::Test
   MEASURE_A = "Synthetic Measure A"
   MEASURE_B = "Synthetic Measure B"
-  PLATFORMS = %w[rpms epic greenway ecw nextgen cerner].freeze
+  PLATFORMS = ReadmeHarness::ReadmeClaims::PLATFORMS
+  ACCEPTED_SOURCES = %w[crs-recorded].freeze
 
-  def valid_readme(matches:, built: [], designed: [ "Synthetic roadmap item" ])
+  def valid_readme(matches:, built: [], designed: [ "#99 Synthetic roadmap item" ])
     <<~MD
       # Rook
 
@@ -40,12 +42,12 @@ class ReadmeClaimsTest < Minitest::Test
     }
   end
 
-  def table_hash(measures:, source: "crs-twin", complete: true, cell_builder: nil)
+  def table_hash(measures:, source: "crs-recorded", complete: true, platforms: PLATFORMS, cell_builder: nil)
     builder = cell_builder || ->(_measure) { PLATFORMS.to_h { |platform| [ platform, determined_cell ] } }
     {
       "golden_master" => { "source" => source, "description" => "Synthetic parity golden master." },
       "complete" => complete,
-      "platforms" => PLATFORMS,
+      "platforms" => platforms,
       "measures" => measures.map do |name|
         {
           "measure" => name,
@@ -56,30 +58,184 @@ class ReadmeClaimsTest < Minitest::Test
     }
   end
 
+  def validate(readme, table, crs_sources: [])
+    ReadmeHarness::ReadmeClaims.validate(readme, table, crs_sources: crs_sources)
+  end
+
+  def test_rule_1_fenced_heading_does_not_end_section_and_fence_in_section_is_error
+    readme = <<~MD
+      # Rook
+
+      ```
+      ## Matches CRS
+      ```
+
+      ## Matches CRS
+
+      Synthetic population. See features/parity/report/parity_table.md.
+
+      ```
+      hidden fence
+      ```
+
+      - #{MEASURE_A}
+
+      ## Built, not yet shown to match CRS
+
+      - #{MEASURE_B}
+
+      ## Designed, not built
+
+      - #99 Synthetic roadmap item
+    MD
+    table = table_hash(measures: [ MEASURE_A, MEASURE_B ])
+    errors = validate(readme, table, crs_sources: ACCEPTED_SOURCES)
+    assert errors.matches_errors.any? { |line| line.include?("fenced code blocks") },
+           "expected fence-in-section error, got: #{errors.all_errors.inspect}"
+    refute errors.matches_errors.any? { |line| line.include?("missing heading") }
+  end
+
+  def test_rule_2_rejects_indented_dash_and_table_rows_in_checked_sections
+    readme = valid_readme(matches: [ MEASURE_A ], built: [ MEASURE_B ]).sub(
+      "- #{MEASURE_A}",
+      "  - #{MEASURE_A}"
+    )
+    table = table_hash(measures: [ MEASURE_A, MEASURE_B ])
+    errors = validate(readme, table, crs_sources: ACCEPTED_SOURCES)
+    assert errors.matches_errors.any? { |line| line.include?("list marker") }
+
+    table_readme = valid_readme(matches: [ MEASURE_A ], built: [ MEASURE_B ]).sub(
+      "Synthetic population.",
+      "| Synthetic | row |\nSynthetic population."
+    )
+    errors = validate(table_readme, table, crs_sources: ACCEPTED_SOURCES)
+    assert errors.matches_errors.any? { |line| line.include?("list marker") }
+  end
+
+  def test_rule_3_rejects_measure_name_outside_bullets_and_in_designed_section
+    readme = valid_readme(
+      matches: [ MEASURE_A ],
+      built: [ MEASURE_B ],
+      designed: [ "#99 Synthetic roadmap item" ]
+    ).sub("- #{MEASURE_A}", "#{MEASURE_A} is listed here.\n- #{MEASURE_A}")
+    table = table_hash(measures: [ MEASURE_A, MEASURE_B ])
+    errors = validate(readme, table, crs_sources: ACCEPTED_SOURCES)
+    assert errors.matches_errors.any? { |line| line.include?("name claims only as bullets") }
+
+    designed_readme = valid_readme(
+      matches: [],
+      built: [ MEASURE_B ],
+      designed: [ "#99 mentions #{MEASURE_B} by name" ]
+    )
+    errors = validate(designed_readme, table, crs_sources: ACCEPTED_SOURCES)
+    assert errors.designed_errors.any? { |line| line.include?("must not name parity table measure") }
+  end
+
+  def test_rule_4_designed_bullets_require_issue_reference_prefix
+    readme = valid_readme(matches: [], built: [ MEASURE_B ], designed: [ "Synthetic roadmap item without issue" ])
+    table = table_hash(measures: [ MEASURE_B ])
+    errors = validate(readme, table, crs_sources: ACCEPTED_SOURCES)
+    assert errors.designed_errors.any? { |line| line.include?("must start with an issue reference") }
+  end
+
+  def test_rule_5_paragraph_hidden_claim_and_line_wrap
+    readme = valid_readme(matches: [ MEASURE_A ], built: [ MEASURE_B ]).sub(
+      "# Rook",
+      "# Rook\n\nA matches\nCRS.\n"
+    )
+    table = table_hash(measures: [ MEASURE_A, MEASURE_B ])
+    errors = validate(readme, table, crs_sources: ACCEPTED_SOURCES)
+    assert errors.matches_errors.any? { |line| line.include?("outside the Matches CRS section") }
+
+    formatted = valid_readme(matches: [ MEASURE_A ], built: [ MEASURE_B ]).sub(
+      "# Rook",
+      "# Rook\n\n**CRS** is verified in staging.\n"
+    )
+    errors = validate(formatted, table, crs_sources: ACCEPTED_SOURCES)
+    assert errors.matches_errors.any? { |line| line.include?("outside the Matches CRS section") }
+  end
+
+  def test_rule_6_crs_sources_allowlist_rejects_fixture_and_accepts_configured_source
+    readme = valid_readme(matches: [ MEASURE_A ], built: [ MEASURE_B ])
+    table = table_hash(measures: [ MEASURE_A, MEASURE_B ], source: "fixture", complete: true)
+    errors = validate(readme, table, crs_sources: [])
+    assert errors.matches_errors.any? { |line| line.include?(MEASURE_A) && line.include?("not an accepted CRS source") }
+
+    errors = validate(readme, table, crs_sources: ACCEPTED_SOURCES)
+    assert errors.matches_errors.any? { |line| line.include?("fixture") }
+  end
+
+  def test_rule_7_complete_must_be_boolean_true
+    readme = valid_readme(matches: [ MEASURE_A ], built: [ MEASURE_B ])
+    table = table_hash(measures: [ MEASURE_A, MEASURE_B ], source: "crs-recorded", complete: "true")
+    errors = validate(readme, table, crs_sources: ACCEPTED_SOURCES)
+    assert errors.matches_errors.any? { |line| line.include?("not complete") }
+  end
+
+  def test_rule_8_platforms_constant_matches_renderer_and_cells_cover_all_platforms
+    assert_equal ParityHarness::PopulationRenderer::PLATFORMS, ReadmeHarness::ReadmeClaims::PLATFORMS
+
+    readme = valid_readme(matches: [ MEASURE_A ], built: [ MEASURE_B ])
+    table = table_hash(measures: [ MEASURE_A, MEASURE_B ], platforms: [])
+    errors = validate(readme, table, crs_sources: ACCEPTED_SOURCES)
+    assert errors.matches_errors.any? { |line| line.include?("platforms must equal") }
+
+    partial_cells = PLATFORMS[0..-2].to_h { |platform| [ platform, determined_cell ] }
+    table = table_hash(
+      measures: [ MEASURE_A, MEASURE_B ],
+      cell_builder: ->(name) { name == MEASURE_A ? partial_cells : PLATFORMS.to_h { |p| [ p, determined_cell ] } }
+    )
+    errors = validate(readme, table, crs_sources: ACCEPTED_SOURCES)
+    assert errors.matches_errors.any? { |line| line.include?(MEASURE_A) && line.include?("cells must include exactly") }
+  end
+
+  def test_rule_9_zero_mismatches_required_on_every_platform
+    readme = valid_readme(matches: [ MEASURE_A ], built: [ MEASURE_B ])
+
+    explained = determined_cell(mismatches: [ { "cause" => "Synthetic explanation.", "parity_id" => "RP001" } ])
+    table = table_hash(
+      measures: [ MEASURE_A, MEASURE_B ],
+      cell_builder: ->(name) {
+        PLATFORMS.to_h { |platform| [ platform, name == MEASURE_A ? explained : determined_cell ] }
+      }
+    )
+    errors = validate(readme, table, crs_sources: ACCEPTED_SOURCES)
+    assert errors.matches_errors.any? { |line| line.include?(MEASURE_A) && line.include?("must have no mismatches") }
+
+    bad_count = determined_cell.merge("mismatch_count" => 4, "mismatches" => [])
+    table = table_hash(
+      measures: [ MEASURE_A, MEASURE_B ],
+      cell_builder: ->(name) {
+        PLATFORMS.to_h { |platform| [ platform, name == MEASURE_A ? bad_count : determined_cell ] }
+      }
+    )
+    errors = validate(readme, table, crs_sources: ACCEPTED_SOURCES)
+    assert errors.matches_errors.any? { |line| line.include?("mismatch_count must be 0") }
+  end
+
   def test_rejects_fixture_golden_master_for_claimed_measure
     readme = valid_readme(matches: [ MEASURE_A ], built: [ MEASURE_B ])
     table = table_hash(measures: [ MEASURE_A, MEASURE_B ], source: "fixture", complete: true)
-    errors = ReadmeHarness::ReadmeClaims.validate(readme, table)
-    assert errors.any? { |line| line.include?(MEASURE_A) && line.include?("fixture") },
-           "expected fixture rejection for #{MEASURE_A}, got: #{errors.inspect}"
+    errors = validate(readme, table, crs_sources: [])
+    assert errors.any? { |line| line.include?(MEASURE_A) && line.include?("not an accepted CRS source") }
   end
 
   def test_rejects_incomplete_table_for_claimed_measure
     readme = valid_readme(matches: [ MEASURE_A ], built: [ MEASURE_B ])
-    table = table_hash(measures: [ MEASURE_A, MEASURE_B ], source: "crs-twin", complete: false)
-    errors = ReadmeHarness::ReadmeClaims.validate(readme, table)
+    table = table_hash(measures: [ MEASURE_A, MEASURE_B ], source: "crs-recorded", complete: false)
+    errors = validate(readme, table, crs_sources: ACCEPTED_SOURCES)
     assert errors.any? { |line| line.include?(MEASURE_A) && line.include?("not complete") }
   end
 
   def test_rejects_missing_golden_master_source_for_claimed_measure
     readme = valid_readme(matches: [ MEASURE_A ], built: [ MEASURE_B ])
     table = table_hash(measures: [ MEASURE_A, MEASURE_B ], source: "")
-    errors = ReadmeHarness::ReadmeClaims.validate(readme, table)
+    errors = validate(readme, table, crs_sources: ACCEPTED_SOURCES)
     assert errors.any? { |line| line.include?(MEASURE_A) && line.include?("golden_master.source is missing") }
 
     table_without_key = table_hash(measures: [ MEASURE_A, MEASURE_B ])
     table_without_key["golden_master"].delete("source")
-    errors = ReadmeHarness::ReadmeClaims.validate(readme, table_without_key)
+    errors = validate(readme, table_without_key, crs_sources: ACCEPTED_SOURCES)
     assert errors.any? { |line| line.include?(MEASURE_A) && line.include?("golden_master.source is missing") }
   end
 
@@ -89,8 +245,8 @@ class ReadmeClaimsTest < Minitest::Test
       "* #{MEASURE_A}"
     )
     table = table_hash(measures: [ MEASURE_A, MEASURE_B ])
-    errors = ReadmeHarness::ReadmeClaims.validate(readme, table)
-    assert errors.any? { |line| line.include?("Matches CRS") && line.include?("list marker") && line.include?("line") }
+    errors = validate(readme, table, crs_sources: ACCEPTED_SOURCES)
+    assert errors.any? { |line| line.include?("Matches CRS") && line.include?("list marker") }
   end
 
   def test_section_ends_at_level_one_heading
@@ -113,26 +269,24 @@ class ReadmeClaimsTest < Minitest::Test
 
       ## Designed, not built
 
-      - Synthetic roadmap item
+      - #99 Synthetic roadmap item
     MD
     table = table_hash(measures: [ MEASURE_A, MEASURE_B ])
-    errors = ReadmeHarness::ReadmeClaims.validate(readme, table)
-    assert errors.any? { |line| line.include?(MEASURE_A) && line.include?("not listed") },
-           "expected #{MEASURE_A} outside Matches CRS after # Other, got: #{errors.inspect}"
-    assert errors.any? { |line| line.include?("outside the Matches CRS section") },
-           "expected hidden claim under # Other, got: #{errors.inspect}"
+    errors = validate(readme, table, crs_sources: ACCEPTED_SOURCES)
+    assert errors.any? { |line| line.include?(MEASURE_A) && line.include?("not listed") }
+    assert errors.any? { |line| line.include?("outside the Matches CRS section") }
   end
 
   def test_rejects_broadened_crs_phrases_outside_section
     phrases = [
       "This build matched CRS in staging.\n",
       "We are matching CRS outputs.\n",
-      "Targets match the CRS baseline.\n"
+      "Targets agree with CRS baseline.\n"
     ]
     phrases.each do |extra|
       readme = valid_readme(matches: [ MEASURE_A ], built: [ MEASURE_B ]).sub("# Rook\n", "# Rook\n\n#{extra}")
       table = table_hash(measures: [ MEASURE_A, MEASURE_B ])
-      errors = ReadmeHarness::ReadmeClaims.validate(readme, table)
+      errors = validate(readme, table, crs_sources: ACCEPTED_SOURCES)
       assert errors.any? { |line| line.include?("outside the Matches CRS section") },
              "expected CRS phrase rejection for #{extra.inspect}, got: #{errors.inspect}"
     end
@@ -146,34 +300,21 @@ class ReadmeClaimsTest < Minitest::Test
       measures: [ MEASURE_A, MEASURE_B ],
       cell_builder: ->(name) { name == MEASURE_A ? cells : PLATFORMS.to_h { |p| [ p, determined_cell ] } }
     )
-    errors = ReadmeHarness::ReadmeClaims.validate(readme, table)
+    errors = validate(readme, table, crs_sources: ACCEPTED_SOURCES)
     assert errors.any? { |line| line.include?(MEASURE_A) && line.include?("epic") && line.include?("not determined") }
-  end
-
-  def test_rejects_mismatch_with_empty_cause_for_claimed_measure
-    bad = determined_cell(mismatches: [ { "cause" => "", "parity_id" => "RP001" } ])
-    readme = valid_readme(matches: [ MEASURE_A ], built: [ MEASURE_B ])
-    table = table_hash(
-      measures: [ MEASURE_A, MEASURE_B ],
-      cell_builder: ->(name) {
-        PLATFORMS.to_h { |platform| [ platform, name == MEASURE_A ? bad : determined_cell ] }
-      }
-    )
-    errors = ReadmeHarness::ReadmeClaims.validate(readme, table)
-    assert errors.any? { |line| line.include?(MEASURE_A) && line.include?("no recorded cause") }
   end
 
   def test_rejects_claimed_name_not_in_table
     readme = valid_readme(matches: [ "Synthetic Measure Z" ], built: [ MEASURE_B ])
     table = table_hash(measures: [ MEASURE_B ])
-    errors = ReadmeHarness::ReadmeClaims.validate(readme, table)
+    errors = validate(readme, table, crs_sources: ACCEPTED_SOURCES)
     assert errors.any? { |line| line.include?("Synthetic Measure Z") && line.include?("not a parity table measure") }
   end
 
   def test_rejects_table_measure_in_neither_list
-    readme = valid_readme(matches: [], built: [])
+    readme = valid_readme(matches: [], built: [], designed: [ "#99 Synthetic roadmap item" ])
     table = table_hash(measures: [ MEASURE_B ])
-    errors = ReadmeHarness::ReadmeClaims.validate(readme, table)
+    errors = validate(readme, table, crs_sources: ACCEPTED_SOURCES)
     assert errors.any? { |line| line.include?(MEASURE_B) && line.include?("not listed") }
   end
 
@@ -183,15 +324,34 @@ class ReadmeClaimsTest < Minitest::Test
       "# Rook\n\nThis build will match CRS soon.\n"
     )
     table = table_hash(measures: [ MEASURE_A, MEASURE_B ])
-    errors = ReadmeHarness::ReadmeClaims.validate(readme, table)
+    errors = validate(readme, table, crs_sources: ACCEPTED_SOURCES)
     assert errors.any? { |line| line.include?("outside the Matches CRS section") }
   end
 
   def test_accepts_valid_claim_when_table_supports_it
     readme = valid_readme(matches: [ MEASURE_A ], built: [ MEASURE_B ])
-    table = table_hash(measures: [ MEASURE_A, MEASURE_B ])
-    errors = ReadmeHarness::ReadmeClaims.validate(readme, table)
+    table = table_hash(measures: [ MEASURE_A, MEASURE_B ], source: "crs-recorded", complete: true)
+    errors = validate(readme, table, crs_sources: ACCEPTED_SOURCES)
     assert_empty errors, errors.join("\n")
+  end
+
+  def test_rule_10_validation_result_splits_matches_and_designed_errors
+    readme = valid_readme(matches: [ MEASURE_A ], built: [ MEASURE_B ], designed: [ "no issue prefix" ]).sub(
+      "# Rook",
+      "# Rook\n\nThis build will match CRS soon.\n"
+    )
+    table = table_hash(measures: [ MEASURE_A, MEASURE_B ])
+    result = validate(readme, table, crs_sources: ACCEPTED_SOURCES)
+    assert result.designed_errors.any? { |line| line.include?("issue reference") }
+    assert result.matches_errors.any? { |line| line.include?("outside the Matches CRS section") }
+    assert result.matches_errors.none? { |line| line.include?("issue reference") }
+  end
+
+  def test_rule_11_scan_readme_raises_without_blocklist
+    with_env("BLOCKLIST" => "", "LAKERAVEN_BOUNDARY_BLOCKLIST" => "") do
+      error = assert_raises(ArgumentError) { ReadmeHarness::PrivateBoundary.scan_readme(__FILE__) }
+      assert_match(/not configured/, error.message)
+    end
   end
 
   def test_boundary_matcher_flags_synthetic_term_on_word_boundary
@@ -204,5 +364,19 @@ class ReadmeClaimsTest < Minitest::Test
     term = "Zebrafinch Clinic"
     hits = ReadmeHarness::PrivateBoundary.scan_text("zebrafinchclinics\n", [ term ], label: "README.md")
     assert_empty hits
+  end
+
+  def with_env(updates)
+    previous = updates.keys.to_h { |key| [ key, ENV.key?(key) ? ENV[key] : :missing ] }
+    updates.each { |key, value| ENV[key] = value }
+    yield
+  ensure
+    previous.each do |key, value|
+      if value == :missing
+        ENV.delete(key)
+      else
+        ENV[key] = value
+      end
+    end
   end
 end

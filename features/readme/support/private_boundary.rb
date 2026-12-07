@@ -31,10 +31,11 @@ module ReadmeHarness
     end
 
     def self.scan_readme(path)
-      terms = terms_from_env
-      return [] if terms.empty?
+      terms = terms_from_env.map { |term| term.dup.force_encoding(Encoding::UTF_8) }
+      raise ArgumentError, "private-boundary BLOCKLIST is not configured" if terms.empty?
 
-      text = File.read(path, encoding: "UTF-8")
+      text = File.read(path)
+      text = text.force_encoding(Encoding::UTF_8)
       scan_text(text, terms, label: File.basename(path))
     end
   end

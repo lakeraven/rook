@@ -9,6 +9,7 @@ require "tmpdir"
 
 require_relative "../support/readme_claims"
 require_relative "../support/private_boundary"
+require_relative "../../parity/support/parity_table"
 
 module ReadmeHarnessWorld
   ROOT = File.expand_path("../../..", __dir__).freeze
@@ -42,9 +43,21 @@ module ReadmeHarnessWorld
     dest = Dir.mktmpdir("rook-gem-extract-")
     package = Gem::Package.new(gem_path)
     package.extract_files(dest)
-    File.read(File.join(dest, "README.md"))
+    File.binread(File.join(dest, "README.md"))
   ensure
     FileUtils.remove_entry(dest) if dest
+  end
+
+  def readme_claims_crs_sources
+    ParityHarness::ParityTable::SOURCES - %w[fixture]
+  end
+
+  def readme_validation_result
+    @readme_validation_result ||= ReadmeHarness::ReadmeClaims.validate(
+      readme_text,
+      @parity_table,
+      crs_sources: readme_claims_crs_sources
+    )
   end
 end
 
@@ -65,9 +78,10 @@ Then("README.md is in the package") do
 end
 
 Then("the packaged README matches the repository README") do
-  repo_readme = readme_text
+  repo_path = ReadmeHarnessWorld::README_PATH
   readme_assert(@packaged_readme, "packaged README.md is missing")
-  readme_assert(@packaged_readme == repo_readme, "packaged README.md is not byte-identical to repository README.md")
+  readme_assert(@packaged_readme == File.binread(repo_path),
+                "packaged README.md is not byte-identical to repository README.md")
 end
 
 Given("the committed parity table") do
@@ -77,18 +91,20 @@ Given("the committed parity table") do
 end
 
 Then('every measure the README calls "matches CRS" has no unexplained mismatch in that table') do
-  errors = ReadmeHarness::ReadmeClaims.validate(readme_text, @parity_table)
+  readme_assert(@parity_table, "committed parity table is required")
+  errors = readme_validation_result.matches_errors
   readme_assert(errors.empty?, errors.join("\n"))
 end
 
 Then('every other capability is listed under "Designed, not built"') do
-  errors = ReadmeHarness::ReadmeClaims.validate(readme_text, @parity_table)
+  readme_assert(@parity_table, "committed parity table is required")
+  errors = readme_validation_result.designed_errors
   readme_assert(errors.empty?, errors.join("\n"))
 end
 
 Then("the private-boundary scan passes on README.md") do
   unless ReadmeHarness::PrivateBoundary.blocklist_configured?
-    skip_this_scenario("the CI private-boundary job verifies README.md when BLOCKLIST is set")
+    skip_this_scenario("the CI private-boundary job scans README.md on every PR")
   end
 
   path = ReadmeHarnessWorld::README_PATH
