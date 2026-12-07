@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require "date"
+
 # Machine-checks CHANGELOG.md for rook#152 (test-only).
 class ReleaseChangelog
   TITLE_HEADING = "# Changelog"
@@ -15,9 +17,18 @@ class ReleaseChangelog
   FENCE_INDENT = /\A {0,3}/
   NUMBERED_LIST_ITEM = /\A\d+[.)](?:\s|\z)/
   SETEXT_UNDERLINE = /\A(?:=|-){3,}\s*\z/
-  CRS_MATCH_PHRASE = /\bmatch(?:es|ed|ing)?\s+CRS\b/i
-  NOT_YET_SHOWN = /not yet shown to /i
-  NOT_YET_MATCH_CRS = /not yet shown to match CRS/i
+  NO_MATCH_STATEMENT = "No measure is yet shown to match CRS."
+  ALLOWED_PHRASE = "not yet shown to match CRS"
+  ROOK_CRS_CONSTANT = /Rook::Crs(?:::[A-Za-z0-9_]+)*/
+  ALLOWED_SUBSECTION_NAMES = [
+    "Added",
+    "Changed",
+    "Deprecated",
+    "Removed",
+    "Fixed",
+    "Security",
+    MATCHES_CRS_HEADING
+  ].freeze
 
   class ValidationError < StandardError; end
 
@@ -90,7 +101,7 @@ class ReleaseChangelog
                       parity_measures: parity_measures,
                       current_version: current_version)
     end
-    check_preamble_crs_claims(parity_measures)
+    check_preamble_blocks(parity_measures)
     entries
   end
 
@@ -100,50 +111,16 @@ class ReleaseChangelog
       raise ValidationError, "proven measure list contains duplicates"
     end
 
+    check_entry_subsections(entry)
     check_matches_crs_subsections(entry)
-    matches_sections = matches_crs_subsection_indices(entry)
-    if entry.fetch(:version) == current_version && matches_sections.size != 1
-      raise ValidationError,
-            "CHANGELOG entry #{current_version.inspect} must have exactly one ### Matches CRS " \
-            "(found #{matches_sections.size})"
-    end
 
     matches_bullets = bullet_names_in_subsection(entry, MATCHES_CRS_LINE)
     if matches_bullets.size != matches_bullets.uniq.size
       raise ValidationError, "CHANGELOG ### Matches CRS lists duplicate measure names"
     end
 
-    is_current = entry.fetch(:version) == current_version
-    is_unreleased = entry.fetch(:version) == "Unreleased"
-    has_matches = matches_sections.any?
-
-    if (is_current || is_unreleased) && has_matches
-      if is_current
-        if proven.sort != matches_bullets.sort
-          raise ValidationError,
-                "CHANGELOG ### Matches CRS bullets must equal parity-proven measures " \
-                "(expected #{proven.inspect}, got #{matches_bullets.inspect})"
-        end
-      elsif (matches_bullets - proven).any?
-        raise ValidationError,
-              "CHANGELOG [Unreleased] ### Matches CRS bullets must be a subset of proven measures"
-      end
-
-      if proven.empty? && matches_bullets.any?
-        raise ValidationError, "CHANGELOG ### Matches CRS must have no bullets when no measure is proven"
-      end
-
-      if matches_bullets.empty?
-        body = subsection_body(entry, MATCHES_CRS_LINE)
-        unless body.match?(/No measure/i)
-          raise ValidationError,
-                "CHANGELOG ### Matches CRS must state absence of proof (sentence containing \"No measure\")"
-        end
-      end
-
-      validate_matches_crs_body(entry, parity_measures)
-    end
-
+    validate_matches_crs_subsection(entry, proven_measures: proven, parity_measures: parity_measures,
+                                           current_version: current_version)
     check_entry_outside_matches_crs(entry, parity_measures)
     entry
   end
@@ -274,6 +251,22 @@ class ReleaseChangelog
     @preamble_lines
   end
 
+  def released_entries(entries)
+    entries.reject { |e| e[:invalid_heading] || e[:version] == "Unreleased" }
+  end
+
+  def valid_release_date?(date_str)
+    return false unless date_str&.match?(/\A\d{4}-\d{2}-\d{2}\z/)
+
+    year, month, day = date_str.split("-").map(&:to_i)
+    return false unless Date.valid_date?(year, month, day)
+
+    Date.strptime(date_str, "%Y-%m-%d")
+    true
+  rescue ArgumentError
+    false
+  end
+
   def check_version_headings(entries, current_version:)
     entries.each_with_index do |entry, idx|
       next unless entry[:version] == "Unreleased"
@@ -284,11 +277,28 @@ class ReleaseChangelog
       end
     end
 
-    first_released = entries.find { |e| !e[:invalid_heading] && e[:version] != "Unreleased" }
+    released = released_entries(entries)
+    current_count = released.count { |e| e[:version] == current_version }
+    if current_count != 1
+      raise ValidationError,
+            "CHANGELOG must have exactly one entry for version #{current_version.inspect} (found #{current_count})"
+    end
+
+    first_released = released.first
     if first_released && first_released[:version] != current_version
       raise ValidationError,
             "first released CHANGELOG entry must be #{current_version.inspect} " \
             "(got #{first_released[:version].inspect})"
+    end
+
+    released.each_cons(2) do |newer, older|
+      newer_v = Gem::Version.new(newer[:version])
+      older_v = Gem::Version.new(older[:version])
+      next if newer_v > older_v
+
+      raise ValidationError,
+            "released CHANGELOG versions must be strictly descending " \
+            "(#{newer[:version]} is not after #{older[:version]}, line #{older[:start_lineno]})"
     end
 
     entries.each do |entry|
@@ -306,7 +316,41 @@ class ReleaseChangelog
         raise ValidationError,
               "released version heading must be ## [<semver>] - YYYY-MM-DD (line #{entry[:start_lineno]})"
       end
+
+      date = entry[:date]
+      unless valid_release_date?(date)
+        raise ValidationError,
+              "released version #{version.inspect} has an invalid date #{date.inspect} " \
+              "(line #{entry[:start_lineno]})"
+      end
     end
+  end
+
+  def check_entry_subsections(entry)
+    seen = []
+    entry_lines(entry).each do |line_entry|
+      chomp = line_entry.chomp
+      match = chomp.match(SUBSECTION_HEADING)
+      next unless match
+
+      name = match[:name]
+      unless ALLOWED_SUBSECTION_NAMES.include?(name)
+        raise ValidationError,
+              "CHANGELOG subsection ### #{name.inspect} is not allowed (line #{line_entry.lineno})"
+      end
+      if seen.include?(name)
+        raise ValidationError,
+              "CHANGELOG entry repeats subsection ### #{name} (line #{line_entry.lineno})"
+      end
+
+      seen << name
+    end
+
+    return if seen.include?(MATCHES_CRS_HEADING)
+
+    raise ValidationError,
+          "CHANGELOG entry #{entry[:version].inspect} must include ### Matches CRS " \
+          "(line #{entry[:start_lineno]})"
   end
 
   def check_matches_crs_subsections(entry)
@@ -333,38 +377,145 @@ class ReleaseChangelog
     end
   end
 
-  def validate_matches_crs_body(entry, parity_measures)
+  def validate_matches_crs_subsection(entry, proven_measures:, parity_measures:, current_version:)
+    proven_set = proven_measures.to_set
     parity_set = parity_measures.to_set
+    matches_bullets = bullet_names_in_subsection(entry, MATCHES_CRS_LINE)
+    version = entry.fetch(:version)
+    is_current = version == current_version
+
+    matches_bullets.each do |name|
+      unless parity_set.include?(name)
+        raise ValidationError,
+              "CHANGELOG ### Matches CRS bullet #{name.inspect} is not a parity table measure"
+      end
+      next if proven_set.include?(name)
+
+      raise ValidationError,
+            "CHANGELOG ### Matches CRS bullet #{name.inspect} is not in the proven measure set"
+    end
+
+    if is_current && proven_measures.sort != matches_bullets.sort
+      raise ValidationError,
+            "CHANGELOG ### Matches CRS bullets must equal parity-proven measures " \
+            "(expected #{proven_measures.inspect}, got #{matches_bullets.inspect})"
+    end
+
+    non_bullet_lines = []
     each_line_in_subsection(entry, MATCHES_CRS_LINE) do |line_entry|
       chomp = line_entry.chomp
       next if chomp.strip.empty?
+      next if chomp.match?(CANONICAL_BULLET)
 
-      if (match = chomp.match(CANONICAL_BULLET))
-        name = match[:name]
-        unless parity_set.include?(name)
-          raise ValidationError,
-                "CHANGELOG ### Matches CRS bullet #{name.inspect} is not a parity table measure " \
-                "(line #{line_entry.lineno})"
-        end
-        next
-      end
+      non_bullet_lines << line_entry
+    end
 
-      unless prose_line?(chomp)
+    if matches_bullets.any?
+      unless non_bullet_lines.empty?
+        lineno = non_bullet_lines.first.lineno
         raise ValidationError,
-              "CHANGELOG ### Matches CRS has a line the checker does not allow (line #{line_entry.lineno})"
+              "CHANGELOG ### Matches CRS must not contain prose when listing bullets (line #{lineno})"
       end
+      return
+    end
 
-      parity_measures.each do |measure|
-        next unless chomp.include?(measure)
-
-        raise ValidationError,
-              "CHANGELOG ### Matches CRS prose must not name parity measures (line #{line_entry.lineno})"
-      end
+    body_line_texts = []
+    each_line_in_subsection(entry, MATCHES_CRS_LINE) do |line_entry|
+      body_line_texts << line_entry.chomp
+    end
+    matches_body = join_non_blank_lines(body_line_texts)
+    unless matches_body == NO_MATCH_STATEMENT
+      raise ValidationError,
+            "CHANGELOG ### Matches CRS must be canonical bullets or exactly #{NO_MATCH_STATEMENT.inspect}"
     end
   end
 
-  def check_entry_outside_matches_crs(entry, parity_measures)
+  def join_non_blank_lines(lines)
+    normalize_whitespace(lines.reject { |line| line.strip.empty? }.join(" "))
+  end
+
+  def normalize_whitespace(text)
+    text.gsub(/[\u00A0\u2007\u202F\s]+/, " ").strip
+  end
+
+  def measure_mentioned?(text, measure_name)
+    normalized_text = normalize_whitespace(text).downcase
+    normalized_measure = normalize_whitespace(measure_name).downcase
+    normalized_text.include?(normalized_measure)
+  end
+
+  def scrub_block_for_crs(text)
+    scrubbed = text.gsub(ALLOWED_PHRASE, "")
+    scrubbed = scrubbed.gsub(ROOK_CRS_CONSTANT, "")
+    normalize_whitespace(scrubbed)
+  end
+
+  def check_logical_block(original_text, parity_measures, lineno)
+    return if original_text.strip.empty?
+
+    had_allowed_phrase = original_text.include?(ALLOWED_PHRASE)
+    scrubbed = scrub_block_for_crs(original_text)
+    if scrubbed.match?(/crs/i)
+      raise ValidationError, "claims a CRS match outside Matches CRS (line #{lineno})"
+    end
+
+    mentions_measure = parity_measures.any? { |name| measure_mentioned?(original_text, name) }
+    return unless mentions_measure && !had_allowed_phrase
+
+    raise ValidationError, "claims a CRS match outside Matches CRS (line #{lineno})"
+  end
+
+  def each_logical_block_in_lines(line_entries)
+    i = 0
+    lines = line_entries
+    while i < lines.size
+      line_entry = lines[i]
+      chomp = line_entry.chomp
+      if chomp.strip.empty?
+        i += 1
+        next
+      end
+
+      if chomp.match?(CANONICAL_BULLET)
+        parts = [ chomp ]
+        start_lineno = line_entry.lineno
+        j = i + 1
+        while j < lines.size
+          nxt = lines[j].chomp
+          break if nxt.strip.empty?
+          break if nxt.match?(CANONICAL_BULLET)
+          break if nxt.match?(SUBSECTION_HEADING)
+          break if nxt.match?(SECTION_END_ATX)
+
+          parts << nxt
+          j += 1
+        end
+        yield parts.join(" "), start_lineno
+        i = j
+        next
+      end
+
+      parts = [ chomp ]
+      start_lineno = line_entry.lineno
+      j = i + 1
+      while j < lines.size
+        nxt = lines[j].chomp
+        break if nxt.strip.empty?
+        break if nxt.match?(CANONICAL_BULLET)
+        break if nxt.match?(SUBSECTION_HEADING)
+        break if nxt.match?(SECTION_END_ATX)
+
+        parts << nxt
+        j += 1
+      end
+      yield parts.join(" "), start_lineno
+      i = j
+    end
+  end
+
+  def lines_outside_matches_crs(entry)
     in_matches = false
+    collected = []
     entry_lines(entry).each do |line_entry|
       chomp = line_entry.chomp
       if chomp == MATCHES_CRS_LINE
@@ -373,74 +524,29 @@ class ReleaseChangelog
       end
       if chomp.match?(SUBSECTION_HEADING) || chomp.match?(SECTION_END_ATX)
         in_matches = false
+        next
       end
       next if in_matches
-      next if chomp.strip.empty?
 
-      check_crs_claim_line(chomp, line_entry.lineno, parity_measures)
+      collected << line_entry
+    end
+    collected
+  end
+
+  def check_entry_outside_matches_crs(entry, parity_measures)
+    each_logical_block_in_lines(lines_outside_matches_crs(entry)) do |block_text, lineno|
+      check_logical_block(block_text, parity_measures, lineno)
     end
   end
 
-  def check_preamble_crs_claims(parity_measures)
-    preamble_lines.each do |line_entry|
-      chomp = line_entry.chomp
-      next if chomp.strip.empty?
-
-      check_crs_claim_line(chomp, line_entry.lineno, parity_measures)
+  def check_preamble_blocks(parity_measures)
+    each_logical_block_in_lines(preamble_lines) do |block_text, lineno|
+      check_logical_block(block_text, parity_measures, lineno)
     end
-  end
-
-  def check_crs_claim_line(chomp, lineno, parity_measures)
-    has_measure = parity_measures.any? { |name| chomp.include?(name) }
-    has_crs_phrase = chomp.match?(CRS_MATCH_PHRASE)
-    return unless has_measure || has_crs_phrase
-
-    if has_crs_phrase && !crs_match_phrases_allowed?(chomp)
-      raise ValidationError, "claims a CRS match outside Matches CRS (line #{lineno})"
-    end
-
-    return unless has_measure && !chomp.match?(NOT_YET_MATCH_CRS)
-
-    raise ValidationError, "claims a CRS match outside Matches CRS (line #{lineno})"
-  end
-
-  def crs_match_phrases_allowed?(chomp)
-    chomp.scan(CRS_MATCH_PHRASE) do
-      match = Regexp.last_match
-      prefix = chomp[0...match.begin(0)]
-      return false unless prefix.match?(NOT_YET_SHOWN)
-    end
-    true
-  end
-
-  def prose_line?(chomp)
-    return false if chomp.empty?
-    return false if chomp.match?(CANONICAL_BULLET)
-    return false if chomp.match?(NUMBERED_LIST_ITEM)
-    return false if chomp.match?(/\A[\*\+>-]/)
-    return false if chomp.match?(/\A\|/)
-    return false if chomp.match?(SETEXT_UNDERLINE)
-    return false if fence_opener?(chomp)
-
-    true
   end
 
   def entry_lines(entry)
     entry.fetch(:lines)
-  end
-
-  def subsection_body(entry, heading_line)
-    lines = entry_lines(entry)
-    start_idx = lines.index { |e| e.chomp == heading_line }
-    return "" unless start_idx
-
-    body = []
-    lines[(start_idx + 1)..].each do |line_entry|
-      break if line_entry.chomp.match?(SUBSECTION_HEADING) || line_entry.chomp.match?(SECTION_END_ATX)
-
-      body << line_entry.chomp
-    end
-    body.join("\n")
   end
 
   def each_line_in_subsection(entry, heading_line)

@@ -5,6 +5,7 @@ require "fileutils"
 require "json"
 require "open3"
 require "rubygems/package"
+require "shellwords"
 require "tmpdir"
 
 require "test_helper"
@@ -21,10 +22,15 @@ class ReleasePackagingTest < Minitest::Test
   README_PATH = File.expand_path("README.md", ROOT).freeze
   PARITY_TABLE_JSON = File.expand_path("features/parity/report/parity_table.json", ROOT).freeze
   UTF8_ENV = { "LANG" => "C.UTF-8" }.freeze
+  GIT_SUBPROCESS_CLEAR = {
+    "GIT_DIR" => nil,
+    "GIT_WORK_TREE" => nil,
+    "GIT_INDEX_FILE" => nil
+  }.freeze
   SYNTHETIC_VERSION = "0.1.0"
 
   class << self
-    attr_accessor :install_artifact, :temp_directories
+    attr_accessor :install_artifact, :temp_directories, :export_tree_dir
 
     def register_tempdir!(path)
       self.temp_directories ||= []
@@ -32,9 +38,62 @@ class ReleasePackagingTest < Minitest::Test
       path
     end
 
-    def gem_isolation_env(extra = {})
-      isolated_home = register_tempdir!(Dir.mktmpdir("rook-gem-isolated-home-"))
-      UTF8_ENV.merge("HOME" => isolated_home).merge(extra)
+    def base_env(extra = {})
+      UTF8_ENV.merge(extra)
+    end
+
+    def unbundled_ruby_env(extra = {})
+      base_env(extra).merge(
+        "BUNDLE_GEMFILE" => nil,
+        "RUBYOPT" => nil,
+        "RUBYLIB" => nil
+      )
+    end
+
+    def git_subprocess_env(extra = {})
+      base_env(GIT_SUBPROCESS_CLEAR).merge(extra)
+    end
+
+    def bundler_isolated_env(gemfile:, bundle_config:, bundle_user_home:, gem_home:)
+      cleared = {}
+      ENV.each_key { |key| cleared[key] = nil if key.start_with?("BUNDLE_") }
+      cleared.merge(
+        UTF8_ENV
+      ).merge(
+        "GEM_HOME" => gem_home,
+        "GEM_PATH" => "#{gem_home}:#{Gem.path.join(':')}",
+        "BUNDLE_GEMFILE" => gemfile,
+        "BUNDLE_APP_CONFIG" => bundle_config,
+        "BUNDLE_USER_HOME" => bundle_user_home,
+        "RUBYOPT" => nil,
+        "RUBYLIB" => nil
+      )
+    end
+
+    def gem_build!(gemspec_path, output_path, chdir: ROOT)
+      Bundler.with_unbundled_env do
+        Open3.capture2e(
+          unbundled_ruby_env,
+          RbConfig.ruby, "-S", "gem", "build", "--norc", gemspec_path, "-o", output_path,
+          chdir: chdir
+        )
+      end
+    end
+
+    def export_tracked_tree!(parent_dir, name: "rook-export")
+      export_dir = register_tempdir!(File.join(parent_dir, name))
+      FileUtils.mkdir_p(export_dir)
+      extract_out, extract_status = Open3.capture2e(
+        git_subprocess_env,
+        "bash", "-c", "git archive HEAD | tar -x -C #{export_dir.shellescape}",
+        chdir: ROOT
+      )
+      unless extract_status.success?
+        raise "git archive export failed: #{extract_out}"
+      end
+
+      FileUtils.cp(File.expand_path("rook.gemspec", ROOT), File.join(export_dir, "rook.gemspec"))
+      export_dir
     end
 
     def install_artifact!
@@ -45,27 +104,18 @@ class ReleasePackagingTest < Minitest::Test
       boot_cwd = register_tempdir!(Dir.mktmpdir("rook-gem-boot-"))
 
       gem_path = File.join(build_dir, "rook.gem")
-      build_out, build_status = Dir.chdir(ROOT) do
-        Open3.capture2e(
-          gem_isolation_env,
-          RbConfig.ruby, "-S", "gem", "build", "--norc", GEMSPEC_PATH, "-o", gem_path
-        )
-      end
+      build_out, build_status = gem_build!(GEMSPEC_PATH, gem_path, chdir: ROOT)
       unless build_status.success? && File.file?(gem_path)
         raise "gem build rook.gemspec failed: #{build_out}"
       end
 
-      gem_env = gem_isolation_env(
+      gem_env = base_env(
         "GEM_HOME" => gem_home,
         "GEM_PATH" => "#{gem_home}:#{Gem.path.join(':')}"
       )
       install_out, install_status = Bundler.with_unbundled_env do
         Open3.capture2e(
-          gem_env.merge(
-            "BUNDLE_GEMFILE" => nil,
-            "RUBYOPT" => nil,
-            "RUBYLIB" => nil
-          ),
+          unbundled_ruby_env.merge(gem_env),
           RbConfig.ruby, "-S", "gem", "install", "--norc", "--local", "--no-document",
           "--ignore-dependencies",
           "--install-dir", gem_home,
@@ -162,9 +212,15 @@ class ReleasePackagingTest < Minitest::Test
   end
 
   def tracked_lib_files
-    output, status = Open3.capture2(UTF8_ENV, "git", "ls-files", "lib", chdir: ROOT)
+    output, status = Open3.capture2(self.class.git_subprocess_env, "git", "ls-files", "lib", chdir: ROOT)
     assert_predicate status, :success?, "git ls-files lib failed"
     output.each_line.map(&:chomp).reject(&:empty?).sort
+  end
+
+  def export_tree!
+    @export_tree ||= self.class.export_tracked_tree!(
+      self.class.register_tempdir!(Dir.mktmpdir("rook-export-parent-"))
+    )
   end
 
   def packaged_lib_files(contents)
@@ -191,25 +247,6 @@ class ReleasePackagingTest < Minitest::Test
   def reject_changelog!(body, proven: [], current_version: SYNTHETIC_VERSION)
     assert_raises(ReleaseChangelog::ValidationError) do
       validate_changelog!(body, proven: proven, current_version: current_version)
-    end
-  end
-
-  def seed_bundler_vendor_cache!(vendor_cache, built_gem_path)
-    FileUtils.cp(built_gem_path, File.join(vendor_cache, "rook-#{Rook::VERSION}.gem"))
-    queue = gemspec.runtime_dependencies.map(&:name)
-    seen = {}
-    until queue.empty?
-      name = queue.shift
-      next if seen[name]
-
-      seen[name] = true
-      dep_spec = Gem::Specification.find_by_name(name)
-      cache_file = dep_spec.cache_file
-      if cache_file && File.file?(cache_file)
-        destination = File.join(vendor_cache, File.basename(cache_file))
-        FileUtils.cp(cache_file, destination) unless File.file?(destination)
-      end
-      dep_spec.runtime_dependencies.each { |dep| queue << dep.name }
     end
   end
 
@@ -292,24 +329,14 @@ class ReleasePackagingTest < Minitest::Test
       encoding: Encoding::UTF_8
     )
 
-    vendor_cache = File.join(app_dir, "vendor", "cache")
-    FileUtils.mkdir_p(vendor_cache)
-    seed_bundler_vendor_cache!(vendor_cache, artifact.fetch(:gem_path))
-
     bundle_home = self.class.register_tempdir!(Dir.mktmpdir("rook-bundler-home-"))
-    bundle_path = File.join(gem_home, "bundle")
-    FileUtils.mkdir_p(bundle_path)
     bundle_config = self.class.register_tempdir!(Dir.mktmpdir("rook-bundler-config-"))
 
-    bundler_env = self.class.gem_isolation_env(
-      "GEM_HOME" => gem_home,
-      "GEM_PATH" => "#{gem_home}:#{Gem.path.join(':')}",
-      "BUNDLE_GEMFILE" => gemfile,
-      "BUNDLE_PATH" => bundle_path,
-      "BUNDLE_APP_CONFIG" => bundle_config,
-      "BUNDLE_USER_HOME" => bundle_home,
-      "RUBYOPT" => nil,
-      "RUBYLIB" => nil
+    bundler_env = self.class.bundler_isolated_env(
+      gemfile: gemfile,
+      bundle_config: bundle_config,
+      bundle_user_home: bundle_home,
+      gem_home: gem_home
     )
 
     repo_lockfile = File.join(ROOT, "Gemfile.lock")
@@ -319,8 +346,14 @@ class ReleasePackagingTest < Minitest::Test
       Open3.capture2e(bundler_env, Gem.ruby, "-S", "bundle", "install", "--local", chdir: app_dir)
     end
 
+    boot_support = ReleasePackagingBoot::BOOT_SUPPORT_FILE
     boot_ruby = <<~RUBY
       require "rook"
+      require #{boot_support.inspect}
+      offenders = ReleasePackagingBoot.undeclared_loaded_specs(Gem.loaded_specs)
+      unless offenders.empty?
+        abort("loaded gems not declared as rook runtime dependencies: \#{offenders.keys.sort.join(", ")}")
+      end
       abort("Rook::Crs not defined") unless defined?(Rook::Crs)
       rook_rb = $LOADED_FEATURES.find { |path| path.end_with?("/rook.rb") }
       abort("rook.rb not loaded") unless rook_rb
@@ -328,11 +361,13 @@ class ReleasePackagingTest < Minitest::Test
     RUBY
 
     ruby_bin = Gem.ruby
-    exec_out, exec_stderr, exec_status = Open3.capture3(
-      bundler_env,
-      ruby_bin, "-S", "bundle", "exec", ruby_bin, "-e", boot_ruby,
-      chdir: app_dir
-    )
+    exec_out, exec_stderr, exec_status = Bundler.with_unbundled_env do
+      Open3.capture3(
+        bundler_env,
+        ruby_bin, "-S", "bundle", "exec", ruby_bin, "-e", boot_ruby,
+        chdir: app_dir
+      )
+    end
 
     combined = [ install_out, exec_out, exec_stderr ].join
     assert_predicate install_status, :success?, "bundle install --local failed: #{combined}"
@@ -380,9 +415,11 @@ class ReleasePackagingTest < Minitest::Test
     tmp_parent = self.class.register_tempdir!(Dir.mktmpdir("rook-clone-parent-"))
     clone_dir = File.join(tmp_parent, "rook-clone")
     clone_out, clone_status = Open3.capture2e(
-      UTF8_ENV, "git", "clone", "--local", "--no-hardlinks", ROOT, clone_dir
+      self.class.git_subprocess_env, "git", "clone", "--local", "--no-hardlinks", ROOT, clone_dir
     )
     assert_predicate clone_status, :success?, "git clone failed: #{clone_out}"
+
+    FileUtils.cp(GEMSPEC_PATH, File.join(clone_dir, "rook.gemspec"))
 
     stray_path = File.join(clone_dir, "lib/rook/stray_backup.rb~")
     FileUtils.mkdir_p(File.dirname(stray_path))
@@ -391,15 +428,64 @@ class ReleasePackagingTest < Minitest::Test
     build_dir = self.class.register_tempdir!(Dir.mktmpdir("rook-stray-build-", tmp_parent))
     gem_path = File.join(build_dir, "rook.gem")
     gemspec_in_clone = File.join(clone_dir, "rook.gemspec")
-    build_out, build_status = Open3.capture2e(
-      self.class.gem_isolation_env,
-      RbConfig.ruby, "-S", "gem", "build", "--norc", gemspec_in_clone, "-o", gem_path,
-      chdir: clone_dir
-    )
+    build_out, build_status = self.class.gem_build!(gemspec_in_clone, gem_path, chdir: clone_dir)
     assert_predicate build_status, :success?, "gem build in clone failed: #{build_out}"
     contents = Gem::Package.new(gem_path).contents
     refute_includes contents, "lib/rook/stray_backup.rb~",
                     "stray untracked lib file must not be packaged (build output: #{build_out})"
+  end
+
+  def test_gem_builds_from_an_export_without_git
+    export_dir = export_tree!
+    gem_path = File.join(self.class.register_tempdir!(Dir.mktmpdir("rook-export-gem-")), "rook.gem")
+    build_out, build_status = self.class.gem_build!(
+      File.join(export_dir, "rook.gemspec"),
+      gem_path,
+      chdir: export_dir
+    )
+    assert_predicate build_status, :success?, "gem build from export without .git failed: #{build_out}"
+    refute_path_exists File.join(export_dir, ".git"), "export must not include a git checkout"
+    export_contents = Gem::Package.new(gem_path).contents.sort
+    assert_equal package_contents.sort, export_contents,
+                 "export build package must match main build (export output: #{build_out})"
+  end
+
+  def test_gem_builds_nested_in_an_unrelated_repo
+    export_dir = export_tree!
+    parent = self.class.register_tempdir!(Dir.mktmpdir("rook-nested-parent-"))
+    nested = File.join(parent, "vendor", "rook-src")
+    FileUtils.mkdir_p(File.dirname(nested))
+    FileUtils.cp_r(export_dir, nested)
+    init_out, init_status = Open3.capture2e(
+      self.class.git_subprocess_env,
+      "git", "init", "-q",
+      chdir: parent
+    )
+    assert_predicate init_status, :success?, "git init failed: #{init_out}"
+
+    gem_path = File.join(self.class.register_tempdir!(Dir.mktmpdir("rook-nested-gem-", parent)), "rook.gem")
+    build_out, build_status = self.class.gem_build!(
+      File.join(nested, "rook.gemspec"),
+      gem_path,
+      chdir: nested
+    )
+    assert_predicate build_status, :success?, "gem build nested in unrelated repo failed: #{build_out}"
+    nested_contents = Gem::Package.new(gem_path).contents
+    refute_empty nested_contents, "nested build must not produce an empty package (#{build_out})"
+    assert_equal package_contents.sort, nested_contents.sort,
+                 "nested build package must match main build (#{build_out})"
+  end
+
+  def test_gemspec_raises_when_no_files
+    export_dir = export_tree!
+    FileUtils.rm_f(File.join(export_dir, "lib", "rook.rb"))
+    gemspec_path = File.join(export_dir, "rook.gemspec")
+    build_out, build_status = self.class.gem_build!(gemspec_path,
+                                                    File.join(export_dir, "rook.gem"),
+                                                    chdir: export_dir)
+    refute_predicate build_status, :success?, "expected gem build to fail without lib/rook.rb"
+    assert_match(/lib\/rook\.rb/i, build_out,
+                 "gemspec failure must name lib/rook.rb (output: #{build_out})")
   end
 
   def test_readme_packages_only_sentence_lists_exact_root_files
@@ -442,6 +528,12 @@ class ReleasePackagingTest < Minitest::Test
 
       ### Added
 
+      - Nothing yet.
+
+      ### Matches CRS
+
+      No measure is yet shown to match CRS.
+
       ## [#{SYNTHETIC_VERSION}] - 2026-12-07
 
       ### Matches CRS
@@ -453,6 +545,164 @@ class ReleasePackagingTest < Minitest::Test
       - Rook::Crs measures (built, not yet shown to match CRS): Poor Glycemic Control, Good Glycemic Control.
     MD
     validate_changelog!(body, proven: [], current_version: SYNTHETIC_VERSION)
+  end
+
+  def test_changelog_rejects_only_unreleased_without_current_version_entry
+    reject_changelog!(<<~MD)
+      ## [Unreleased]
+
+      ### Added
+
+      - Nothing yet.
+
+      ### Matches CRS
+
+      No measure is yet shown to match CRS.
+    MD
+  end
+
+  def test_changelog_rejects_older_entry_with_unproven_matches_crs_bullet
+    reject_changelog!(<<~MD, proven: [])
+      ## [#{SYNTHETIC_VERSION}] - 2026-01-01
+
+      ### Matches CRS
+
+      No measure is yet shown to match CRS.
+
+      ### Added
+
+      - Initial.
+
+      ## [0.0.1] - 2026-01-01
+
+      ### Matches CRS
+
+      - Poor Glycemic Control
+
+      ### Added
+    MD
+  end
+
+  def test_changelog_rejects_descending_version_order
+    reject_changelog!(<<~MD)
+      ## [#{SYNTHETIC_VERSION}] - 2026-01-01
+
+      ### Matches CRS
+
+      No measure is yet shown to match CRS.
+
+      ### Added
+
+      ## [9.9.9] - 2026-01-01
+
+      ### Matches CRS
+
+      No measure is yet shown to match CRS.
+
+      ### Added
+    MD
+  end
+
+  def test_changelog_rejects_invalid_release_date
+    reject_changelog!(<<~MD)
+      ## [#{SYNTHETIC_VERSION}] - 9999-99-99
+
+      ### Matches CRS
+
+      No measure is yet shown to match CRS.
+
+      ### Added
+    MD
+  end
+
+  def test_changelog_rejects_matches_crs_prose_claims
+    [
+      "No measure is excluded: every Rook::Crs measure matches CRS.",
+      "No measure fails; poor glycemic control matches CRS.",
+      "No measurement gap remains."
+    ].each do |line|
+      reject_changelog!(<<~MD)
+        ## [#{SYNTHETIC_VERSION}] - 2026-01-01
+
+        ### Matches CRS
+
+        #{line}
+
+        ### Added
+      MD
+    end
+  end
+
+  def test_changelog_rejects_wrapped_crs_claim_outside_matches_crs
+    reject_changelog!(<<~MD)
+      ## [#{SYNTHETIC_VERSION}] - 2026-01-01
+
+      ### Matches CRS
+
+      No measure is yet shown to match CRS.
+
+      ### Added
+
+      - All five measures match
+        CRS on every platform.
+    MD
+  end
+
+  def test_changelog_rejects_agrees_with_crs_outside_matches_crs
+    reject_changelog!(<<~MD)
+      ## [#{SYNTHETIC_VERSION}] - 2026-01-01
+
+      ### Matches CRS
+
+      No measure is yet shown to match CRS.
+
+      ### Added
+
+      - Poor Glycemic Control agrees with CRS.
+    MD
+  end
+
+  def test_changelog_rejects_verified_identical_crs_outside_matches_crs
+    reject_changelog!(<<~MD)
+      ## [#{SYNTHETIC_VERSION}] - 2026-01-01
+
+      ### Matches CRS
+
+      No measure is yet shown to match CRS.
+
+      ### Added
+
+      - Every measure is verified identical to CRS output.
+    MD
+  end
+
+  def test_changelog_rejects_nbsp_crs_claim_outside_matches_crs
+    nbsp = "\u00A0"
+    reject_changelog!(<<~MD)
+      ## [#{SYNTHETIC_VERSION}] - 2026-01-01
+
+      ### Matches CRS
+
+      No measure is yet shown to match CRS.
+
+      ### Added
+
+      - Poor Glycemic Control matches#{nbsp}CRS.
+    MD
+  end
+
+  def test_changelog_rejects_decoy_allowed_phrase_then_crs_claim
+    reject_changelog!(<<~MD)
+      ## [#{SYNTHETIC_VERSION}] - 2026-01-01
+
+      ### Matches CRS
+
+      No measure is yet shown to match CRS.
+
+      ### Added
+
+      - Formerly not yet shown to match CRS, Poor Glycemic Control now matches CRS.
+    MD
   end
 
   def test_changelog_rejects_unproven_measure_under_matches_crs
@@ -668,11 +918,11 @@ class ReleasePackagingTest < Minitest::Test
     MD
   end
 
-  def test_changelog_rejects_verified_against_crs_subsection
+  def test_changelog_rejects_proven_against_crs_subsection
     reject_changelog!(<<~MD)
       ## [#{SYNTHETIC_VERSION}] - 2026-01-01
 
-      ### Verified against CRS
+      ### Proven against CRS
 
       - Poor Glycemic Control
 
