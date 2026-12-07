@@ -141,6 +141,101 @@ class FilemanSeederLabTest < Minitest::Test
     end
   end
 
+  def test_resulted_on_a_different_calendar_day_than_the_visit_raises_and_sends_nothing
+    stubbed do |_state|
+      SETUP.new(twin).run
+      dfn = seeder.seed_patient(id: "LAB7", sex: "F", dob: Date.new(1975, 7, 1))
+      visit = seeder.seed_visit(dfn: dfn, date: Date.new(2024, 12, 20), clinic: "01")
+      twin.calls.clear
+      error = assert_raises(REJECTED) do
+        seeder.seed_lab(
+          visit_ien: visit, dfn: dfn, loinc: LOINC, value: SEED_VALUE,
+          resulted: Time.new(2025, 5, 1, 9, 0, 0)
+        )
+      end
+      assert_match(/#{Regexp.escape(TEST_NAME)}|#{Regexp.escape(LOINC)}/i, error.message)
+      assert_match(/2024-12-20|3241220/i, error.message)
+      assert_match(/2025-05-01|3250501/i, error.message)
+      assert_empty filer_calls
+    end
+  end
+
+  def test_resulted_on_the_visit_calendar_day_late_in_the_evening_is_accepted
+    stubbed do |_state|
+      SETUP.new(twin).run
+      dfn = seeder.seed_patient(id: "LAB8", sex: "F", dob: Date.new(1975, 7, 1))
+      visit = seeder.seed_visit(dfn: dfn, date: Date.new(2025, 5, 1), clinic: "01")
+      twin.calls.clear
+      ien = seeder.seed_lab(
+        visit_ien: visit, dfn: dfn, loinc: LOINC, value: SEED_VALUE,
+        resulted: Time.new(2025, 5, 1, 23, 30, 0)
+      )
+      assert ien.to_i.positive?
+      assert_equal 1, filer_calls.size
+    end
+  end
+
+  def test_two_harness_laboratory_tests_raise_before_any_write
+    stubbed do |state|
+      fm = state[:fileman]
+      fm["60"]["50"] = { ".01" => TEST_NAME, "999999902" => LOINC_4548_IEN }
+      fm["60"]["51"] = { ".01" => TEST_NAME, "999999902" => LOINC_4548_IEN }
+      dfn = seeder.seed_patient(id: "LAB9", sex: "F", dob: Date.new(1975, 7, 1))
+      visit = seeder.seed_visit(dfn: dfn, date: Date.new(2025, 5, 1), clinic: "01")
+      twin.calls.clear
+      error = assert_raises(REJECTED) do
+        seeder.seed_lab(visit_ien: visit, dfn: dfn, loinc: LOINC, value: SEED_VALUE, resulted: RESULTED)
+      end
+      assert_match(/#{Regexp.escape(TEST_NAME)}|duplicate/i, error.message)
+      assert_empty filer_calls
+    end
+  end
+
+  %w[.01 .02 .03 1113].each do |field|
+    define_method("test_read_back_mismatch_on_v_lab_field_#{field.tr('.', 'd')}_raises_seed_rejected_naming_the_lab_and_field") do
+      stored = case field
+      when ".01" then "99"
+      when ".02" then "88"
+      when ".03" then "77"
+      when "1113" then "8002"
+      end
+      with_lab_patient_and_visit do |state, dfn, visit, _report|
+        ParityHarness::RpcDoubles.spoof_vlab_field!(state, field, stored)
+        twin.calls.clear
+        error = assert_raises(REJECTED) do
+          seeder.seed_lab(visit_ien: visit, dfn: dfn, loinc: LOINC, value: SEED_VALUE, resulted: RESULTED)
+        end
+        assert_match(/#{Regexp.escape(TEST_NAME)}|#{Regexp.escape(LOINC)}/i, error.message)
+        assert_match(/field #{Regexp.escape(field)}/i, error.message)
+      end
+    end
+  end
+
+  def test_fileman_time_on_1201_for_ten_oclock
+    assert_1201_sent(Time.new(2025, 5, 1, 10, 0, 0), "3250501.1")
+  end
+
+  def test_fileman_time_on_1201_for_nine_five_thirty
+    assert_1201_sent(Time.new(2025, 5, 1, 9, 5, 30), "3250501.09053")
+  end
+
+  def test_fileman_time_on_1201_at_midnight_is_date_alone
+    assert_1201_sent(Time.new(2025, 5, 1, 0, 0, 0), "3250501")
+  end
+
+  def assert_1201_sent(resulted, expected_1201)
+    stubbed do |_state|
+      SETUP.new(twin).run
+      dfn = seeder.seed_patient(id: "LABT", sex: "F", dob: Date.new(1975, 7, 1))
+      visit = seeder.seed_visit(dfn: dfn, date: Date.new(2025, 5, 1), clinic: "01")
+      twin.calls.clear
+      seeder.seed_lab(visit_ien: visit, dfn: dfn, loinc: LOINC, value: SEED_VALUE, resulted: resulted)
+      collected = filer_rows.find { |r| r[:field].to_s == "1201" }
+      refute_nil collected
+      assert_equal expected_1201, collected[:value].to_s
+    end
+  end
+
   def test_a_filer_refusal_raises_seed_rejected
     holder = {}
     filer = lambda do |**kwargs|

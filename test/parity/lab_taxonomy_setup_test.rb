@@ -196,4 +196,78 @@ class LabTaxonomySetupTest < Minitest::Test
       assert_match(/#{Regexp.escape(TEST_NAME)}|loinc|999999902/i, error.message)
     end
   end
+
+  def test_a_member_filer_that_omits_the_taxonomy_member_row_raises_on_read_back
+    holder = {}
+    filer = lambda do |**kwargs|
+      filer_without_rows(holder.fetch(:state)) { |r| r[:file].to_s == MEMBER_FILE }.call(**kwargs)
+    end
+    stubbed(filer: filer) do |state|
+      holder[:state] = state
+      error = assert_raises(FAILED) { setup_obj.run }
+      assert_match(/taxonomy member|#{Regexp.escape(TEST_NAME)}|member/i, error.message)
+    end
+  end
+
+  def test_two_taxonomy_members_pointing_at_the_harness_test_raise_before_any_write
+    stubbed do |state|
+      fm = state[:fileman]
+      test_ien = "50"
+      fm[LAB_FILE][test_ien] = {
+        ".01" => TEST_NAME, "3" => "I", "17" => ROUTINE_URGENCY_IEN, "4" => "CH",
+        "51" => PRINT_NAME, "999999902" => LOINC_4548_IEN
+      }
+      parent = ",#{LAB_TAXONOMY_IEN},"
+      fm[MEMBER_FILE]["1#{parent}"] = { ".01" => test_ien }
+      fm[MEMBER_FILE]["2#{parent}"] = { ".01" => test_ien }
+      error = assert_raises(FAILED) { setup_obj.run }
+      assert_match(/#{Regexp.escape(TEST_NAME)}|duplicate|member/i, error.message)
+      assert_empty filer_calls
+    end
+  end
+
+  def test_when_the_harness_test_is_on_file_but_not_a_member_only_the_member_is_filed
+    stubbed do |state|
+      fm = state[:fileman]
+      test_ien = "50"
+      fm[LAB_FILE][test_ien] = {
+        ".01" => TEST_NAME, "3" => "I", "17" => ROUTINE_URGENCY_IEN, "4" => "CH",
+        "51" => PRINT_NAME, "999999902" => LOINC_4548_IEN
+      }
+      report = setup_obj.run
+
+      assert_equal 1, filer_calls.size
+      rows = filer_rows
+      assert rows.all? { |r| r[:file].to_s == MEMBER_FILE }
+      assert_equal 1, rows.size
+      refute report[:created][:test]
+      assert report[:created][:member]
+      assert_equal test_ien.to_i, report[:test_ien]
+    end
+  end
+
+  def test_member_filer_success_with_no_resolved_ien_still_reads_back_the_member
+    holder = {}
+    filer = lambda do |**kwargs|
+      base = ParityHarness::RpcDoubles.default_filer(holder.fetch(:state))
+      if kwargs.fetch(:rows).any? { |r| r[:file].to_s == MEMBER_FILE }
+        base.call(**kwargs).merge(success: true, iens: {})
+      else
+        base.call(**kwargs)
+      end
+    end
+    stubbed(filer: filer) do |state|
+      holder[:state] = state
+      fm = state[:fileman]
+      test_ien = "50"
+      fm[LAB_FILE][test_ien] = {
+        ".01" => TEST_NAME, "3" => "I", "17" => ROUTINE_URGENCY_IEN, "4" => "CH",
+        "51" => PRINT_NAME, "999999902" => LOINC_4548_IEN
+      }
+      report = setup_obj.run
+      assert report[:created][:member]
+      members = fm[MEMBER_FILE].select { |k, v| v[".01"].to_s == test_ien && k.end_with?(",#{LAB_TAXONOMY_IEN},") }
+      assert_equal 1, members.size
+    end
+  end
 end

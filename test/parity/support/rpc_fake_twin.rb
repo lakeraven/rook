@@ -168,15 +168,18 @@ module ParityHarness
     ROUTINE_URGENCY_IEN = "9"
 
     # When set on the +state+ passed to +with_rpc_stubs+, V LAB filer rows for
-    # field .04 store this value instead of the one sent (read-back mismatch tests).
-    def self.spoof_vlab_results!(state, stored_value)
-      state[:vlab_results_spoof] = stored_value.to_s
+    # +field+ store +stored_value+ instead of the one sent (read-back mismatch tests).
+    def self.spoof_vlab_field!(state, field, stored_value)
+      state[:vlab_spoofs] ||= {}
+      state[:vlab_spoofs][field.to_s] = stored_value.to_s
     end
 
-    # When set on the +state+ passed to +with_rpc_stubs+, V LAB filer rows for
-    # field 1201 store this value instead of the one sent (collection read-back).
+    def self.spoof_vlab_results!(state, stored_value)
+      spoof_vlab_field!(state, ".04", stored_value)
+    end
+
     def self.spoof_vlab_collected!(state, stored_value)
-      state[:vlab_collected_spoof] = stored_value.to_s
+      spoof_vlab_field!(state, "1201", stored_value)
     end
 
     UNKNOWN_COMMUNITY_IEN = "1"
@@ -199,7 +202,7 @@ module ParityHarness
       rpms_rpc!
       fm = fileman
       state = { dfn: FIRST_DFN, visit: FIRST_VISIT, pov: FIRST_POV, problem: FIRST_PROBLEM, fileman: fm,
-                vlab: FIRST_VLAB, vlab_results_spoof: nil, vlab_collected_spoof: nil }
+                vlab: FIRST_VLAB, vlab_spoofs: {} }
 
       stubs = {
         [ RpmsRpc::Registration, :register ] => answers.fetch(:register) { default_register(state) },
@@ -371,11 +374,8 @@ module ParityHarness
         field = row[:field].to_s
         row_iens = row[:iens].to_s
         value = row[:value].to_s
-        if file == "9000010.09" && field == ".04" && state[:vlab_results_spoof]
-          value = state[:vlab_results_spoof].to_s
-        end
-        if file == "9000010.09" && field == "1201" && state[:vlab_collected_spoof]
-          value = state[:vlab_collected_spoof].to_s
+        if file == "9000010.09" && state[:vlab_spoofs].key?(field)
+          value = state[:vlab_spoofs][field].to_s
         end
         entry_key, placeholder, resolved_ien = resolve_filer_iens(row_iens, pins, resolved, fm, file)
         resolved[placeholder] = resolved_ien if placeholder
