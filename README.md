@@ -72,6 +72,8 @@ crs-v25-depression-screening-18- 0/0
 
 `Rook::Crs::NationalGpraReport` exposes those measures under the names in the parity table.
 
+`Rook::Crs::ReportRenderer` (`lib/rook/crs/report_renderer.rb`) renders a `Rook::Crs::NationalGpraReport` as text and HTML. Each measure row carries a verification status read from the parity table given to the renderer. With the committed table (fixture golden master, incomplete) every measure reads `not verified`. From the repository root, `ruby -Ilib examples/crs_gpra_report_demo.rb` prints the text report and writes the HTML report.
+
 ## Parity
 
 Parity renders one synthetic population six ways and compares each rendering with a golden master. The platform columns are rpms, epic, greenway, ecw, nextgen, and cerner.
@@ -111,7 +113,6 @@ These measures are implemented in `Rook::Crs`. Their current per-platform result
 - #98 Area and National export flat file.
 - #140 NDW GPRA export.
 - #92 MeasureReport as the engine's native output: the subject-list form. The summary form exists as `Rook::MeasureResult`.
-- #126 CRS report HTML and text rendering. `Rook::Demo` preview renderers are not this report; `Rook::Crs` does not render HTML or text.
 - #133 AI/AN stratification.
 - #134 Small-count suppression.
 - #135 Reviewer hold.
