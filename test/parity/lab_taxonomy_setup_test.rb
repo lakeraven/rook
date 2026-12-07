@@ -42,6 +42,22 @@ class LabTaxonomySetupTest < Minitest::Test
     end
   end
 
+  def stock_taxonomy_member_key = "1,#{LAB_TAXONOMY_IEN},"
+
+  def harness_taxonomy_members(fm, test_ien)
+    parent = ",#{LAB_TAXONOMY_IEN},"
+    fm[MEMBER_FILE].select do |k, v|
+      k.end_with?(parent) && v[".01"].to_s == test_ien.to_s
+    end
+  end
+
+  def harness_test_field_bundle(loinc_ien = LOINC_4548_IEN)
+    {
+      ".01" => TEST_NAME, "3" => "I", "17" => ROUTINE_URGENCY_IEN, "4" => "CH",
+      "51" => PRINT_NAME, "999999902" => loinc_ien
+    }
+  end
+
   # -- constants ----------------------------------------------------------------
 
   def test_parity_lab_constants
@@ -105,6 +121,24 @@ class LabTaxonomySetupTest < Minitest::Test
     assert report[:created][:member]
   end
 
+  def test_first_run_with_stock_taxonomy_member_files_harness_member_and_leaves_stock_untouched
+    stubbed do |state|
+      fm = state[:fileman]
+      stock = fm[MEMBER_FILE][stock_taxonomy_member_key]
+      refute_nil stock, "double must preload a stock taxonomy member"
+      assert_equal STOCK_TAXONOMY_MEMBER_TEST_IEN, stock[".01"].to_s
+
+      report = setup_obj.run
+
+      assert report[:created][:member]
+      member_rows = filer_rows.select { |r| r[:file].to_s == MEMBER_FILE }
+      assert_equal 1, member_rows.size
+      assert_equal report[:test_ien].to_s, member_rows.first[:value]
+      assert_equal STOCK_TAXONOMY_MEMBER_TEST_IEN, fm[MEMBER_FILE][stock_taxonomy_member_key][".01"].to_s
+      assert_equal 1, harness_taxonomy_members(fm, report[:test_ien]).size
+    end
+  end
+
   # -- idempotent second run ----------------------------------------------------
 
   def test_second_run_files_nothing_and_reports_unchanged_test_ien
@@ -118,6 +152,21 @@ class LabTaxonomySetupTest < Minitest::Test
       refute second[:created][:member]
       assert_equal first[:test_ien], second[:test_ien]
       assert_equal first[:taxonomy_ien], second[:taxonomy_ien]
+    end
+  end
+
+  def test_second_run_with_stock_taxonomy_member_files_nothing
+    stubbed do |state|
+      fm = state[:fileman]
+      first = setup_obj.run
+      assert_equal STOCK_TAXONOMY_MEMBER_TEST_IEN, fm[MEMBER_FILE][stock_taxonomy_member_key][".01"].to_s
+      twin.calls.clear
+      second = setup_obj.run
+
+      assert_empty filer_calls
+      refute second[:created][:test]
+      refute second[:created][:member]
+      assert_equal first[:test_ien], second[:test_ien]
     end
   end
 
@@ -170,10 +219,22 @@ class LabTaxonomySetupTest < Minitest::Test
   def test_two_laboratory_tests_with_the_harness_name_raise_before_any_write
     stubbed do |state|
       fm = state[:fileman]
-      fm[LAB_FILE]["50"] = { ".01" => TEST_NAME, "999999902" => LOINC_4548_IEN }
-      fm[LAB_FILE]["51"] = { ".01" => TEST_NAME, "999999902" => LOINC_4548_IEN }
+      fm[LAB_FILE]["50"] = harness_test_field_bundle.merge("51" => "ZZROOKPARITY A1C ALT")
+      fm[LAB_FILE]["51"] = harness_test_field_bundle
       error = assert_raises(FAILED) { setup_obj.run }
-      assert_match(/#{Regexp.escape(TEST_NAME)}|laboratory|duplicate/i, error.message)
+      assert_match(/duplicate/i, error.message)
+      assert_match(/#{Regexp.escape(TEST_NAME)}/, error.message)
+      assert_empty filer_calls
+    end
+  end
+
+  def test_two_lab_taxonomy_entries_with_the_harness_name_raise_before_any_write
+    stubbed do |state|
+      fm = state[:fileman]
+      fm[TAXONOMY_FILE]["8"] = { ".01" => TAXONOMY_NAME }
+      error = assert_raises(FAILED) { setup_obj.run }
+      assert_match(/duplicate/i, error.message)
+      assert_match(/#{Regexp.escape(TAXONOMY_NAME)}/, error.message)
       assert_empty filer_calls
     end
   end
@@ -230,10 +291,8 @@ class LabTaxonomySetupTest < Minitest::Test
     stubbed do |state|
       fm = state[:fileman]
       test_ien = "50"
-      fm[LAB_FILE][test_ien] = {
-        ".01" => TEST_NAME, "3" => "I", "17" => ROUTINE_URGENCY_IEN, "4" => "CH",
-        "51" => PRINT_NAME, "999999902" => LOINC_4548_IEN
-      }
+      fm[LAB_FILE][test_ien] = harness_test_field_bundle
+      refute_nil fm[MEMBER_FILE][stock_taxonomy_member_key], "stock taxonomy member must remain on file"
       report = setup_obj.run
 
       assert_equal 1, filer_calls.size
@@ -243,6 +302,7 @@ class LabTaxonomySetupTest < Minitest::Test
       refute report[:created][:test]
       assert report[:created][:member]
       assert_equal test_ien.to_i, report[:test_ien]
+      assert_equal STOCK_TAXONOMY_MEMBER_TEST_IEN, fm[MEMBER_FILE][stock_taxonomy_member_key][".01"].to_s
     end
   end
 
@@ -328,14 +388,14 @@ class LabTaxonomySetupTest < Minitest::Test
       holder[:state] = state
       fm = state[:fileman]
       test_ien = "50"
-      fm[LAB_FILE][test_ien] = {
-        ".01" => TEST_NAME, "3" => "I", "17" => ROUTINE_URGENCY_IEN, "4" => "CH",
-        "51" => PRINT_NAME, "999999902" => LOINC_4548_IEN
-      }
+      fm[LAB_FILE][test_ien] = harness_test_field_bundle
+      refute_nil fm[MEMBER_FILE][stock_taxonomy_member_key]
       report = setup_obj.run
       assert report[:created][:member]
-      members = fm[MEMBER_FILE].select { |k, v| v[".01"].to_s == test_ien && k.end_with?(",#{LAB_TAXONOMY_IEN},") }
+      members = harness_taxonomy_members(fm, test_ien)
       assert_equal 1, members.size
+      stock_key = stock_taxonomy_member_key
+      refute members.key?(stock_key), "member lister fallback must resolve the harness member, not the stock one"
     end
   end
 end

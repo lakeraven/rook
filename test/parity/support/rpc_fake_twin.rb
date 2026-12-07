@@ -161,12 +161,14 @@ module ParityHarness
         "9002228" => { "5" => { ".01" => "DM AUDIT HGB A1C TAX" },
                        "6" => { ".01" => "OTHER LAB TAXONOMY" },
                        "7" => { ".01" => "DM AUDIT HGB A1C TAX OLD" } },
-        "9002228.02101" => {},
+        # Stock member of DM AUDIT HGB A1C TAX (IEN 5): synthetic glucose, not the harness test.
+        "9002228.02101" => { "1,5," => { ".01" => "10" } },
         "9000010.09" => {}
       }
     end
 
     LAB_TAXONOMY_IEN = "5"
+    STOCK_TAXONOMY_MEMBER_TEST_IEN = "10"
     LOINC_4548_IEN = "4548"
     ROUTINE_URGENCY_IEN = "9"
 

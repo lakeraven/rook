@@ -129,6 +129,21 @@ class FilemanSeederLabTest < Minitest::Test
     end
   end
 
+  def test_a_missing_loinc_row_after_setup_raises_before_any_v_lab_filer_call
+    stubbed do |state|
+      SETUP.new(twin).run
+      state[:fileman]["95.3"].delete(LOINC_4548_IEN)
+      dfn = seeder.seed_patient(id: "LAB5B", sex: "F", dob: Date.new(1975, 7, 1))
+      visit = seeder.seed_visit(dfn: dfn, date: Date.new(2025, 5, 1), clinic: "01")
+      twin.calls.clear
+      error = assert_raises(REJECTED) do
+        seeder.seed_lab(visit_ien: visit, dfn: dfn, loinc: LOINC, value: SEED_VALUE, resulted: RESULTED)
+      end
+      assert_match(/#{Regexp.escape(LOINC)}|loinc/i, error.message)
+      assert_empty filer_calls
+    end
+  end
+
   def test_a_missing_harness_laboratory_test_raises_before_any_write
     stubbed do |_state|
       dfn = seeder.seed_patient(id: "LAB5", sex: "F", dob: Date.new(1975, 7, 1))
@@ -239,7 +254,11 @@ class FilemanSeederLabTest < Minitest::Test
   [
     [ nil, "nil" ],
     [ "", "empty" ],
-    [ "   \t  ", "whitespace_only" ]
+    [ "   \t  ", "whitespace_only" ],
+    [ "  10", "leading_whitespace_in_value" ],
+    [ "10  ", "trailing_whitespace_in_value" ],
+    [ "^", "caret_only" ],
+    [ "9^1", "caret_in_value" ]
   ].each do |value, label|
     define_method("test_seed_lab_with_#{label}_value_raises_seed_rejected_before_any_filer_call") do
       with_lab_patient_and_visit do |_state, dfn, visit, _report|
@@ -249,6 +268,7 @@ class FilemanSeederLabTest < Minitest::Test
         end
         assert_match(/#{Regexp.escape(TEST_NAME)}|#{Regexp.escape(LOINC)}/i, error.message)
         assert_empty filer_calls
+        assert_empty twin.calls, "value guard must run before any RPC"
       end
     end
   end
