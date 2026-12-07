@@ -1,0 +1,237 @@
+# frozen_string_literal: true
+
+require "cgi/escape"
+
+module Rook
+  module Crs
+    # Text and HTML for a NationalGpraReport: banner, sources, period, one
+    # row per measure, and the list of diabetic patients without a documented
+    # A1c. Verification status is read from the parity table and fails closed.
+    class ReportRenderer
+      BANNER = "Synthetic data. CRS v25 logic for 5 measures, tested against scenarios written from the " \
+               "CRS v25 specification. Not yet compared with an actual CRS run."
+      MATCHES = "matches CRS on the synthetic parity population"
+      NOT_VERIFIED = "not verified"
+      # The parity generator only emits "fixture" today, which is hand-written
+      # and not CRS output, so nothing verifies until a CRS recording pipeline
+      # writes source "crs".
+      CRS_SOURCES = [ "crs" ].freeze
+      NO_A1C_LIST = "diabetic patients without a documented A1c"
+      NO_A1C_HEADING = "Diabetic patients without a documented A1c"
+      NO_NAME = "(no name recorded)"
+
+      def initialize(report, sources:, parity_table:)
+        @report = report
+        @sources = sources
+        @parity = ParityTableCheck.new(parity_table, report: report, sources: sources)
+      end
+
+      def to_text
+        lines = [ BANNER, "", "Sources" ]
+        @sources.each { |source| lines << "#{plain(source.id)} #{plain(source.platform)}" }
+        lines << ""
+        lines << "Period: #{period_start} to #{period_end}"
+        lines << ""
+        @report.results.each { |result| lines << measure_line(result) }
+        lines << ""
+        lines.concat(patient_list_lines)
+        lines.join("\n")
+      end
+
+      def to_html
+        [
+          "<!DOCTYPE html>",
+          "<html lang=\"en\">",
+          "<head>",
+          "<meta charset=\"utf-8\">",
+          "<title>#{h "CRS National GPRA Report"}</title>",
+          "<style>#{css}</style>",
+          "</head>",
+          "<body>",
+          "<p class=\"banner\">#{h BANNER}</p>",
+          "<h1>#{h "CRS National GPRA Report"}</h1>",
+          sources_html,
+          "<p>#{h "Period: #{period_start} to #{period_end}"}</p>",
+          measures_table_html,
+          patient_list_html,
+          "</body>",
+          "</html>"
+        ].join("\n")
+      end
+
+      # Fail closed. MATCHES only when every condition below holds; otherwise
+      # NOT_VERIFIED. A nil table, a String, an Array, missing keys, and wrong
+      # types all read NOT_VERIFIED, and none of these checks raise.
+      class ParityTableCheck
+        def initialize(table, report:, sources:)
+          @table = table
+          @report = report
+          @sources = sources
+        end
+
+        def matches?(result)
+          platform = shared_platform
+          return false unless platform
+
+          row = sole_row(@report.parity_label(result))
+          return false unless row
+
+          golden = integer_counts(row["golden"])
+          counted = integer_counts(determined_cell(row, platform))
+          return false unless golden && counted == golden && counted[1].positive?
+
+          result.numerator == golden[0] && result.denominator == golden[1]
+        end
+
+        private
+
+        def acceptable_table?
+          return false unless @table.is_a?(Hash)
+          return false unless @table["complete"] == true && @table["incomplete_reasons"] == []
+
+          golden_master = @table["golden_master"]
+          return false unless golden_master.is_a?(Hash) && CRS_SOURCES.include?(golden_master["source"])
+
+          period = @table["period"]
+          period.is_a?(Hash) &&
+            period["start"] == @report.period.start_date.iso8601 &&
+            period["end"] == @report.period.end_date.iso8601
+        end
+
+        def shared_platform
+          return unless acceptable_table?
+          return unless @sources.is_a?(Array) && !@sources.empty?
+
+          names = @sources.map { |source| source.platform.to_s }.uniq
+          return unless names.one?
+
+          name = names.first
+          platforms = @table["platforms"]
+          name if platforms.is_a?(Array) && platforms.include?(name)
+        end
+
+        def sole_row(label)
+          measures = @table["measures"]
+          return unless measures.is_a?(Array)
+
+          rows = measures.select { |row| row.is_a?(Hash) && row["measure"] == label }
+          rows.first if rows.one?
+        end
+
+        def determined_cell(row, platform)
+          cells = row["cells"]
+          return unless cells.is_a?(Hash)
+
+          cell = cells[platform]
+          return unless cell.is_a?(Hash)
+          return unless cell["status"] == "determined"
+          return unless cell["mismatch_count"] == 0 && cell["mismatches"] == []
+
+          cell
+        end
+
+        def integer_counts(entry)
+          return unless entry.is_a?(Hash)
+
+          numerator = entry["numerator"]
+          denominator = entry["denominator"]
+          return unless numerator.is_a?(Integer) && denominator.is_a?(Integer)
+
+          [ numerator, denominator ]
+        end
+      end
+      private_constant :ParityTableCheck
+
+      private
+
+      def measure_line(result)
+        "#{plain(result.measure.title)} #{result.numerator} #{result.denominator} " \
+          "#{rate_text(result)} #{status_text(result)}"
+      end
+
+      def rate_text(result)
+        return "n/a" if result.denominator.zero?
+
+        format("%.1f%%", result.rate_percent)
+      end
+
+      def status_text(result)
+        @parity.matches?(result) ? MATCHES : NOT_VERIFIED
+      end
+
+      def period_start
+        @report.period.start_date.iso8601
+      end
+
+      def period_end
+        @report.period.end_date.iso8601
+      end
+
+      def patient_list_lines
+        lines = [ NO_A1C_HEADING ]
+        patients = no_a1c_patients
+        if patients.empty?
+          lines << "The list is empty."
+        else
+          patients.each { |patient| lines << "#{plain(patient.id)} #{plain(display_name(patient))}" }
+        end
+        lines
+      end
+
+      def no_a1c_patients
+        @report.patient_list(NO_A1C_LIST)
+      end
+
+      def display_name(patient)
+        patient.name.nil? ? NO_NAME : patient.name
+      end
+
+      def sources_html
+        items = @sources.map { |source| "<li>#{h source.id} #{h source.platform}</li>" }.join("\n")
+        "<h2>#{h "Sources"}</h2>\n<ul>\n#{items}\n</ul>"
+      end
+
+      def measures_table_html
+        rows = @report.results.map { |result| measure_row_html(result) }.join("\n")
+        "<table>\n<thead>\n<tr><th>#{h "Measure"}</th><th>#{h "Numerator"}</th>" \
+          "<th>#{h "Denominator"}</th><th>#{h "Rate"}</th><th>#{h "Status"}</th></tr>\n" \
+          "</thead>\n<tbody>\n#{rows}\n</tbody>\n</table>"
+      end
+
+      def measure_row_html(result)
+        "<tr><td>#{h result.measure.title}</td><td>#{h result.numerator}</td>" \
+          "<td>#{h result.denominator}</td><td>#{h rate_text(result)}</td>" \
+          "<td>#{h status_text(result)}</td></tr>"
+      end
+
+      def patient_list_html
+        heading = "<h2>#{h NO_A1C_HEADING}</h2>"
+        patients = no_a1c_patients
+        return "#{heading}\n<p>#{h "The list is empty."}</p>" if patients.empty?
+
+        items = patients.map { |patient|
+          "<li>#{h patient.id} #{h display_name(patient)}</li>"
+        }.join("\n")
+        "#{heading}\n<ul>\n#{items}\n</ul>"
+      end
+
+      def h(value)
+        CGI.escapeHTML(plain(value))
+      end
+
+      # Data must not be able to insert lines into the text report.
+      def plain(value)
+        value.to_s.gsub(/[[:cntrl:]]+/, " ")
+      end
+
+      def css
+        <<~CSS
+          body { font-family: system-ui, sans-serif; margin: 2rem; line-height: 1.5; }
+          table { border-collapse: collapse; width: 100%; }
+          th, td { text-align: left; padding: .4rem .6rem; border-bottom: 1px solid #ccc; vertical-align: top; }
+          .banner { max-width: 42rem; }
+        CSS
+      end
+    end
+  end
+end
