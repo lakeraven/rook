@@ -7,6 +7,7 @@ require_relative "../../../test/parity/support/rpc_fake_twin"
 require_relative "../../parity/support/crs_twin"
 module HarnessSiteFileWorld
   CUCUMBER_TAGS = 'not @wip'
+  SITE_FILE_REFUSAL_REASON = "site file 90241.02 refused"
 
   def harness_assert(condition, message)
     raise "harness assertion failed: #{message}" unless condition
@@ -45,7 +46,12 @@ Before("@site_file") do
   next unless ParityHarness::CrsTwin.configured?
 
   ParityHarness::RpcDoubles.rpms_rpc!
-  prepare_site_file!(ParityHarness::CrsTwin.from_env)
+  twin = ParityHarness::CrsTwin.from_env
+  begin
+    prepare_site_file!(twin)
+  ensure
+    twin.close
+  end
 end
 
 # Cannot prove the twin is fresh; order tests only run when a twin is configured.
@@ -83,7 +89,7 @@ When("any live parity scenario starts") do
   @site_file_error = nil
   ParityHarness::RpcDoubles.with_rpc_stubs(@site_file_twin, filer: lambda do |**kwargs|
     if kwargs.fetch(:rows).any? { |row| row[:file].to_s == "90241.02" }
-      { success: false, iens: {}, errors: [ "site file 90241.02 refused" ] }
+      { success: false, iens: {}, errors: [ HarnessSiteFileWorld::SITE_FILE_REFUSAL_REASON ] }
     else
       @site_file_filer_base.call(**kwargs)
     end
@@ -104,4 +110,6 @@ Then(%(it fails with {string}, never a pass or a skip)) do |fragment|
     "expected SiteFileSetup::Failed, got #{@site_file_error.class}: #{@site_file_error.message}"
   harness_assert @site_file_error.message.include?(fragment),
     "expected message to include #{fragment.inspect}, got #{@site_file_error.message.inspect}"
+  harness_assert @site_file_error.message.include?(HarnessSiteFileWorld::SITE_FILE_REFUSAL_REASON),
+    "expected message to include underlying filer reason #{HarnessSiteFileWorld::SITE_FILE_REFUSAL_REASON.inspect}, got #{@site_file_error.message.inspect}"
 end

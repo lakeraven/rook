@@ -16,8 +16,7 @@ module ParityHarness
           raise RpmsRpc::Taxonomy::NotFoundError, "no taxonomy is named #{name.inspect}"
         end
 
-        file = fields[".15"].to_s
-        file = "9999999.05" if file.empty?
+        file = fields[".15"]
         member_rows = fm.fetch("9002226.02101", {}).select { |iens, _| iens.end_with?(",#{tax_ien},") }
         members = member_rows.map do |_iens, row|
           { low: row[".01"], high: row[".02"].to_s, code_system: nil }

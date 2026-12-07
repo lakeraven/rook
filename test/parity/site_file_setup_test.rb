@@ -149,7 +149,7 @@ class SiteFileSetupTest < Minitest::Test
       assert_raises(failed) { site_setup.run }
     end
     assert_match(/could not set up site file 90241\.02/, error.message)
-    assert_match(/site file locked|refused|filer/i, error.message)
+    assert_match(/site file locked/, error.message)
   end
 
   def test_site_list_all_rpc_error_raises_failed_with_no_filer_calls
