@@ -123,7 +123,9 @@ module ParityHarness
     # Files one V LAB (#9000010.09) result on a visit this seeder opened.
     # BGP reads ^AUPNVLAB("AE",patient,inverse VISIT date,...), so the visit's
     # date is what CRS counts; the collection time filed from +resulted+ does
-    # not choose which visit the result is attributed to.
+    # not choose which visit the result is attributed to. A +resulted+ whose
+    # FileMan calendar date differs from that visit date raises SeedRejected
+    # naming the lab and both dates, before any RPC.
     #
     # Only LabTaxonomySetup::LOINC has a harness laboratory test. Any other
     # LOINC is rejected before a write. The 95.3 entry and the file-60 test
@@ -137,6 +139,12 @@ module ParityHarness
       raise SeedRejected, "visit #{visit_ien} belongs to patient #{visit[:dfn]}, not #{dfn}" unless visit[:dfn] == Integer(dfn)
       unless loinc.to_s == LabTaxonomySetup::LOINC
         raise SeedRejected, "no harness laboratory test for LOINC #{loinc}"
+      end
+
+      visit_day = visit[:datetime].to_s[/\A\d{7}/]
+      result_day = fm_date(resulted).to_s
+      if visit_day != result_day
+        raise SeedRejected, "lab #{lab_name} resulted #{result_day}, not visit date #{visit_day}"
       end
 
       @twin.as_provider do
