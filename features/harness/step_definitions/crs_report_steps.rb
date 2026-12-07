@@ -3,10 +3,12 @@
 # Steps for features/harness/crs_report.feature (rook#146).
 
 require "date"
+require "time"
 require_relative "../../../test/parity/support/rpc_fake_twin"
 require_relative "../../parity/support/crs_twin"
 require_relative "../../parity/support/crs_report"
 require_relative "../../parity/support/fileman_seeder"
+require_relative "../../parity/support/lab_taxonomy_setup"
 
 module HarnessCrsReportWorld
   FIXTURE = File.expand_path("../../../test/parity/fixtures/crs_npl_glycemic_control.txt", __dir__)
@@ -52,10 +54,25 @@ World(HarnessCrsReportWorld)
 
 After("@harness") { @crs_live_twin&.close }
 
-# -- @wip: A1c 10 scenario (issue text) -----------------------------------------
-
 Given("a seeded diabetic patient with an A1c of 10 in the period") do
-  skip_this_scenario("A1c seeding through rpms-rpc is not available yet")
+  ParityHarness::RpcDoubles.rpms_rpc!
+  ParityHarness::LabTaxonomySetup.new(crs_live_twin).run
+  community = crs_first_community_name
+  @community = community
+  letters = ("A".."Z").to_a
+  id = "CRS" + 6.times.map { letters.sample }.join
+  @dfn = crs_seeder.seed_patient(id: id, sex: "F", dob: Date.new(1970, 3, 3), community: community)
+  visit1 = crs_seeder.seed_visit(dfn: @dfn, date: Date.new(2025, 3, 15), clinic: "28")
+  crs_seeder.seed_pov(visit_ien: visit1, dfn: @dfn, icd_code: "E11.9", snomed_ct: "44054006")
+  visit2 = crs_seeder.seed_visit(dfn: @dfn, date: Date.new(2025, 5, 1), clinic: "28")
+  crs_seeder.seed_pov(visit_ien: visit2, dfn: @dfn, icd_code: "E11.9", snomed_ct: "44054006")
+  crs_seeder.seed_problem(dfn: @dfn, icd_code: "E11.9", snomed_ct: "44054006", status: "Chronic", onset: Date.new(2019, 1, 15))
+  resulted = Time.new(2025, 5, 1, 9, 0, 0)
+  crs_seeder.seed_lab(visit_ien: visit2, dfn: @dfn, loinc: "4548-4", value: "10", resulted: resulted)
+
+  report = crs_report_class.new(crs_live_twin)
+  report.ensure_site!(community: community)
+  @hrn = report.hrn(@dfn)
 end
 
 Then("the patient is in the poor glycemic control numerator") do
