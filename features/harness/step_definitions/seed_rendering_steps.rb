@@ -71,7 +71,7 @@ Given("a population fact that no FilemanSeeder method writes") do
 end
 
 When("the SNOMED seedable population is rendered as RPMS seeds") do
-  @seed_population = ParityHarness::ParityPopulation.load(SNOMED_SEEDABLE_FIXTURE)
+  @seed_population = ParityHarness::ParityPopulation.load(SeedRenderingHarnessWorld::SNOMED_SEEDABLE_FIXTURE)
   begin
     @seed_calls = SeedRenderingHarnessWorld::RENDERER.new(@seed_population).render
     @seed_render_error = nil
