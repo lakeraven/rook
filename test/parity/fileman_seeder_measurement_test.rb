@@ -108,7 +108,7 @@ class FilemanSeederMeasurementTest < Minitest::Test
           seeder.seed_measurement(visit_ien: visit, dfn: dfn, type: "BP", value: bad)
         }
         assert_match(/BP/, error.message)
-        assert_match(value_fragment(bad), error.message)
+        assert_includes error.message, bad.inspect
       end
     end
     assert_empty measurement_adds
@@ -122,7 +122,7 @@ class FilemanSeederMeasurementTest < Minitest::Test
           seeder.seed_measurement(visit_ien: visit, dfn: dfn, type: "PHQ9", value: bad)
         }
         assert_match(/PHQ9/, error.message)
-        assert_match(value_fragment(bad), error.message)
+        assert_includes error.message, bad.inspect
       end
     end
     assert_empty measurement_adds
@@ -136,7 +136,7 @@ class FilemanSeederMeasurementTest < Minitest::Test
           seeder.seed_measurement(visit_ien: visit, dfn: dfn, type: "PHQ2", value: bad)
         }
         assert_match(/PHQ2/, error.message)
-        assert_match(value_fragment(bad), error.message)
+        assert_includes error.message, bad.inspect
       end
     end
     assert_empty measurement_adds
@@ -281,16 +281,6 @@ class FilemanSeederMeasurementTest < Minitest::Test
     stubbed(gets_entry: ->(**_) { { fields: { ".01" => { internal: "4", external: "BP" } }, error: false } }) do
       dfn, visit = seed_patient_and_visit
       assert_raises(REJECTED) { seeder.seed_measurement(visit_ien: visit, dfn: dfn, type: "BP", value: "128/78") }
-    end
-  end
-
-  def value_fragment(value)
-    case value
-    when nil then /nil/i
-    when String then Regexp.escape(value)
-    when Float then Regexp.escape(value.to_s)
-    else
-      /\b#{Regexp.escape(value.to_s)}\b/
     end
   end
 end
