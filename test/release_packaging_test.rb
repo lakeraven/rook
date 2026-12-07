@@ -413,7 +413,10 @@ class ReleasePackagingTest < Minitest::Test
 
   def test_gemspec_runs_no_git
     source = File.read(GEMSPEC_PATH, encoding: "UTF-8")
-    %w[git Open3 ` %x].each do |needle|
+    without_urls = source.gsub(%r{https?://\S+}, "")
+    refute_match(/\bgit\b/i, without_urls,
+                 'gemspec must not shell out or use git ("git")')
+    %w[Open3 ` %x].each do |needle|
       refute_includes source, needle, "gemspec must not shell out or use git (#{needle.inspect})"
     end
 
