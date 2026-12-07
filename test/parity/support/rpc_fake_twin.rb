@@ -6,8 +6,8 @@ require "minitest/mock"
 # Test double for the parity harness's RPMS twin at the rpms-rpc MODULE
 # boundary (rook#142). Nothing here touches a wire: the twin double records
 # which persona each rpms-rpc call ran under, and the rpms-rpc API modules
-# the seeder drives (Registration, Encounter, Problem, DdrFileman,
-# SchedulingSetup) are stubbed with Minitest's stub to answer from a small
+# the seeder drives (Registration, Encounter, Problem, Measurement,
+# DdrFileman, SchedulingSetup) are stubbed with Minitest's stub to answer from a small
 # in-memory FileMan. Shared by test/parity/*_test.rb and
 # features/harness/step_definitions.
 #
@@ -123,6 +123,8 @@ module ParityHarness
     #   9000010.09 V LAB              .01 LAB TEST, .02 PATIENT, .03 VISIT, .04
     #                                 RESULTS, 1201 COLLECTION DATE/TIME,
     #                                 1113 LOINC CODE (ptr 95.3)
+    #   9999999.07 MEASUREMENT TYPE   .01 TYPE abbreviation (BP, PHQ2, PHQ9, …)
+    #   9000010.01 V MEASUREMENT      .01 ptr 9999999.07, .02 PATIENT, .03 VISIT, .04 VALUE
     def self.fileman
       {
         "9999999.25" => { "1" => { ".01" => "INDIAN/ALASKA NATIVE", ".02" => "01" },
@@ -163,7 +165,9 @@ module ParityHarness
                        "7" => { ".01" => "DM AUDIT HGB A1C TAX OLD" } },
         # Stock member of DM AUDIT HGB A1C TAX (IEN 5): synthetic glucose, not the harness test.
         "9002228.02101" => { "1,5," => { ".01" => "10" } },
-        "9000010.09" => {}
+        "9000010.09" => {},
+        "9999999.07" => { "4" => { ".01" => "BP" }, "41" => { ".01" => "PHQ2" }, "42" => { ".01" => "PHQ9" } },
+        "9000010.01" => {}
       }
     end
 
@@ -202,6 +206,7 @@ module ParityHarness
     FIRST_POV = 501
     FIRST_PROBLEM = 9001
     FIRST_VLAB = 601
+    FIRST_MEASUREMENT = 427
 
     # Runs the block with the rpms-rpc modules stubbed to answer from +twin+'s
     # FileMan. Each stub records its call on the twin with the persona in
@@ -214,13 +219,15 @@ module ParityHarness
     def self.with_rpc_stubs(twin, answers = {}, &block)
       rpms_rpc!
       fm = fileman
-      state = { dfn: FIRST_DFN, visit: FIRST_VISIT, pov: FIRST_POV, problem: FIRST_PROBLEM, fileman: fm,
+      state = { dfn: FIRST_DFN, visit: FIRST_VISIT, pov: FIRST_POV, problem: FIRST_PROBLEM,
+                measurement: FIRST_MEASUREMENT, fileman: fm,
                 vlab: FIRST_VLAB, vlab_spoofs: {}, vlab_gets_spoofs: {} }
 
       stubs = {
         [ RpmsRpc::Registration, :register ] => answers.fetch(:register) { default_register(state) },
         [ RpmsRpc::Encounter, :save ] => answers.fetch(:save) { default_save(state) },
         [ RpmsRpc::Problem, :add ] => answers.fetch(:add) { default_add(state) },
+        [ RpmsRpc::Measurement, :add ] => answers.fetch(:measurement_add) { default_measurement_add(state) },
         [ RpmsRpc::DdrFileman, :list_all ] => answers.fetch(:list_all) { default_list_all(fm) },
         [ RpmsRpc::DdrFileman, :lister ] => answers.fetch(:lister) { default_lister(fm) },
         [ RpmsRpc::DdrFileman, :gets_entry ] => answers.fetch(:gets_entry) { default_gets_entry(fm, state) },
@@ -307,6 +314,23 @@ module ParityHarness
       ->(_dfn, _problem) { { success: true, ien: (state[:problem] += 1) - 1, raw: "" } }
     end
 
+    def self.default_measurement_add(state)
+      lambda do |_dfn, visit_ien, measurement_type, value, units:, qualifier: nil|
+        fm = state[:fileman]
+        type_abbrev = measurement_type.to_s
+        type_row = fm["9999999.07"].find { |_ien, fields| fields[".01"] == type_abbrev }
+        unless type_row
+          return { success: false, ien: nil, raw: "-1087^The specified measurement type is invalid." }
+        end
+
+        type_ien, = type_row
+        ien = (state[:measurement] += 1) - 1
+        fm["9000010.01"][ien.to_s] = { ".01" => type_ien, ".02" => _dfn.to_s, ".03" => visit_ien.to_s,
+                                       ".04" => value.to_s }
+        { success: true, ien: ien, raw: ien.to_s }
+      end
+    end
+
     def self.default_clinic_stops(fm)
       -> { fm["40.7"].map { |ien, f| { id: ien.to_i, name: f[".01"], code: f["1"], inactive_date: nil } } }
     end
@@ -350,6 +374,8 @@ module ParityHarness
         Date.new((v / 10_000) + 1700, (v / 100) % 100, v % 100).strftime("%b %d, %Y").upcase
       when [ "2", ".02" ] then { "F" => "FEMALE", "M" => "MALE", "U" => "UNKNOWN" }.fetch(value, value)
       when [ "9000001", "1111" ] then fileman.dig("9999999.25", value.to_s, ".01") || value
+      when [ "9000010.01", ".01" ] then fileman.dig("9999999.07", value.to_s, ".01") || value
+      when [ "9000010.01", ".02" ] then fileman.dig("2", value.to_s, ".01") || value
       else value
       end
     end
