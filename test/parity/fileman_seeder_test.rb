@@ -779,6 +779,198 @@ class FilemanSeederTest < Minitest::Test
     assert_match(/problem #{FIRST_PROBLEM}\b.*remains on the twin/i, error.message)
   end
 
+  def test_seed_problem_rollback_delete_raise_yields_seed_rejected_naming_broker_error
+    entered = Date.new(2018, 6, 15)
+    broker_closed = IOError.new("broker closed")
+    error = stubbed(
+      filer: ->(**) { { success: false, iens: {}, errors: [ "filer down" ] } },
+      delete: ->(_dfn, _ien, **_) { raise broker_closed }
+    ) do
+      error = assert_raises(REJECTED) do
+        seeder.seed_problem(
+          dfn: 7, icd_code: "E11.9", snomed_ct: "44054006", status: "Chronic", entered: entered
+        )
+      end
+    end
+    refute_kind_of IOError, error
+    assert_match(/2018-06-15|date entered|filer down/i, error.message, "must name the original post-add failure")
+    assert_match(/problem #{FIRST_PROBLEM}\b.*remains on the twin/i, error.message)
+    assert_match(/broker closed/i, error.message)
+  end
+
+  def test_seed_problem_add_success_without_ien_raises_seed_rejected
+    error = stubbed(add: ->(_dfn, _problem) { { success: true, raw: "" } }) do
+      assert_raises(REJECTED) do
+        seeder.seed_problem(
+          dfn: 7, icd_code: "E11.9", snomed_ct: "44054006", status: "Chronic", entered: Date.new(2018, 6, 15)
+        )
+      end
+    end
+    assert_match(/no problem IEN/i, error.message)
+    assert_match(/rollback/i, error.message)
+    refute_match(/KeyError|fetch\(:ien\)/i, error.message)
+  end
+
+  def test_seed_problem_add_success_with_non_integer_ien_raises_seed_rejected
+    error = stubbed(add: ->(_dfn, _problem) { { success: true, ien: "not-an-ien", raw: "" } }) do
+      assert_raises(REJECTED) do
+        seeder.seed_problem(
+          dfn: 7, icd_code: "E11.9", snomed_ct: "44054006", status: "Chronic", entered: Date.new(2018, 6, 15)
+        )
+      end
+    end
+    assert_match(/no problem IEN/i, error.message)
+    assert_match(/rollback/i, error.message)
+  end
+
+  def test_seed_problem_empty_status_raises_argument_error_before_any_rpc
+    stubbed do
+      assert_raises(ArgumentError) { seeder.seed_problem(dfn: 7, icd_code: "E11.9", snomed_ct: "44054006", status: "", entered: Date.new(2018, 6, 15)) }
+    end
+    assert_empty twin.calls
+  end
+
+  def test_seed_problem_non_string_status_raises_argument_error_before_any_rpc
+    stubbed do
+      assert_raises(ArgumentError) do
+        seeder.seed_problem(dfn: 7, icd_code: "E11.9", snomed_ct: "44054006", status: :Chronic, entered: Date.new(2018, 6, 15))
+      end
+    end
+    assert_empty twin.calls
+  end
+
+  def test_seed_problem_snomed_ct_must_match_rpms_pattern_before_any_rpc
+    bad_codes = [ "04054006", "12345", "44054006X", 4_405_4006 ]
+    stubbed do
+      bad_codes.each do |code|
+        assert_raises(ArgumentError) do
+          seeder.seed_problem(dfn: 7, icd_code: "E11.9", snomed_ct: code, status: "Chronic", entered: Date.new(2018, 6, 15))
+        end
+      end
+    end
+    assert_empty twin.calls
+  end
+
+  def test_seed_pov_extra_additional_diagnoses_raises_seed_rejected_naming_codes
+    extra_save = lambda do |_dfn, provider_duz:, diagnoses: [], **_|
+      primary = diagnoses.first
+      filed = {
+        ien: FIRST_POV, icd: primary[:icd], snomed: primary[:snomed], problem_ien: FIRST_PROBLEM,
+        additional: [ { ien: 5099, icd: "E11.65" } ]
+      }
+      {
+        success: true, raw: "0", visit_ien: FIRST_VISIT, diagnoses: [ filed ],
+        procedures: [], health_factors: [],
+        provider: { duz: provider_duz, primary: true, pre_existing: false }, not_filed: [], unattributed: []
+      }
+    end
+    error = stubbed(save: extra_save) do
+      visit = seeder.seed_visit(dfn: 5, date: Date.new(2025, 6, 10), clinic: "01")
+      assert_raises(REJECTED) do
+        seeder.seed_pov(visit_ien: visit, dfn: 5, icd_code: "E11.9", snomed_ct: "44054006")
+      end
+    end
+    assert_match(/E11\.65/, error.message)
+    assert_match(/additional|extra/i, error.message)
+  end
+
+  def test_seed_problem_date_entered_readback_stray_flag_raises_seed_rejected
+    entered = Date.new(2018, 6, 15)
+    fm_internal = seeder.fm_date(entered)
+    stray_gets = lambda do |file:, iens:, fields:, flags: "", **kw|
+      if file.to_s == "9000011" && fields.to_s == ".08" && flags.to_s.include?("I")
+        return {
+          fields: { ".08" => { internal: fm_internal.to_s, external: "JUN 15, 2018" } },
+          error: false, malformed: false, stray: true
+        }
+      end
+
+      ParityHarness::RpcDoubles.default_gets_entry(ParityHarness::RpcDoubles.fileman).call(file: file, iens: iens, fields: fields, flags: flags, **kw)
+    end
+    error = stubbed(gets_entry: stray_gets) do
+      assert_raises(REJECTED) do
+        seeder.seed_problem(
+          dfn: 7, icd_code: "E11.9", snomed_ct: "44054006", status: "Chronic", entered: entered
+        )
+      end
+    end
+    assert_match(/problem #{FIRST_PROBLEM}\b/, error.message)
+    assert_match(/stray|trust|verify/i, error.message)
+    assert_equal 1, twin.calls_to(:delete).size, "post-add verify failure must roll back through Problem.delete"
+  end
+
+  def test_seed_problem_diagnosis_readback_altered_flag_raises_seed_rejected
+    entered = Date.new(2018, 6, 15)
+    icd_ien = "5001"
+    altered_gets = lambda do |file:, iens:, fields:, flags: "", **kw|
+      if file.to_s == "9000011" && fields.to_s == ".01" && flags.to_s.include?("I")
+        return {
+          fields: { ".01" => { internal: icd_ien, external: "E11.9" } },
+          error: false, malformed: false, altered: true
+        }
+      end
+
+      ParityHarness::RpcDoubles.default_gets_entry(ParityHarness::RpcDoubles.fileman).call(file: file, iens: iens, fields: fields, flags: flags, **kw)
+    end
+    error = stubbed(gets_entry: altered_gets) do
+      assert_raises(REJECTED) do
+        seeder.seed_problem(
+          dfn: 7, icd_code: "E11.9", snomed_ct: "44054006", status: "Chronic", entered: entered
+        )
+      end
+    end
+    assert_match(/problem #{FIRST_PROBLEM}\b/, error.message)
+    assert_match(/altered|trust|verify/i, error.message)
+    assert_equal 1, twin.calls_to(:delete).size
+  end
+
+  def test_seed_problem_date_entered_readback_malformed_flag_raises_seed_rejected
+    entered = Date.new(2018, 6, 15)
+    fm_internal = seeder.fm_date(entered)
+    malformed_gets = lambda do |file:, iens:, fields:, flags: "", **kw|
+      if file.to_s == "9000011" && fields.to_s == ".08" && flags.to_s.include?("I")
+        return {
+          fields: { ".08" => { internal: fm_internal.to_s, external: "JUN 15, 2018" } },
+          error: false, malformed: true
+        }
+      end
+
+      ParityHarness::RpcDoubles.default_gets_entry(ParityHarness::RpcDoubles.fileman).call(file: file, iens: iens, fields: fields, flags: flags, **kw)
+    end
+    error = stubbed(gets_entry: malformed_gets) do
+      assert_raises(REJECTED) do
+        seeder.seed_problem(
+          dfn: 7, icd_code: "E11.9", snomed_ct: "44054006", status: "Chronic", entered: entered
+        )
+      end
+    end
+    assert_match(/problem #{FIRST_PROBLEM}\b/, error.message)
+    assert_match(/malformed|trust|verify/i, error.message)
+    assert_equal 1, twin.calls_to(:delete).size
+  end
+
+  def test_seed_problem_rollback_calls_delete_when_dot_08_readback_mismatch
+    entered = Date.new(2018, 6, 15)
+    wrong = seeder.fm_date(Date.new(2018, 6, 16))
+    mismatch_gets = lambda do |file:, iens:, fields:, flags: "", **|
+      return { fields: { ".08" => { internal: wrong.to_s, external: "JUN 16, 2018" } }, error: false, malformed: false } if
+        file.to_s == "9000011" && fields.to_s == ".08" && flags.to_s.include?("I")
+
+      ParityHarness::RpcDoubles.default_gets_entry(ParityHarness::RpcDoubles.fileman).call(file: file, iens: iens, fields: fields, flags: flags)
+    end
+    stubbed(gets_entry: mismatch_gets) do
+      assert_raises(REJECTED) do
+        seeder.seed_problem(
+          dfn: 7, icd_code: "E11.9", snomed_ct: "44054006", status: "Chronic", entered: entered
+        )
+      end
+    end
+    deletes = twin.calls_to(:delete)
+    assert_equal 1, deletes.size, "expected Problem.delete after a .08 read-back mismatch"
+    assert_equal :provider, deletes.first.persona
+    assert_equal FIRST_PROBLEM, deletes.first.args[1].to_i
+  end
+
   def test_seed_pov_resolves_i10_to_rpms_spelling_when_only_i10_dot_is_on_file
     stubbed do |state|
       state[:fileman]["80"] = { "5002" => { ".01" => "I10." } }

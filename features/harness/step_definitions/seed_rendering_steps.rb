@@ -88,10 +88,17 @@ Then("every seed_problem call precedes every seed_pov call for each patient") do
   seed_assert(@seed_render_error.nil?, "render raised #{@seed_render_error.inspect}")
   calls = seed_calls
   seed_assert(calls.is_a?(Array), "expected seed calls")
+  population = @seed_population
   calls.map { |c| c.fetch(:parity_id) }.uniq.each do |pid|
     problem_ix = calls.each_with_index.filter_map { |c, i| i if c.fetch(:parity_id) == pid && c.fetch(:method) == :seed_problem }
     pov_ix = calls.each_with_index.filter_map { |c, i| i if c.fetch(:parity_id) == pid && c.fetch(:method) == :seed_pov }
-    next if problem_ix.empty? || pov_ix.empty?
+    patient = population&.patients&.find { |p| p.parity_id == pid }
+    if patient && patient.problems.any? && patient.povs.any?
+      seed_assert(problem_ix.any?, "for #{pid} expected at least one seed_problem call before ordering check")
+      seed_assert(pov_ix.any?, "for #{pid} expected at least one seed_pov call before ordering check")
+    else
+      next if problem_ix.empty? || pov_ix.empty?
+    end
 
     seed_assert(problem_ix.max < pov_ix.min,
       "for #{pid} seed_problem indices #{problem_ix.inspect} must all precede seed_pov #{pov_ix.inspect}")

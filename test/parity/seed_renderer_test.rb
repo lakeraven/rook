@@ -707,7 +707,12 @@ class SeedRendererTest < Minitest::Test
 
         index
       }
-      next if problem_indices.empty? || pov_indices.empty?
+      if parity_id
+        refute_empty problem_indices, "for #{pid} expected at least one seed_problem call before ordering check"
+        refute_empty pov_indices, "for #{pid} expected at least one seed_pov call before ordering check"
+      else
+        next if problem_indices.empty? || pov_indices.empty?
+      end
 
       assert problem_indices.max < pov_indices.min,
         "for #{pid} every seed_problem must precede every seed_pov; problem indices #{problem_indices.inspect}, pov #{pov_indices.inspect}"
