@@ -33,9 +33,9 @@ class FilemanSeederDeathTest < Minitest::Test
     assert_equal before, twin.calls.size, "seed_death must not call the twin"
   end
 
-  def pre_filer_patient_gets_stub(state_ref, filer_seen, &alter)
+  def pre_filer_patient_gets_stub(state_holder, filer_seen, &alter)
     lambda do |**kwargs|
-      result = ParityHarness::RpcDoubles.default_gets_entry(state_ref[:fileman]).call(**kwargs)
+      result = ParityHarness::RpcDoubles.default_gets_entry(state_holder[:state][:fileman]).call(**kwargs)
       if !filer_seen[0] && kwargs[:file].to_s == PATIENT_FILE
         alter.call(result)
       else
@@ -176,19 +176,19 @@ class FilemanSeederDeathTest < Minitest::Test
   end
 
   def test_preflight_refuses_when_death_field_key_is_missing_from_gets_reply
-    state_ref = nil
+    state_holder = { state: nil }
     filer_seen = [ false ]
     filer = lambda do |**kwargs|
       filer_seen[0] = true
-      ParityHarness::RpcDoubles.default_filer(state_ref).call(**kwargs)
+      ParityHarness::RpcDoubles.default_filer(state_holder[:state]).call(**kwargs)
     end
-    gets = pre_filer_patient_gets_stub(state_ref, filer_seen) do |result|
+    gets = pre_filer_patient_gets_stub(state_holder, filer_seen) do |result|
       fields = result[:fields].dup
       fields.delete(DEATH_FIELD)
       result.merge(fields: fields)
     end
     stubbed(gets_entry: gets, filer: filer) do |state|
-      state_ref = state
+      state_holder[:state] = state
       dfn = seed_patient
       assert_raises(REJECTED) { seeder.seed_death(dfn: dfn, date: Date.new(2025, 6, 1)) }
     end
@@ -196,19 +196,19 @@ class FilemanSeederDeathTest < Minitest::Test
   end
 
   def test_preflight_refuses_when_dob_field_key_is_missing_from_gets_reply
-    state_ref = nil
+    state_holder = { state: nil }
     filer_seen = [ false ]
     filer = lambda do |**kwargs|
       filer_seen[0] = true
-      ParityHarness::RpcDoubles.default_filer(state_ref).call(**kwargs)
+      ParityHarness::RpcDoubles.default_filer(state_holder[:state]).call(**kwargs)
     end
-    gets = pre_filer_patient_gets_stub(state_ref, filer_seen) do |result|
+    gets = pre_filer_patient_gets_stub(state_holder, filer_seen) do |result|
       fields = result[:fields].dup
       fields.delete(".03")
       result.merge(fields: fields)
     end
     stubbed(gets_entry: gets, filer: filer) do |state|
-      state_ref = state
+      state_holder[:state] = state
       dfn = seed_patient
       assert_raises(REJECTED) { seeder.seed_death(dfn: dfn, date: Date.new(2025, 6, 1)) }
     end
@@ -216,19 +216,19 @@ class FilemanSeederDeathTest < Minitest::Test
   end
 
   def test_preflight_refuses_when_dob_internal_is_empty
-    state_ref = nil
+    state_holder = { state: nil }
     filer_seen = [ false ]
     filer = lambda do |**kwargs|
       filer_seen[0] = true
-      ParityHarness::RpcDoubles.default_filer(state_ref).call(**kwargs)
+      ParityHarness::RpcDoubles.default_filer(state_holder[:state]).call(**kwargs)
     end
-    gets = pre_filer_patient_gets_stub(state_ref, filer_seen) do |result|
+    gets = pre_filer_patient_gets_stub(state_holder, filer_seen) do |result|
       fields = result[:fields].dup
       fields[".03"] = { internal: "", external: "" }
       result.merge(fields: fields)
     end
     stubbed(gets_entry: gets, filer: filer) do |state|
-      state_ref = state
+      state_holder[:state] = state
       dfn = seed_patient
       assert_raises(REJECTED) { seeder.seed_death(dfn: dfn, date: Date.new(2025, 6, 1)) }
     end
@@ -236,15 +236,15 @@ class FilemanSeederDeathTest < Minitest::Test
   end
 
   def test_preflight_refuses_when_gets_reply_has_stray_true
-    state_ref = nil
+    state_holder = { state: nil }
     filer_seen = [ false ]
     filer = lambda do |**kwargs|
       filer_seen[0] = true
-      ParityHarness::RpcDoubles.default_filer(state_ref).call(**kwargs)
+      ParityHarness::RpcDoubles.default_filer(state_holder[:state]).call(**kwargs)
     end
-    gets = pre_filer_patient_gets_stub(state_ref, filer_seen) { |result| result.merge(stray: true) }
+    gets = pre_filer_patient_gets_stub(state_holder, filer_seen) { |result| result.merge(stray: true) }
     stubbed(gets_entry: gets, filer: filer) do |state|
-      state_ref = state
+      state_holder[:state] = state
       dfn = seed_patient
       assert_raises(REJECTED) { seeder.seed_death(dfn: dfn, date: Date.new(2025, 6, 1)) }
     end
@@ -252,15 +252,15 @@ class FilemanSeederDeathTest < Minitest::Test
   end
 
   def test_preflight_refuses_when_gets_reply_has_altered_true
-    state_ref = nil
+    state_holder = { state: nil }
     filer_seen = [ false ]
     filer = lambda do |**kwargs|
       filer_seen[0] = true
-      ParityHarness::RpcDoubles.default_filer(state_ref).call(**kwargs)
+      ParityHarness::RpcDoubles.default_filer(state_holder[:state]).call(**kwargs)
     end
-    gets = pre_filer_patient_gets_stub(state_ref, filer_seen) { |result| result.merge(altered: true) }
+    gets = pre_filer_patient_gets_stub(state_holder, filer_seen) { |result| result.merge(altered: true) }
     stubbed(gets_entry: gets, filer: filer) do |state|
-      state_ref = state
+      state_holder[:state] = state
       dfn = seed_patient
       assert_raises(REJECTED) { seeder.seed_death(dfn: dfn, date: Date.new(2025, 6, 1)) }
     end

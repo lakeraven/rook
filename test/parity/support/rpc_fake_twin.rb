@@ -329,15 +329,21 @@ module ParityHarness
     # GETS^DIQ's external form for the fields the seeder reads back: FileMan
     # dates as "MON DD, YYYY", the PATIENT sex set by its name, pointers by
     # the pointed-to .01.
+    def self.fm_date_external(value)
+      v = value.to_i
+      year = (v / 10_000) + 1700
+      month = (v / 100) % 100
+      day = v % 100
+      return value.to_s unless Date.valid_date?(year, month, day)
+
+      Date.new(year, month, day).strftime("%b %d, %Y").upcase
+    end
+
     def self.external(file, field, value)
       case [ file.to_s, field ]
-      when [ "2", ".03" ]
-        v = value.to_i
-        Date.new((v / 10_000) + 1700, (v / 100) % 100, v % 100).strftime("%b %d, %Y").upcase
+      when [ "2", ".03" ] then fm_date_external(value)
       when [ "2", ".02" ] then { "F" => "FEMALE", "M" => "MALE", "U" => "UNKNOWN" }.fetch(value, value)
-      when [ "2", ".351" ]
-        v = value.to_i
-        Date.new((v / 10_000) + 1700, (v / 100) % 100, v % 100).strftime("%b %d, %Y").upcase
+      when [ "2", ".351" ] then fm_date_external(value)
       when [ "9000001", "1111" ] then fileman.dig("9999999.25", value.to_s, ".01") || value
       when [ "9000010.01", ".01" ] then fileman.dig("9999999.07", value.to_s, ".01") || value
       when [ "9000010.01", ".02" ] then fileman.dig("2", value.to_s, ".01") || value
