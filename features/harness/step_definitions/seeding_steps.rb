@@ -35,7 +35,9 @@ When("the harness seeds a patient, visit, purpose of visit and problem") do
     dfn = seeder.seed_patient(id: "BDD1", sex: "F", dob: Date.new(1975, 7, 1), community: "EXAMPLE TOWN")
     visit = seeder.seed_visit(dfn: dfn, date: Date.new(2025, 6, 10), clinic: "01")
     @pov = seeder.seed_pov(visit_ien: visit, dfn: dfn, icd_code: "E11.9", snomed_ct: "44054006")
-    @problem = seeder.seed_problem(dfn: dfn, icd_code: "I10", snomed_ct: "38341003", status: "Chronic")
+    @problem = seeder.seed_problem(
+      dfn: dfn, icd_code: "I10", snomed_ct: "38341003", status: "Chronic", entered: Date.new(2019, 6, 1)
+    )
   end
 end
 

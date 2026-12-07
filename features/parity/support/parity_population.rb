@@ -15,6 +15,7 @@ module ParityHarness
     BENEFICIARY = /\A\d{2}\z/
     CLINIC = /\A[0-9A-Z]{2}\z/
     ICD_CODE = /\A[A-Z]\d{2}(\.[0-9A-Z]{1,4})?\z/
+    SNOMED_CT = /\A[1-9]\d{5,17}\z/
     LOINC = /\A\d{1,7}-\d\z/
     RESULTED = /\A(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})\z/
     GIVEN_NAME = /\A[A-Z]+\z/
@@ -29,8 +30,8 @@ module ParityHarness
     COMMUNITY_KEYS = %w[name gpra_taxonomy].freeze
     PATIENT_KEYS = (REQUIRED_KEYS + OPTIONAL_KEYS).freeze
     VISIT_KEYS = %w[key date service_category clinic].freeze
-    POV_KEYS = %w[code visit].freeze
-    PROBLEM_KEYS = %w[code status entered onset].freeze
+    POV_KEYS = %w[code visit snomed_ct].freeze
+    PROBLEM_KEYS = %w[code status entered onset snomed_ct].freeze
     LAB_KEYS = %w[loinc value unit resulted].freeze
     LIST_KEYS = %w[povs problems labs vitals cohorts].freeze
     SEXES = %w[F M].freeze
@@ -223,12 +224,14 @@ module ParityHarness
       when "povs"
         reject_unknown_keys(row, POV_KEYS, "#{id} POV")
         check_code(row, id, "POV")
+        check_snomed(row, id)
         unless visit_keys.include?(row["visit"])
           raise ArgumentError, "#{id} POV references missing visit #{row["visit"].inspect}"
         end
       when "problems"
         reject_unknown_keys(row, PROBLEM_KEYS, "#{id} problem")
         check_code(row, id, "problem")
+        check_snomed(row, id)
         unless PROBLEM_STATUSES.include?(row["status"])
           raise ArgumentError, "#{id} problem status #{row["status"].inspect} is not active or inactive"
         end
@@ -240,6 +243,16 @@ module ParityHarness
       else
         check_vital(row, id, visit_keys)
       end
+    end
+
+    # Absent stays absent. A present value must be a SNOMED CT concept id.
+    def check_snomed(row, id)
+      return unless row.key?("snomed_ct")
+
+      value = row["snomed_ct"]
+      return if value.is_a?(String) && value.match?(SNOMED_CT)
+
+      raise ArgumentError, "#{id} snomed_ct #{value.inspect} is not a SNOMED CT concept"
     end
 
     def check_code(row, id, kind)

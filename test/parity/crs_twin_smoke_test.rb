@@ -122,7 +122,10 @@ class CrsTwinSmokeTest < Minitest::Test
   # RPC's own rendering of the same code.
   def test_a_problem_seeded_by_name_reads_back_as_chronic
     dfn = seeder.seed_patient(id: unique_id, sex: "M", dob: Date.new(1970, 7, 1))
-    ien = seeder.seed_problem(dfn: dfn, icd_code: "E11.9", snomed_ct: "44054006", status: "Chronic", onset: Date.new(2018, 6, 15))
+    ien = seeder.seed_problem(
+      dfn: dfn, icd_code: "E11.9", snomed_ct: "44054006", status: "Chronic",
+      entered: Date.new(2018, 6, 15), onset: Date.new(2018, 6, 15)
+    )
 
     status = twin.as_provider do
       RpmsRpc::DdrFileman.gets_entry(file: "9000011", iens: "#{ien},", fields: ".12", flags: "IE")
@@ -175,6 +178,46 @@ class CrsTwinSmokeTest < Minitest::Test
   # and would also put the concept on the problem list. So the unknown code
   # must be refused by the seeder's exact-match lookup in ICD DIAGNOSIS (#80)
   # before the save — the twin has ZZZ.999, which a prefix match would find.
+  def test_seed_pov_with_i10_succeeds_on_the_twin
+    dfn = seeder.seed_patient(id: unique_id, sex: "F", dob: Date.new(1975, 7, 1))
+    visit = seeder.seed_visit(dfn: dfn, date: Date.new(2025, 6, 10), clinic: "28")
+
+    pov = seeder.seed_pov(visit_ien: visit, dfn: dfn, icd_code: "I10", snomed_ct: "38341003")
+
+    assert_operator pov[:ien].to_i, :>, 0
+    assert_operator pov[:problem_ien].to_i, :>, 0
+  end
+
+  def test_problem_then_pov_same_concept_leaves_one_undeleted_problem_with_matching_dot_01
+    dfn = seeder.seed_patient(id: unique_id, sex: "M", dob: Date.new(1970, 7, 1))
+    visit = seeder.seed_visit(dfn: dfn, date: Date.new(2025, 6, 10), clinic: "28")
+    icd80_ien = twin.as_provider do
+      rows = RpmsRpc::DdrFileman.list_all(file: "80", fields: "@;.01", part: "I10", xref: "B")
+      row = rows.find { |e| e[:pieces].first == "I10." } || rows.find { |e| e[:pieces].first == "I10" }
+      refute_nil row, "twin must hold I10 or I10. in ICD DIAGNOSIS (#80)"
+      row[:ien].to_i
+    end
+    problem_ien = seeder.seed_problem(
+      dfn: dfn, icd_code: "I10", snomed_ct: "38341003", status: "Chronic",
+      entered: Date.new(2018, 6, 15)
+    )
+    pov = seeder.seed_pov(visit_ien: visit, dfn: dfn, icd_code: "I10", snomed_ct: "38341003")
+
+    assert_equal problem_ien, pov[:problem_ien]
+
+    listed = twin.as_provider { RpmsRpc::Problem.for_patient(dfn) }
+    active = listed.reject { |p| p[:status].to_s == "D" }
+    matching = active.select do |p|
+      dot01 = twin.as_provider do
+        RpmsRpc::DdrFileman.gets_entry(file: "9000011", iens: "#{p[:ien].to_i},", fields: ".01", flags: "I")
+          .dig(:fields, ".01", :internal).to_s.to_i
+      end
+      dot01 == icd80_ien
+    end
+    assert_equal 1, matching.size,
+      "expected exactly one undeleted problem with .01 = #{icd80_ien}, got #{matching.map { |p| p[:ien] }.inspect}"
+  end
+
   def test_an_unknown_icd_code_files_no_pov_and_no_problem
     dfn = seeder.seed_patient(id: unique_id, sex: "F", dob: Date.new(1975, 7, 1))
     visit = seeder.seed_visit(dfn: dfn, date: Date.new(2025, 6, 10), clinic: "28")

@@ -123,16 +123,8 @@ end
 
 # -- Population vitals rendering -----------------------------------------------
 
-When("the shipped parity population is rendered as RPMS seeds") do
-  population = ParityHarness::ParityPopulation.load(SeedMeasurementsHarnessWorld::SHIPPED_PATH)
-  @ms_render_calls = nil
-  @ms_render_error = nil
-  begin
-    @ms_render_calls = ParityHarness::SeedRenderer.new(population).render
-  rescue ParityHarness::SeedRenderer::UnseedableFact => e
-    @ms_render_error = e
-  end
-end
+# "the shipped parity population is rendered as RPMS seeds" is defined once, in
+# seed_rendering_steps.rb; it sets @ms_render_calls and @ms_render_error.
 
 Then("no UnseedableFact names vitals") do
   shipped = ParityHarness::ParityPopulation.load(SeedMeasurementsHarnessWorld::SHIPPED_PATH)

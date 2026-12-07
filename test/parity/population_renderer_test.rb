@@ -50,6 +50,26 @@ class PopulationRendererTest < Minitest::Test
     end
   end
 
+  def test_pov_condition_carries_icd10_and_snomed_codings_when_population_includes_concept
+    patient = @population.patients.find { |p| p.parity_id == "RP001" }
+    refute_nil patient
+    pov = patient.povs.first
+    assert_equal "E11.9", pov.fetch("code").to_s
+    assert_equal "44054006", pov.fetch("snomed_ct")
+
+    Dir.mktmpdir do |root|
+      resources = Rook::Ingest.load(*@renderer.render("epic", root: root))
+      cond = resources.find do |r|
+        r["resourceType"] == "Condition" &&
+          condition_category(r) == "encounter-diagnosis" &&
+          parity_id_on_resource_subject(resources, r) == "RP001" &&
+          r.dig("code", "coding", 0, "code") == "E11.9"
+      end
+      refute_nil cond, "expected RP001 diabetic POV condition"
+      assert_condition_codings(cond["code"], pov)
+    end
+  end
+
   def test_unknown_platform_raises_argument_error
     Dir.mktmpdir do |root|
       assert_raises(ArgumentError) { @renderer.render("not-a-platform", root: root) }
@@ -555,7 +575,9 @@ class PopulationRendererTest < Minitest::Test
     conditions.each do |cond|
       assert_equal COND_CATEGORY, cond.dig("category", 0, "coding", 0, "system")
       assert_equal CLINICAL_STATUS, cond.dig("clinicalStatus", "coding", 0, "system") if cond["clinicalStatus"]
-      assert_single_coding(cond["code"])
+      pop_row = population_row_for_condition(cond, pop_patient)
+      refute_nil pop_row, "missing population row for condition on #{pop_patient.parity_id}"
+      assert_condition_codings(cond["code"], pop_row)
       if condition_category(cond) == "encounter-diagnosis"
         refute cond.key?("onsetDateTime"), "POV must not carry onsetDateTime"
       else
@@ -576,6 +598,42 @@ class PopulationRendererTest < Minitest::Test
     assert_equal 1, codings.size
     refute_nil codings.first["system"]
     refute_nil codings.first["code"]
+  end
+
+  SNOMED_SYSTEM = "http://snomed.info/sct"
+
+  def assert_condition_codings(codeable, pop_row)
+    codings = codeable.fetch("coding")
+    snomed = pop_row.is_a?(Hash) ? pop_row["snomed_ct"] : nil
+    if snomed.is_a?(String)
+      assert_equal 2, codings.size, "expected ICD-10 and SNOMED CT codings for #{pop_row.inspect}"
+      assert_equal T::ICD10, codings[0]["system"]
+      assert_equal pop_row.fetch("code").to_s, codings[0]["code"]
+      assert_equal SNOMED_SYSTEM, codings[1]["system"]
+      assert_equal snomed, codings[1]["code"]
+    else
+      assert_equal 1, codings.size
+      assert_equal T::ICD10, codings.first["system"]
+      assert_equal pop_row.fetch("code").to_s, codings.first["code"]
+    end
+  end
+
+  def population_row_for_condition(condition, pop_patient)
+    code = condition.dig("code", "coding", 0, "code").to_s
+    case condition_category(condition)
+    when "encounter-diagnosis"
+      Array(pop_patient.povs).find { |row| row.fetch("code").to_s == code }
+    when "problem-list-item"
+      Array(pop_patient.problems).find { |row| row.fetch("code").to_s == code }
+    else
+      nil
+    end
+  end
+
+  def parity_id_on_resource_subject(resources, resource)
+    ref = resource.dig("subject", "reference").to_s
+    patient = resources.find { |r| r["resourceType"] == "Patient" && "Patient/#{r.fetch("id")}" == ref }
+    parity_id_on(patient) if patient
   end
 
   def gpra_branch_population
