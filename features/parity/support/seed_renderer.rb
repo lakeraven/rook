@@ -12,9 +12,15 @@ module ParityHarness
   # UnseedableFact, naming every such fact, before any call is returned.
   # povs are refused, for the existing reason, when any POV lacks snomed_ct.
   # problems are refused when any problem lacks snomed_ct. Otherwise both are
-  # their own calls, after the patient's visits. An unmapped SNOMED CT concept,
+  # their own calls. Per patient the order is seed_patient, the visits, the
+  # problems, then the POVs: BEHOENPC SAVE reuses the patient's undeleted
+  # problem for the concept, while BGOPROB SET never dedupes; seeding the
+  # problem first leaves one entry. A POV whose concept has no seeded problem
+  # makes RPMS file a problem-list entry of its own (RPMS EHR behaviour, see
+  # FilemanSeeder's header). An unmapped SNOMED CT concept,
   # a concept mapped to another ICD-10 code, or a problem status outside
   # PROBLEM_STATUS raises ArgumentError before any call list is returned.
+  # A nil status is named with inspect, so the message says nil.
   # gpra_taxonomy is refused when the population and
   # CommunityTaxonomySetup::COMMUNITIES disagree about the patient's
   # community; the message names that community. A seed_patient id outside
@@ -91,7 +97,7 @@ module ParityHarness
     # harness identity. povs and problems stay :refused: a row without
     # snomed_ct refuses the fact, which is why the reason stays on SEEDING
     # and the fields stay out of PATIENT_ARGS. When every row carries
-    # snomed_ct they are emitted as seed_pov / seed_problem calls.
+    # snomed_ct they are emitted as seed_problem calls, then seed_pov calls.
     # check_fields rejects a member this table omits, an unknown disposition,
     # a refused field with no reason, and an args table that does not match
     # the rendered keywords. A rendered field with its own SEEDING method
@@ -297,15 +303,19 @@ module ParityHarness
       status = problem["status"]
       return if PROBLEM_STATUS.key?(status)
 
-      raise ArgumentError, "#{parity_id} problem status #{status} is outside the problem status table"
+      # nil.inspect is "nil". Interpolating nil would leave the status blank.
+      raise ArgumentError, "#{parity_id} problem status #{status.inspect} is outside the problem status table"
     end
 
+    # Per patient: seed_patient, visits, problems, then POVs. BEHOENPC SAVE
+    # reuses the patient's undeleted problem for the concept, while BGOPROB
+    # SET never dedupes; seeding the problem first leaves one entry.
     def calls_for(patient)
       parity_id = patient.parity_id
       [ call(parity_id, parity_id, "patient", patient_args(patient)) ] +
         visit_calls(patient) +
-        pov_calls(patient) +
-        problem_calls(patient)
+        problem_calls(patient) +
+        pov_calls(patient)
     end
 
     def visit_calls(patient)

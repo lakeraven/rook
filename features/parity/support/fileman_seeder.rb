@@ -9,18 +9,23 @@ module ParityHarness
   # Registration.register (AGG ADD NEW PATIENT) as the registration persona,
   # Encounter.save (BEHOENPC SAVE) and Problem.add (BGOPROB SET) as the
   # provider, DDR FILER for a problem's DATE ENTERED on the disposable twin,
-  # and DDR reads for lookups and read-back. Lakeraven authors no M and
-  # the harness runs no direct-mode M, so FileMan's input transforms and
-  # cross-references fire inside RPMS's own entry points and BGP sees real PCC
-  # data.
+  # Problem.delete (BGOPROB DEL) to roll a planted problem back, and DDR reads
+  # for lookups and read-back. Lakeraven authors no M and the harness runs no
+  # direct-mode M, so FileMan's input transforms and cross-references fire
+  # inside RPMS's own entry points and BGP sees real PCC data.
   #
   # Every seed that is refused, or that names something the twin does not
   # have, raises SeedRejected and sends nothing after it — a rejected seed
-  # must never look planted.
+  # must never look planted. DATE ENTERED is not an argument of Problem.add,
+  # so DDR FILER writes it afterwards and the diagnosis pointer is read back.
+  # Any failure after the add is rolled back through BGOPROB DEL. When that
+  # delete does not succeed, SeedRejected says the problem remains on the twin.
   #
   # A purpose of visit seeded here is also a problem-list entry: BEHOENPC SAVE
-  # reuses or files the problem for the diagnosis's SNOMED concept (that is how
-  # RPMS EHR data looks), so seed_pov reports the problem it was linked to.
+  # reuses the patient's undeleted problem for the concept, and a POV whose
+  # concept has no seeded problem makes RPMS file a problem-list entry of its
+  # own (RPMS EHR behaviour). seed_pov reports the problem it was linked to.
+  # BGOPROB SET never dedupes.
   class FilemanSeeder
     class SeedRejected < StandardError; end
 
@@ -97,8 +102,8 @@ module ParityHarness
       raise SeedRejected, "visit #{visit_ien} belongs to patient #{visit[:dfn]}, not #{dfn}" unless visit[:dfn] == Integer(dfn)
 
       @twin.as_provider do
-        require_icd(icd_code)
-        diagnosis = { icd: icd_code, snomed: snomed_ct.to_s, narrative: NARRATIVE, primary: true }
+        icd = lookup_icd(icd_code)
+        diagnosis = { icd: icd.fetch(:code), snomed: snomed_ct.to_s, narrative: NARRATIVE, primary: true }
         result = save_encounter(visit, [ diagnosis ])
         raise SeedRejected, "POV #{icd_code} on visit #{visit_ien} refused: #{describe(result)}" unless result[:success]
 
@@ -108,9 +113,12 @@ module ParityHarness
 
         filed = Array(result[:diagnoses]).first
         raise SeedRejected, "POV #{icd_code} on visit #{visit_ien} was not read back" if filed.nil?
-        # BEHOENPC files the ICD the SNOMED concept maps to, so a different code
-        # back is a POV that is not the one asked for.
-        raise SeedRejected, "POV #{icd_code} on visit #{visit_ien} filed as #{filed[:icd]}" unless filed[:icd].to_s == icd_code
+        # BEHOENPC files the ICD the SNOMED concept maps to. Compare that with
+        # the #80 .01 spelling lookup_icd resolved (I10 is I10. on the twin).
+        filed_icd = filed[:icd].to_s
+        unless filed_icd == icd.fetch(:code)
+          raise SeedRejected, "POV #{icd_code} on visit #{visit_ien} filed as #{filed[:icd]}, expected #{icd.fetch(:code)}"
+        end
         raise SeedRejected, "POV #{icd_code} on visit #{visit_ien} has no problem-list link" if filed[:problem_ien].to_s.empty?
 
         { ien: Integer(filed.fetch(:ien)), problem_ien: Integer(filed.fetch(:problem_ien)) }
@@ -118,17 +126,24 @@ module ParityHarness
     end
 
     # status: a name BGOPROB SET files ("Chronic", "Inactive", "Episodic", ...).
-    # onset nil = omit. entered is DATE ENTERED (.08): a Date, filed through
-    # DDR FILER after Problem.add and read back. RPMS numbers the problem itself.
+    # onset nil = omit; otherwise a Date, never a DateTime. entered is DATE
+    # ENTERED (.08): a Date, never a DateTime, filed through DDR FILER after
+    # Problem.add and read back. Both dates are checked before any RPC.
+    # .01 is read back with flags "I" and must be the resolved #80 IEN.
+    # A failure after Problem.add is rolled back through BGOPROB DEL.
+    # RPMS numbers the problem itself.
     # @return [Integer] problem IEN
     def seed_problem(dfn:, icd_code:, snomed_ct:, entered:, status: "Chronic", onset: nil)
       unless entered.instance_of?(Date)
         raise ArgumentError, "problem entered #{entered.inspect} is not a Date"
       end
+      unless onset.nil? || onset.instance_of?(Date)
+        raise ArgumentError, "problem onset #{onset.inspect} is not a Date"
+      end
 
       @twin.as_provider do |cia|
-        require_icd(icd_code)
-        problem = { snomed_ct: snomed_ct.to_s, icd_code: icd_code, description: NARRATIVE,
+        icd = lookup_icd(icd_code)
+        problem = { snomed_ct: snomed_ct.to_s, icd_code: icd.fetch(:code), description: NARRATIVE,
                     location_ien: cia.division.fetch(:ien), status: status }
         problem[:onset_date] = onset.strftime("%m/%d/%Y") if onset
 
@@ -136,7 +151,15 @@ module ParityHarness
         raise SeedRejected, "problem #{icd_code} for patient #{dfn} refused: #{describe(result)}" unless result && result[:success]
 
         ien = Integer(result.fetch(:ien))
-        file_date_entered(ien, entered)
+        begin
+          file_date_entered(ien, entered)
+          # Both read-backs run. A miss names every one that did not match,
+          # then BGOPROB DEL rolls the planted problem back.
+          missed = [ date_entered_mismatch(ien, entered), diagnosis_mismatch(ien, icd, icd_code) ].compact
+          raise SeedRejected, missed.join("; ") if missed.any?
+        rescue StandardError => error
+          raise_with_rollback(dfn, ien, error)
+        end
         ien
       end
     end
@@ -171,26 +194,39 @@ module ParityHarness
     end
 
     # DATE ENTERED (.08) is not an argument of Problem.add. File it on the
-    # problem Problem.add just created, still as the provider, then read it
-    # back. A nil reply or success: false names the IEN, the entered date,
-    # and the errors. An unreadable entry or a different date names both dates.
+    # problem Problem.add just created, still as the provider. Fail closed
+    # unless the filer reply is a Hash whose :success is true; a nil reply
+    # or any other reply names the IEN, the entered date, and the errors.
+    # The read-back is date_entered_mismatch.
     def file_date_entered(ien, entered)
       filed = RpmsRpc::DdrFileman.filer(
         mode: "EDIT",
         rows: [ { file: "9000011", field: ".08", iens: "#{ien},", value: fm_date(entered).to_s } ]
       )
-      if filed.nil? || filed[:success] == false
-        errors = filed.nil? ? "no reply" : Array(filed[:errors]).inspect
+      unless filed.is_a?(Hash) && filed[:success] == true
+        errors = filed.is_a?(Hash) ? Array(filed[:errors]).inspect : "no reply"
         raise SeedRejected, "problem #{ien} date entered #{entered.iso8601} refused: #{errors}"
       end
-
-      read_back = date_entered_on(ien)
-      return if read_back == entered
-
-      shown = read_back.nil? ? "unreadable" : read_back.iso8601
-      raise SeedRejected, "problem #{ien} date entered #{entered.iso8601} read back as #{shown}"
     end
 
+    # nil when .08 reads back as +entered+. Otherwise the rejection text:
+    # unreadable, the raw internal when it does not parse, or the other date.
+    def date_entered_mismatch(ien, entered)
+      read_back = date_entered_on(ien)
+      return nil if read_back == entered
+
+      "problem #{ien} date entered #{entered.iso8601} read back as #{entered_read_back_text(read_back)}"
+    end
+
+    def entered_read_back_text(read_back)
+      return read_back.iso8601 if read_back.instance_of?(Date)
+      return "unreadable" if read_back.nil?
+
+      read_back.to_s
+    end
+
+    # The date, nil when .08 cannot be read, or the raw internal when it is
+    # present but not a FileMan date.
     def date_entered_on(ien)
       entry = RpmsRpc::DdrFileman.gets_entry(file: "9000011", iens: "#{ien},", fields: ".08", flags: "I")
       return nil if entry.nil? || entry[:error]
@@ -199,11 +235,43 @@ module ParityHarness
       return nil unless fields.is_a?(Hash) && !fields.empty?
 
       internal = fields.dig(".08", :internal)
-      return nil if internal.nil? || internal.to_s.empty?
+      return nil if internal.nil? || internal.to_s.strip.empty?
 
-      fm_to_date(internal)
-    rescue SeedRejected
-      nil
+      begin
+        fm_to_date(internal)
+      rescue StandardError
+        internal
+      end
+    end
+
+    # nil when PROBLEM .01's internal IEN (flags "I") is the #80 entry
+    # lookup_icd resolved. Otherwise the rejection text, naming the code.
+    def diagnosis_mismatch(ien, icd, icd_code)
+      entry = RpmsRpc::DdrFileman.gets_entry(file: "9000011", iens: "#{ien},", fields: ".01", flags: "I")
+      internal = diagnosis_internal(entry)
+      expected = icd.fetch(:ien)
+      return nil if !internal.nil? && Integer(internal.to_s.strip, exception: false) == expected
+
+      "problem #{ien} code #{icd_code} read back as #{internal.inspect}, " \
+        "expected #80 IEN #{expected} (#{icd.fetch(:code)})"
+    end
+
+    def diagnosis_internal(entry)
+      return nil if entry.nil? || entry[:error]
+
+      fields = entry[:fields]
+      return nil unless fields.is_a?(Hash)
+
+      fields.dig(".01", :internal)
+    end
+
+    # Problem.add already planted this problem. BGOPROB DEL removes it; the
+    # raised SeedRejected names the original failure and whether the delete
+    # left the problem on the twin.
+    def raise_with_rollback(dfn, ien, error)
+      result = RpmsRpc::Problem.delete(Integer(dfn), ien, reason: "ROOK PARITY SEED ROLLBACK")
+      outcome = result.is_a?(Hash) && result[:success] == true ? "was rolled back" : "remains on the twin"
+      raise SeedRejected, "#{error.message}; problem #{ien} #{outcome}"
     end
 
     def save_encounter(visit, diagnoses)
@@ -220,13 +288,22 @@ module ParityHarness
       raise SeedRejected, "#{name} is already on the twin (patient #{found[:ien]}); not registering it again" if found
     end
 
-    # ICD DIAGNOSIS (#80) must hold the code exactly. BEHOENPC SAVE files the
-    # SNOMED concept's own code whatever is sent, and BGOPROB SET files an
-    # unresolved one as .01 = -1, so the check comes before any write.
-    def require_icd(code)
-      found = RpmsRpc::DdrFileman.list_all(file: ICD_FILE, fields: "@;.01", part: code, xref: "B")
-        .find { |e| e[:pieces].first == code }
+    # The ICD DIAGNOSIS (#80) entry (IEN and .01) whose .01 equals the code,
+    # or, only when the code contains no ".", whose .01 is the code plus ".".
+    # RPMS spells a code with no subdivision with a trailing dot (I10 is
+    # I10.). BEHOENPC SAVE files the SNOMED concept's own code whatever is
+    # sent, and BGOPROB SET files an unresolved one as .01 = -1, so the check
+    # comes before any write. The returned :code is the .01 spelling on file.
+    def lookup_icd(code)
+      code = code.to_s
+      rows = RpmsRpc::DdrFileman.list_all(file: ICD_FILE, fields: "@;.01", part: code, xref: "B")
+      found = rows.find { |entry| entry[:pieces].first == code }
+      if found.nil? && !code.include?(".")
+        found = rows.find { |entry| entry[:pieces].first == "#{code}." }
+      end
       raise SeedRejected, "no ICD code #{code} on the twin" if found.nil?
+
+      { ien: Integer(found[:ien]), code: found[:pieces].first.to_s }
     end
 
     # The IEN of the entry whose indexed value is exactly +value+; an unknown
