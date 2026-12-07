@@ -66,7 +66,10 @@ Given("a seeded diabetic patient with an A1c of 10 in the period") do
   crs_seeder.seed_pov(visit_ien: visit1, dfn: @dfn, icd_code: "E11.9", snomed_ct: "44054006")
   visit2 = crs_seeder.seed_visit(dfn: @dfn, date: Date.new(2025, 5, 1), clinic: "28")
   crs_seeder.seed_pov(visit_ien: visit2, dfn: @dfn, icd_code: "E11.9", snomed_ct: "44054006")
-  crs_seeder.seed_problem(dfn: @dfn, icd_code: "E11.9", snomed_ct: "44054006", status: "Chronic", onset: Date.new(2019, 1, 15))
+  crs_seeder.seed_problem(
+    dfn: @dfn, icd_code: "E11.9", snomed_ct: "44054006", status: "Chronic",
+    entered: Date.new(2019, 1, 15), onset: Date.new(2019, 1, 15)
+  )
   resulted = Time.new(2025, 5, 1, 9, 0, 0)
   crs_seeder.seed_lab(visit_ien: visit2, dfn: @dfn, loinc: "4548-4", value: "10", resulted: resulted)
 
