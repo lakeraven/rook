@@ -207,7 +207,7 @@ class SiteFileSetupTest < Minitest::Test
       COMMUNITY_SETUP.new(live).run
       mod.new(live).run
 
-      live.as_operator do
+      live.as_operator do |cia|
         tax_rows = RpmsRpc::DdrFileman.list_all(file: "9002226", fields: "@;.01", part: TAXONOMY_NAME, xref: "B")
           .select { |e| e[:pieces].first == TAXONOMY_NAME }
         assert_equal 1, tax_rows.size
@@ -217,8 +217,9 @@ class SiteFileSetupTest < Minitest::Test
           .map { |e| e[:pieces].first }
         assert_includes members, mod::COMMUNITY
 
+        division_ien = cia.division[:ien]
         sites = RpmsRpc::Crs.site_parameters
-        division_sites = sites.select { |s| s[:location][:ien].to_i == ParityHarness::RpcDoubles::DIVISION[:ien] }
+        division_sites = sites.select { |s| s[:location][:ien].to_s == division_ien.to_s }
         assert_equal 1, division_sites.size
         assert_equal tax_ien, division_sites.first[:community_taxonomy][:ien].to_i
       end

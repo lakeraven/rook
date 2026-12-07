@@ -1,4 +1,7 @@
 @harness
+# Order scenarios need a fresh RPMS data volume: run each alone, e.g.
+# cucumber features/harness/site_file_order.feature:7
+# cucumber features/harness/site_file_order.feature:12
 Feature: Live parity scenarios do not depend on run order
 
   Scenario: Community taxonomy first, then CRS
