@@ -23,10 +23,10 @@ patients:
       - { key: v1, date: 2025-03-01, service_category: A, clinic: "01" }
       - { key: v2, date: 2025-08-29, service_category: A, clinic: "01" }
     povs:
-      - { code: E11.9, visit: v1 }
-      - { code: E11.9, visit: v2 }
+      - { code: E11.9, visit: v1, snomed_ct: "44054006" }
+      - { code: E11.9, visit: v2, snomed_ct: "44054006" }
     problems:
-      - { code: E11.9, status: active, entered: 2018-06-15 }
+      - { code: E11.9, status: active, entered: 2018-06-15, snomed_ct: "44054006" }
     labs:
       - { loinc: "4548-4", value: 9.5, unit: "%", resulted: "2025-05-01T09:00:00Z" }
     vitals: []
@@ -43,7 +43,7 @@ patients:
       - { key: v2, date: 2025-09-01, service_category: A, clinic: "01" }
       - { key: v3, date: 2025-11-01, service_category: A, clinic: "30" }
     povs:
-      - { code: I10, visit: v1 }
+      - { code: I10, visit: v1, snomed_ct: "38341003" }
     problems: []
     labs: []
     vitals:
@@ -106,7 +106,7 @@ patients:
       - { key: v1, date: 2025-02-01, service_category: A, clinic: "01" }
       - { key: v2, date: 2025-10-01, service_category: A, clinic: "01" }
     povs:
-      - { code: I10, visit: v1 }
+      - { code: I10, visit: v1, snomed_ct: "38341003" }
     problems: []
     labs: []
     vitals:
@@ -122,7 +122,7 @@ patients:
     visits:
       - { key: v1, date: 2025-03-15, service_category: A, clinic: "01" }
     povs:
-      - { code: E11.9, visit: v1 }
+      - { code: E11.9, visit: v1, snomed_ct: "44054006" }
     problems: []
     labs: []
     vitals: []
@@ -138,10 +138,10 @@ patients:
       - { key: v1, date: 2025-02-10, service_category: A, clinic: "01" }
       - { key: v2, date: 2025-07-10, service_category: A, clinic: "01" }
     povs:
-      - { code: E13.9, visit: v1 }
-      - { code: E13.9, visit: v2 }
+      - { code: E13.9, visit: v1, snomed_ct: "8801005" }
+      - { code: E13.9, visit: v2, snomed_ct: "8801005" }
     problems:
-      - { code: E13.9, status: active, entered: 2019-03-01 }
+      - { code: E13.9, status: active, entered: 2019-03-01, snomed_ct: "8801005" }
     labs:
       - { loinc: "17856-6", value: 7.2, unit: "%", resulted: "2025-07-10T09:00:00Z" }
     vitals: []
@@ -157,10 +157,10 @@ patients:
       - { key: v1, date: 2025-02-12, service_category: A, clinic: "01" }
       - { key: v2, date: 2025-07-12, service_category: A, clinic: "01" }
     povs:
-      - { code: E08.9, visit: v1 }
-      - { code: E08.9, visit: v2 }
+      - { code: E08.9, visit: v1, snomed_ct: "105401000119101" }
+      - { code: E08.9, visit: v2, snomed_ct: "105401000119101" }
     problems:
-      - { code: E08.9, status: active, entered: 2019-03-01 }
+      - { code: E08.9, status: active, entered: 2019-03-01, snomed_ct: "105401000119101" }
     labs: []
     vitals: []
 
@@ -176,9 +176,9 @@ patients:
       - { key: v1, date: 2025-02-20, service_category: A, clinic: "01" }
       - { key: v2, date: 2025-03-10, service_category: H, clinic: "01" }
     povs:
-      - { code: E11.9, visit: v1 }
+      - { code: E11.9, visit: v1, snomed_ct: "44054006" }
     problems:
-      - { code: E11.9, status: active, entered: 2015-04-01 }
+      - { code: E11.9, status: active, entered: 2015-04-01, snomed_ct: "44054006" }
     labs: []
     vitals: []
 
@@ -192,7 +192,7 @@ patients:
     visits:
       - { key: v1, date: 2025-11-15, service_category: A, clinic: "01" }
     povs:
-      - { code: I10, visit: v1 }
+      - { code: I10, visit: v1, snomed_ct: "38341003" }
     problems: []
     labs: []
     vitals:
@@ -237,10 +237,10 @@ patients:
       - { key: v1, date: 2025-07-15, service_category: A, clinic: "01" }
       - { key: v2, date: 2025-10-15, service_category: A, clinic: "01" }
     povs:
-      - { code: E11.9, visit: v1 }
-      - { code: E11.9, visit: v2 }
+      - { code: E11.9, visit: v1, snomed_ct: "44054006" }
+      - { code: E11.9, visit: v2, snomed_ct: "44054006" }
     problems:
-      - { code: E11.9, status: active, onset: 2024-11-01, entered: 2025-07-15 }
+      - { code: E11.9, status: active, onset: 2024-11-01, entered: 2025-07-15, snomed_ct: "44054006" }
     labs:
       - { loinc: "4548-4", unit: "%", resulted: "2025-10-15T08:00:00Z" }
     vitals: []
@@ -256,10 +256,10 @@ patients:
       - { key: v1, date: 2025-03-05, service_category: A, clinic: "01" }
       - { key: v2, date: 2025-09-05, service_category: A, clinic: "01" }
     povs:
-      - { code: E11.9, visit: v1 }
-      - { code: E11.9, visit: v2 }
+      - { code: E11.9, visit: v1, snomed_ct: "44054006" }
+      - { code: E11.9, visit: v2, snomed_ct: "44054006" }
     problems:
-      - { code: E11.9, status: active, entered: 2017-05-01 }
+      - { code: E11.9, status: active, entered: 2017-05-01, snomed_ct: "44054006" }
     labs:
       - { loinc: "59261-8", value: 64, unit: "mmol/mol", resulted: "2025-09-05T09:00:00Z" }
     vitals: []
@@ -275,10 +275,10 @@ patients:
       - { key: v1, date: 2025-06-01, service_category: A, clinic: "01" }
       - { key: v2, date: 2025-09-01, service_category: A, clinic: "01" }
     povs:
-      - { code: E11.9, visit: v1 }
-      - { code: E11.9, visit: v2 }
+      - { code: E11.9, visit: v1, snomed_ct: "44054006" }
+      - { code: E11.9, visit: v2, snomed_ct: "44054006" }
     problems:
-      - { code: E11.9, status: active, entered: 2025-06-01 }
+      - { code: E11.9, status: active, entered: 2025-06-01, snomed_ct: "44054006" }
     labs: []
     vitals: []
 
@@ -293,7 +293,7 @@ patients:
       - { key: v1, date: 2025-02-01, service_category: A, clinic: "01" }
       - { key: v2, date: 2025-10-01, service_category: A, clinic: "01" }
     povs:
-      - { code: I10, visit: v1 }
+      - { code: I10, visit: v1, snomed_ct: "38341003" }
     problems: []
     labs: []
     vitals:

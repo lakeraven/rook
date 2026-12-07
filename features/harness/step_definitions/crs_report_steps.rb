@@ -62,11 +62,14 @@ Given("a seeded diabetic patient with an A1c of 10 in the period") do
   letters = ("A".."Z").to_a
   id = "CRS" + 6.times.map { letters.sample }.join
   @dfn = crs_seeder.seed_patient(id: id, sex: "F", dob: Date.new(1970, 3, 3), community: community)
+  problem_ien = crs_seeder.seed_problem(
+    dfn: @dfn, icd_code: "E11.9", snomed_ct: "44054006", status: "Chronic",
+    entered: Date.new(2019, 1, 15), onset: Date.new(2019, 1, 15)
+  )
   visit1 = crs_seeder.seed_visit(dfn: @dfn, date: Date.new(2025, 3, 15), clinic: "28")
-  crs_seeder.seed_pov(visit_ien: visit1, dfn: @dfn, icd_code: "E11.9", snomed_ct: "44054006")
+  crs_seeder.seed_pov(visit_ien: visit1, dfn: @dfn, icd_code: "E11.9", snomed_ct: "44054006", problem_ien: problem_ien)
   visit2 = crs_seeder.seed_visit(dfn: @dfn, date: Date.new(2025, 5, 1), clinic: "28")
-  crs_seeder.seed_pov(visit_ien: visit2, dfn: @dfn, icd_code: "E11.9", snomed_ct: "44054006")
-  crs_seeder.seed_problem(dfn: @dfn, icd_code: "E11.9", snomed_ct: "44054006", status: "Chronic", onset: Date.new(2019, 1, 15))
+  crs_seeder.seed_pov(visit_ien: visit2, dfn: @dfn, icd_code: "E11.9", snomed_ct: "44054006", problem_ien: problem_ien)
   resulted = Time.new(2025, 5, 1, 9, 0, 0)
   crs_seeder.seed_lab(visit_ien: visit2, dfn: @dfn, loinc: "4548-4", value: "10", resulted: resulted)
 
@@ -89,11 +92,14 @@ Given("a seeded diabetic patient with no A1c in the period") do
   letters = ("A".."Z").to_a
   id = "CRS" + 6.times.map { letters.sample }.join
   @dfn = crs_seeder.seed_patient(id: id, sex: "F", dob: Date.new(1970, 3, 3), community: community)
+  problem_ien = crs_seeder.seed_problem(
+    dfn: @dfn, icd_code: "E11.9", snomed_ct: "44054006", status: "Chronic",
+    entered: Date.new(2019, 1, 15), onset: Date.new(2019, 1, 15)
+  )
   visit1 = crs_seeder.seed_visit(dfn: @dfn, date: Date.new(2025, 3, 15), clinic: "28")
-  crs_seeder.seed_pov(visit_ien: visit1, dfn: @dfn, icd_code: "E11.9", snomed_ct: "44054006")
+  crs_seeder.seed_pov(visit_ien: visit1, dfn: @dfn, icd_code: "E11.9", snomed_ct: "44054006", problem_ien: problem_ien)
   visit2 = crs_seeder.seed_visit(dfn: @dfn, date: Date.new(2025, 9, 10), clinic: "28")
-  crs_seeder.seed_pov(visit_ien: visit2, dfn: @dfn, icd_code: "E11.9", snomed_ct: "44054006")
-  crs_seeder.seed_problem(dfn: @dfn, icd_code: "E11.9", snomed_ct: "44054006", status: "Chronic", onset: Date.new(2019, 1, 15))
+  crs_seeder.seed_pov(visit_ien: visit2, dfn: @dfn, icd_code: "E11.9", snomed_ct: "44054006", problem_ien: problem_ien)
 
   report = crs_report_class.new(crs_live_twin)
   report.ensure_site!(community: community)
@@ -185,13 +191,14 @@ Given("a seeded hypertensive patient with a BP of 128\\/78 in the period") do
   letters = ("A".."Z").to_a
   id = "CRS" + 6.times.map { letters.sample }.join
   @dfn = crs_seeder.seed_patient(id: id, sex: "M", dob: Date.new(1965, 4, 4), community: community)
-  visit1 = crs_seeder.seed_visit(dfn: @dfn, date: Date.new(2025, 2, 10), clinic: "28")
-  crs_seeder.seed_pov(visit_ien: visit1, dfn: @dfn, icd_code: "I10.", snomed_ct: "38341003")
-  visit2 = crs_seeder.seed_visit(dfn: @dfn, date: Date.new(2025, 6, 10), clinic: "28")
-  crs_seeder.seed_pov(visit_ien: visit2, dfn: @dfn, icd_code: "I10.", snomed_ct: "38341003")
-  crs_seeder.seed_problem(
-    dfn: @dfn, icd_code: "I10.", snomed_ct: "38341003", status: "Chronic", onset: Date.new(2019, 1, 15)
+  problem_ien = crs_seeder.seed_problem(
+    dfn: @dfn, icd_code: "I10.", snomed_ct: "38341003", status: "Chronic",
+    entered: Date.new(2019, 1, 15), onset: Date.new(2019, 1, 15)
   )
+  visit1 = crs_seeder.seed_visit(dfn: @dfn, date: Date.new(2025, 2, 10), clinic: "28")
+  crs_seeder.seed_pov(visit_ien: visit1, dfn: @dfn, icd_code: "I10.", snomed_ct: "38341003", problem_ien: problem_ien)
+  visit2 = crs_seeder.seed_visit(dfn: @dfn, date: Date.new(2025, 6, 10), clinic: "28")
+  crs_seeder.seed_pov(visit_ien: visit2, dfn: @dfn, icd_code: "I10.", snomed_ct: "38341003", problem_ien: problem_ien)
   crs_seeder.seed_measurement(visit_ien: visit2, dfn: @dfn, type: "BP", value: "128/78")
 
   report = crs_report_class.new(crs_live_twin)
