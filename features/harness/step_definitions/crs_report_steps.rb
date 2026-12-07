@@ -121,7 +121,7 @@ end
 
 Given("the report output lacks a measure the harness asked for") do
   @parse_lines = crs_lines_without_poor_control_section(crs_fixture_lines)
-  @parse_measures = crs_report_class::MEASURES
+  @parse_measures = [ crs_report_class::GLYCEMIC_CONTROL ]
   @parse_descriptions = HarnessCrsReportWorld::GLYCEMIC_DESCRIPTIONS
 end
 
@@ -174,4 +174,60 @@ end
 
 Then("CRS report running raises a harness error") do
   harness_assert @run_error.is_a?(ParityHarness::CrsReport::Error), "expected CrsReport::Error, got #{@run_error.inspect}"
+end
+
+# -- live: BP control and depression screening (rook#192) -----------------------
+
+Given("a seeded hypertensive patient with a BP of 128\\/78 in the period") do
+  ParityHarness::RpcDoubles.rpms_rpc!
+  community = crs_first_community_name
+  @community = community
+  letters = ("A".."Z").to_a
+  id = "CRS" + 6.times.map { letters.sample }.join
+  @dfn = crs_seeder.seed_patient(id: id, sex: "M", dob: Date.new(1965, 4, 4), community: community)
+  visit1 = crs_seeder.seed_visit(dfn: @dfn, date: Date.new(2025, 2, 10), clinic: "28")
+  crs_seeder.seed_pov(visit_ien: visit1, dfn: @dfn, icd_code: "I10.", snomed_ct: "38341003")
+  visit2 = crs_seeder.seed_visit(dfn: @dfn, date: Date.new(2025, 6, 10), clinic: "28")
+  crs_seeder.seed_pov(visit_ien: visit2, dfn: @dfn, icd_code: "I10.", snomed_ct: "38341003")
+  crs_seeder.seed_problem(
+    dfn: @dfn, icd_code: "I10.", snomed_ct: "38341003", status: "Chronic", onset: Date.new(2019, 1, 15)
+  )
+  crs_seeder.seed_measurement(visit_ien: visit2, dfn: @dfn, type: "BP", value: "128/78")
+
+  report = crs_report_class.new(crs_live_twin)
+  report.ensure_site!(community: community)
+  @hrn = report.hrn(@dfn)
+end
+
+Given("a seeded adult patient with a PHQ-9 screening in the period") do
+  ParityHarness::RpcDoubles.rpms_rpc!
+  community = crs_first_community_name
+  @community = community
+  letters = ("A".."Z").to_a
+  id = "CRS" + 6.times.map { letters.sample }.join
+  @dfn = crs_seeder.seed_patient(id: id, sex: "F", dob: Date.new(1980, 5, 5), community: community)
+  visit = crs_seeder.seed_visit(dfn: @dfn, date: Date.new(2025, 4, 2), clinic: "28")
+  crs_seeder.seed_measurement(visit_ien: visit, dfn: @dfn, type: "PHQ9", value: 3)
+
+  report = crs_report_class.new(crs_live_twin)
+  report.ensure_site!(community: community)
+  @hrn = report.hrn(@dfn)
+end
+
+Then("the patient is in the BP control numerator and denominator") do
+  measure = @report_result.fetch("Controlling High Blood Pressure - Million Hearts")
+  numerators = measure.dig("numerator", "Controlled BP (GPRA)")
+  harness_assert numerators.include?(@hrn),
+    "expected HRN #{@hrn} in BP control numerator, got #{numerators.inspect}"
+  denominator = measure.fetch("denominator")
+  harness_assert denominator.include?(@hrn),
+    "expected HRN #{@hrn} in BP control denominator, got #{denominator.inspect}"
+end
+
+Then("the patient is in the depression screening numerator") do
+  numerators = @report_result.dig(
+    "Depression Screening", "numerator", "Documented Depression Screening (18+ UP) (GPRA)"
+  )
+  harness_assert numerators.include?(@hrn),
+    "expected HRN #{@hrn} in depression screening numerator, got #{numerators.inspect}"
 end
