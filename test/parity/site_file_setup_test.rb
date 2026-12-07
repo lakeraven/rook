@@ -8,8 +8,6 @@ require_relative "../../features/parity/support/crs_report"
 require_relative "../../features/parity/support/community_taxonomy_setup"
 
 class SiteFileSetupTest < Minitest::Test
-  include ParityHarness::RpcDoubles
-
   COMMUNITY_SETUP = ParityHarness::CommunityTaxonomySetup
   COMMUNITIES = COMMUNITY_SETUP::COMMUNITIES
   TAXONOMY_NAME = COMMUNITY_SETUP::TAXONOMY_NAME
@@ -23,7 +21,7 @@ class SiteFileSetupTest < Minitest::Test
     @crs_report = nil
   end
 
-  def twin = (@twin ||= FakeTwin.new)
+  def twin = (@twin ||= ParityHarness::RpcDoubles::FakeTwin.new)
   def community_setup = (@community_setup ||= COMMUNITY_SETUP.new(twin))
   def crs_report = (@crs_report ||= REPORT.new(twin))
 
@@ -43,11 +41,11 @@ class SiteFileSetupTest < Minitest::Test
 
   def filer_calls = twin.calls_to(:filer)
 
-  def site_entry(fm) = fm.dig("90241.02", DIVISION[:ien].to_s)
+  def site_entry(fm) = fm.dig("90241.02", ParityHarness::RpcDoubles::DIVISION[:ien].to_s)
 
   def stubbed_with_taxonomy(answers = {}, &block)
     stubbed(answers) do |state|
-      with_taxonomy_members_stub(state[:fileman], &block)
+      ParityHarness::RpcDoubles.with_taxonomy_members_stub(state[:fileman]) { block.call(state) }
     end
   end
 
@@ -145,7 +143,7 @@ class SiteFileSetupTest < Minitest::Test
       end
     end
     error = stubbed_with_taxonomy(filer: filer) do |state|
-      holder[:base] = default_filer(state)
+      holder[:base] = ParityHarness::RpcDoubles.default_filer(state)
       assert_raises(failed) { site_setup.run }
     end
     assert_match(/could not set up site file 90241\.02/, error.message)
@@ -161,7 +159,7 @@ class SiteFileSetupTest < Minitest::Test
       list_base.fetch(:list_all).call(**kwargs)
     end
     stubbed_with_taxonomy(list_all: broken_site_list) do |state|
-      list_base[:list_all] = default_list_all(state[:fileman])
+      list_base[:list_all] = ParityHarness::RpcDoubles.default_list_all(state[:fileman])
       error = assert_raises(failed) { site_setup.run }
       assert_match(/could not set up site file 90241\.02/, error.message)
       assert_match(/90241|lister|list/i, error.message)
@@ -175,7 +173,8 @@ class SiteFileSetupTest < Minitest::Test
       fm = state[:fileman]
       fm["9002226"]["8"] = { ".01" => "OTHER TAXONOMY", ".15" => "9999999.05" }
       fm["9002226"]["9"] = { ".01" => TAXONOMY_NAME, ".15" => "9999999.05" }
-      fm["90241.02"][DIVISION[:ien].to_s] = { ".01" => DIVISION[:ien].to_s, ".04" => "N", ".05" => "8" }
+      div = ParityHarness::RpcDoubles::DIVISION
+      fm["90241.02"][div[:ien].to_s] = { ".01" => div[:ien].to_s, ".04" => "N", ".05" => "8" }
       COMMUNITIES.each_with_index do |name, i|
         code = (901 + i).to_s
         fm["9999999.05"][(30 + i).to_s] = {
@@ -200,7 +199,7 @@ class SiteFileSetupTest < Minitest::Test
     skip "set ROOK_RPMS_HOST (and the persona codes) to run the site file live check" unless ParityHarness::CrsTwin.configured?
     site_file_setup!
     mod = ParityHarness::SiteFileSetup
-    rpms_rpc!
+    ParityHarness::RpcDoubles.rpms_rpc!
     live = ParityHarness::CrsTwin.from_env
     begin
       mod.new(live).run
@@ -219,7 +218,7 @@ class SiteFileSetupTest < Minitest::Test
         assert_includes members, mod::COMMUNITY
 
         sites = RpmsRpc::Crs.site_parameters
-        division_sites = sites.select { |s| s[:location][:ien].to_i == DIVISION[:ien] }
+        division_sites = sites.select { |s| s[:location][:ien].to_i == ParityHarness::RpcDoubles::DIVISION[:ien] }
         assert_equal 1, division_sites.size
         assert_equal tax_ien, division_sites.first[:community_taxonomy][:ien].to_i
       end
@@ -231,6 +230,6 @@ class SiteFileSetupTest < Minitest::Test
   private
 
   def stubbed(answers = {}, &block)
-    with_rpc_stubs(twin, answers, &block)
+    ParityHarness::RpcDoubles.with_rpc_stubs(twin, answers, &block)
   end
 end

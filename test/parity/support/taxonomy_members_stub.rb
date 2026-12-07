@@ -25,10 +25,12 @@ module ParityHarness
       end
     end
 
-    def with_taxonomy_members_stub(fm, &block)
-      rpms_rpc!
+    def with_taxonomy_members_stub(fm)
+      ParityHarness::RpcDoubles.rpms_rpc!
       require "rpms_rpc/api/taxonomy"
-      RpmsRpc::Taxonomy.stub(:members, default_taxonomy_members(fm), &block)
+      RpmsRpc::Taxonomy.stub(:members, ParityHarness::RpcDoubles.default_taxonomy_members(fm)) do
+        yield if block_given?
+      end
     end
   end
 end
