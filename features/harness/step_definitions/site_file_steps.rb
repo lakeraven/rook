@@ -8,12 +8,12 @@ require_relative "../../parity/support/crs_twin"
 require_relative "../../parity/support/community_taxonomy_setup"
 require_relative "cucumber_summary"
 require_relative "site_file_features"
+require_relative "site_file_freshness"
 
 module HarnessSiteFileWorld
   include HarnessCucumberSummary
   CUCUMBER_TAGS = '@site_file and not @wip'
   SITE_FILE_REFUSAL_REASON = "site file 90241.02 refused"
-  FRESH_TWIN_RESET = "docker volume rm rpms-rpc_rpms-data"
   COMMUNITY_SETUP = ParityHarness::CommunityTaxonomySetup
 
   COMMUNITY_FIRST_FEATURES = HarnessSiteFileFeatures.community_first_features.freeze
@@ -52,13 +52,18 @@ module HarnessSiteFileWorld
     begin
       twin.as_operator do |cia|
         division_ien = cia.division[:ien].to_s
-        site_present = RpmsRpc::DdrFileman.list_all(file: COMMUNITY_SETUP::SITE_FILE, fields: "@;.01", xref: "#")
-          .any? { |entry| entry[:ien].to_s == division_ien }
-        community_present = COMMUNITY_SETUP::COMMUNITIES.any? do |name|
-          RpmsRpc::DdrFileman.list_all(file: COMMUNITY_SETUP::COMMUNITY_FILE, fields: "@;.01", part: name, xref: "B")
-            .any? { |entry| entry[:pieces].first == name }
+        site_rows = RpmsRpc::DdrFileman.list_all(file: COMMUNITY_SETUP::SITE_FILE, fields: "@;.01", xref: "#")
+        community_rows_by_name = COMMUNITY_SETUP::COMMUNITIES.to_h do |name|
+          rows = RpmsRpc::DdrFileman.list_all(
+            file: COMMUNITY_SETUP::COMMUNITY_FILE, fields: "@;.01", part: name, xref: "B"
+          )
+          [ name, rows ]
         end
-        site_present || community_present
+        HarnessSiteFileFreshness.site_file_data?(
+          division_ien: division_ien,
+          site_rows: site_rows,
+          community_rows_by_name: community_rows_by_name
+        )
       end
     ensure
       twin.close
@@ -80,10 +85,7 @@ Given("a fresh twin") do
   end
   ParityHarness::RpcDoubles.rpms_rpc!
   if twin_already_has_site_file_data?
-    skip_this_scenario(
-      "twin is not fresh (division site entry in #{COMMUNITY_SETUP::SITE_FILE} or a parity COMMUNITY entry " \
-      "is already present); reset with #{HarnessSiteFileWorld::FRESH_TWIN_RESET} and rerun this scenario alone"
-    )
+    skip_this_scenario(HarnessSiteFileFreshness.not_fresh_message)
   end
 end
 
