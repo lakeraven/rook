@@ -32,6 +32,57 @@ class ParityPopulationTest < Minitest::Test
     end
   end
 
+  def test_committed_population_carries_snomed_on_povs_and_problems_except_rp004_screening
+    population = POP.load
+    population.patients.each do |patient|
+      Array(patient.povs).each do |pov|
+        if patient.parity_id == "RP004" && pov.fetch("code").to_s == "Z13.31"
+          refute pov.key?("snomed_ct"), "RP004's depression screening POV has no twin concept"
+        else
+          snomed = pov.fetch("snomed_ct")
+          assert_kind_of String, snomed
+          assert_match(/\A[1-9]\d{5,17}\z/, snomed)
+        end
+      end
+      Array(patient.problems).each do |problem|
+        snomed = problem.fetch("snomed_ct")
+        assert_kind_of String, snomed
+        assert_match(/\A[1-9]\d{5,17}\z/, snomed)
+      end
+    end
+  end
+
+  def test_pov_snomed_ct_is_optional_at_load
+    data = dup_population(parity_id: "RP301")
+    data["patients"][0]["povs"] = [ { "code" => "E11.9", "visit" => "v1" } ]
+    Dir.mktmpdir do |dir|
+      path = File.join(dir, "population.yml")
+      File.write(path, YAML.dump(data))
+      population = POP.load(path)
+      assert_nil population.patients.first.povs.first["snomed_ct"]
+    end
+  end
+
+  def test_pov_snomed_ct_integer_raises_argument_error
+    data = dup_population(parity_id: "RP302")
+    data["patients"][0]["povs"] = [ { "code" => "E11.9", "visit" => "v1", "snomed_ct" => 4_405_4006 } ]
+    assert_invalid_population(data, /snomed_ct/)
+  end
+
+  def test_pov_snomed_ct_malformed_raises_argument_error
+    data = dup_population(parity_id: "RP303")
+    data["patients"][0]["povs"] = [ { "code" => "E11.9", "visit" => "v1", "snomed_ct" => "04054006" } ]
+    assert_invalid_population(data, /snomed_ct/)
+  end
+
+  def test_problem_snomed_ct_integer_raises_argument_error
+    data = dup_population(parity_id: "RP304")
+    data["patients"][0]["problems"] = [
+      { "code" => "E11.9", "status" => "active", "entered" => Date.new(2018, 6, 15), "snomed_ct" => 4_405_4006 }
+    ]
+    assert_invalid_population(data, /snomed_ct/)
+  end
+
   def test_committed_population_includes_edge_cohort_tags_and_substance
     population = POP.load
     period_end = population.period.end

@@ -118,7 +118,10 @@ class CrsTwinSmokeTest < Minitest::Test
   # RPC's own rendering of the same code.
   def test_a_problem_seeded_by_name_reads_back_as_chronic
     dfn = seeder.seed_patient(id: unique_id, sex: "M", dob: Date.new(1970, 7, 1))
-    ien = seeder.seed_problem(dfn: dfn, icd_code: "E11.9", snomed_ct: "44054006", status: "Chronic", onset: Date.new(2018, 6, 15))
+    ien = seeder.seed_problem(
+      dfn: dfn, icd_code: "E11.9", snomed_ct: "44054006", status: "Chronic",
+      entered: Date.new(2018, 6, 15), onset: Date.new(2018, 6, 15)
+    )
 
     status = twin.as_provider do
       RpmsRpc::DdrFileman.gets_entry(file: "9000011", iens: "#{ien},", fields: ".12", flags: "IE")

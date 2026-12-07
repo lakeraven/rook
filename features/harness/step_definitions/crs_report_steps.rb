@@ -76,7 +76,10 @@ Given("a seeded diabetic patient with no A1c in the period") do
   crs_seeder.seed_pov(visit_ien: visit1, dfn: @dfn, icd_code: "E11.9", snomed_ct: "44054006")
   visit2 = crs_seeder.seed_visit(dfn: @dfn, date: Date.new(2025, 9, 10), clinic: "28")
   crs_seeder.seed_pov(visit_ien: visit2, dfn: @dfn, icd_code: "E11.9", snomed_ct: "44054006")
-  crs_seeder.seed_problem(dfn: @dfn, icd_code: "E11.9", snomed_ct: "44054006", status: "Chronic", onset: Date.new(2019, 1, 15))
+  crs_seeder.seed_problem(
+    dfn: @dfn, icd_code: "E11.9", snomed_ct: "44054006", status: "Chronic",
+    entered: Date.new(2019, 1, 15), onset: Date.new(2019, 1, 15)
+  )
 
   report = crs_report_class.new(crs_live_twin)
   report.ensure_site!(community: community)

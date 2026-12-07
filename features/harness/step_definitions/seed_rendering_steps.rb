@@ -4,6 +4,8 @@
 
 require "date"
 require "yaml"
+require_relative "../../../test/parity/support/rpc_fake_twin"
+require_relative "../../parity/support/crs_twin"
 require_relative "../../parity/support/fileman_seeder"
 require_relative "../../parity/support/parity_population"
 require_relative "../../parity/support/seed_renderer"
@@ -28,9 +30,30 @@ module SeedRenderingHarnessWorld
   def seed_calls
     @seed_calls
   end
+
+  def seed_population_stub(patients, gpra_communities)
+    stub = Object.new
+    stub.define_singleton_method(:patients) { patients }
+    stub.define_singleton_method(:gpra_communities) { gpra_communities }
+    stub
+  end
+
+  def seed_assert_equal(expected, actual, label)
+    seed_assert(expected == actual, "#{label}: expected #{expected.inspect}, got #{actual.inspect}")
+  end
+
+  def seed_assert_match(pattern, value, message)
+    seed_assert(value.to_s.match?(pattern), "#{message}: #{value.inspect} does not match #{pattern.inspect}")
+  end
+
+  def seed_live_twin
+    @seed_live_twin ||= ParityHarness::CrsTwin.from_env
+  end
 end
 
 World(SeedRenderingHarnessWorld)
+
+After("@harness") { @seed_live_twin&.close }
 
 Given("a population fact that no FilemanSeeder method writes") do
   data = Marshal.load(Marshal.dump(seedable_document))
@@ -100,4 +123,126 @@ Then("rendering fails naming the fact and its parity id") do
   pairs = error.facts
   seed_assert(pairs.include?([ parity_id, fact ]),
     "error.facts #{pairs.inspect} must include [#{parity_id.inspect}, #{fact.inspect}]")
+end
+
+When("the shipped parity population is rendered as RPMS seeds") do
+  @seed_population = ParityHarness::ParityPopulation.load(ParityHarness::ParityPopulation::DEFAULT_PATH)
+  @expected_render_error_class = SeedRenderingHarnessWorld::RENDERER::UnseedableFact
+  begin
+    @seed_calls = SeedRenderingHarnessWorld::RENDERER.new(@seed_population).render
+    @seed_render_error = nil
+  rescue SeedRenderingHarnessWorld::RENDERER::UnseedableFact => error
+    @seed_render_error = error
+    @seed_calls = nil
+  rescue ArgumentError => error
+    @seed_render_error = error
+    @seed_calls = nil
+  end
+end
+
+Then("the only UnseedableFact naming a pov or problem is {string} {string}") do |parity_id, fact|
+  error = @seed_render_error
+  seed_assert(error.is_a?(SeedRenderingHarnessWorld::RENDERER::UnseedableFact),
+    "expected UnseedableFact, got #{error.inspect}")
+  clinical = error.facts.select { |_, name| %w[povs problems].include?(name) }
+  seed_assert clinical == [ [ parity_id, fact ] ],
+    "expected only [#{parity_id.inspect}, #{fact.inspect}] among pov/problem refusals, got #{clinical.inspect}"
+end
+
+Given(/^a problem with status "(.*)"$/) do |status|
+  @seed_problem_status = status
+  @seed_problem_parity_id = "RP188"
+  visit = { "key" => "v1", "date" => Date.new(2025, 3, 1), "service_category" => "A", "clinic" => "01" }
+  problem = {
+    "code" => "E11.9",
+    "status" => status,
+    "entered" => Date.new(2018, 6, 15),
+    "snomed_ct" => "44054006"
+  }
+  patient = ParityHarness::ParityPopulation::Patient.new(
+    parity_id: @seed_problem_parity_id,
+    name: "ZZROOKPARITY,SEED",
+    sex: "F",
+    dob: Date.new(1975, 7, 1),
+    beneficiary: "01",
+    community: "ZZROOKPARITY ALPHA",
+    cohorts: [ "baseline" ],
+    visits: [ visit ],
+    povs: nil,
+    problems: [ problem ],
+    labs: nil,
+    vitals: nil,
+    deceased: nil
+  )
+  @seed_population = seed_population_stub([ patient ], [ "ZZROOKPARITY ALPHA" ])
+  @seed_calls = nil
+  @seed_render_error = nil
+end
+
+When("it is rendered as a seed call") do
+  population = @seed_population
+  seed_assert(population, "Given step must set @seed_population")
+  begin
+    calls = SeedRenderingHarnessWorld::RENDERER.new(population).render
+    @seed_render_error = nil
+    @seed_problem_call = calls.find { |call| call.fetch(:method) == :seed_problem }
+    @seed_calls = calls
+  rescue SeedRenderingHarnessWorld::RENDERER::UnseedableFact => error
+    @seed_render_error = error
+    @seed_calls = nil
+    @seed_problem_call = nil
+  rescue ArgumentError => error
+    @seed_render_error = error
+    @seed_calls = nil
+    @seed_problem_call = nil
+  end
+end
+
+Then(/^the call files status "(.*)"$/) do |status|
+  seed_assert(@seed_render_error.nil?, "render raised #{@seed_render_error.inspect}")
+  call = @seed_problem_call
+  seed_assert(call, "expected a seed_problem call among #{@seed_calls&.map { |c| c.fetch(:ref) }.inspect}")
+  seed_assert_equal status, call.fetch(:args).fetch(:status).to_s, "seed_problem status"
+end
+
+Then("rendering fails naming the patient and the status") do
+  error = @seed_render_error
+  seed_assert(error.is_a?(ArgumentError), "expected ArgumentError, got #{error.inspect}")
+  seed_assert(@seed_problem_parity_id, "Given step must set parity id")
+  status = @seed_problem_status
+  seed_assert(status, "Given step must set problem status")
+  seed_assert(error.message.include?(@seed_problem_parity_id),
+    "message #{error.message.inspect} must name #{@seed_problem_parity_id}")
+  seed_assert(error.message.include?(status),
+    "message #{error.message.inspect} must name status #{status.inspect}")
+end
+
+When(/^a problem is seeded with entered (.*)$/) do |iso_date|
+  @seeded_entered = Date.iso8601(iso_date)
+  @live_seeder = ParityHarness::FilemanSeeder.new(seed_live_twin)
+  letters = ("A".."Z").to_a
+  id = "ENT" + 5.times.map { letters.sample }.join
+  @seeded_dfn = @live_seeder.seed_patient(id: id, sex: "F", dob: Date.new(1975, 7, 1))
+  visit = @live_seeder.seed_visit(dfn: @seeded_dfn, date: Date.new(2025, 6, 10), clinic: "28")
+  @seeded_problem_ien = @live_seeder.seed_problem(
+    dfn: @seeded_dfn,
+    icd_code: "E11.9",
+    snomed_ct: "44054006",
+    status: "Chronic",
+    entered: @seeded_entered
+  )
+end
+
+Then(/^the twin's problem reads back date entered (.*)$/) do |iso_date|
+  expected = Date.iso8601(iso_date)
+  seed_assert_equal expected, @seeded_entered, "When step must have seeded #{iso_date}"
+  read = seed_live_twin.as_provider do
+    RpmsRpc::DdrFileman.gets_entry(file: "9000011", iens: "#{@seeded_problem_ien},", fields: ".08", flags: "I")
+  end
+  seed_assert(!read[:error], "PROBLEM #{@seeded_problem_ien} .08 must be readable: #{read.inspect}")
+  internal = read.dig(:fields, ".08", :internal).to_s
+  seed_assert_match(/\A\d{7}/, internal, "expected FileMan internal date, got #{internal.inspect}")
+  value = internal[/\A\d{7}/].to_i
+  actual = Date.new((value / 10_000) + 1700, (value / 100) % 100, value % 100)
+  seed_assert_equal expected, actual, "date entered read back through DDR GETS"
 end

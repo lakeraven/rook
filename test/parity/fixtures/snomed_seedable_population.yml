@@ -1,0 +1,32 @@
+# Synthetic patient with POV and problem carrying SNOMED CT (rook#188 seed-renderer specs).
+period:
+  start: 2025-01-01
+  end: 2025-12-31
+
+communities:
+  - name: ZZROOKPARITY ALPHA
+    gpra_taxonomy: true
+
+patients:
+  - parity_id: RP901
+    name: "ZZROOKPARITY,SNOMED"
+    sex: F
+    dob: 1975-07-01
+    beneficiary: "01"
+    community: ZZROOKPARITY ALPHA
+    cohorts: [baseline]
+    visits:
+      - { key: v1, date: 2025-03-01, service_category: A, clinic: "01" }
+      - { key: v2, date: 2025-06-15, service_category: A, clinic: "01" }
+    povs:
+      - { code: E11.9, visit: v1, snomed_ct: "44054006" }
+      - { code: I10, visit: v2, snomed_ct: "38341003" }
+    problems:
+      - { code: E11.9, status: active, entered: 2018-06-15, snomed_ct: "44054006" }
+      - code: I10
+        status: inactive
+        entered: 2019-01-10
+        snomed_ct: "38341003"
+        onset: 2018-12-01
+    labs: []
+    vitals: []

@@ -16,3 +16,22 @@ Feature: Parity population as RPMS seed calls
     Given a population fact that no FilemanSeeder method writes
     When the parity population is rendered as RPMS seeds
     Then rendering fails naming the fact and its parity id
+
+  Scenario: Every POV and problem renders
+    When the shipped parity population is rendered as RPMS seeds
+    Then the only UnseedableFact naming a pov or problem is "RP004" "povs"
+
+  Scenario: Status maps by the fixed table
+    Given a problem with status "active"
+    When it is rendered as a seed call
+    Then the call files status "Chronic"
+
+  Scenario: An unknown status fails
+    Given a problem with status "resolved"
+    When it is rendered as a seed call
+    Then rendering fails naming the patient and the status
+
+  Scenario: Date entered is filed and read back
+    Given a configured RPMS twin
+    When a problem is seeded with entered 2018-06-15
+    Then the twin's problem reads back date entered 2018-06-15

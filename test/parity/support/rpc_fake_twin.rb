@@ -252,7 +252,13 @@ module ParityHarness
     end
 
     def self.default_add(state)
-      ->(_dfn, _problem) { { success: true, ien: (state[:problem] += 1) - 1, raw: "" } }
+      lambda do |_dfn, _problem|
+        ien = (state[:problem] += 1) - 1
+        fm = state[:fileman]
+        fm["9000011"] ||= {}
+        fm["9000011"][ien.to_s] = { ".01" => "E11.9" }
+        { success: true, ien: ien, raw: "" }
+      end
     end
 
     def self.default_clinic_stops(fm)
