@@ -11,7 +11,7 @@ PATH
   remote: .
   specs:
     rook (0.1.0)
-      bigdecimal (~> 4.0)
+      bigdecimal (>= 3.1, < 5)
       csv (~> 3.3)
       fhir_models (~> 4.3)
 

@@ -23,17 +23,35 @@ Gem::Specification.new do |spec|
 
   spec.required_ruby_version = ">= 4.0.0"
 
-  # git ls-files, not a glob: an untracked file must not be packaged, and a
-  # package built without a git checkout must not be produced.
+  # Untracked files are never packaged from a checkout. An export has only
+  # tracked files. An empty or rook-less list is refused.
   spec.files = Dir.chdir(File.expand_path(__dir__)) do
-    output, status = Open3.capture2("git", "ls-files", "-z", "--", "lib", "MIT-LICENSE", "README.md")
-    unless status.success?
-      raise "git ls-files failed (#{status}); refusing to package rook without a git checkout"
+    git_env = { "GIT_DIR" => nil, "GIT_WORK_TREE" => nil, "GIT_INDEX_FILE" => nil }
+    toplevel = nil
+    toplevel_status = nil
+    begin
+      toplevel, toplevel_status = Open3.capture2(
+        git_env, "git", "rev-parse", "--show-toplevel", err: File::NULL
+      )
+    rescue Errno::ENOENT
+      toplevel_status = nil
     end
+    at_checkout_root = toplevel_status&.success? && !toplevel.chomp.empty? &&
+      File.realpath(toplevel.chomp) == File.realpath(__dir__)
+    files = if at_checkout_root
+      output, status = Open3.capture2(
+        git_env, "git", "ls-files", "-z", "--", "lib", "MIT-LICENSE", "README.md"
+      )
+      raise "git ls-files failed (#{status.exitstatus})" unless status.success?
 
-    output.split("\x0").select { |path| File.file?(path) }
-  rescue Errno::ENOENT
-    raise "git is unavailable; refusing to package rook without a git checkout"
+      output.split("\x0")
+    else
+      Dir["lib/**/*", "MIT-LICENSE", "README.md"]
+    end
+    files = files.select { |path| File.file?(path) }
+    raise "refusing to package rook without lib/rook.rb" unless files.include?("lib/rook.rb")
+
+    files
   end
 
   # csv is a bundled gem, not a default gem, on Ruby 4.0. Under Bundler,
@@ -41,6 +59,6 @@ Gem::Specification.new do |spec|
   spec.add_dependency "csv", "~> 3.3"
   # bigdecimal is a bundled gem, not a default gem, since Ruby 3.4.
   # fhir_models requires it but does not declare it.
-  spec.add_dependency "bigdecimal", "~> 4.0"
+  spec.add_dependency "bigdecimal", ">= 3.1", "< 5"
   spec.add_dependency "fhir_models", "~> 4.3"
 end
