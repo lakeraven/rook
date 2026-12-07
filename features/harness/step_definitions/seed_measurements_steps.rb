@@ -3,6 +3,7 @@
 # Steps for features/harness/seed_measurements.feature (rook#190).
 
 require "date"
+require "yaml"
 require_relative "../../../test/parity/support/rpc_fake_twin"
 require_relative "../../parity/support/crs_twin"
 require_relative "../../parity/support/fileman_seeder"
@@ -33,6 +34,32 @@ module SeedMeasurementsHarnessWorld
 
   def ms_unique_id
     "MSR#{Time.now.strftime('%H%M%S')}#{rand(100)}"
+  end
+
+  def ms_seedable_shipped_document
+    data = YAML.safe_load_file(SHIPPED_PATH, permitted_classes: [ Date ], aliases: false)
+    twin_communities = ParityHarness::CommunityTaxonomySetup::COMMUNITIES
+    data.fetch("communities").each do |community|
+      community["gpra_taxonomy"] = twin_communities.include?(community.fetch("name"))
+    end
+    data.fetch("patients").each do |patient|
+      patient["povs"] = []
+      patient["problems"] = []
+      patient["labs"] = []
+      patient.delete("deceased")
+    end
+    data
+  end
+
+  def ms_rendered_vital_value(vital)
+    case vital.fetch("type")
+    when "BP"
+      "#{vital.fetch("systolic")}/#{vital.fetch("diastolic")}"
+    when "PHQ9", "PHQ2"
+      vital.fetch("score")
+    else
+      raise "unexpected vital type #{vital.fetch("type").inspect}"
+    end
   end
 end
 World(SeedMeasurementsHarnessWorld)
@@ -67,9 +94,13 @@ end
 When("a measurement of type {string} is seeded") do |type|
   @ms_seed_error = nil
   @ms_rejected_type = type
+  @ms_calls_before_rejection = nil
   ms_stubbed do
+    dfn = ms_seeder.seed_patient(id: "MSR1", sex: "F", dob: Date.new(1975, 7, 1))
+    visit = ms_seeder.seed_visit(dfn: dfn, date: Date.new(2025, 6, 10), clinic: "01")
+    @ms_calls_before_rejection = ms_twin.calls.size
     begin
-      ms_seeder.seed_measurement(visit_ien: 4242, dfn: 5, type: type, value: "128/78")
+      ms_seeder.seed_measurement(visit_ien: visit, dfn: dfn, type: type, value: "128/78")
     rescue ParityHarness::FilemanSeeder::SeedRejected => e
       @ms_seed_error = e
     end
@@ -83,7 +114,11 @@ Then("seeding raises naming the type") do
 end
 
 Then("nothing is sent to the twin") do
-  ms_assert ms_twin.calls.empty?, "the recording double must have zero calls, got #{ms_twin.calls.inspect}"
+  ms_assert @ms_calls_before_rejection.is_a?(Integer),
+            "seed step must record call count before the refused measurement"
+  new_calls = ms_twin.calls.size - @ms_calls_before_rejection
+  ms_assert_equal 0, new_calls,
+                  "the refused measurement must send nothing after patient and visit were seeded"
 end
 
 # -- Population vitals rendering -----------------------------------------------
@@ -119,4 +154,31 @@ Then("no UnseedableFact names vitals") do
     ms_assert_equal expected_vitals, measurement_calls.size,
                    "expected one seed_measurement per population vital"
   end
+
+  seedable = ParityHarness::ParityPopulation.new(ms_seedable_shipped_document)
+  seedable_calls = ParityHarness::SeedRenderer.new(seedable).render
+  seedable_measurements = seedable_calls.select { |c| c.fetch(:method) == :seed_measurement }
+  ms_assert_equal expected_vitals, seedable_measurements.size,
+                  "seedable shipped population must render one seed_measurement per shipped vital"
+
+  shipped.patients.each do |patient|
+    Array(patient.vitals).each_with_index do |vital, index|
+      ref = "#{patient.parity_id}/vitals/#{index + 1}"
+      call = seedable_measurements.find { |row| row.fetch(:ref) == ref }
+      ms_assert call, "missing seed_measurement call #{ref}"
+      args = call.fetch(:args)
+      ms_assert_equal({ ref: patient.parity_id }, args.fetch(:dfn))
+      ms_assert_equal({ ref: "#{patient.parity_id}/#{vital.fetch("visit")}" }, args.fetch(:visit_ien))
+      ms_assert_equal vital.fetch("type"), args.fetch(:type)
+      ms_assert_equal ms_rendered_vital_value(vital), args.fetch(:value)
+    end
+  end
+
+  expected_refs = shipped.patients.flat_map { |patient|
+    Array(patient.vitals).each_with_index.map { |_vital, index|
+      "#{patient.parity_id}/vitals/#{index + 1}"
+    }
+  }
+  ms_assert_equal expected_refs.sort, seedable_measurements.map { |call| call.fetch(:ref) }.sort,
+                  "seedable render must contain only the shipped vital measurement refs"
 end

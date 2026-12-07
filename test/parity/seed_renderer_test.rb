@@ -398,6 +398,58 @@ class SeedRendererTest < Minitest::Test
     assert_equal 4, vital_call.fetch(:args).fetch(:value)
   end
 
+  def test_render_raises_argument_error_when_phq9_score_exceeds_seeder_range
+    population = vitals_only_population("RP802", { "type" => "PHQ9", "score" => 28, "visit" => "v1" })
+    error = assert_raises(ArgumentError) { render(population) }
+    assert_match(/RP802/, error.message)
+    assert_match(/PHQ9/, error.message)
+    assert_includes error.message, 28.inspect
+  end
+
+  def test_render_raises_argument_error_when_phq9_score_is_not_an_integer
+    population = vitals_only_population("RP802", { "type" => "PHQ9", "score" => 4.0, "visit" => "v1" })
+    error = assert_raises(ArgumentError) { render(population) }
+    assert_match(/RP802/, error.message)
+    assert_match(/PHQ9/, error.message)
+    assert_includes error.message, 4.0.inspect
+  end
+
+  def test_render_raises_argument_error_when_bp_systolic_is_not_greater_than_diastolic
+    vital = { "type" => "BP", "systolic" => 78, "diastolic" => 128, "visit" => "v1" }
+    population = vitals_only_population("RP802", vital)
+    error = assert_raises(ArgumentError) { render(population) }
+    assert_match(/RP802/, error.message)
+    assert_match(/BP/, error.message)
+    assert_includes error.message, "78/128".inspect
+  end
+
+  def test_renderer_and_measurement_refusal_agree_on_rendered_vital_values
+    cases = [
+      [ { "type" => "BP", "systolic" => 128, "diastolic" => 78, "visit" => "v1" }, false ],
+      [ { "type" => "PHQ9", "score" => 4, "visit" => "v1" }, false ],
+      [ { "type" => "PHQ9", "score" => 28, "visit" => "v1" }, true ],
+      [ { "type" => "PHQ9", "score" => 4.0, "visit" => "v1" }, true ],
+      [ { "type" => "BP", "systolic" => 78, "diastolic" => 128, "visit" => "v1" }, true ]
+    ]
+    cases.each do |vital, must_refuse|
+      type = vital.fetch("type")
+      value = rendered_vital_value(vital)
+      refusal = SEEDER.measurement_refusal(type, value)
+      population = vitals_only_population("RP802", vital)
+      if must_refuse
+        refute_nil refusal, "measurement_refusal must refuse #{type} #{value.inspect}"
+        error = assert_raises(ArgumentError) { render(population) }
+        assert_match(/RP802/, error.message)
+        assert_match(/#{type}/, error.message)
+        assert_includes error.message, value.inspect
+      else
+        assert_nil refusal, "measurement_refusal must accept #{type} #{value.inspect}"
+        calls = render(population)
+        refute_empty calls.select { |call| call.fetch(:method) == :seed_measurement }
+      end
+    end
+  end
+
   def test_each_vital_renders_after_that_patients_visits_in_population_order
     data = Marshal.load(Marshal.dump(seedable_document))
     patient = data.fetch("patients").find { |row| row["parity_id"] == "RP801" }
@@ -536,6 +588,29 @@ class SeedRendererTest < Minitest::Test
 
   def sample_bp_vital
     { "type" => "BP", "systolic" => 128, "diastolic" => 78, "visit" => "v1" }
+  end
+
+  def vitals_only_population(parity_id, vital)
+    data = Marshal.load(Marshal.dump(seedable_document))
+    data.fetch("patients").each do |patient|
+      %w[povs problems labs deceased].each { |key| patient.delete(key) }
+      patient["povs"] = []
+      patient["problems"] = []
+      patient["labs"] = []
+      patient["vitals"] = patient["parity_id"] == parity_id ? [ vital ] : []
+    end
+    POP.new(data)
+  end
+
+  def rendered_vital_value(vital)
+    case vital.fetch("type")
+    when "BP"
+      "#{vital.fetch("systolic")}/#{vital.fetch("diastolic")}"
+    when "PHQ9", "PHQ2"
+      vital.fetch("score")
+    else
+      raise ArgumentError, "vital type #{vital.fetch("type").inspect} has no rendered value"
+    end
   end
 
   def keyword_names(parameters)

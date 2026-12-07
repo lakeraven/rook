@@ -142,6 +142,91 @@ class FilemanSeederMeasurementTest < Minitest::Test
     assert_empty measurement_adds
   end
 
+  def test_bp_systolic_must_be_greater_than_diastolic
+    %w[78/128 80/80 0/0].each do |bad|
+      @twin = FakeTwin.new
+      @seeder = SEEDER.new(twin)
+      error = stubbed do
+        dfn, visit = seed_patient_and_visit
+        assert_raises(REJECTED) {
+          seeder.seed_measurement(visit_ien: visit, dfn: dfn, type: "BP", value: bad)
+        }
+      end
+      assert_match(/BP/, error.message)
+      assert_includes error.message, bad.inspect
+      assert_empty measurement_adds, "BP #{bad.inspect} must be refused before any RPC"
+    end
+  end
+
+  def test_bp_parts_must_not_have_leading_zeros
+    stubbed do
+      dfn, visit = seed_patient_and_visit
+      bad = "0128/078"
+      error = assert_raises(REJECTED) {
+        seeder.seed_measurement(visit_ien: visit, dfn: dfn, type: "BP", value: bad)
+      }
+      assert_match(/BP/, error.message)
+      assert_includes error.message, bad.inspect
+    end
+    assert_empty measurement_adds
+  end
+
+  # -- measurement_refusal class method ----------------------------------------
+
+  def test_measurement_refusal_nil_when_seed_measurement_would_accept
+    assert_nil SEEDER.measurement_refusal("BP", "128/78")
+    assert_nil SEEDER.measurement_refusal("PHQ9", 0)
+    assert_nil SEEDER.measurement_refusal("PHQ9", 27)
+    assert_nil SEEDER.measurement_refusal("PHQ2", 0)
+    assert_nil SEEDER.measurement_refusal("PHQ2", 6)
+  end
+
+  def test_measurement_refusal_names_reason_when_seed_measurement_would_reject
+    [ [ "BP", "128" ], [ "BP", "78/128" ], [ "BP", "0128/078" ] ].each do |type, value|
+      reason = SEEDER.measurement_refusal(type, value)
+      refute_nil reason, "expected refusal for #{type} #{value.inspect}"
+      assert_match(/#{type}/, reason)
+      assert_includes reason, value.inspect
+    end
+
+    [ 28, 4.0, -1, "4" ].each do |value|
+      reason = SEEDER.measurement_refusal("PHQ9", value)
+      refute_nil reason, "expected refusal for PHQ9 #{value.inspect}"
+      assert_match(/PHQ9/, reason)
+      assert_includes reason, value.inspect
+    end
+
+    [ 7, 2.0, "2" ].each do |value|
+      reason = SEEDER.measurement_refusal("PHQ2", value)
+      refute_nil reason, "expected refusal for PHQ2 #{value.inspect}"
+      assert_match(/PHQ2/, reason)
+      assert_includes reason, value.inspect
+    end
+
+    reason = SEEDER.measurement_refusal("XYZ", "1")
+    refute_nil reason
+    assert_match(/XYZ/, reason)
+  end
+
+  def test_measurement_refusal_reason_matches_seed_rejected_message_for_value_rules
+    [
+      [ "BP", "78/128" ],
+      [ "PHQ9", 28 ],
+      [ "PHQ2", 7 ]
+    ].each do |type, value|
+      refusal = SEEDER.measurement_refusal(type, value)
+      refute_nil refusal
+      stubbed do
+        dfn, visit = seed_patient_and_visit
+        error = assert_raises(REJECTED) {
+          seeder.seed_measurement(visit_ien: visit, dfn: dfn, type: type, value: value)
+        }
+        assert_equal refusal, error.message
+      end
+      assert_empty measurement_adds
+    end
+  end
+
   # -- visit ownership ---------------------------------------------------------
 
   def test_seed_measurement_on_a_visit_the_seeder_did_not_open_raises_before_sending
