@@ -115,6 +115,14 @@ module ParityHarness
     #                                 register; ZZROOKPARITY,T10 is already
     #                                 there, a trap for a prefix match on T1)
     #   9000001    IHS PATIENT        1111 CLASSIFICATION/BENEFICIARY (ptr 9999999.25)
+    #   60         LABORATORY TEST     .01 NAME, 3 TYPE, 17 HIGHEST URGENCY, 4
+    #                                 SUBSCRIPT, 51 PRINT NAME, 999999902 IHS LOINC
+    #   95.3       LAB LOINC          .01 LOINC code prefix
+    #   9002228    LAB TAXONOMY       .01 NAME
+    #   9002228.02101 members         .01 LAB TEST (ptr 60)
+    #   9000010.09 V LAB              .01 LAB TEST, .02 PATIENT, .03 VISIT, .04
+    #                                 RESULTS, 1201 COLLECTION DATE/TIME,
+    #                                 1113 LOINC CODE (ptr 95.3)
     def self.fileman
       {
         "9999999.25" => { "1" => { ".01" => "INDIAN/ALASKA NATIVE", ".02" => "01" },
@@ -141,8 +149,28 @@ module ParityHarness
                   "12" => { ".01" => "EXAMPLE LAB MODULE", "2" => "M", "8" => "13" } },
         "80" => { "5001" => { ".01" => "E11.9" }, "5002" => { ".01" => "I10" }, "5003" => { ".01" => "ZZZ.999" } },
         "2" => { "99" => { ".01" => "ZZROOKPARITY,T10", ".02" => "F", ".03" => "2750701" } },
-        "9000001" => { "99" => { "1111" => "1" } }
+        "9000001" => { "99" => { "1111" => "1" } },
+        "60" => { "10" => { ".01" => "SYNTHETIC GLUCOSE", "3" => "I", "17" => "9", "4" => "CH",
+                             "51" => "SYNTHETIC GLUCOSE", "999999902" => "8001" },
+                  "11" => { ".01" => "SYNTHETIC CBC", "3" => "I", "17" => "9", "4" => "CH",
+                            "51" => "SYNTHETIC CBC", "999999902" => "8002" } },
+        "95.3" => { "4548" => { ".01" => "4548" }, "8001" => { ".01" => "2345" },
+                    "8002" => { ".01" => "5702" } },
+        "9002228" => { "5" => { ".01" => "DM AUDIT HGB A1C TAX" },
+                       "6" => { ".01" => "OTHER LAB TAXONOMY" } },
+        "9002228.02101" => {},
+        "9000010.09" => {}
       }
+    end
+
+    LAB_TAXONOMY_IEN = "5"
+    LOINC_4548_IEN = "4548"
+    ROUTINE_URGENCY_IEN = "9"
+
+    # When set on the +state+ passed to +with_rpc_stubs+, V LAB filer rows for
+    # field .04 store this value instead of the one sent (read-back mismatch tests).
+    def self.spoof_vlab_results!(state, stored_value)
+      state[:vlab_results_spoof] = stored_value.to_s
     end
 
     UNKNOWN_COMMUNITY_IEN = "1"
@@ -151,6 +179,7 @@ module ParityHarness
     FIRST_VISIT = 301
     FIRST_POV = 501
     FIRST_PROBLEM = 9001
+    FIRST_VLAB = 601
 
     # Runs the block with the rpms-rpc modules stubbed to answer from +twin+'s
     # FileMan. Each stub records its call on the twin with the persona in
@@ -163,7 +192,8 @@ module ParityHarness
     def self.with_rpc_stubs(twin, answers = {}, &block)
       rpms_rpc!
       fm = fileman
-      state = { dfn: FIRST_DFN, visit: FIRST_VISIT, pov: FIRST_POV, problem: FIRST_PROBLEM, fileman: fm }
+      state = { dfn: FIRST_DFN, visit: FIRST_VISIT, pov: FIRST_POV, problem: FIRST_PROBLEM, fileman: fm,
+                vlab: FIRST_VLAB, vlab_results_spoof: nil }
 
       stubs = {
         [ RpmsRpc::Registration, :register ] => answers.fetch(:register) { default_register(state) },
@@ -335,6 +365,9 @@ module ParityHarness
         field = row[:field].to_s
         row_iens = row[:iens].to_s
         value = row[:value].to_s
+        if file == "9000010.09" && field == ".04" && state[:vlab_results_spoof]
+          value = state[:vlab_results_spoof].to_s
+        end
         entry_key, placeholder, resolved_ien = resolve_filer_iens(row_iens, pins, resolved, fm, file)
         resolved[placeholder] = resolved_ien if placeholder
         fm[file] ||= {}

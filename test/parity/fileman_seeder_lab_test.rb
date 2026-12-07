@@ -1,0 +1,152 @@
+# frozen_string_literal: true
+
+require "test_helper"
+require "time"
+require_relative "support/rpc_fake_twin"
+require_relative "../../features/parity/support/crs_twin"
+require_relative "../../features/parity/support/fileman_seeder"
+require_relative "../../features/parity/support/lab_taxonomy_setup"
+
+# FilemanSeeder#seed_lab (rook#189) files a V LAB result on a visit through
+# DDR FILER as the provider persona, after lab taxonomy setup has placed the
+# parity A1c test on the twin.
+class FilemanSeederLabTest < Minitest::Test
+  include ParityHarness::RpcDoubles
+
+  SEEDER = ParityHarness::FilemanSeeder
+  REJECTED = SEEDER::SeedRejected
+  SETUP = ParityHarness::LabTaxonomySetup
+  TEST_NAME = SETUP::TEST_NAME
+  LOINC = SETUP::LOINC
+  V_LAB_FILE = "9000010.09"
+
+  RESULTED = Time.new(2025, 5, 1, 9, 0, 0)
+  FM_RESULTED = "3250501.09"
+  SEED_VALUE = "10"
+
+  def twin = (@twin ||= FakeTwin.new)
+  def seeder = (@seeder ||= SEEDER.new(twin))
+  def stubbed(answers = {}, &) = ParityHarness::RpcDoubles.with_rpc_stubs(twin, answers, &)
+
+  def filer_calls = twin.calls_to(:filer)
+  def filer_rows = filer_calls.flat_map { |c| c.kwargs.fetch(:rows) }
+
+  def with_lab_patient_and_visit
+    stubbed do |state|
+      report = SETUP.new(twin).run
+      dfn = seeder.seed_patient(id: "LAB1", sex: "F", dob: Date.new(1975, 7, 1))
+      visit = seeder.seed_visit(dfn: dfn, date: Date.new(2025, 5, 1), clinic: "01")
+      yield state, dfn, visit, report
+    end
+  end
+
+  def test_seed_lab_files_one_v_lab_add_as_the_provider_with_the_expected_fields
+    with_lab_patient_and_visit do |_state, dfn, visit, report|
+      twin.calls.clear
+      ien = seeder.seed_lab(visit_ien: visit, dfn: dfn, loinc: LOINC, value: SEED_VALUE, resulted: RESULTED)
+
+      assert ien.to_i.positive?
+      assert_equal 1, filer_calls.size
+      assert_equal :provider, filer_calls.first.persona
+      rows = filer_rows
+      by_field = rows.to_h { |r| [ r[:field].to_s, r[:value].to_s ] }
+      assert_equal report[:test_ien].to_s, by_field[".01"]
+      assert_equal dfn.to_s, by_field[".02"]
+      assert_equal visit.to_s, by_field[".03"]
+      assert_equal SEED_VALUE, by_field[".04"]
+      assert_equal FM_RESULTED, by_field["1201"]
+      assert_equal LOINC_4548_IEN, by_field["1113"]
+      assert rows.all? { |r| r[:file].to_s == V_LAB_FILE }
+    end
+  end
+
+  def test_seed_lab_reads_back_the_entry_and_returns_its_ien
+    with_lab_patient_and_visit do |_state, dfn, visit, _report|
+      twin.calls.clear
+      ien = seeder.seed_lab(visit_ien: visit, dfn: dfn, loinc: LOINC, value: SEED_VALUE, resulted: RESULTED)
+      gets = twin.calls_to(:gets_entry).select { |c| c.kwargs[:file].to_s == V_LAB_FILE }
+      refute_empty gets
+      assert gets.any? { |c| c.kwargs[:iens].to_s.start_with?("#{ien},") }
+    end
+  end
+
+  def test_a_read_back_whose_result_differs_raises_seed_rejected_naming_the_lab
+    with_lab_patient_and_visit do |state, dfn, visit, _report|
+      ParityHarness::RpcDoubles.spoof_vlab_results!(state, "9")
+      error = assert_raises(REJECTED) do
+        seeder.seed_lab(visit_ien: visit, dfn: dfn, loinc: LOINC, value: SEED_VALUE, resulted: RESULTED)
+      end
+      assert_match(/#{Regexp.escape(TEST_NAME)}|#{Regexp.escape(LOINC)}/i, error.message)
+    end
+  end
+
+  def test_a_visit_not_seeded_by_this_seeder_raises_and_sends_nothing
+    stubbed do |_state|
+      SETUP.new(twin).run
+      dfn = seeder.seed_patient(id: "LAB2", sex: "F", dob: Date.new(1975, 7, 1))
+      error = assert_raises(REJECTED) do
+        seeder.seed_lab(visit_ien: 4242, dfn: dfn, loinc: LOINC, value: SEED_VALUE, resulted: RESULTED)
+      end
+      assert_match(/visit|4242/i, error.message)
+      assert_empty filer_calls
+    end
+  end
+
+  def test_a_visit_for_another_patient_raises_and_sends_nothing
+    stubbed do |_state|
+      SETUP.new(twin).run
+      dfn = seeder.seed_patient(id: "LAB3", sex: "F", dob: Date.new(1975, 7, 1))
+      other = seeder.seed_patient(id: "LAB4", sex: "M", dob: Date.new(1970, 1, 1))
+      visit = seeder.seed_visit(dfn: dfn, date: Date.new(2025, 5, 1), clinic: "01")
+      error = assert_raises(REJECTED) do
+        seeder.seed_lab(visit_ien: visit, dfn: other, loinc: LOINC, value: SEED_VALUE, resulted: RESULTED)
+      end
+      assert_match(/visit|patient/i, error.message)
+      assert_empty filer_calls
+    end
+  end
+
+  def test_an_unknown_loinc_raises_before_any_write
+    with_lab_patient_and_visit do |_state, dfn, visit, _report|
+      twin.calls.clear
+      error = assert_raises(REJECTED) do
+        seeder.seed_lab(visit_ien: visit, dfn: dfn, loinc: "2345-7", value: SEED_VALUE, resulted: RESULTED)
+      end
+      assert_match(/2345-7|loinc/i, error.message)
+      assert_empty filer_calls
+    end
+  end
+
+  def test_a_missing_harness_laboratory_test_raises_before_any_write
+    stubbed do |_state|
+      dfn = seeder.seed_patient(id: "LAB5", sex: "F", dob: Date.new(1975, 7, 1))
+      visit = seeder.seed_visit(dfn: dfn, date: Date.new(2025, 5, 1), clinic: "01")
+      error = assert_raises(REJECTED) do
+        seeder.seed_lab(visit_ien: visit, dfn: dfn, loinc: LOINC, value: SEED_VALUE, resulted: RESULTED)
+      end
+      assert_match(/#{Regexp.escape(TEST_NAME)}|laboratory|setup/i, error.message)
+      assert_empty filer_calls
+    end
+  end
+
+  def test_a_filer_refusal_raises_seed_rejected
+    holder = {}
+    filer = lambda do |**kwargs|
+      if kwargs.fetch(:rows).any? { |r| r[:file].to_s == V_LAB_FILE }
+        { success: false, iens: {}, errors: [ "locked" ] }
+      else
+        ParityHarness::RpcDoubles.default_filer(holder.fetch(:state)).call(**kwargs)
+      end
+    end
+    error = stubbed(filer: filer) do |state|
+      holder[:state] = state
+      SETUP.new(twin).run
+      dfn = seeder.seed_patient(id: "LAB6", sex: "F", dob: Date.new(1975, 7, 1))
+      visit = seeder.seed_visit(dfn: dfn, date: Date.new(2025, 5, 1), clinic: "01")
+      assert_raises(REJECTED) do
+        seeder.seed_lab(visit_ien: visit, dfn: dfn, loinc: LOINC, value: SEED_VALUE, resulted: RESULTED)
+      end
+    end
+    assert_match(/lab|#{Regexp.escape(LOINC)}|filer|refused|locked/i, error.message)
+  end
+end

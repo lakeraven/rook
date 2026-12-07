@@ -1,0 +1,183 @@
+# frozen_string_literal: true
+
+require "test_helper"
+require_relative "support/rpc_fake_twin"
+require_relative "../../features/parity/support/crs_twin"
+require_relative "../../features/parity/support/lab_taxonomy_setup"
+
+# ParityHarness::LabTaxonomySetup (rook#189) files the parity A1c laboratory
+# test and a member of the site's DM AUDIT HGB A1C TAX taxonomy on the twin
+# through DDR FILER only, as the operator persona.
+class LabTaxonomySetupTest < Minitest::Test
+  include ParityHarness::RpcDoubles
+
+  SUPPORT_DIR = File.expand_path("../../features/parity/support", __dir__)
+  SETUP = ParityHarness::LabTaxonomySetup
+  FAILED = SETUP::SetupFailed
+  TEST_NAME = SETUP::TEST_NAME
+  TAXONOMY_NAME = SETUP::TAXONOMY_NAME
+  LOINC = SETUP::LOINC
+  M_SIGNS = [ /yottadb/i, /\^DIE\b/, /\^DIC\b/, /\^DIQ\b/, /\^XLFDT/, /\^BGPXDU/, /IO\.popen/, /\bHALT\b/, /ydb_gbldir/ ].freeze
+  LAB_FILE = "60"
+  TAXONOMY_FILE = "9002228"
+  MEMBER_FILE = "9002228.02101"
+  LOINC_FILE = "95.3"
+
+  def twin = (@twin ||= FakeTwin.new)
+  def setup_obj = (@setup_obj ||= SETUP.new(twin))
+  def stubbed(answers = {}, &) = ParityHarness::RpcDoubles.with_rpc_stubs(twin, answers, &)
+
+  def filer_calls = twin.calls_to(:filer)
+
+  def filer_rows
+    filer_calls.flat_map { |c| c.kwargs.fetch(:rows) }
+  end
+
+  def filer_without_rows(state, &drop)
+    base = ParityHarness::RpcDoubles.default_filer(state)
+    lambda do |**kwargs|
+      rows = kwargs.fetch(:rows).reject { |row| drop.call(row) }
+      base.call(**kwargs.merge(rows: rows))
+    end
+  end
+
+  # -- constants ----------------------------------------------------------------
+
+  def test_parity_lab_constants
+    assert_equal "ZZROOKPARITY HGB A1C", TEST_NAME
+    assert_equal "DM AUDIT HGB A1C TAX", TAXONOMY_NAME
+    assert_equal "4548-4", LOINC
+  end
+
+  def test_lab_taxonomy_setup_carries_no_direct_mode_m
+    path = File.join(SUPPORT_DIR, "lab_taxonomy_setup.rb")
+    assert_path_exists path
+    source = File.read(path).gsub(/^\s*#.*$/, "")
+    M_SIGNS.each do |sign|
+      refute_match sign, source, "lab_taxonomy_setup.rb carries direct-mode M (#{sign.source})"
+    end
+  end
+
+  # -- first run ----------------------------------------------------------------
+
+  def test_first_run_files_the_laboratory_test_and_one_taxonomy_member_as_the_operator
+    report = stubbed { @report = setup_obj.run }
+
+    tax_lookup = twin.calls.find do |c|
+      %i[list_all lister].include?(c.api) && c.kwargs[:file].to_s == TAXONOMY_FILE &&
+        c.kwargs[:xref].to_s == "B" && c.kwargs[:part].to_s == TAXONOMY_NAME
+    end
+    refute_nil tax_lookup, "exact-name LAB TAXONOMY B lookup"
+    loinc_lookup = twin.calls.find do |c|
+      %i[list_all lister gets_entry].include?(c.api) && c.kwargs[:file].to_s == LOINC_FILE
+    end
+    refute_nil loinc_lookup, "LOINC file 95.3 must be read before any write"
+    first_filer_at = twin.calls.index { |c| c.api == :filer }
+    refute_nil first_filer_at
+    assert_operator first_filer_at, :>, twin.calls.index(tax_lookup)
+    assert_operator first_filer_at, :>, twin.calls.index(loinc_lookup)
+    assert twin.calls.all? { |c| c.api == :filer || c.persona == :operator }
+    assert filer_calls.all? { |c| c.persona == :operator }
+
+    rows = filer_rows
+    test_row = rows.find { |r| r[:file].to_s == LAB_FILE && r[:field].to_s == ".01" }
+    refute_nil test_row
+    assert_equal TEST_NAME, test_row[:value]
+    assert_equal LOINC_4548_IEN,
+                 rows.find { |r| r[:file].to_s == LAB_FILE && r[:field].to_s == "999999902" }[:value]
+    assert_equal "I", rows.find { |r| r[:file].to_s == LAB_FILE && r[:field].to_s == "3" }[:value]
+    assert_equal ROUTINE_URGENCY_IEN, rows.find { |r| r[:file].to_s == LAB_FILE && r[:field].to_s == "17" }[:value]
+    assert_equal "CH", rows.find { |r| r[:file].to_s == LAB_FILE && r[:field].to_s == "4" }[:value]
+    assert_equal TEST_NAME, rows.find { |r| r[:file].to_s == LAB_FILE && r[:field].to_s == "51" }[:value]
+
+    member = rows.select { |r| r[:file].to_s == MEMBER_FILE }
+    assert_equal 1, member.size, "exactly one taxonomy member row"
+    assert_equal ".01", member.first[:field].to_s
+    assert_equal report[:test_ien].to_s, member.first[:value]
+
+    assert_kind_of Hash, report
+    assert report[:test_ien].to_i.positive?
+    assert_equal LAB_TAXONOMY_IEN.to_i, report[:taxonomy_ien].to_i
+    assert report[:created][:test]
+    assert report[:created][:member]
+  end
+
+  # -- idempotent second run ----------------------------------------------------
+
+  def test_second_run_files_nothing_and_reports_unchanged_test_ien
+    stubbed do
+      first = setup_obj.run
+      twin.calls.clear
+      second = setup_obj.run
+
+      assert_empty filer_calls
+      refute second[:created][:test]
+      refute second[:created][:member]
+      assert_equal first[:test_ien], second[:test_ien]
+      assert_equal first[:taxonomy_ien], second[:taxonomy_ien]
+    end
+  end
+
+  # -- failures -----------------------------------------------------------------
+
+  def test_a_missing_site_lab_taxonomy_raises_setup_failed_and_files_nothing
+    stubbed do |state|
+      state[:fileman][TAXONOMY_FILE].delete(LAB_TAXONOMY_IEN)
+      error = assert_raises(FAILED) { setup_obj.run }
+      assert_match(/taxonomy|DM AUDIT HGB A1C TAX/i, error.message)
+      assert_empty filer_calls
+    end
+  end
+
+  def test_a_missing_loinc_for_4548_4_raises_before_any_write
+    stubbed do |state|
+      state[:fileman][LOINC_FILE].delete(LOINC_4548_IEN)
+      error = assert_raises(FAILED) { setup_obj.run }
+      assert_match(/loinc|4548|95\.3/i, error.message)
+      assert_empty filer_calls
+    end
+  end
+
+  def test_an_existing_harness_test_with_the_wrong_ihs_loinc_raises_before_any_write
+    stubbed do |state|
+      fm = state[:fileman]
+      fm[LAB_FILE]["50"] = {
+        ".01" => TEST_NAME, "3" => "I", "17" => ROUTINE_URGENCY_IEN, "4" => "CH",
+        "51" => TEST_NAME, "999999902" => "8002"
+      }
+      error = assert_raises(FAILED) { setup_obj.run }
+      assert_match(/#{Regexp.escape(TEST_NAME)}|loinc|999999902/i, error.message)
+      assert_empty filer_calls
+    end
+  end
+
+  def test_two_laboratory_tests_with_the_harness_name_raise_before_any_write
+    stubbed do |state|
+      fm = state[:fileman]
+      fm[LAB_FILE]["50"] = { ".01" => TEST_NAME, "999999902" => LOINC_4548_IEN }
+      fm[LAB_FILE]["51"] = { ".01" => TEST_NAME, "999999902" => LOINC_4548_IEN }
+      error = assert_raises(FAILED) { setup_obj.run }
+      assert_match(/#{Regexp.escape(TEST_NAME)}|laboratory|duplicate/i, error.message)
+      assert_empty filer_calls
+    end
+  end
+
+  def test_a_refused_filer_raises_setup_failed
+    refusal = ->(**_) { { success: false, iens: {}, errors: [ "duplicate key" ] } }
+    error = stubbed(filer: refusal) { assert_raises(FAILED) { setup_obj.run } }
+    assert_match(/filer|refused|duplicate/i, error.message)
+    assert_equal 1, filer_calls.size
+  end
+
+  def test_a_laboratory_test_filer_that_omits_the_ihs_loinc_raises_on_read_back
+    holder = {}
+    filer = lambda do |**kwargs|
+      filer_without_rows(holder.fetch(:state)) { |r| r[:file].to_s == LAB_FILE && r[:field].to_s == "999999902" }.call(**kwargs)
+    end
+    stubbed(filer: filer) do |state|
+      holder[:state] = state
+      error = assert_raises(FAILED) { setup_obj.run }
+      assert_match(/#{Regexp.escape(TEST_NAME)}|loinc|999999902/i, error.message)
+    end
+  end
+end
