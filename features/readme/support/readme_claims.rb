@@ -8,7 +8,9 @@ module ReadmeHarness
     HEADING_DESIGNED = "## Designed, not built"
 
     PARITY_TABLE_REF = "features/parity/report/parity_table.md"
-    CRS_PHRASE = /match(?:es)?\s+crs/i
+    CRS_PHRASE = /match(?:es|ed|ing)?(?:\s+the)?\s+crs/i
+    SECTION_END_HEADING = /\A(# |## )/
+    INVALID_LIST_ITEM = /\A\s*(?:[*+]|\d+[.)])\s+/
 
     class Error < StandardError; end
 
@@ -42,6 +44,7 @@ module ReadmeHarness
       designed_bullets = bullet_names(designed_body)
 
       check_matches_section_metadata(matches_body)
+      check_list_markers
       check_hidden_crs_phrases
       check_designed_section(designed_bullets)
       check_measure_partition(matches_measures, built_measures)
@@ -70,7 +73,7 @@ module ReadmeHarness
 
       body = []
       lines[(start_idx + 1)..].each do |line|
-        break if line.start_with?("## ")
+        break if line.match?(SECTION_END_HEADING)
 
         body << line
       end
@@ -90,6 +93,39 @@ module ReadmeHarness
 
     def measure_row(name)
       @table.fetch("measures").find { |row| row.fetch("measure") == name }
+    end
+
+    def section_display_name(heading_line)
+      case heading_line
+      when HEADING_MATCHES then "Matches CRS"
+      when HEADING_BUILT then "Built, not yet shown to match CRS"
+      when HEADING_DESIGNED then "Designed, not built"
+      else heading_line
+      end
+    end
+
+    def each_line_in_section(heading_line)
+      lines = @readme.lines
+      start_idx = lines.index { |line| line.chomp == heading_line }
+      return unless start_idx
+
+      lines[(start_idx + 1)..].each_with_index do |line, offset|
+        lineno = start_idx + offset + 2
+        break if line.match?(SECTION_END_HEADING)
+
+        yield line, lineno
+      end
+    end
+
+    def check_list_markers
+      [ HEADING_MATCHES, HEADING_BUILT, HEADING_DESIGNED ].each do |heading|
+        label = section_display_name(heading)
+        each_line_in_section(heading) do |line, lineno|
+          next unless line.match?(INVALID_LIST_ITEM)
+
+          @errors << "#{label} section uses a list marker the checker does not count (line #{lineno}); use \"- \" bullets"
+        end
+      end
     end
 
     def check_matches_section_metadata(matches_body)
@@ -121,7 +157,7 @@ module ReadmeHarness
       last_line = first_line
       lines[(start_idx + 1)..].each_with_index do |line, offset|
         lineno = start_idx + offset + 2
-        if line.start_with?("## ")
+        if line.match?(SECTION_END_HEADING)
           last_line = lineno - 1
           break
         end

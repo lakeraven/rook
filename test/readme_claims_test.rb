@@ -58,13 +58,87 @@ class ReadmeClaimsTest < Minitest::Test
 
   def test_rejects_fixture_golden_master_for_claimed_measure
     readme = valid_readme(matches: [ MEASURE_A ], built: [ MEASURE_B ])
-    table = table_hash(measures: [ MEASURE_A, MEASURE_B ], source: "fixture", complete: false)
+    table = table_hash(measures: [ MEASURE_A, MEASURE_B ], source: "fixture", complete: true)
     errors = ReadmeHarness::ReadmeClaims.validate(readme, table)
     assert errors.any? { |line| line.include?(MEASURE_A) && line.include?("fixture") },
            "expected fixture rejection for #{MEASURE_A}, got: #{errors.inspect}"
   end
 
-  def test_rejects_not_detined_cell_for_claimed_measure
+  def test_rejects_incomplete_table_for_claimed_measure
+    readme = valid_readme(matches: [ MEASURE_A ], built: [ MEASURE_B ])
+    table = table_hash(measures: [ MEASURE_A, MEASURE_B ], source: "crs-twin", complete: false)
+    errors = ReadmeHarness::ReadmeClaims.validate(readme, table)
+    assert errors.any? { |line| line.include?(MEASURE_A) && line.include?("not complete") }
+  end
+
+  def test_rejects_missing_golden_master_source_for_claimed_measure
+    readme = valid_readme(matches: [ MEASURE_A ], built: [ MEASURE_B ])
+    table = table_hash(measures: [ MEASURE_A, MEASURE_B ], source: "")
+    errors = ReadmeHarness::ReadmeClaims.validate(readme, table)
+    assert errors.any? { |line| line.include?(MEASURE_A) && line.include?("golden_master.source is missing") }
+
+    table_without_key = table_hash(measures: [ MEASURE_A, MEASURE_B ])
+    table_without_key["golden_master"].delete("source")
+    errors = ReadmeHarness::ReadmeClaims.validate(readme, table_without_key)
+    assert errors.any? { |line| line.include?(MEASURE_A) && line.include?("golden_master.source is missing") }
+  end
+
+  def test_rejects_alternate_list_marker_in_matches_section
+    readme = valid_readme(matches: [ MEASURE_A ], built: [ MEASURE_B ]).sub(
+      "- #{MEASURE_A}",
+      "* #{MEASURE_A}"
+    )
+    table = table_hash(measures: [ MEASURE_A, MEASURE_B ])
+    errors = ReadmeHarness::ReadmeClaims.validate(readme, table)
+    assert errors.any? { |line| line.include?("Matches CRS") && line.include?("list marker") && line.include?("line") }
+  end
+
+  def test_section_ends_at_level_one_heading
+    readme = <<~MD
+      # Rook
+
+      ## Matches CRS
+
+      Synthetic population. See features/parity/report/parity_table.md.
+
+      # Other
+
+      This row matched CRS in a draft.
+
+      - #{MEASURE_A}
+
+      ## Built, not yet shown to match CRS
+
+      - #{MEASURE_B}
+
+      ## Designed, not built
+
+      - Synthetic roadmap item
+    MD
+    table = table_hash(measures: [ MEASURE_A, MEASURE_B ])
+    errors = ReadmeHarness::ReadmeClaims.validate(readme, table)
+    assert errors.any? { |line| line.include?(MEASURE_A) && line.include?("not listed") },
+           "expected #{MEASURE_A} outside Matches CRS after # Other, got: #{errors.inspect}"
+    assert errors.any? { |line| line.include?("outside the Matches CRS section") },
+           "expected hidden claim under # Other, got: #{errors.inspect}"
+  end
+
+  def test_rejects_broadened_crs_phrases_outside_section
+    phrases = [
+      "This build matched CRS in staging.\n",
+      "We are matching CRS outputs.\n",
+      "Targets match the CRS baseline.\n"
+    ]
+    phrases.each do |extra|
+      readme = valid_readme(matches: [ MEASURE_A ], built: [ MEASURE_B ]).sub("# Rook\n", "# Rook\n\n#{extra}")
+      table = table_hash(measures: [ MEASURE_A, MEASURE_B ])
+      errors = ReadmeHarness::ReadmeClaims.validate(readme, table)
+      assert errors.any? { |line| line.include?("outside the Matches CRS section") },
+             "expected CRS phrase rejection for #{extra.inspect}, got: #{errors.inspect}"
+    end
+  end
+
+  def test_rejects_not_determined_cell_for_claimed_measure
     cells = PLATFORMS.to_h { |platform| [ platform, determined_cell ] }
     cells["epic"] = cells["epic"].merge("status" => "not determined")
     readme = valid_readme(matches: [ MEASURE_A ], built: [ MEASURE_B ])
