@@ -24,9 +24,18 @@ Gem::Specification.new do |spec|
   spec.required_ruby_version = ">= 4.0.0"
 
   # Untracked files are never packaged from a checkout. A .git entry beside
-  # this file is a checkout, so rev-parse and ls-files must succeed. Without
-  # one (a source export, or a copy nested untracked inside another
-  # repository), glob the same paths. An empty or rook-less list is refused.
+  # this file is a checkout, so the file list comes from git. Without one (a
+  # source export, or a copy nested untracked inside another repository),
+  # glob the same paths and keep regular files. An empty or rook-less list
+  # is refused.
+  #
+  # A git failure must not raise while this file is evaluated: Bundler loads
+  # the gemspec and does not validate spec.files, so a raise aborts every
+  # Bundler command in the checkout. Record an entry that is not a file and
+  # whose name states the failure. RubyGems rejects that at `gem build`
+  # ("are not files"), which fails closed with no package and never falls
+  # back to the glob. Tracked paths missing from the working tree stay in
+  # the list for the same check.
   spec.files = Dir.chdir(File.expand_path(__dir__)) do
     git_env = { "GIT_DIR" => nil, "GIT_WORK_TREE" => nil, "GIT_INDEX_FILE" => nil }
     files = if File.exist?(File.join(__dir__, ".git"))
@@ -34,22 +43,30 @@ Gem::Specification.new do |spec|
         _toplevel, toplevel_status = Open3.capture2(
           git_env, "git", "rev-parse", "--show-toplevel", err: File::NULL
         )
-        raise "git rev-parse failed (#{toplevel_status.exitstatus})" unless toplevel_status.success?
+        if toplevel_status.success?
+          output, status = Open3.capture2(
+            git_env, "git", "ls-files", "-z", "--", "lib", "MIT-LICENSE", "README.md", err: File::NULL
+          )
+          if status.success?
+            listed = output.split("\x0")
+            raise "refusing to package rook without lib/rook.rb" unless listed.include?("lib/rook.rb")
 
-        output, status = Open3.capture2(
-          git_env, "git", "ls-files", "-z", "--", "lib", "MIT-LICENSE", "README.md", err: File::NULL
-        )
+            listed
+          else
+            [ "git ls-files failed (#{status.exitstatus})" ]
+          end
+        else
+          [ "git rev-parse failed (#{toplevel_status.exitstatus})" ]
+        end
       rescue Errno::ENOENT
-        raise "git is not installed"
+        [ "git is not installed" ]
       end
-      raise "git ls-files failed (#{status.exitstatus})" unless status.success?
-
-      output.split("\x0")
     else
-      Dir["lib/**/*", "MIT-LICENSE", "README.md"]
+      listed = Dir["lib/**/*", "MIT-LICENSE", "README.md"].select { |path| File.file?(path) }
+      raise "refusing to package rook without lib/rook.rb" unless listed.include?("lib/rook.rb")
+
+      listed
     end
-    files = files.select { |path| File.file?(path) }
-    raise "refusing to package rook without lib/rook.rb" unless files.include?("lib/rook.rb")
 
     files
   end
