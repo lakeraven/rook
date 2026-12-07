@@ -36,9 +36,10 @@ module ParityHarness
     V_MEASUREMENT_FILE = "9000010.01"
     # Abbreviation => the unit BGOVMSR SET does not transmit (rpms-rpc still
     # requires units:) and, for a scored instrument, the inclusive total.
-    # BP's value is a systolic/diastolic string; PHQ values are integers.
+    # BP's value is "<systolic>/<diastolic>": both unsigned integers without
+    # leading zeros, and systolic greater than diastolic. PHQ values are integers.
     MEASUREMENT_TYPES = {
-      "BP" => { units: "mmHg", pattern: /\A\d+\/\d+\z/ }.freeze,
+      "BP" => { units: "mmHg", pattern: /\A[1-9]\d*\/[1-9]\d*\z/ }.freeze,
       "PHQ9" => { units: "score", range: 0..27 }.freeze,
       "PHQ2" => { units: "score", range: 0..6 }.freeze
     }.freeze
@@ -125,15 +126,56 @@ module ParityHarness
       end
     end
 
+    # Nil when the type and value may be filed; otherwise the refusal reason.
+    # seed_measurement raises that reason, and SeedRenderer uses the same rule.
+    def self.measurement_refusal(type, value)
+      spec = MEASUREMENT_TYPES[type] if type.is_a?(String)
+      return "unknown measurement type #{type.inspect}" if spec.nil?
+      return if measurement_accepted?(value, spec)
+
+      "#{type} value #{value.inspect} is not valid; #{type} accepts #{accepted_measurement_description(spec)}"
+    end
+
+    class << self
+      private
+
+      def measurement_accepted?(value, spec)
+        if spec.key?(:range)
+          value.is_a?(Integer) && spec[:range].cover?(value)
+        else
+          value.is_a?(String) && value.match?(spec.fetch(:pattern)) && systolic_greater_than_diastolic?(value)
+        end
+      end
+
+      def accepted_measurement_description(spec)
+        if spec.key?(:range)
+          "an Integer in #{spec[:range]}"
+        else
+          "a \"systolic/diastolic\" string of unsigned integers without leading zeros, " \
+            "with systolic greater than diastolic"
+        end
+      end
+
+      # Pattern has already required one slash and two integers without leading zeros.
+      def systolic_greater_than_diastolic?(value)
+        systolic, diastolic = value.split("/", 2).map { |part| Integer(part, 10) }
+        systolic > diastolic
+      end
+    end
+
     # Files one V MEASUREMENT (#9000010.01) on a visit this seeder opened.
     # BGOVMSR SET is the stock PCC measurement RPC; its event date (1201) is
     # the filing time, and CRS reads V MEASUREMENT by the visit
     # (^AUPNVMSR("AD",visit)) and by visit date ("AA" index), so the seed
-    # counts on the visit's date.
+    # counts on the visit's date. A refused type or value raises SeedRejected
+    # with measurement_refusal's reason before the visit check and before any
+    # twin call.
     # @return [Integer] V MEASUREMENT ien
     def seed_measurement(visit_ien:, dfn:, type:, value:)
-      spec = measurement_spec(type)
-      require_measurement_value(type, value, spec)
+      reason = self.class.measurement_refusal(type, value)
+      raise SeedRejected, reason if reason
+
+      spec = MEASUREMENT_TYPES.fetch(type)
       visit = @visits[Integer(visit_ien)]
       raise SeedRejected, "visit #{visit_ien} was not seeded by this seeder" if visit.nil?
       raise SeedRejected, "visit #{visit_ien} belongs to patient #{visit[:dfn]}, not #{dfn}" unless visit[:dfn] == Integer(dfn)
@@ -252,34 +294,6 @@ module ParityHarness
       return true if inactivated.to_s.empty? || inactivated.to_f > on
 
       !reactivated.to_s.empty? && reactivated.to_f <= on
-    end
-
-    def measurement_spec(type)
-      return MEASUREMENT_TYPES[type] if type.is_a?(String) && MEASUREMENT_TYPES.key?(type)
-
-      raise SeedRejected, "unknown measurement type #{type.inspect}"
-    end
-
-    def require_measurement_value(type, value, spec)
-      return if measurement_value?(value, spec)
-
-      raise SeedRejected, "#{type} value #{value.inspect} is not valid; #{type} accepts #{accepted_measurement_value(spec)}"
-    end
-
-    def accepted_measurement_value(spec)
-      if spec.key?(:range)
-        "an Integer in #{spec[:range]}"
-      else
-        "a \"systolic/diastolic\" string of unsigned integers"
-      end
-    end
-
-    def measurement_value?(value, spec)
-      if spec.key?(:range)
-        value.is_a?(Integer) && spec[:range].cover?(value)
-      else
-        value.is_a?(String) && value.match?(spec.fetch(:pattern))
-      end
     end
 
     def read_back_measurement(ien, type:, value:, visit_ien:, dfn:)

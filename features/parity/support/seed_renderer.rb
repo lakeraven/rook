@@ -16,6 +16,8 @@ module ParityHarness
   # CommunityTaxonomySetup::COMMUNITIES disagree about the patient's
   # community; the message names that community. A seed_patient id outside
   # FilemanSeeder::ID_FORMAT raises ArgumentError naming the parity id.
+  # A rendered vital that FilemanSeeder.measurement_refusal refuses raises
+  # ArgumentError naming the parity id, the type, the value, and that reason.
   # Replaying the calls on the twin is #148's job. Rendering calls no RPC.
   # Loading the seeder and the taxonomy setup loads the RPC client; render
   # does not call it.
@@ -127,6 +129,7 @@ module ParityHarness
       refused = unseedable_facts
       raise UnseedableFact.new(refused, communities: communities_by_parity_id) if refused.any?
 
+      reject_refused_vitals
       calls = @population.patients.flat_map { |patient| calls_for(patient) }
       reject_duplicate_refs(calls)
       calls.freeze
@@ -251,6 +254,25 @@ module ParityHarness
           ref = "#{parity_id}/#{visit.fetch("key")}"
           call(parity_id, ref, "visits", visit_args(parity_id, visit))
         } + vital_calls(patient)
+    end
+
+    # Before any call is returned: the value seed_measurement would file must
+    # be one FilemanSeeder.measurement_refusal accepts. Same shape as the
+    # ID_FORMAT check — parity id, then the refused value.
+    def reject_refused_vitals
+      @population.patients.each do |patient|
+        vitals = patient.vitals
+        next if vitals.nil? || vitals.empty?
+
+        vitals.each do |vital|
+          type = vital.fetch("type")
+          value = vital_value(vital)
+          reason = FilemanSeeder.measurement_refusal(type, value)
+          next if reason.nil?
+
+          raise ArgumentError, "#{patient.parity_id} vital #{type} #{value.inspect}: #{reason}"
+        end
+      end
     end
 
     def vital_calls(patient)
