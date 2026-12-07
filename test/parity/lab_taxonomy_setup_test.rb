@@ -246,6 +246,74 @@ class LabTaxonomySetupTest < Minitest::Test
     end
   end
 
+  def test_prefix_trap_entries_do_not_disturb_exact_lab_taxonomy_lookups
+    stubbed do |state|
+      fm = state[:fileman]
+      refute fm[LOINC_FILE].key?("4548").nil?
+      refute fm[LOINC_FILE].key?("45481").nil?, "95.3 prefix trap for LOINC 4548"
+      refute fm[LAB_FILE].values.none? { |r| r[".01"] == "ZZROOKPARITY HGB A1C EXTRA" }
+      refute fm[TAXONOMY_FILE].values.none? { |r| r[".01"] == "DM AUDIT HGB A1C TAX OLD" }
+      twin.calls.clear
+      report = setup_obj.run
+      assert report[:test_ien].to_i.positive?
+      assert_equal LAB_TAXONOMY_IEN.to_i, report[:taxonomy_ien].to_i
+    end
+  end
+
+  def test_member_read_back_with_wrong_lab_test_pointer_raises_setup_failed_naming_the_member
+    holder = {}
+    filer = lambda do |**kwargs|
+      base = ParityHarness::RpcDoubles.default_filer(holder.fetch(:state))
+      rows = kwargs.fetch(:rows).map do |row|
+        if row[:file].to_s == MEMBER_FILE && row[:field].to_s == ".01"
+          row.merge(value: "10")
+        else
+          row
+        end
+      end
+      base.call(**kwargs.merge(rows: rows))
+    end
+    stubbed(filer: filer) do |state|
+      holder[:state] = state
+      error = assert_raises(FAILED) { setup_obj.run }
+      assert_match(/taxonomy member|#{Regexp.escape(TEST_NAME)}|member/i, error.message)
+    end
+  end
+
+  def test_laboratory_test_read_back_with_error_true_raises_setup_failed
+    holder = {}
+    gets_entry = lambda do |file:, **kwargs|
+      if file.to_s == LAB_FILE
+        { fields: {}, error: true, malformed: false }
+      else
+        ParityHarness::RpcDoubles.default_gets_entry(holder.fetch(:state).fetch(:fileman), holder[:state])
+          .call(file: file, **kwargs)
+      end
+    end
+    stubbed(gets_entry: gets_entry) do |state|
+      holder[:state] = state
+      error = assert_raises(FAILED) { setup_obj.run }
+      assert_match(/#{Regexp.escape(TEST_NAME)}|laboratory/i, error.message)
+    end
+  end
+
+  def test_laboratory_test_filer_success_with_no_resolved_ien_raises_setup_failed
+    holder = {}
+    filer = lambda do |**kwargs|
+      base = ParityHarness::RpcDoubles.default_filer(holder.fetch(:state))
+      if kwargs.fetch(:rows).any? { |r| r[:file].to_s == LAB_FILE }
+        base.call(**kwargs).merge(success: true, iens: {})
+      else
+        base.call(**kwargs)
+      end
+    end
+    stubbed(filer: filer) do |state|
+      holder[:state] = state
+      error = assert_raises(FAILED) { setup_obj.run }
+      assert_match(/#{Regexp.escape(TEST_NAME)}|laboratory/i, error.message)
+    end
+  end
+
   def test_member_filer_success_with_no_resolved_ien_still_reads_back_the_member
     holder = {}
     filer = lambda do |**kwargs|

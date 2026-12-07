@@ -153,11 +153,14 @@ module ParityHarness
         "60" => { "10" => { ".01" => "SYNTHETIC GLUCOSE", "3" => "I", "17" => "9", "4" => "CH",
                              "51" => "SYNTHETIC GLUCOSE", "999999902" => "8001" },
                   "11" => { ".01" => "SYNTHETIC CBC", "3" => "I", "17" => "9", "4" => "CH",
-                            "51" => "SYNTHETIC CBC", "999999902" => "8002" } },
-        "95.3" => { "4548" => { ".01" => "4548" }, "8001" => { ".01" => "2345" },
-                    "8002" => { ".01" => "5702" } },
+                            "51" => "SYNTHETIC CBC", "999999902" => "8002" },
+                  "12" => { ".01" => "ZZROOKPARITY HGB A1C EXTRA", "3" => "I", "17" => "9", "4" => "CH",
+                            "51" => "SYNTHETIC EXTRA A1C", "999999902" => "8001" } },
+        "95.3" => { "4548" => { ".01" => "4548" }, "45481" => { ".01" => "45481" },
+                    "8001" => { ".01" => "2345" }, "8002" => { ".01" => "5702" } },
         "9002228" => { "5" => { ".01" => "DM AUDIT HGB A1C TAX" },
-                       "6" => { ".01" => "OTHER LAB TAXONOMY" } },
+                       "6" => { ".01" => "OTHER LAB TAXONOMY" },
+                       "7" => { ".01" => "DM AUDIT HGB A1C TAX OLD" } },
         "9002228.02101" => {},
         "9000010.09" => {}
       }
@@ -182,6 +185,14 @@ module ParityHarness
       spoof_vlab_field!(state, "1201", stored_value)
     end
 
+    # On DDR GETS ENTRY for V LAB (#9000010.09), force +field+ to answer as
+    # +internal+ (e.g. "" for an unfiled .04 on the wire) while other fields
+    # still read from FileMan.
+    def self.spoof_vlab_gets!(state, field, internal)
+      state[:vlab_gets_spoofs] ||= {}
+      state[:vlab_gets_spoofs][field.to_s] = internal
+    end
+
     UNKNOWN_COMMUNITY_IEN = "1"
     FIRST_TAXONOMY_IEN = 1
     FIRST_DFN = 101
@@ -202,7 +213,7 @@ module ParityHarness
       rpms_rpc!
       fm = fileman
       state = { dfn: FIRST_DFN, visit: FIRST_VISIT, pov: FIRST_POV, problem: FIRST_PROBLEM, fileman: fm,
-                vlab: FIRST_VLAB, vlab_spoofs: {} }
+                vlab: FIRST_VLAB, vlab_spoofs: {}, vlab_gets_spoofs: {} }
 
       stubs = {
         [ RpmsRpc::Registration, :register ] => answers.fetch(:register) { default_register(state) },
@@ -210,7 +221,7 @@ module ParityHarness
         [ RpmsRpc::Problem, :add ] => answers.fetch(:add) { default_add(state) },
         [ RpmsRpc::DdrFileman, :list_all ] => answers.fetch(:list_all) { default_list_all(fm) },
         [ RpmsRpc::DdrFileman, :lister ] => answers.fetch(:lister) { default_lister(fm) },
-        [ RpmsRpc::DdrFileman, :gets_entry ] => answers.fetch(:gets_entry) { default_gets_entry(fm) },
+        [ RpmsRpc::DdrFileman, :gets_entry ] => answers.fetch(:gets_entry) { default_gets_entry(fm, state) },
         [ RpmsRpc::DdrFileman, :filer ] => answers.fetch(:filer) { default_filer(state) },
         [ RpmsRpc::SchedulingSetup, :clinic_stops ] => answers.fetch(:clinic_stops) { default_clinic_stops(fm) },
         [ RpmsRpc::Crs, :site_parameters ] => answers.fetch(:site_parameters) { default_site_parameters(fm) }
@@ -310,15 +321,20 @@ module ParityHarness
       end
     end
 
-    def self.default_gets_entry(fm)
+    def self.default_gets_entry(fm, state = nil)
       lambda do |file:, iens:, fields:, flags: "", **_|
         entry = entry_for_iens(fm, file.to_s, iens.to_s)
         return { fields: {}, error: true, malformed: false } if entry.nil?
 
         wanted = field_list(fields)
         got = entry.select { |field, _| wanted.include?(field) }
-        { fields: got.to_h { |field, v| [ field, { internal: v, external: external(file, field, v) } ] },
-          error: false, malformed: false }
+        fields_out = got.to_h { |field, v| [ field, { internal: v, external: external(file, field, v) } ] }
+        if state && file.to_s == "9000010.09"
+          state.fetch(:vlab_gets_spoofs, {}).each do |field, internal|
+            fields_out[field] = { internal: internal, external: internal.to_s } if wanted.include?(field)
+          end
+        end
+        { fields: fields_out, error: false, malformed: false }
       end
     end
 
