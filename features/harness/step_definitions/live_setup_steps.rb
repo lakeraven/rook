@@ -62,7 +62,7 @@ end
 
 When("the live parity tests are run with exactly the variables CLAUDE.md lists") do
   listed = claude_listed_twin_variables
-  LIVE_VARIABLES.each do |name|
+  HarnessLiveSetupWorld::LIVE_VARIABLES.each do |name|
     harness_assert listed.include?(name), "CLAUDE.md must list #{name} in the twin section"
     harness_assert ENV[name].to_s.strip != "", "#{name} must be set for a live run started as documented"
   end
@@ -70,18 +70,18 @@ When("the live parity tests are run with exactly the variables CLAUDE.md lists")
   harness_assert ENV["VISTA_RPC_ENV"].to_s.strip != "", "VISTA_RPC_ENV must be set for a live run started as documented"
 
   env = twin_isolated_env({})
-  (LIVE_VARIABLES + %w[VISTA_RPC_ENV]).each do |name|
+  (HarnessLiveSetupWorld::LIVE_VARIABLES + %w[VISTA_RPC_ENV]).each do |name|
     env[name] = ENV.fetch(name)
   end
   env["ROOK_CRS_TWIN_CMD"] = ENV["ROOK_CRS_TWIN_CMD"] if ENV["ROOK_CRS_TWIN_CMD"].to_s.strip != ""
 
-  @live_run_results = LIVE_MINITESTS.map do |relative_path|
+  @live_run_results = HarnessLiveSetupWorld::LIVE_MINITESTS.map do |relative_path|
     output, status = Open3.capture2e(
       env,
       RbConfig.ruby,
-      "-I#{File.join(ROOT, 'lib')}",
-      "-I#{File.join(ROOT, 'test')}",
-      File.join(ROOT, relative_path),
+      "-I#{File.join(HarnessLiveSetupWorld::ROOT, 'lib')}",
+      "-I#{File.join(HarnessLiveSetupWorld::ROOT, 'test')}",
+      File.join(HarnessLiveSetupWorld::ROOT, relative_path),
       "--seed", "1"
     )
     { path: relative_path, output: output, status: status }
@@ -105,13 +105,13 @@ Given("ROOK_CRS_TWIN_CMD is set and ROOK_RPMS_HOST is not") do
 end
 
 When("the live parity tests run") do
-  @partial_run_outputs = LIVE_MINITESTS.map do |relative_path|
+  @partial_run_outputs = HarnessLiveSetupWorld::LIVE_MINITESTS.map do |relative_path|
     output, status = Open3.capture2e(
       @partial_env,
       RbConfig.ruby,
-      "-I#{File.join(ROOT, 'lib')}",
-      "-I#{File.join(ROOT, 'test')}",
-      File.join(ROOT, relative_path),
+      "-I#{File.join(HarnessLiveSetupWorld::ROOT, 'lib')}",
+      "-I#{File.join(HarnessLiveSetupWorld::ROOT, 'test')}",
+      File.join(HarnessLiveSetupWorld::ROOT, relative_path),
       "--seed", "1"
     )
     { path: relative_path, output: output, status: status }

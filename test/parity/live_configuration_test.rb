@@ -51,10 +51,7 @@ class LiveConfigurationTest < Minitest::Test
 
     ENV["ROOK_RPMS_HOST"] = "  "
     ENV["ROOK_RPMS_PROVIDER_ACCESS"] = "ac"
-    missing = TWIN.missing_variables
-    assert_equal "ROOK_RPMS_HOST", missing.first
-    refute_includes missing, "ROOK_RPMS_PROVIDER_ACCESS"
-    assert_equal LIVE_VARIABLES[2..], missing[1..]
+    assert_equal LIVE_VARIABLES - %w[ROOK_RPMS_PROVIDER_ACCESS], TWIN.missing_variables
   end
 
   def test_requested_when_any_twin_variable_is_non_blank
