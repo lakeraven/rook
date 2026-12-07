@@ -7,6 +7,8 @@ require_relative "../../../test/parity/support/rpc_fake_twin"
 require_relative "../../parity/support/crs_twin"
 require_relative "../../parity/support/community_taxonomy_setup"
 require_relative "cucumber_summary"
+require_relative "site_file_features"
+
 module HarnessSiteFileWorld
   include HarnessCucumberSummary
   CUCUMBER_TAGS = '@site_file and not @wip'
@@ -14,19 +16,8 @@ module HarnessSiteFileWorld
   FRESH_TWIN_RESET = "docker volume rm rpms-rpc_rpms-data"
   COMMUNITY_SETUP = ParityHarness::CommunityTaxonomySetup
 
-  COMMUNITY_FIRST_FEATURES = [
-    "features/harness/community_taxonomy.feature",
-    "features/harness/crs_report.feature",
-    "features/harness/crs_report_bp_depression.feature",
-    "features/harness/a1c_seeding.feature"
-  ].freeze
-
-  CRS_FIRST_FEATURES = [
-    "features/harness/crs_report.feature",
-    "features/harness/crs_report_bp_depression.feature",
-    "features/harness/a1c_seeding.feature",
-    "features/harness/community_taxonomy.feature"
-  ].freeze
+  COMMUNITY_FIRST_FEATURES = HarnessSiteFileFeatures.community_first_features.freeze
+  CRS_FIRST_FEATURES = HarnessSiteFileFeatures.crs_first_features.freeze
 
   def harness_assert(condition, message)
     raise "harness assertion failed: #{message}" unless condition
