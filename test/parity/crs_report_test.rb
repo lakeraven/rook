@@ -21,6 +21,7 @@ class CrsReportTest < Minitest::Test
     3 => "List of diabetic patients without a documented A1c.",
     4 => "List of diabetic patients with poor Glycemic control (A1c than (>) 9)."
   }.freeze
+  GLYCEMIC_MEASURES = [ REPORT::GLYCEMIC_CONTROL ].freeze
 
   M_SIGNS = [ /yottadb/i, /\^DIE\b/, /\^DIC\b/, /\^DIQ\b/, /\^XLFDT/, /\^BGPXDU/, /IO\.popen/, /\bHALT\b/, /ydb_gbldir/ ].freeze
 
@@ -38,7 +39,7 @@ class CrsReportTest < Minitest::Test
     "(>) 9)."
   ].freeze
 
-  def parse(lines, measures: REPORT::MEASURES, descriptions: GLYCEMIC_DESCRIPTIONS, period: nil)
+  def parse(lines, measures: GLYCEMIC_MEASURES, descriptions: GLYCEMIC_DESCRIPTIONS, period: nil)
     kwargs = { measures: measures, descriptions: descriptions }
     kwargs[:period] = period unless period.nil?
     REPORT.parse(lines, **kwargs)
@@ -555,7 +556,7 @@ class CrsReportTest < Minitest::Test
       stubs = { stub_key => stub_body }
 
       raised = assert_raises(REPORT::Error) do
-        with_run_stubs(twin, **stubs) { report.run(period: period) }
+        with_run_stubs(twin, **stubs) { report.run(period: period, measures: GLYCEMIC_MEASURES) }
       end
       assert_kind_of error_class, raised.cause
     end
@@ -567,7 +568,7 @@ class CrsReportTest < Minitest::Test
     period = Date.new(2025, 1, 1)..Date.new(2025, 12, 31)
 
     assert_raises(REPORT::NotConfigured) do
-      with_run_stubs(twin, site_parameters: []) { report.run(period: period) }
+      with_run_stubs(twin, site_parameters: []) { report.run(period: period, measures: GLYCEMIC_MEASURES) }
     end
   end
 
@@ -591,7 +592,7 @@ class CrsReportTest < Minitest::Test
       queued = kwargs
       { report_ien: 42, raw: "" }
     }) do
-      report.run(period: period)
+      report.run(period: period, measures: GLYCEMIC_MEASURES)
     end
 
     refute_nil queued, "queue_patient_lists must be called"
@@ -604,7 +605,7 @@ class CrsReportTest < Minitest::Test
     report = REPORT.new(twin)
     period = Date.new(2025, 1, 1)..Date.new(2025, 12, 31)
 
-    with_run_stubs(twin) { report.run(period: period) }
+    with_run_stubs(twin) { report.run(period: period, measures: GLYCEMIC_MEASURES) }
 
     %i[site_parameters queue_patient_lists wait_for_report report_output].each do |api|
       assert_operator_persona(twin, api)
@@ -617,7 +618,7 @@ class CrsReportTest < Minitest::Test
     period = Date.new(2025, 1, 1)..Date.new(2025, 12, 31)
 
     assert_raises(OUTPUT_ERROR) do
-      with_run_stubs(twin, report_output: ->(*) { [] }) { report.run(period: period) }
+      with_run_stubs(twin, report_output: ->(*) { [] }) { report.run(period: period, measures: GLYCEMIC_MEASURES) }
     end
   end
 
@@ -626,7 +627,7 @@ class CrsReportTest < Minitest::Test
     report = REPORT.new(twin)
     period = Date.new(2025, 1, 1)..Date.new(2025, 12, 31)
 
-    result = with_run_stubs(twin) { report.run(period: period) }
+    result = with_run_stubs(twin) { report.run(period: period, measures: GLYCEMIC_MEASURES) }
     expected = parse(fixture_lines)
 
     assert_equal expected, result
@@ -638,7 +639,7 @@ class CrsReportTest < Minitest::Test
     period = Date.new(2024, 1, 1)..Date.new(2024, 12, 31)
 
     error = assert_raises(OUTPUT_ERROR) do
-      with_run_stubs(twin) { report.run(period: period) }
+      with_run_stubs(twin) { report.run(period: period, measures: GLYCEMIC_MEASURES) }
     end
     assert_includes error.message, "Diabetes: Glycemic Control"
     assert_includes error.message, "Report Period"
@@ -655,7 +656,7 @@ class CrsReportTest < Minitest::Test
 
     raised = assert_raises(REPORT::Error) do
       with_run_stubs(twin, gets: ->(*) { raise RpmsRpc::Client::RpcError, "DDR read failed" }) do
-        report.run(period: period)
+        report.run(period: period, measures: GLYCEMIC_MEASURES)
       end
     end
     assert_kind_of RpmsRpc::Client::RpcError, raised.cause
@@ -672,7 +673,7 @@ class CrsReportTest < Minitest::Test
 
     raised = assert_raises(REPORT::Error) do
       with_run_stubs(twin, wait: ->(*) { raise RpmsRpc::Client::ConnectionError, "broker down" }) do
-        report.run(period: period)
+        report.run(period: period, measures: GLYCEMIC_MEASURES)
       end
     end
     assert_kind_of RpmsRpc::Client::ConnectionError, raised.cause
@@ -684,7 +685,9 @@ class CrsReportTest < Minitest::Test
     period = Date.new(2025, 1, 1)..Date.new(2025, 12, 31)
 
     error = assert_raises(REPORT::Error) do
-      with_run_stubs(twin, queue: ->(**) { { report_ien: nil, raw: "" } }) { report.run(period: period) }
+      with_run_stubs(twin, queue: ->(**) { { report_ien: nil, raw: "" } }) {
+        report.run(period: period, measures: GLYCEMIC_MEASURES)
+      }
     end
     assert_includes error.message, "no report ien"
   end
@@ -695,7 +698,7 @@ class CrsReportTest < Minitest::Test
     period = Date.new(2025, 1, 1)..Date.new(2025, 12, 31)
 
     error = assert_raises(REPORT_ERROR) do
-      with_run_stubs(twin, gets: ->(*) { nil }) { report.run(period: period) }
+      with_run_stubs(twin, gets: ->(*) { nil }) { report.run(period: period, measures: GLYCEMIC_MEASURES) }
     end
     assert_match(/\b4\b/, error.message)
   end
@@ -706,7 +709,9 @@ class CrsReportTest < Minitest::Test
     period = Date.new(2025, 1, 1)..Date.new(2025, 12, 31)
 
     error = assert_raises(REPORT_ERROR) do
-      with_run_stubs(twin, gets: ->(*) { { fields: {}, error: true, malformed: false } }) { report.run(period: period) }
+      with_run_stubs(twin, gets: ->(*) { { fields: {}, error: true, malformed: false } }) {
+        report.run(period: period, measures: GLYCEMIC_MEASURES)
+      }
     end
     assert_match(/\b2\b|\b3\b|\b4\b/, error.message)
   end
@@ -719,7 +724,7 @@ class CrsReportTest < Minitest::Test
     error = assert_raises(REPORT_ERROR) do
       with_run_stubs(twin, gets: lambda { |*, **|
         { fields: { "1101" => { text: [] } }, error: false, malformed: false }
-      }) { report.run(period: period) }
+      }) { report.run(period: period, measures: GLYCEMIC_MEASURES) }
     end
     assert_match(/\b2\b|\b3\b|\b4\b/, error.message)
   end
