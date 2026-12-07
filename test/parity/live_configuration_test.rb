@@ -144,14 +144,14 @@ class LiveConfigurationTest < Minitest::Test
   end
 
   def test_smoke_suite_with_no_twin_variables_skips_with_not_a_pass_message
-    output, status = run_minitest_file("test/parity/crs_twin_smoke_test.rb", {})
+    output, status = run_minitest_file("test/parity/crs_twin_smoke_test.rb", {}, verbose: true)
     assert_predicate status, :success?, "offline run should exit successfully:\n#{output}"
     assert_match(/not a pass/i, output)
     assert_all_tests_skipped_in_minitest_output(output)
   end
 
   def test_community_taxonomy_live_with_no_twin_variables_skips_with_not_a_pass_message
-    output, status = run_minitest_file("test/parity/community_taxonomy_live_test.rb", {})
+    output, status = run_minitest_file("test/parity/community_taxonomy_live_test.rb", {}, verbose: true)
     assert_predicate status, :success?, "offline run should exit successfully:\n#{output}"
     assert_match(/not a pass/i, output)
     assert_all_tests_skipped_in_minitest_output(output)
@@ -216,15 +216,16 @@ class LiveConfigurationTest < Minitest::Test
     env
   end
 
-  def run_minitest_file(relative_path, overrides)
-    Open3.capture2e(
-      twin_isolated_env(overrides),
+  def run_minitest_file(relative_path, overrides, verbose: false)
+    args = [
       RbConfig.ruby,
       "-I#{File.join(ROOT, 'lib')}",
       "-I#{File.join(ROOT, 'test')}",
       File.join(ROOT, relative_path),
       "--seed", "1"
-    )
+    ]
+    args << "--verbose" if verbose
+    Open3.capture2e(twin_isolated_env(overrides), *args)
   end
 
   def run_cucumber_scenario(relative_feature, scenario_name, overrides)
