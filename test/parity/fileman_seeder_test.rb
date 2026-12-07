@@ -852,17 +852,22 @@ class FilemanSeederTest < Minitest::Test
   end
 
   def test_seed_pov_extra_additional_diagnoses_raises_seed_rejected_naming_codes
-    extra_save = lambda do |_dfn, provider_duz:, diagnoses: [], **_|
-      primary = diagnoses.first
-      filed = {
-        ien: FIRST_POV, icd: primary[:icd], snomed: primary[:snomed], problem_ien: FIRST_PROBLEM,
-        additional: [ { ien: 5099, icd: "E11.65" } ]
-      }
-      {
-        success: true, raw: "0", visit_ien: FIRST_VISIT, diagnoses: [ filed ],
-        procedures: [], health_factors: [],
-        provider: { duz: provider_duz, primary: true, pre_existing: false }, not_filed: [], unattributed: []
-      }
+    extra_save = lambda do |dfn, provider_duz:, diagnoses: [], **kw|
+      if diagnoses.empty?
+        ParityHarness::RpcDoubles.default_save({ visit: FIRST_VISIT, pov: FIRST_POV, problem: FIRST_PROBLEM })
+          .call(dfn, provider_duz: provider_duz, diagnoses: [], **kw)
+      else
+        primary = diagnoses.first
+        filed = {
+          ien: FIRST_POV, icd: primary[:icd], snomed: primary[:snomed], problem_ien: FIRST_PROBLEM,
+          additional: [ { ien: 5099, icd: "E11.65" } ]
+        }
+        {
+          success: true, raw: "0", visit_ien: FIRST_VISIT, diagnoses: [ filed ],
+          procedures: [], health_factors: [],
+          provider: { duz: provider_duz, primary: true, pre_existing: false }, not_filed: [], unattributed: []
+        }
+      end
     end
     error = stubbed(save: extra_save) do
       visit = seeder.seed_visit(dfn: 5, date: Date.new(2025, 6, 10), clinic: "01")
