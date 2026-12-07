@@ -288,6 +288,17 @@ class ReadmeClaimsTest < Minitest::Test
     assert errors.matches_errors.any? { |line| line.include?("fixture") }
   end
 
+  def test_fixture_source_is_never_accepted_even_if_allowlisted
+    readme = valid_readme(matches: [ MEASURE_A ], built: [ MEASURE_B ])
+    table = table_hash(measures: [ MEASURE_A, MEASURE_B ], source: "fixture", complete: true)
+
+    [ %w[fixture], %w[fixture] + ACCEPTED_SOURCES ].each do |crs_sources|
+      errors = validate(readme, table, crs_sources: crs_sources)
+      assert errors.matches_errors.any? { |line| line.include?(MEASURE_A) && line.include?("fixture") },
+             "expected fixture rejection for crs_sources #{crs_sources.inspect}, got #{errors.matches_errors.inspect}"
+    end
+  end
+
   def test_rule_7_complete_must_be_boolean_true
     readme = valid_readme(matches: [ MEASURE_A ], built: [ MEASURE_B ])
     table = table_hash(measures: [ MEASURE_A, MEASURE_B ], source: "crs-recorded", complete: "true")
