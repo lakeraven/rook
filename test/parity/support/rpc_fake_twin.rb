@@ -173,6 +173,12 @@ module ParityHarness
       state[:vlab_results_spoof] = stored_value.to_s
     end
 
+    # When set on the +state+ passed to +with_rpc_stubs+, V LAB filer rows for
+    # field 1201 store this value instead of the one sent (collection read-back).
+    def self.spoof_vlab_collected!(state, stored_value)
+      state[:vlab_collected_spoof] = stored_value.to_s
+    end
+
     UNKNOWN_COMMUNITY_IEN = "1"
     FIRST_TAXONOMY_IEN = 1
     FIRST_DFN = 101
@@ -193,7 +199,7 @@ module ParityHarness
       rpms_rpc!
       fm = fileman
       state = { dfn: FIRST_DFN, visit: FIRST_VISIT, pov: FIRST_POV, problem: FIRST_PROBLEM, fileman: fm,
-                vlab: FIRST_VLAB, vlab_results_spoof: nil }
+                vlab: FIRST_VLAB, vlab_results_spoof: nil, vlab_collected_spoof: nil }
 
       stubs = {
         [ RpmsRpc::Registration, :register ] => answers.fetch(:register) { default_register(state) },
@@ -368,6 +374,9 @@ module ParityHarness
         if file == "9000010.09" && field == ".04" && state[:vlab_results_spoof]
           value = state[:vlab_results_spoof].to_s
         end
+        if file == "9000010.09" && field == "1201" && state[:vlab_collected_spoof]
+          value = state[:vlab_collected_spoof].to_s
+        end
         entry_key, placeholder, resolved_ien = resolve_filer_iens(row_iens, pins, resolved, fm, file)
         resolved[placeholder] = resolved_ien if placeholder
         fm[file] ||= {}
@@ -492,6 +501,7 @@ module ParityHarness
 
     def self.index_field_for(file, xref)
       return ".08" if file.to_s == "9999999.05" && xref.to_s == "C"
+      return "51" if file.to_s == "60" && xref.to_s == "D"
 
       { "B" => ".01", "C" => ".02", "#" => nil }.fetch(xref.to_s) { ".01" }
     end

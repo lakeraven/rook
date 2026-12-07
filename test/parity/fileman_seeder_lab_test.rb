@@ -80,6 +80,16 @@ class FilemanSeederLabTest < Minitest::Test
     end
   end
 
+  def test_a_read_back_whose_collection_date_and_time_differs_raises_seed_rejected_naming_the_lab
+    with_lab_patient_and_visit do |state, dfn, visit, _report|
+      ParityHarness::RpcDoubles.spoof_vlab_collected!(state, "3250501.10")
+      error = assert_raises(REJECTED) do
+        seeder.seed_lab(visit_ien: visit, dfn: dfn, loinc: LOINC, value: SEED_VALUE, resulted: RESULTED)
+      end
+      assert_match(/#{Regexp.escape(TEST_NAME)}|#{Regexp.escape(LOINC)}/i, error.message)
+    end
+  end
+
   def test_a_visit_not_seeded_by_this_seeder_raises_and_sends_nothing
     stubbed do |_state|
       SETUP.new(twin).run

@@ -7,7 +7,7 @@ Feature: Seed an A1c result on the twin
 
   Scenario: A seeded A1c counts for CRS
     Given a configured RPMS twin
-    Given a seeded diabetic patient with an A1c of 10 in the period
+    And a seeded diabetic patient with an A1c of 10 in the period
     When the CRS National GPRA report runs for the period
     Then the patient is in the poor glycemic control numerator
 

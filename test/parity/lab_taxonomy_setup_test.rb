@@ -15,6 +15,7 @@ class LabTaxonomySetupTest < Minitest::Test
   SETUP = ParityHarness::LabTaxonomySetup
   FAILED = SETUP::SetupFailed
   TEST_NAME = SETUP::TEST_NAME
+  PRINT_NAME = SETUP::PRINT_NAME
   TAXONOMY_NAME = SETUP::TAXONOMY_NAME
   LOINC = SETUP::LOINC
   M_SIGNS = [ /yottadb/i, /\^DIE\b/, /\^DIC\b/, /\^DIQ\b/, /\^XLFDT/, /\^BGPXDU/, /IO\.popen/, /\bHALT\b/, /ydb_gbldir/ ].freeze
@@ -45,6 +46,8 @@ class LabTaxonomySetupTest < Minitest::Test
 
   def test_parity_lab_constants
     assert_equal "ZZROOKPARITY HGB A1C", TEST_NAME
+    assert_equal "ZZROOKPARITY A1C", PRINT_NAME
+    assert_operator PRINT_NAME.length, :<=, 16
     assert_equal "DM AUDIT HGB A1C TAX", TAXONOMY_NAME
     assert_equal "4548-4", LOINC
   end
@@ -88,7 +91,7 @@ class LabTaxonomySetupTest < Minitest::Test
     assert_equal "I", rows.find { |r| r[:file].to_s == LAB_FILE && r[:field].to_s == "3" }[:value]
     assert_equal ROUTINE_URGENCY_IEN, rows.find { |r| r[:file].to_s == LAB_FILE && r[:field].to_s == "17" }[:value]
     assert_equal "CH", rows.find { |r| r[:file].to_s == LAB_FILE && r[:field].to_s == "4" }[:value]
-    assert_equal TEST_NAME, rows.find { |r| r[:file].to_s == LAB_FILE && r[:field].to_s == "51" }[:value]
+    assert_equal PRINT_NAME, rows.find { |r| r[:file].to_s == LAB_FILE && r[:field].to_s == "51" }[:value]
 
     member = rows.select { |r| r[:file].to_s == MEMBER_FILE }
     assert_equal 1, member.size, "exactly one taxonomy member row"
@@ -143,10 +146,23 @@ class LabTaxonomySetupTest < Minitest::Test
       fm = state[:fileman]
       fm[LAB_FILE]["50"] = {
         ".01" => TEST_NAME, "3" => "I", "17" => ROUTINE_URGENCY_IEN, "4" => "CH",
-        "51" => TEST_NAME, "999999902" => "8002"
+        "51" => PRINT_NAME, "999999902" => "8002"
       }
       error = assert_raises(FAILED) { setup_obj.run }
       assert_match(/#{Regexp.escape(TEST_NAME)}|loinc|999999902/i, error.message)
+      assert_empty filer_calls
+    end
+  end
+
+  def test_an_existing_laboratory_test_with_the_harness_print_name_raises_before_any_write
+    stubbed do |state|
+      fm = state[:fileman]
+      fm[LAB_FILE]["99"] = {
+        ".01" => "OTHER SYNTHETIC A1C", "3" => "I", "17" => ROUTINE_URGENCY_IEN, "4" => "CH",
+        "51" => PRINT_NAME, "999999902" => "8001"
+      }
+      error = assert_raises(FAILED) { setup_obj.run }
+      assert_match(/#{Regexp.escape(PRINT_NAME)}|print/i, error.message)
       assert_empty filer_calls
     end
   end

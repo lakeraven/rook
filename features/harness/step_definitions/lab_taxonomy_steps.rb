@@ -95,9 +95,9 @@ Then("exactly one ZZROOKPARITY HGB A1C test is in the A1c taxonomy") do
   if parity_twin.is_a?(ParityHarness::RpcDoubles::FakeTwin)
     harness_assert @lab_filer_delta.zero?, "a second lab setup run must send no filer calls on the double"
   end
-  refute @second_lab_report[:created][:test], "a second run must not file the laboratory test"
-  refute @second_lab_report[:created][:member], "a second run must not file a taxonomy member"
-  assert_equal @first_lab_report[:test_ien], @second_lab_report[:test_ien],
+  harness_assert !@second_lab_report[:created][:test], "a second run must not file the laboratory test"
+  harness_assert !@second_lab_report[:created][:member], "a second run must not file a taxonomy member"
+  harness_assert @first_lab_report[:test_ien] == @second_lab_report[:test_ien],
     "test ien must be unchanged after a second setup run"
 
   members = harness_a1c_test_members_in_taxonomy
