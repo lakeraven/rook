@@ -18,7 +18,7 @@ class SeedRendererTest < Minitest::Test
   SHIPPED_PATH = POP::DEFAULT_PATH
   CHARLIE_COMMUNITY = "ZZROOKPARITY CHARLIE"
   # Matches SeedRenderer::SEEDING iteration order for facts with a refusal reason.
-  UNSEEDABLE_FACT_ORDER = %w[povs problems labs deceased gpra_taxonomy].freeze
+  UNSEEDABLE_FACT_ORDER = %w[povs problems labs gpra_taxonomy].freeze
   FIELD_DISPOSITIONS = %i[rendered refused label].freeze
   EXPECTED_PATIENT_ARGS = {
     "name" => :id,
@@ -105,6 +105,8 @@ class SeedRendererTest < Minitest::Test
         assert_equal visit_keys, arg_keys
       when :seed_measurement
         assert_equal measurement_keys, arg_keys
+      when :seed_death
+        assert_equal %i[date dfn].sort, arg_keys
       end
     end
   end
@@ -177,10 +179,27 @@ class SeedRendererTest < Minitest::Test
     assert_nil row.fetch(:reason)
   end
 
-  def test_unseedable_deceased_names_parity_id_and_fact
-    population = with_patient_field("RP803", "deceased", Date.new(2025, 6, 30))
-    error = assert_raises(RENDERER::UnseedableFact) { render(population) }
-    assert_includes error.facts, [ "RP803", "deceased" ]
+  def test_deceased_date_renders_as_seed_death_call
+    deceased = Date.new(2025, 6, 30)
+    population = deceased_only_population("RP803", deceased)
+    calls = render(population)
+    death_call = calls.find { |row| row.fetch(:method) == :seed_death }
+    refute_nil death_call, "expected a seed_death call for population deceased date"
+    assert_equal "RP803/deceased", death_call.fetch(:ref)
+    assert_equal({ ref: "RP803" }, death_call.fetch(:args).fetch(:dfn))
+    assert_equal deceased, death_call.fetch(:args).fetch(:date)
+  end
+
+  def test_deceased_seeding_entry_pins_seed_death
+    row = RENDERER::SEEDING.fetch("deceased")
+    assert_equal :seed_death, row.fetch(:method)
+    assert_nil row.fetch(:reason)
+  end
+
+  def test_patient_without_deceased_renders_no_seed_death_call
+    population = deceased_only_population("RP803", nil)
+    calls = render(population)
+    assert_empty calls.select { |row| row.fetch(:method) == :seed_death }
   end
 
   def test_unseedable_povs_names_parity_id_and_fact
@@ -200,13 +219,11 @@ class SeedRendererTest < Minitest::Test
     data = seedable_document
     lab_patient = data.fetch("patients").find { |row| row["parity_id"] == "RP801" }
     lab_patient["labs"] = [ sample_lab ]
-    deceased_patient = data.fetch("patients").find { |row| row["parity_id"] == "RP802" }
-    deceased_patient["deceased"] = Date.new(2025, 6, 30)
     population = POP.new(data)
     error = assert_raises(RENDERER::UnseedableFact) { render(population) }
     assert_includes error.facts, [ "RP801", "labs" ]
-    assert_includes error.facts, [ "RP802", "deceased" ]
-    assert_operator error.facts.size, :>=, 2
+    refute error.facts.any? { |(_id, fact)| fact == "deceased" }
+    assert_operator error.facts.size, :>=, 1
   end
 
   def test_omitted_fact_keys_render_without_unseedable_error
@@ -375,10 +392,11 @@ class SeedRendererTest < Minitest::Test
     %w[name sex dob beneficiary community visits].each do |field|
       assert_equal :rendered, RENDERER::PATIENT_FIELDS.fetch(field)
     end
-    %w[povs problems labs deceased].each do |field|
+    %w[povs problems labs].each do |field|
       assert_equal :refused, RENDERER::PATIENT_FIELDS.fetch(field)
     end
     assert_equal :rendered, RENDERER::PATIENT_FIELDS.fetch("vitals")
+    assert_equal :rendered, RENDERER::PATIENT_FIELDS.fetch("deceased")
 
     assert_equal POP::VISIT_KEYS.sort, RENDERER::VISIT_FIELDS.keys.sort
     RENDERER::VISIT_FIELDS.each_value do |disposition|
@@ -475,6 +493,30 @@ class SeedRendererTest < Minitest::Test
     assert_equal "RP801/v2", calls[vitals2_index].fetch(:args).fetch(:visit_ien).fetch(:ref)
   end
 
+  def test_deceased_renders_last_among_that_patients_calls_after_visits_and_vitals
+    deceased = Date.new(2025, 6, 30)
+    data = Marshal.load(Marshal.dump(seedable_document))
+    patient = data.fetch("patients").find { |row| row["parity_id"] == "RP801" }
+    patient["deceased"] = deceased
+    patient["vitals"] = [
+      { "type" => "BP", "systolic" => 128, "diastolic" => 78, "visit" => "v1" }
+    ]
+    %w[povs problems labs].each { |key| patient[key] = [] }
+    population = POP.new(data)
+    calls = render(population)
+    parity_calls = calls.select { |call| call.fetch(:parity_id) == "RP801" }
+    refs = parity_calls.map { |call| call.fetch(:ref) }
+    death_index = refs.index("RP801/deceased")
+    refute_nil death_index
+    assert_operator death_index, :>, refs.index("RP801")
+    assert_operator death_index, :>, refs.index("RP801/v1")
+    assert_operator death_index, :>, refs.index("RP801/v2")
+    assert_operator death_index, :>, refs.index("RP801/vitals/1")
+    death_call = parity_calls[death_index]
+    assert_equal deceased, death_call.fetch(:args).fetch(:date)
+    assert_equal({ ref: "RP801" }, death_call.fetch(:args).fetch(:dfn))
+  end
+
   def test_patient_with_vitals_and_labs_raises_unseedable_for_labs_only
     data = Marshal.load(Marshal.dump(seedable_document))
     patient = data.fetch("patients").find { |row| row["parity_id"] == "RP801" }
@@ -521,10 +563,8 @@ class SeedRendererTest < Minitest::Test
     when "povs", "problems", "labs"
       list = raw[fact]
       !list.nil? && list.is_a?(Array) && !list.empty?
-    when "vitals"
+    when "vitals", "deceased"
       false
-    when "deceased"
-      raw.key?("deceased") && !raw["deceased"].nil?
     when "gpra_taxonomy"
       community = raw.fetch("community")
       population_gpra = gpra_communities.include?(community)
@@ -588,6 +628,21 @@ class SeedRendererTest < Minitest::Test
 
   def sample_bp_vital
     { "type" => "BP", "systolic" => 128, "diastolic" => 78, "visit" => "v1" }
+  end
+
+  def deceased_only_population(parity_id, deceased_date)
+    data = Marshal.load(Marshal.dump(seedable_document))
+    data.fetch("patients").each do |patient|
+      %w[povs problems labs deceased vitals].each { |key| patient.delete(key) }
+      patient["povs"] = []
+      patient["problems"] = []
+      patient["labs"] = []
+      patient["vitals"] = []
+      next unless patient["parity_id"] == parity_id
+
+      patient["deceased"] = deceased_date unless deceased_date.nil?
+    end
+    POP.new(data)
   end
 
   def vitals_only_population(parity_id, vital)

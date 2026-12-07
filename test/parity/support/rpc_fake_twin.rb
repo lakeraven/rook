@@ -111,9 +111,9 @@ module ParityHarness
     #   80         ICD DIAGNOSIS      .01 CODE NUMBER — ZZZ.999 is a trap: a
     #                                 prefix match on "ZZZ.99" finds it, an
     #                                 exact match does not
-    #   2          PATIENT            .01 NAME, .02 SEX, .03 DOB (filled by
-    #                                 register; ZZROOKPARITY,T10 is already
-    #                                 there, a trap for a prefix match on T1)
+#   2          PATIENT            .01 NAME, .02 SEX, .03 DOB, .351 DATE OF DEATH
+#                                 (filled by register; ZZROOKPARITY,T10 is already
+#                                 there, a trap for a prefix match on T1)
     #   9000001    IHS PATIENT        1111 CLASSIFICATION/BENEFICIARY (ptr 9999999.25)
     #   9999999.07 MEASUREMENT TYPE   .01 TYPE abbreviation (BP, PHQ2, PHQ9, …)
     #   9000010.01 V MEASUREMENT      .01 ptr 9999999.07, .02 PATIENT, .03 VISIT, .04 VALUE
@@ -181,7 +181,8 @@ module ParityHarness
         [ RpmsRpc::DdrFileman, :gets_entry ] => answers.fetch(:gets_entry) { default_gets_entry(fm) },
         [ RpmsRpc::DdrFileman, :filer ] => answers.fetch(:filer) { default_filer(state) },
         [ RpmsRpc::SchedulingSetup, :clinic_stops ] => answers.fetch(:clinic_stops) { default_clinic_stops(fm) },
-        [ RpmsRpc::Crs, :site_parameters ] => answers.fetch(:site_parameters) { default_site_parameters(fm) }
+        [ RpmsRpc::Crs, :site_parameters ] => answers.fetch(:site_parameters) { default_site_parameters(fm) },
+        [ RpmsRpc::DgPatientSelect, :date_of_death ] => answers.fetch(:date_of_death) { default_date_of_death(fm) }
       }
 
       apply = lambda do |remaining|
@@ -316,6 +317,9 @@ module ParityHarness
         v = value.to_i
         Date.new((v / 10_000) + 1700, (v / 100) % 100, v % 100).strftime("%b %d, %Y").upcase
       when [ "2", ".02" ] then { "F" => "FEMALE", "M" => "MALE", "U" => "UNKNOWN" }.fetch(value, value)
+      when [ "2", ".351" ]
+        v = value.to_i
+        Date.new((v / 10_000) + 1700, (v / 100) % 100, v % 100).strftime("%b %d, %Y").upcase
       when [ "9000001", "1111" ] then fileman.dig("9999999.25", value.to_s, ".01") || value
       when [ "9000010.01", ".01" ] then fileman.dig("9999999.07", value.to_s, ".01") || value
       when [ "9000010.01", ".02" ] then fileman.dig("2", value.to_s, ".01") || value
@@ -326,6 +330,22 @@ module ParityHarness
     def self.default_filer(state)
       lambda do |mode:, rows:, iens: {}, flags: "", **_|
         apply_filer(state, mode: mode, rows: rows, iens: iens)
+      end
+    end
+
+    def self.default_date_of_death(fm)
+      lambda do |dfn|
+        entry = entry_for_iens(fm, "2", "#{Integer(dfn)},")
+        return nil if entry.nil?
+
+        internal = entry[".351"]
+        return nil if internal.nil? || internal.to_s.strip.empty? || internal.to_i.zero?
+
+        digits = internal.to_s[/\A\d{7}/]
+        return nil if digits.nil?
+
+        v = digits.to_i
+        Date.new((v / 10_000) + 1700, (v / 100) % 100, v % 100)
       end
     end
 
