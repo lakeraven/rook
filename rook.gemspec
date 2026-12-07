@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require "open3"
 require_relative "lib/rook/version"
 
 Gem::Specification.new do |spec|
@@ -22,12 +23,24 @@ Gem::Specification.new do |spec|
 
   spec.required_ruby_version = ">= 4.0.0"
 
+  # git ls-files, not a glob: an untracked file must not be packaged, and a
+  # package built without a git checkout must not be produced.
   spec.files = Dir.chdir(File.expand_path(__dir__)) do
-    Dir["lib/**/*", "MIT-LICENSE", "README.md"].select { |path| File.file?(path) }
+    output, status = Open3.capture2("git", "ls-files", "-z", "--", "lib", "MIT-LICENSE", "README.md")
+    unless status.success?
+      raise "git ls-files failed (#{status}); refusing to package rook without a git checkout"
+    end
+
+    output.split("\x0").select { |path| File.file?(path) }
+  rescue Errno::ENOENT
+    raise "git is unavailable; refusing to package rook without a git checkout"
   end
 
   # csv is a bundled gem, not a default gem, on Ruby 4.0. Under Bundler,
   # `require "csv"` fails unless the dependency is declared.
   spec.add_dependency "csv", "~> 3.3"
+  # bigdecimal is a bundled gem, not a default gem, since Ruby 3.4.
+  # fhir_models requires it but does not declare it.
+  spec.add_dependency "bigdecimal", "~> 4.0"
   spec.add_dependency "fhir_models", "~> 4.3"
 end
