@@ -94,6 +94,7 @@ class FilemanSeederLabTest < Minitest::Test
     stubbed do |_state|
       SETUP.new(twin).run
       dfn = seeder.seed_patient(id: "LAB2", sex: "F", dob: Date.new(1975, 7, 1))
+      twin.calls.clear
       error = assert_raises(REJECTED) do
         seeder.seed_lab(visit_ien: 4242, dfn: dfn, loinc: LOINC, value: SEED_VALUE, resulted: RESULTED)
       end
@@ -108,6 +109,7 @@ class FilemanSeederLabTest < Minitest::Test
       dfn = seeder.seed_patient(id: "LAB3", sex: "F", dob: Date.new(1975, 7, 1))
       other = seeder.seed_patient(id: "LAB4", sex: "M", dob: Date.new(1970, 1, 1))
       visit = seeder.seed_visit(dfn: dfn, date: Date.new(2025, 5, 1), clinic: "01")
+      twin.calls.clear
       error = assert_raises(REJECTED) do
         seeder.seed_lab(visit_ien: visit, dfn: other, loinc: LOINC, value: SEED_VALUE, resulted: RESULTED)
       end

@@ -29,7 +29,7 @@ module HarnessLabTaxonomyWorld
     @parity_twin ||= live_twin? ? ParityHarness::CrsTwin.from_env : ParityHarness::RpcDoubles::FakeTwin.new
   end
 
-  def operator_read
+  def lab_operator_read
     if @fileman
       answers = {
         list_all: ParityHarness::RpcDoubles.default_list_all(@fileman),
@@ -44,7 +44,7 @@ module HarnessLabTaxonomyWorld
 
   def taxonomy_ien_for_a1c
     ien = nil
-    operator_read do
+    lab_operator_read do
       rows = RpmsRpc::DdrFileman.list_all(file: TAXONOMY_FILE, fields: "@;.01", part: TAXONOMY_NAME, xref: "B")
         .select { |e| e[:pieces].first == TAXONOMY_NAME }
       harness_assert rows.size == 1, "expected exactly one LAB TAXONOMY #{TAXONOMY_NAME.inspect}, got #{rows.size}"
@@ -56,7 +56,7 @@ module HarnessLabTaxonomyWorld
   def harness_a1c_test_members_in_taxonomy
     tax_ien = taxonomy_ien_for_a1c
     members = []
-    operator_read do
+    lab_operator_read do
       rows = RpmsRpc::DdrFileman.list_all(file: MEMBER_FILE, fields: "@;.01", iens: ",#{tax_ien},", xref: "#")
       rows.each do |entry|
         test_ien = entry[:pieces].first.to_s
@@ -76,7 +76,7 @@ When("harness lab setup runs twice") do
   if twin.is_a?(ParityHarness::RpcDoubles::FakeTwin)
     ParityHarness::RpcDoubles.with_rpc_stubs(twin) do |state|
       @fileman = state[:fileman]
-      setup = SETUP.new(twin)
+      setup = HarnessLabTaxonomyWorld::SETUP.new(twin)
       @first_lab_report = setup.run
       filer_before = twin.calls_to(:filer).size
       @second_lab_report = setup.run
@@ -84,7 +84,7 @@ When("harness lab setup runs twice") do
     end
   else
     @fileman = nil
-    setup = SETUP.new(twin)
+    setup = HarnessLabTaxonomyWorld::SETUP.new(twin)
     @first_lab_report = setup.run
     @second_lab_report = setup.run
     @lab_filer_delta = 0
@@ -102,7 +102,7 @@ Then("exactly one ZZROOKPARITY HGB A1C test is in the A1c taxonomy") do
 
   members = harness_a1c_test_members_in_taxonomy
   harness_assert members.size == 1,
-    "expected exactly one #{TEST_NAME} in #{TAXONOMY_NAME}, got #{members.size} (#{members.inspect})"
+    "expected exactly one #{HarnessLabTaxonomyWorld::TEST_NAME} in #{HarnessLabTaxonomyWorld::TAXONOMY_NAME}, got #{members.size} (#{members.inspect})"
 end
 
 Given("the twin files a different value than the one sent") do
@@ -113,12 +113,17 @@ Given("the twin files a different value than the one sent") do
     ParityHarness::RpcDoubles.with_rpc_stubs(twin) do |state|
       ParityHarness::RpcDoubles.spoof_vlab_results!(state, "9")
       @fileman = state[:fileman]
-      SETUP.new(twin).run
+      HarnessLabTaxonomyWorld::SETUP.new(twin).run
       seeder = ParityHarness::FilemanSeeder.new(twin)
       dfn = seeder.seed_patient(id: "RJ1", sex: "F", dob: Date.new(1975, 7, 1))
       visit = seeder.seed_visit(dfn: dfn, date: Date.new(2025, 5, 1), clinic: "01")
       begin
-        seeder.seed_lab(visit_ien: visit, dfn: dfn, loinc: LOINC, value: SEED_VALUE, resulted: RESULTED)
+        seeder.seed_lab(
+          visit_ien: visit, dfn: dfn,
+          loinc: HarnessLabTaxonomyWorld::LOINC,
+          value: HarnessLabTaxonomyWorld::SEED_VALUE,
+          resulted: HarnessLabTaxonomyWorld::RESULTED
+        )
       rescue ParityHarness::FilemanSeeder::SeedRejected => e
         @seed_error = e
       end
@@ -132,6 +137,6 @@ Then("seeding raises SeedRejected naming the lab") do
   harness_assert @seed_error.is_a?(ParityHarness::FilemanSeeder::SeedRejected),
     "expected SeedRejected, got #{@seed_error.inspect}"
   msg = @seed_error.message
-  harness_assert msg.include?(TEST_NAME) || msg.include?(LOINC),
-    "error must name the lab (#{TEST_NAME} or #{LOINC}): #{msg}"
+  harness_assert msg.include?(HarnessLabTaxonomyWorld::TEST_NAME) || msg.include?(HarnessLabTaxonomyWorld::LOINC),
+    "error must name the lab (#{HarnessLabTaxonomyWorld::TEST_NAME} or #{HarnessLabTaxonomyWorld::LOINC}): #{msg}"
 end
