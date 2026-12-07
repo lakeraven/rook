@@ -4,7 +4,9 @@ Rook is a Rails-free, EHR-agnostic Ruby compute gem. A host application supplies
 
 Ruby 4.0 or newer is required (`rook.gemspec` sets `required_ruby_version` to `>= 4.0.0`).
 
-`Rook::Demo` is a UDS-shaped preview over synthetic FHIR. It is not the CRS engine. The CRS-faithful measure code is `Rook::Crs`.
+This README ships inside the gem, which packages only `lib/`, `MIT-LICENSE`, `Rakefile`, and `README.md`. Paths such as `features/`, `docs/`, `CLAUDE.md`, and `SECURITY.md` refer to the repository at https://github.com/lakeraven/rook, not the installed gem.
+
+`Rook::Demo` is a UDS-shaped preview over synthetic FHIR. It is not the CRS engine. `Rook::Crs` re-encodes the CRS v25 GPRA measure logic.
 
 A measure evaluation returns a summary FHIR MeasureReport (`Rook::MeasureResult`). CSV report extracts load through `Rook::Ingest::TabularFeed` (see `features/ingest/epic_report_extract.feature`).
 
@@ -22,7 +24,7 @@ bundle install
 
 ## Run over NDJSON
 
-`Rook::Ingest::NdjsonFeed` reads a directory of FHIR Bulk Data NDJSON (one resource per line). `Rook::Ingest.load` merges feeds and stamps each resource with the feed's source. `Rook::Crs::NationalGpraReport` evaluates the implemented measures for a reporting period.
+`Rook::Ingest::NdjsonFeed` reads a directory of FHIR Bulk Data NDJSON (one resource per line). The feed stamps each resource with the feed's source (`NdjsonFeed#stamp`, called from `each_resource`). `Rook::Ingest.load` merges feeds and rejects duplicate source ids and duplicate resources. `Rook::Crs::NationalGpraReport` evaluates the implemented measures for a reporting period.
 
 The directory in the snippet is the committed synthetic demo NDJSON at `lib/rook/demo/fixtures/primary_fhir`. That tree is UDS-shaped preview data. It does not carry the CRS User Population facts (beneficiary class, GPRA community, qualifying visits), so every measure prints `0/0`. The run still exercises the ingest and `Rook::Crs` APIs.
 
@@ -87,11 +89,11 @@ No measure is claimed yet. This list is empty.
 
 The parity population is synthetic. The committed table is `features/parity/report/parity_table.md` (JSON beside it at `features/parity/report/parity_table.json`). In that table `golden_master.source` is `fixture`: the golden master is a hand-written fixture, not CRS output. `complete` is false. Recording CRS output from the twin is rook#148.
 
-A measure is listed here, as one that matches CRS, only when that committed table supports the claim: `golden_master.source` is CRS output rather than `fixture`, `complete` is true, every platform cell is `determined`, and every mismatch has a recorded cause.
+A measure is listed here, as one that matches CRS, only when that committed table has a recorded CRS golden-master source the parity generator accepts, a complete table, every platform cell determined, and zero mismatches on every platform.
 
 ## Built, not yet shown to match CRS
 
-These measures are implemented in `Rook::Crs`. In `features/parity/report/parity_table.md` the rpms column agrees with the hand-written fixture and records no mismatches. The epic, greenway, ecw, nextgen, and cerner columns are numerator 0 and denominator 0. Each of those differences records the cause `supplemental-fact`: beneficiary class and GPRA community reach those platforms only on the supplemental feed, and `Rook::Crs::Population` does not read that feed yet.
+These measures are implemented in `Rook::Crs`. Their current per-platform results and recorded mismatch causes are in `features/parity/report/parity_table.md`.
 
 - Poor Glycemic Control
 - Good Glycemic Control
@@ -106,7 +108,7 @@ These measures are implemented in `Rook::Crs`. In `features/parity/report/parity
 - #139 The rest of the CRS v25 national GPRA measure set. The engine today implements the five measures listed above.
 - #98 Area and National export flat file.
 - #140 NDW GPRA export.
-- #92 Subject-list MeasureReport. A summary MeasureReport is already the native result (`Rook::MeasureResult`); the subject-list form is not built.
+- #92 MeasureReport as the engine's native output: the subject-list form. The summary form exists as `Rook::MeasureResult`.
 - #126 CRS report HTML and text rendering. `Rook::Demo` preview renderers are not this report; `Rook::Crs` does not render HTML or text.
 - #133 AI/AN stratification.
 - #134 Small-count suppression.
