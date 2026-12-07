@@ -28,6 +28,10 @@ class LiveConfigurationTest < Minitest::Test
   CLAUDE_PATH = File.join(ROOT, "CLAUDE.md")
   TWIN_SECTION_HEADING = "## The CRS twin (parity runs)"
   FACTORY_HEADING = "## Factory seats"
+  CONFIGURED_GUARD_SCAN_EXCLUSIONS = %w[
+    features/parity/support/crs_twin.rb
+    test/parity/crs_twin_test.rb
+  ].freeze
 
   def setup
     @saved = TWIN_ENV_KEYS.to_h { |k| [ k, ENV.delete(k) ] }
@@ -210,6 +214,30 @@ class LiveConfigurationTest < Minitest::Test
     )
     assert_predicate status, :success?, "offline scenario should exit successfully:\n#{output}"
     assert_match(/skipped|skip/i, output)
+  end
+
+  def test_no_live_guard_calls_configured_directly
+    twin_name = "CrsTwin"
+    configured_query = [ "configured", "?" ].join
+    configured_call = Regexp.new("#{Regexp.escape(twin_name)}\\.#{Regexp.escape(configured_query)}")
+
+    offenses = []
+    %w[test features].each do |root|
+      Dir.glob(File.join(ROOT, root, "**", "*.rb")).sort.each do |absolute|
+        relative = absolute.delete_prefix("#{ROOT}/")
+        next if CONFIGURED_GUARD_SCAN_EXCLUSIONS.include?(relative)
+
+        File.foreach(absolute, encoding: "UTF-8").with_index(1) do |line, line_number|
+          next if line.match?(/\A\s*#/)
+
+          offenses << "#{relative}:#{line_number}" if line.match?(configured_call)
+        end
+      end
+    end
+
+    message = "live guards must use CrsTwin.live_check (directly or through ParityHarness::LiveGate):\n" \
+              "#{offenses.join("\n")}"
+    assert_empty offenses, message
   end
 
   private
