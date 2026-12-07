@@ -6,8 +6,11 @@ require_relative "support/taxonomy_members_stub"
 require_relative "../../features/parity/support/crs_twin"
 require_relative "../../features/parity/support/crs_report"
 require_relative "../../features/parity/support/community_taxonomy_setup"
+require_relative "support/live_gate"
 
 class SiteFileSetupTest < Minitest::Test
+  include ParityHarness::LiveGate
+
   COMMUNITY_SETUP = ParityHarness::CommunityTaxonomySetup
   COMMUNITIES = COMMUNITY_SETUP::COMMUNITIES
   TAXONOMY_NAME = COMMUNITY_SETUP::TAXONOMY_NAME
@@ -196,7 +199,7 @@ class SiteFileSetupTest < Minitest::Test
   # -- live twin ----------------------------------------------------------------
 
   def test_live_site_file_setup_is_idempotent_and_lists_community
-    skip "set ROOK_RPMS_HOST (and the persona codes) to run the site file live check" unless ParityHarness::CrsTwin.configured?
+    require_live_twin!
     site_file_setup!
     mod = ParityHarness::SiteFileSetup
     ParityHarness::RpcDoubles.rpms_rpc!
