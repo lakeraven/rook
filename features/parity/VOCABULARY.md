@@ -91,6 +91,15 @@ spelling, `I10`.
 Z13.31 has no concept on that build, so RP004's depression-screening POV is
 refused.
 
+RPMS files a problem-list entry for a POV whose concept has no problem on
+file (BEHOENPC SAVE; status Episodic, date entered the seeding day). The
+renderer seeds a patient's problems before its POVs so a POV reuses the
+population's problem; a POV whose concept has no problem row in the
+population therefore leaves a problem the population and its FHIR rendering
+do not carry (for example a hypertension POV with "has no hypertension
+Problem List entry"). Replaying those rows is a parity decision for the
+replay driver.
+
 ## Membership labels (Then side)
 
 `"<label>" GPRA denominator/numerator`, `"<label>" numerator`, and
