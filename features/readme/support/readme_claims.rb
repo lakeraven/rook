@@ -20,6 +20,7 @@ module ReadmeHarness
 
     # #148 adds the recorded-CRS source name here when the generator accepts it.
     CRS_SOURCES = [].freeze
+    NEVER_CRS_SOURCES = %w[fixture].freeze
     # Mirrors ParityHarness::PopulationRenderer::PLATFORMS.
     PLATFORMS = %w[rpms epic greenway ecw nextgen cerner].freeze
 
@@ -444,6 +445,9 @@ module ReadmeHarness
       elsif !@crs_sources.include?(source.to_s)
         @matches_errors << "README claims #{name.inspect} matches CRS but golden_master.source #{source.inspect} " \
                            "is not an accepted CRS source"
+      elsif NEVER_CRS_SOURCES.include?(source.to_s)
+        @matches_errors << "README claims #{name.inspect} matches CRS but golden_master.source #{source.inspect} " \
+                           "is never an accepted CRS source"
       end
 
       unless @table.fetch("complete") == true
