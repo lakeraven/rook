@@ -23,25 +23,25 @@ Gem::Specification.new do |spec|
 
   spec.required_ruby_version = ">= 4.0.0"
 
-  # Untracked files are never packaged from a checkout. An export has only
-  # tracked files. An empty or rook-less list is refused.
+  # Untracked files are never packaged from a checkout. A .git entry beside
+  # this file is a checkout, so rev-parse and ls-files must succeed. Without
+  # one (a source export, or a copy nested untracked inside another
+  # repository), glob the same paths. An empty or rook-less list is refused.
   spec.files = Dir.chdir(File.expand_path(__dir__)) do
     git_env = { "GIT_DIR" => nil, "GIT_WORK_TREE" => nil, "GIT_INDEX_FILE" => nil }
-    toplevel = nil
-    toplevel_status = nil
-    begin
-      toplevel, toplevel_status = Open3.capture2(
-        git_env, "git", "rev-parse", "--show-toplevel", err: File::NULL
-      )
-    rescue Errno::ENOENT
-      toplevel_status = nil
-    end
-    at_checkout_root = toplevel_status&.success? && !toplevel.chomp.empty? &&
-      File.realpath(toplevel.chomp) == File.realpath(__dir__)
-    files = if at_checkout_root
-      output, status = Open3.capture2(
-        git_env, "git", "ls-files", "-z", "--", "lib", "MIT-LICENSE", "README.md"
-      )
+    files = if File.exist?(File.join(__dir__, ".git"))
+      begin
+        _toplevel, toplevel_status = Open3.capture2(
+          git_env, "git", "rev-parse", "--show-toplevel", err: File::NULL
+        )
+        raise "git rev-parse failed (#{toplevel_status.exitstatus})" unless toplevel_status.success?
+
+        output, status = Open3.capture2(
+          git_env, "git", "ls-files", "-z", "--", "lib", "MIT-LICENSE", "README.md", err: File::NULL
+        )
+      rescue Errno::ENOENT
+        raise "git is not installed"
+      end
       raise "git ls-files failed (#{status.exitstatus})" unless status.success?
 
       output.split("\x0")
