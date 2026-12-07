@@ -202,6 +202,11 @@ class CrsReportMeasuresTest < Minitest::Test
       "List of User Population patients 18+ screened for depression/diagnosed ",
       "with mood disorder."
     ]
+    lines = lines_without_list_blocks(
+      lines,
+      "List of User Population patients 18+ screened for depression/diagnosed"
+    )
+
     start = summary_page_form_feed_index(lines, page_number: 7)
     insert_at = start + 1
     while insert_at < lines.size && !dashes_rule?(lines[insert_at])
@@ -209,11 +214,6 @@ class CrsReportMeasuresTest < Minitest::Test
     end
     insert_at += 1
     lines.insert(insert_at, *description_lines)
-
-    lines = lines_without_list_blocks(
-      lines,
-      "List of User Population patients 18+ screened for depression/diagnosed"
-    )
 
     error = assert_raises(OUTPUT_ERROR) { parse_three_measures(lines) }
     assert_includes error.message,

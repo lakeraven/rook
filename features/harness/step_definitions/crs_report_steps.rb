@@ -178,7 +178,7 @@ end
 
 # -- live: BP control and depression screening (rook#192) -----------------------
 
-Given("a seeded hypertensive patient with a BP of 128/78 in the period") do
+Given("a seeded hypertensive patient with a BP of 128\\/78 in the period") do
   ParityHarness::RpcDoubles.rpms_rpc!
   community = crs_first_community_name
   @community = community
