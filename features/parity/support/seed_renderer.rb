@@ -12,8 +12,8 @@ module ParityHarness
   # UnseedableFact, naming every such fact, before any call is returned.
   # povs are refused, for the existing reason, when any POV lacks snomed_ct.
   # problems are refused when any problem lacks snomed_ct. Otherwise both are
-  # their own calls. Per patient the order is seed_patient, the visits, the
-  # problems, then the POVs: BEHOENPC SAVE reuses the patient's undeleted
+  # their own calls. Per patient the order is seed_patient, visits, vitals,
+  # problems, then POVs: BEHOENPC SAVE reuses the patient's undeleted
   # problem for the concept, while BGOPROB SET never dedupes; seeding the
   # problem first leaves one entry. A POV whose concept has no seeded problem
   # makes RPMS file a problem-list entry of its own (RPMS EHR behaviour, see
@@ -317,7 +317,7 @@ module ParityHarness
       raise ArgumentError, "#{parity_id} problem status #{status.inspect} is outside the problem status table"
     end
 
-    # Per patient: seed_patient, visits, problems, then POVs. BEHOENPC SAVE
+    # Per patient: seed_patient, visits, vitals, problems, then POVs. BEHOENPC SAVE
     # reuses the patient's undeleted problem for the concept, while BGOPROB
     # SET never dedupes; seeding the problem first leaves one entry.
     def calls_for(patient)

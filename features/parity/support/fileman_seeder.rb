@@ -24,8 +24,15 @@ module ParityHarness
   # original failure and says the problem remains on the twin; a raised
   # delete also names that error. Problem.add reporting success without an
   # integer problem IEN is SeedRejected: rollback has nothing to remove.
-  # A #9000011 read-back (.08 or .01) with stray, altered or malformed set
-  # does not verify.
+  # A Problem.add reply that is not success but carries an integer IEN is
+  # rolled back the same way, and the message names the refusal. rpms-rpc
+  # answers that way, { success: false, ien: <saved ien>, error: :not_filed },
+  # when BGOPROB SET saved the entry and its read-back did not verify. A
+  # failed add without an integer IEN raises SeedRejected and sends no
+  # delete. DATE ENTERED (.08) verifies only when the internal value, after
+  # strip, equals fm_date(entered).to_s; anything else is a mismatch naming
+  # the raw value. A #9000011 read-back (.08 or .01) with stray, altered or
+  # malformed set does not verify.
   #
   # A purpose of visit seeded here is also a problem-list entry: BEHOENPC SAVE
   # reuses the patient's undeleted problem for the concept, and a POV whose
@@ -117,9 +124,12 @@ module ParityHarness
     end
 
     # Adds a purpose of visit to a visit this seeder opened.
+    # snomed_ct must be a String matching SNOMED_CT. Anything else raises
+    # ArgumentError before any RPC, the same check seed_problem uses.
     # @return [Hash] { ien:, problem_ien: } the V POV and the problem-list entry
     # BEHOENPC linked it to
     def seed_pov(visit_ien:, dfn:, icd_code:, snomed_ct:)
+      require_snomed_ct(snomed_ct, "POV")
       visit = @visits[Integer(visit_ien)]
       raise SeedRejected, "visit #{visit_ien} was not seeded by this seeder" if visit.nil?
       raise SeedRejected, "visit #{visit_ien} belongs to patient #{visit[:dfn]}, not #{dfn}" unless visit[:dfn] == Integer(dfn)
@@ -222,10 +232,15 @@ module ParityHarness
     # Problem.add and read back. Status, the concept and both dates are
     # checked before any RPC.
     # .01 is read back with flags "I" and must be the resolved #80 IEN.
+    # .08 verifies only when its internal value, after strip, equals
+    # fm_date(entered).to_s. Anything else is a mismatch naming the raw value.
     # A #9000011 reply with stray, altered or malformed set does not verify.
     # Problem.add must report an integer IEN; success without one is
-    # SeedRejected, because rollback would have nothing to remove.
-    # A failure after Problem.add is rolled back through BGOPROB DEL.
+    # SeedRejected, because rollback would have nothing to remove. A reply
+    # that is not success but carries an integer IEN is rolled back through
+    # raise_with_rollback, and the message names the refusal. A failed add
+    # without an integer IEN raises SeedRejected and sends no delete.
+    # A failure after a successful Problem.add is rolled back through BGOPROB DEL.
     # RPMS numbers the problem itself.
     # @return [Integer] problem IEN
     def seed_problem(dfn:, icd_code:, snomed_ct:, entered:, status: "Chronic", onset: nil)
@@ -238,10 +253,7 @@ module ParityHarness
         problem[:onset_date] = onset.strftime("%m/%d/%Y") if onset
 
         result = RpmsRpc::Problem.add(Integer(dfn), problem)
-        raise SeedRejected, "problem #{icd_code} for patient #{dfn} refused: #{describe(result)}" unless result && result[:success]
-
-        ien = integer_ien(result[:ien])
-        raise SeedRejected, missing_problem_ien(icd_code, dfn) if ien.nil?
+        ien = problem_add_ien(dfn, icd_code, result)
 
         begin
           file_date_entered(ien, entered)
@@ -313,9 +325,33 @@ module ParityHarness
       unless status.instance_of?(String) && !status.empty?
         raise ArgumentError, "problem status #{status.inspect} is not a non-empty String"
       end
+      require_snomed_ct(snomed_ct, "problem")
+    end
+
+    # SNOMED_CT, and a String: an Integer or a near-miss is ArgumentError
+    # before any RPC. +kind+ is "problem" or "POV" so the message names the seed.
+    def require_snomed_ct(snomed_ct, kind)
       return if snomed_ct.instance_of?(String) && snomed_ct.match?(SNOMED_CT)
 
-      raise ArgumentError, "problem snomed_ct #{snomed_ct.inspect} is not a SNOMED CT concept"
+      raise ArgumentError, "#{kind} snomed_ct #{snomed_ct.inspect} is not a SNOMED CT concept"
+    end
+
+    # The integer IEN Problem.add reported. Success without one is
+    # SeedRejected and sends no delete. A reply that is not success but
+    # carries an integer IEN is rolled back through raise_with_rollback, and
+    # the message names the refusal. A failed add without an integer IEN
+    # raises SeedRejected and sends no delete.
+    def problem_add_ien(dfn, icd_code, result)
+      ien = integer_ien(result && result[:ien])
+      if result && result[:success]
+        raise SeedRejected, missing_problem_ien(icd_code, dfn) if ien.nil?
+
+        return ien
+      end
+
+      refusal = SeedRejected.new("problem #{icd_code} for patient #{dfn} refused: #{describe(result)}")
+      raise_with_rollback(dfn, ien, refusal) unless ien.nil?
+      raise refusal
     end
 
     # nil when the add did not report an integer problem IEN.
@@ -338,16 +374,25 @@ module ParityHarness
       raise SeedRejected, "POV #{icd_code} on visit #{visit_ien} filed extra additional ICD codes #{codes.join(', ')}"
     end
 
-    # nil when .08 reads back as +entered+ on a reply that can be trusted.
-    # Otherwise the rejection text: unreadable (a stray, altered or malformed
-    # reply does not verify), the raw internal when it does not parse, or the
-    # other date.
+    # nil when .08's internal, after strip, equals fm_date(+entered+).to_s on
+    # a reply that can be trusted. Otherwise the rejection text: unreadable
+    # (a stray, altered or malformed reply does not verify), the other date
+    # when the stripped internal is itself a bare FileMan date, or the raw
+    # value. A longer or punctuated string is not verified from its first
+    # seven digits.
     def date_entered_mismatch(ien, entered)
       entry = problem_entry(ien, ".08")
-      read_back = date_from_entry(entry)
-      return nil if trusted_reply?(entry) && read_back == entered
+      return nil if date_entered_verified?(entry, entered)
 
+      read_back = date_from_entry(entry)
       "problem #{ien} date entered #{entered.iso8601} read back as #{entered_read_back_text(read_back, entry)}"
+    end
+
+    def date_entered_verified?(entry, entered)
+      internal = readable_date_internal(entry)
+      return false if internal.nil?
+
+      internal.to_s.strip == fm_date(entered).to_s
     end
 
     def entered_read_back_text(read_back, entry)
@@ -359,22 +404,36 @@ module ParityHarness
       read_back.to_s
     end
 
-    # The date, nil when .08 cannot be read or the reply is not trusted, or
-    # the raw internal when it is present but not a FileMan date.
+    # The date when the stripped internal is exactly fm_date of that date.
+    # nil when .08 cannot be read, the reply is not trusted, or the internal
+    # is blank. The raw internal when it is present but not that bare date.
     def date_from_entry(entry)
+      internal = readable_date_internal(entry)
+      return nil if internal.nil? || internal.to_s.strip.empty?
+
+      bare_fileman_date(internal) || internal
+    end
+
+    def readable_date_internal(entry)
       return nil if entry.nil? || entry[:error] || !trusted_reply?(entry)
 
       fields = entry[:fields]
       return nil unless fields.is_a?(Hash) && !fields.empty?
 
-      internal = fields.dig(".08", :internal)
-      return nil if internal.nil? || internal.to_s.strip.empty?
+      fields.dig(".08", :internal)
+    end
 
-      begin
-        fm_to_date(internal)
-      rescue StandardError
-        internal
-      end
+    # +internal+ after strip, when that whole value is fm_date of the date it
+    # names. A prefix, a time, or trailing junk is not a bare FileMan date.
+    def bare_fileman_date(internal)
+      bare = internal.to_s.strip
+      return nil unless bare.match?(/\A\d+\z/)
+
+      value = Integer(bare, 10)
+      date = Date.new((value / 10_000) + 1700, (value / 100) % 100, value % 100)
+      date if fm_date(date).to_s == bare
+    rescue ArgumentError
+      nil
     end
 
     # nil when PROBLEM .01's internal IEN (flags "I") is the #80 entry
