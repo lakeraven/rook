@@ -494,7 +494,7 @@ class SeedRendererTest < Minitest::Test
   end
 
   def test_deceased_renders_last_among_that_patients_calls_after_visits_and_vitals
-    deceased = Date.new(2025, 6, 30)
+    deceased = Date.new(2025, 9, 15)
     data = Marshal.load(Marshal.dump(seedable_document))
     patient = data.fetch("patients").find { |row| row["parity_id"] == "RP801" }
     patient["deceased"] = deceased
