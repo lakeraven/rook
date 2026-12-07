@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require "json"
 require "test_helper"
 require_relative "../features/readme/support/readme_claims"
 require_relative "../features/readme/support/private_boundary"
@@ -8,8 +9,10 @@ require_relative "../features/parity/support/population_renderer"
 class ReadmeClaimsTest < Minitest::Test
   MEASURE_A = "Synthetic Measure A"
   MEASURE_B = "Synthetic Measure B"
+  GLYCEMIC = "Poor Glycemic Control"
   PLATFORMS = ReadmeHarness::ReadmeClaims::PLATFORMS
   ACCEPTED_SOURCES = %w[crs-recorded].freeze
+  MATCHES_METADATA = "Synthetic population. See features/parity/report/parity_table.md."
 
   def valid_readme(matches:, built: [], designed: [ "#99 Synthetic roadmap item" ])
     <<~MD
@@ -62,6 +65,40 @@ class ReadmeClaimsTest < Minitest::Test
 
   def validate(readme, table, crs_sources: [])
     ReadmeHarness::ReadmeClaims.validate(readme, table, crs_sources: crs_sources)
+  end
+
+  def attack_readme(matches_body, built: [ MEASURE_B ], designed: [ "#99 Synthetic roadmap item" ])
+    built_lines = built.map { |m| "- #{m}" }.join("\n")
+    designed_lines = designed.map { |d| "- #{d}" }.join("\n")
+    <<~MD
+      # Rook
+
+      ## Matches CRS
+
+      #{MATCHES_METADATA}
+
+      #{matches_body}
+
+      ## Built, not yet shown to match CRS
+
+      #{built_lines}
+
+      ## Designed, not built
+
+      #{designed_lines}
+    MD
+  end
+
+  def glycemic_table(built_measures: [ MEASURE_B ])
+    table_hash(measures: [ GLYCEMIC ] + built_measures, source: "crs-recorded", complete: true)
+  end
+
+  def assert_matches_section_rejected(readme, table = glycemic_table)
+    errors = validate(readme, table, crs_sources: ACCEPTED_SOURCES)
+    refute_empty errors, "expected errors, got none"
+    assert errors.matches_errors.any? { |line| line.include?("Matches CRS") || line.include?("measure heading") },
+           errors.join("\n")
+    errors
   end
 
   def test_rule_raw_html_outside_fence_is_error_with_line_number
@@ -197,24 +234,24 @@ class ReadmeClaimsTest < Minitest::Test
            "expected duplicate Matches CRS heading, got: #{errors.all_errors.inspect}"
   end
 
-  def test_heading_variant_with_trailing_hashes_is_the_canonical_heading
+  def test_rejects_heading_variant_with_trailing_hashes
     readme = valid_readme(matches: [ MEASURE_A ], built: [ MEASURE_B ]).sub(
       "## Matches CRS",
       "## Matches CRS ##"
     )
-    table = table_hash(measures: [ MEASURE_A, MEASURE_B ], source: "crs-recorded", complete: true)
+    table = table_hash(measures: [ MEASURE_A, MEASURE_B ])
     errors = validate(readme, table, crs_sources: ACCEPTED_SOURCES)
-    assert_empty errors, errors.join("\n")
+    assert errors.matches_errors.any? { |line| line.include?("must match that heading exactly") }
   end
 
-  def test_heading_variant_with_leading_space_duplicates_canonical_heading
+  def test_rejects_heading_variant_with_leading_space_duplicates_canonical_heading
     readme = valid_readme(matches: [ MEASURE_A ], built: [ MEASURE_B ]).sub(
       "## Matches CRS\n",
       "## Matches CRS\n\n ## Matches CRS\n"
     )
     table = table_hash(measures: [ MEASURE_A, MEASURE_B ])
     errors = validate(readme, table, crs_sources: ACCEPTED_SOURCES)
-    assert errors.matches_errors.any? { |line| line.include?("Matches CRS") && line.include?("exactly once") }
+    assert errors.matches_errors.any? { |line| line.include?("must match that heading exactly") }
   end
 
   def test_rule_2_rejects_indented_dash_and_table_rows_in_checked_sections
@@ -224,14 +261,14 @@ class ReadmeClaimsTest < Minitest::Test
     )
     table = table_hash(measures: [ MEASURE_A, MEASURE_B ])
     errors = validate(readme, table, crs_sources: ACCEPTED_SOURCES)
-    assert errors.matches_errors.any? { |line| line.include?("list marker") }
+    assert errors.matches_errors.any? { |line| line.include?("does not allow") }
 
     table_readme = valid_readme(matches: [ MEASURE_A ], built: [ MEASURE_B ]).sub(
       "Synthetic population.",
       "| Synthetic | row |\nSynthetic population."
     )
     errors = validate(table_readme, table, crs_sources: ACCEPTED_SOURCES)
-    assert errors.matches_errors.any? { |line| line.include?("list marker") }
+    assert errors.matches_errors.any? { |line| line.include?("does not allow") }
   end
 
   def test_rule_4_designed_bullets_require_issue_reference_prefix
@@ -332,7 +369,7 @@ class ReadmeClaimsTest < Minitest::Test
     )
     table = table_hash(measures: [ MEASURE_A, MEASURE_B ])
     errors = validate(readme, table, crs_sources: ACCEPTED_SOURCES)
-    assert errors.any? { |line| line.include?("Matches CRS") && line.include?("list marker") }
+    assert errors.any? { |line| line.include?("Matches CRS") && line.include?("does not allow") }
   end
 
   def test_section_ends_at_level_one_heading
@@ -479,171 +516,122 @@ class ReadmeClaimsTest < Minitest::Test
   end
 
   def test_rejects_level_three_heading_inside_measure_section
-    readme = <<~MD
-      # Rook
-
-      ## Matches CRS
-
-      Synthetic population. See features/parity/report/parity_table.md.
-
+    readme = attack_readme(<<~BODY)
       - #{MEASURE_A}
 
       ### Note
 
       - #{MEASURE_B}
-
-      ## Built, not yet shown to match CRS
-
-      ## Designed, not built
-
-      - #99 Synthetic roadmap item
-    MD
+    BODY
     table = table_hash(measures: [ MEASURE_A, MEASURE_B ])
     errors = validate(readme, table, crs_sources: ACCEPTED_SOURCES)
-    assert errors.matches_errors.any? { |line| line.include?("below level 2") },
-           "expected level-3 heading rejection, got: #{errors.all_errors.inspect}"
+    assert errors.matches_errors.any? { |line| line.include?("does not allow") }
   end
 
   def test_level_three_subheading_does_not_end_section
-    readme = <<~MD
-      # Rook
-
-      ## Matches CRS
-
-      Synthetic population. See features/parity/report/parity_table.md.
-
+    readme = attack_readme(<<~BODY)
       - #{MEASURE_A}
 
       ### Note
 
       - Synthetic Measure Z
-
-      ## Built, not yet shown to match CRS
-
-      - #{MEASURE_B}
-
-      ## Designed, not built
-
-      - #99 Synthetic roadmap item
-    MD
-    table = table_hash(measures: [ MEASURE_A, MEASURE_B ])
+    BODY
+    table = table_hash(measures: [ MEASURE_A, MEASURE_B, "Synthetic Measure Z" ])
     errors = validate(readme, table, crs_sources: ACCEPTED_SOURCES)
-    assert errors.matches_errors.any? { |line| line.include?("below level 2") }
-    assert errors.matches_errors.any? { |line| line.include?("Synthetic Measure Z") },
-           "bullet under ### must still be checked as a Matches CRS claim: #{errors.all_errors.inspect}"
+    assert errors.matches_errors.any? { |line| line.include?("does not allow") && line.include?("line 9") }
   end
 
-  def test_setext_measure_heading_counts_as_duplicate
-    readme = <<~MD
-      # Rook
-
-      ## Matches CRS
-
-      Synthetic population. See features/parity/report/parity_table.md.
-
+  def test_rejects_setext_style_duplicate_built_heading_in_section
+    readme = attack_readme(<<~BODY)
       - #{MEASURE_A}
 
       Built, not yet shown to match CRS
       -------------------------
-
-      - #{MEASURE_B}
-
-      ## Built, not yet shown to match CRS
-
-      ## Designed, not built
-
-      - #99 Synthetic roadmap item
-    MD
-    table = table_hash(measures: [ MEASURE_A, MEASURE_B ])
-    errors = validate(readme, table, crs_sources: ACCEPTED_SOURCES)
-    assert errors.matches_errors.any? { |line| line.include?("Built, not yet shown to match CRS") && line.include?("exactly once") },
-           "expected duplicate Built heading via setext, got: #{errors.all_errors.inspect}"
+    BODY
+    errors = validate(readme, table_hash(measures: [ MEASURE_A, MEASURE_B ]), crs_sources: ACCEPTED_SOURCES)
+    assert errors.matches_errors.any? { |line| line.include?("must match that heading exactly") }
   end
 
-  def test_setext_heading_ends_section_before_following_bullets
-    readme = <<~MD
-      # Rook
-
-      ## Matches CRS
-
-      Synthetic population. See features/parity/report/parity_table.md.
-
-      - #{MEASURE_A}
-
-      Aside
-      -----
-
-      - #{MEASURE_B}
-
-      ## Built, not yet shown to match CRS
-
-      ## Designed, not built
-
-      - #99 Synthetic roadmap item
-    MD
-    table = table_hash(measures: [ MEASURE_A, MEASURE_B ])
-    errors = validate(readme, table, crs_sources: ACCEPTED_SOURCES)
-    assert errors.matches_errors.any? { |line| line.include?(MEASURE_B) && line.include?("not listed") },
-           "expected #{MEASURE_B} to stay out of Matches CRS, got: #{errors.all_errors.inspect}"
+  def test_rejects_tab_after_dash_bullet
+    assert_matches_section_rejected(attack_readme("- #{GLYCEMIC}".sub("- ", "-\t")))
   end
 
-  def test_blank_line_before_thematic_break_does_not_end_matches_section
-    glycemic = "Poor Glycemic Control"
-    readme = <<~MD
-      # Rook
-
-      ## Matches CRS
-
-      Synthetic population. See features/parity/report/parity_table.md.
-
-      ---
-
-      - #{glycemic}
-
-      ## Built, not yet shown to match CRS
-
-      - #{glycemic}
-
-      ## Designed, not built
-
-      - #99 Synthetic roadmap item
-    MD
-    table = table_hash(measures: [ glycemic ], source: "crs-recorded", complete: true)
-    errors = validate(readme, table, crs_sources: ACCEPTED_SOURCES)
-    refute errors.empty?, "expected failure for duplicate listing, got: #{errors.all_errors.inspect}"
-    assert errors.matches_errors.any? { |line| line.include?("thematic break") },
-           "expected thematic break error, got: #{errors.all_errors.inspect}"
-    assert errors.matches_errors.any? { |line| line.include?(glycemic) && line.include?("both Matches CRS and Built") },
-           "expected duplicate overlap error, got: #{errors.all_errors.inspect}"
+  def test_rejects_empty_dash_with_indented_body
+    assert_matches_section_rejected(attack_readme("-\n  #{GLYCEMIC}"))
   end
 
-  def test_spaced_thematic_break_inside_matches_section_is_error
-    glycemic = "Poor Glycemic Control"
-    readme = <<~MD
-      # Rook
+  def test_rejects_blockquote_bullet
+    assert_matches_section_rejected(attack_readme("> - #{GLYCEMIC}"))
+  end
 
-      ## Matches CRS
+  def test_rejects_zero_width_char_before_bullet
+    zwsp = "\u200B"
+    assert_matches_section_rejected(attack_readme("#{zwsp}- #{GLYCEMIC}"))
+  end
 
-      Synthetic population. See features/parity/report/parity_table.md.
+  def test_rejects_false_setext_after_blockquote_line
+    assert_matches_section_rejected(attack_readme("> Verified measures:\n===\n- #{GLYCEMIC}"))
+  end
 
-      - - -
+  def test_rejects_false_setext_after_link_reference
+    assert_matches_section_rejected(attack_readme("[t]: https://example.invalid\n===\n- #{GLYCEMIC}"))
+  end
 
-      - #{glycemic}
+  def test_rejects_extra_matches_heading_two_spaces
+    readme = valid_readme(matches: [ MEASURE_A ], built: [ MEASURE_B ]) + "\n##  Matches CRS\n"
+    errors = validate(readme, table_hash(measures: [ MEASURE_A, MEASURE_B ]), crs_sources: ACCEPTED_SOURCES)
+    assert errors.matches_errors.any? { |line| line.include?("exactly once") || line.include?("must match that heading exactly") }
+  end
 
-      ## Built, not yet shown to match CRS
+  def test_rejects_extra_matches_heading_tab
+    readme = valid_readme(matches: [ MEASURE_A ], built: [ MEASURE_B ]) + "\n##\tMatches CRS\n"
+    errors = validate(readme, table_hash(measures: [ MEASURE_A, MEASURE_B ]), crs_sources: ACCEPTED_SOURCES)
+    assert errors.matches_errors.any? { |line| line.include?("must match that heading exactly") }
+  end
 
-      - #{glycemic}
+  def test_rejects_extra_matches_heading_html_entity
+    readme = valid_readme(matches: [ MEASURE_A ], built: [ MEASURE_B ]) + "\n## Matches&#32;CRS\n"
+    errors = validate(readme, table_hash(measures: [ MEASURE_A, MEASURE_B ]), crs_sources: ACCEPTED_SOURCES)
+    assert errors.matches_errors.any? { |line| line.include?("must match that heading exactly") }
+  end
 
-      ## Designed, not built
+  def test_rejects_level_one_matches_heading_appended
+    readme = valid_readme(matches: [ MEASURE_A ], built: [ MEASURE_B ]) + "\n# Matches CRS\n"
+    errors = validate(readme, table_hash(measures: [ MEASURE_A, MEASURE_B ]), crs_sources: ACCEPTED_SOURCES)
+    assert errors.matches_errors.any? { |line| line.include?("must match that heading exactly") }
+  end
 
-      - #99 Synthetic roadmap item
-    MD
-    table = table_hash(measures: [ glycemic ], source: "crs-recorded", complete: true)
+  def test_rejects_level_three_matches_heading_appended
+    readme = valid_readme(matches: [ MEASURE_A ], built: [ MEASURE_B ]) + "\n### Matches CRS\n"
+    errors = validate(readme, table_hash(measures: [ MEASURE_A, MEASURE_B ]), crs_sources: ACCEPTED_SOURCES)
+    assert errors.matches_errors.any? { |line| line.include?("must match that heading exactly") }
+  end
+
+  def test_rejects_setext_matches_heading_appended
+    readme = valid_readme(matches: [ MEASURE_A ], built: [ MEASURE_B ]) + "\nMatches  CRS\n---\n"
+    errors = validate(readme, table_hash(measures: [ MEASURE_A, MEASURE_B ]), crs_sources: ACCEPTED_SOURCES)
+    assert errors.matches_errors.any? { |line| line.include?("must match that heading exactly") }
+  end
+
+  def test_rejects_unclosed_fence_list_item_hiding_second_heading
+    body = "- note\n  ```\n  x\n\n## Matches CRS\n\n- #{GLYCEMIC}\n"
+    readme = attack_readme(body, built: [])
+    errors = validate(readme, glycemic_table(built_measures: []), crs_sources: ACCEPTED_SOURCES)
+    assert errors.matches_errors.any? { |line| line.include?("fenced code blocks") || line.include?("does not allow") }
+  end
+
+  def test_rejects_duplicate_measure_in_built_section
+    readme = valid_readme(matches: [], built: [ GLYCEMIC, GLYCEMIC ])
+    table = table_hash(measures: [ GLYCEMIC ])
     errors = validate(readme, table, crs_sources: ACCEPTED_SOURCES)
-    assert errors.matches_errors.any? { |line| line.include?("thematic break") },
-           "expected thematic break error, got: #{errors.all_errors.inspect}"
-    assert errors.matches_errors.any? { |line| line.include?(glycemic) && line.include?("both Matches CRS and Built") },
-           "expected duplicate overlap error, got: #{errors.all_errors.inspect}"
+    assert errors.matches_errors.any? { |line| line.include?(GLYCEMIC) && line.include?("more than once") }
+  end
+
+  def test_real_readme_passes_claim_checker
+    readme = File.read(File.expand_path("../README.md", __dir__))
+    table = JSON.parse(File.read(File.expand_path("../features/parity/report/parity_table.json", __dir__)))
+    errors = validate(readme, table, crs_sources: ACCEPTED_SOURCES)
+    assert_empty errors.matches_errors, errors.matches_errors.join("\n")
   end
 
   def test_matches_section_requires_synthetic_mention_and_parity_table_ref
