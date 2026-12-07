@@ -302,9 +302,27 @@ module ParityHarness
         return { fields: {}, error: true, malformed: false } if entry.nil?
 
         wanted = field_list(fields)
-        got = entry.select { |field, _| wanted.include?(field) }
-        { fields: got.to_h { |field, v| [ field, { internal: v, external: external(file, field, v) } ] },
-          error: false, malformed: false }
+        if file.to_s == "2"
+          { fields: patient_gets_fields(wanted, entry, file),
+            error: false, malformed: false }
+        else
+          got = entry.select { |field, _| wanted.include?(field) }
+          { fields: got.to_h { |field, v| [ field, { internal: v, external: external(file, field, v) } ] },
+            error: false, malformed: false }
+        end
+      end
+    end
+
+    # Live DDR GETS on PATIENT (#2) returns every requested field, including
+    # unset ones as empty internal/external rows.
+    def self.patient_gets_fields(wanted, entry, file)
+      wanted.to_h do |field|
+        v = entry[field]
+        if v.nil?
+          [ field, { internal: "", external: "" } ]
+        else
+          [ field, { internal: v, external: external(file, field, v) } ]
+        end
       end
     end
 

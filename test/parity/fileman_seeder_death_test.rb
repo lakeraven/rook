@@ -29,6 +29,21 @@ class FilemanSeederDeathTest < Minitest::Test
     end
   end
 
+  def assert_no_new_twin_calls_since(before)
+    assert_equal before, twin.calls.size, "seed_death must not call the twin"
+  end
+
+  def pre_filer_patient_gets_stub(state_ref, filer_seen, &alter)
+    lambda do |**kwargs|
+      result = ParityHarness::RpcDoubles.default_gets_entry(state_ref[:fileman]).call(**kwargs)
+      if !filer_seen[0] && kwargs[:file].to_s == PATIENT_FILE
+        alter.call(result)
+      else
+        result
+      end
+    end
+  end
+
   def seed_patient(dob: Date.new(1975, 7, 1), id: "D1")
     seeder.seed_patient(id: id, sex: "F", dob: dob)
   end
@@ -101,6 +116,41 @@ class FilemanSeederDeathTest < Minitest::Test
     assert_empty death_filers
   end
 
+  def test_seed_death_rejects_dfn_strings_that_are_not_plain_digits_without_leading_zero
+    bad_dfns = [ "1_01", "+101", " 101", "101 ", "0101" ]
+    stubbed do
+      bad_dfns.each do |bad_dfn|
+        before = twin.calls.size
+        error = assert_raises(REJECTED) { seeder.seed_death(dfn: bad_dfn, date: Date.new(2025, 6, 1)) }
+        assert_match(/dfn/i, error.message)
+        assert_no_new_twin_calls_since(before)
+      end
+    end
+    assert_empty death_filers
+  end
+
+  def test_seed_death_accepts_dfn_as_integer
+    death = Date.new(2025, 6, 1)
+    stubbed do
+      dfn = seed_patient
+      assert_equal death, seeder.seed_death(dfn: 101, date: death)
+    end
+    assert_equal 1, death_filers.size
+  end
+
+  def test_seed_death_rejects_a_date_of_death_after_today
+    stubbed do
+      dfn = seed_patient
+      future = Date.today + 1
+      before = twin.calls.size
+      error = assert_raises(REJECTED) { seeder.seed_death(dfn: dfn, date: future) }
+      assert_match(/date/i, error.message)
+      assert_includes error.message, future.inspect
+      assert_no_new_twin_calls_since(before)
+    end
+    assert_empty death_filers
+  end
+
   # -- disposable twin guard ---------------------------------------------------
 
   def test_seed_death_refuses_when_patient_name_does_not_carry_the_harness_prefix
@@ -120,6 +170,107 @@ class FilemanSeederDeathTest < Minitest::Test
   def test_seed_death_refuses_when_patient_read_fails_before_filing
     stubbed(gets_entry: ->(**_) { { fields: {}, error: true, malformed: false } }) do
       dfn = seed_patient
+      assert_raises(REJECTED) { seeder.seed_death(dfn: dfn, date: Date.new(2025, 6, 1)) }
+    end
+    assert_empty death_filers
+  end
+
+  def test_preflight_refuses_when_death_field_key_is_missing_from_gets_reply
+    state_ref = nil
+    filer_seen = [ false ]
+    filer = lambda do |**kwargs|
+      filer_seen[0] = true
+      ParityHarness::RpcDoubles.default_filer(state_ref).call(**kwargs)
+    end
+    gets = pre_filer_patient_gets_stub(state_ref, filer_seen) do |result|
+      fields = result[:fields].dup
+      fields.delete(DEATH_FIELD)
+      result.merge(fields: fields)
+    end
+    stubbed(gets_entry: gets, filer: filer) do |state|
+      state_ref = state
+      dfn = seed_patient
+      assert_raises(REJECTED) { seeder.seed_death(dfn: dfn, date: Date.new(2025, 6, 1)) }
+    end
+    assert_empty death_filers
+  end
+
+  def test_preflight_refuses_when_dob_field_key_is_missing_from_gets_reply
+    state_ref = nil
+    filer_seen = [ false ]
+    filer = lambda do |**kwargs|
+      filer_seen[0] = true
+      ParityHarness::RpcDoubles.default_filer(state_ref).call(**kwargs)
+    end
+    gets = pre_filer_patient_gets_stub(state_ref, filer_seen) do |result|
+      fields = result[:fields].dup
+      fields.delete(".03")
+      result.merge(fields: fields)
+    end
+    stubbed(gets_entry: gets, filer: filer) do |state|
+      state_ref = state
+      dfn = seed_patient
+      assert_raises(REJECTED) { seeder.seed_death(dfn: dfn, date: Date.new(2025, 6, 1)) }
+    end
+    assert_empty death_filers
+  end
+
+  def test_preflight_refuses_when_dob_internal_is_empty
+    state_ref = nil
+    filer_seen = [ false ]
+    filer = lambda do |**kwargs|
+      filer_seen[0] = true
+      ParityHarness::RpcDoubles.default_filer(state_ref).call(**kwargs)
+    end
+    gets = pre_filer_patient_gets_stub(state_ref, filer_seen) do |result|
+      fields = result[:fields].dup
+      fields[".03"] = { internal: "", external: "" }
+      result.merge(fields: fields)
+    end
+    stubbed(gets_entry: gets, filer: filer) do |state|
+      state_ref = state
+      dfn = seed_patient
+      assert_raises(REJECTED) { seeder.seed_death(dfn: dfn, date: Date.new(2025, 6, 1)) }
+    end
+    assert_empty death_filers
+  end
+
+  def test_preflight_refuses_when_gets_reply_has_stray_true
+    state_ref = nil
+    filer_seen = [ false ]
+    filer = lambda do |**kwargs|
+      filer_seen[0] = true
+      ParityHarness::RpcDoubles.default_filer(state_ref).call(**kwargs)
+    end
+    gets = pre_filer_patient_gets_stub(state_ref, filer_seen) { |result| result.merge(stray: true) }
+    stubbed(gets_entry: gets, filer: filer) do |state|
+      state_ref = state
+      dfn = seed_patient
+      assert_raises(REJECTED) { seeder.seed_death(dfn: dfn, date: Date.new(2025, 6, 1)) }
+    end
+    assert_empty death_filers
+  end
+
+  def test_preflight_refuses_when_gets_reply_has_altered_true
+    state_ref = nil
+    filer_seen = [ false ]
+    filer = lambda do |**kwargs|
+      filer_seen[0] = true
+      ParityHarness::RpcDoubles.default_filer(state_ref).call(**kwargs)
+    end
+    gets = pre_filer_patient_gets_stub(state_ref, filer_seen) { |result| result.merge(altered: true) }
+    stubbed(gets_entry: gets, filer: filer) do |state|
+      state_ref = state
+      dfn = seed_patient
+      assert_raises(REJECTED) { seeder.seed_death(dfn: dfn, date: Date.new(2025, 6, 1)) }
+    end
+    assert_empty death_filers
+  end
+
+  def test_preflight_refuses_when_dob_on_file_is_not_a_valid_date
+    stubbed do |state|
+      dfn = seed_patient
+      state[:fileman][PATIENT_FILE][dfn.to_s][".03"] = "2750000"
       assert_raises(REJECTED) { seeder.seed_death(dfn: dfn, date: Date.new(2025, 6, 1)) }
     end
     assert_empty death_filers
@@ -198,6 +349,7 @@ class FilemanSeederDeathTest < Minitest::Test
       dfn = seed_patient
       error = assert_raises(REJECTED) { seeder.seed_death(dfn: dfn, date: Date.new(2025, 6, 1)) }
       assert_match(/3250601|\.351|death/i, error.message)
+      assert_match(/filed/i, error.message)
     end
     assert_equal 1, death_filers.size
   end
@@ -217,7 +369,8 @@ class FilemanSeederDeathTest < Minitest::Test
     stubbed(gets_entry: gets, filer: filer) do |state|
       state_ref = state
       dfn = seed_patient
-      assert_raises(REJECTED) { seeder.seed_death(dfn: dfn, date: Date.new(2025, 6, 1)) }
+      error = assert_raises(REJECTED) { seeder.seed_death(dfn: dfn, date: Date.new(2025, 6, 1)) }
+      assert_match(/filed/i, error.message)
     end
     assert_equal 1, death_filers.size
   end
@@ -237,7 +390,8 @@ class FilemanSeederDeathTest < Minitest::Test
     stubbed(gets_entry: gets, filer: filer) do |state|
       state_ref = state
       dfn = seed_patient
-      assert_raises(REJECTED) { seeder.seed_death(dfn: dfn, date: Date.new(2025, 6, 1)) }
+      error = assert_raises(REJECTED) { seeder.seed_death(dfn: dfn, date: Date.new(2025, 6, 1)) }
+      assert_match(/filed/i, error.message)
     end
     assert_equal 1, death_filers.size
   end
@@ -261,7 +415,59 @@ class FilemanSeederDeathTest < Minitest::Test
     stubbed(gets_entry: gets, filer: filer) do |state|
       state_ref = state
       dfn = seed_patient
-      assert_raises(REJECTED) { seeder.seed_death(dfn: dfn, date: Date.new(2025, 6, 1)) }
+      error = assert_raises(REJECTED) { seeder.seed_death(dfn: dfn, date: Date.new(2025, 6, 1)) }
+      assert_match(/filed/i, error.message)
+    end
+    assert_equal 1, death_filers.size
+  end
+
+  def test_read_back_eight_digit_prefix_matching_seven_sent_digits_raises_seed_rejected
+    state_ref = nil
+    filer_ran = [ false ]
+    filer = lambda do |**kwargs|
+      filer_ran[0] = true
+      ParityHarness::RpcDoubles.default_filer(state_ref).call(**kwargs)
+    end
+    gets = lambda do |**kwargs|
+      result = ParityHarness::RpcDoubles.default_gets_entry(state_ref[:fileman]).call(**kwargs)
+      if filer_ran[0] && kwargs[:file].to_s == PATIENT_FILE
+        fields = result[:fields].dup
+        fields[DEATH_FIELD] = { internal: "32506011", external: "JUN 01, 2025X" }
+        result = result.merge(fields: fields)
+      end
+      result
+    end
+    stubbed(gets_entry: gets, filer: filer) do |state|
+      state_ref = state
+      dfn = seed_patient
+      error = assert_raises(REJECTED) { seeder.seed_death(dfn: dfn, date: Date.new(2025, 6, 1)) }
+      assert_match(/3250601|\.351|death/i, error.message)
+      assert_match(/filed/i, error.message)
+    end
+    assert_equal 1, death_filers.size
+  end
+
+  def test_read_back_accepts_fileman_date_time_suffix_after_sent_date
+    state_ref = nil
+    filer_ran = [ false ]
+    death = Date.new(2025, 6, 1)
+    filer = lambda do |**kwargs|
+      filer_ran[0] = true
+      ParityHarness::RpcDoubles.default_filer(state_ref).call(**kwargs)
+    end
+    gets = lambda do |**kwargs|
+      result = ParityHarness::RpcDoubles.default_gets_entry(state_ref[:fileman]).call(**kwargs)
+      if filer_ran[0] && kwargs[:file].to_s == PATIENT_FILE
+        fields = result[:fields].dup
+        fields[DEATH_FIELD] = { internal: "#{seeder.fm_date(death)}.12", external: "JUN 01, 2025" }
+        result = result.merge(fields: fields)
+      end
+      result
+    end
+    stubbed(gets_entry: gets, filer: filer) do |state|
+      state_ref = state
+      dfn = seed_patient
+      assert_equal death, seeder.seed_death(dfn: dfn, date: death)
     end
     assert_equal 1, death_filers.size
   end
