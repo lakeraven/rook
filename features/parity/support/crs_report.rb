@@ -404,10 +404,11 @@ module ParityHarness
 
     # Walks the patient-list section of a captured report. Page headers repeat
     # on every page. A later measure's definition page has no "All Patients"
-    # line; that page is skipped and is not a list. A list opens on a
-    # description that starts at column 1 with "List of " and may continue for
-    # any number of lines until the blank line before the legend. Patients are
-    # a line of identity followed by a line of denominator codes.
+    # line; that page is skipped and is not a list, and it ends any open list.
+    # A list opens on a description that starts at column 1 with "List of "
+    # and may continue for any number of lines until the blank line before the
+    # legend. Patients are a line of identity followed by a line of denominator
+    # codes.
     class Parser
       M_ERROR_MARKERS = [ "MUMPS error", "%YDB-E-", "<UNDEFINED>" ].freeze
       # The name field is 24 columns: 23 of name, then at least one space,
@@ -459,8 +460,13 @@ module ParityHarness
         @names = Array(measures).map(&:name).join(", ")
         @report_ended = false
         # Indices in the header-stripped section whose line is the first line
-        # after a page header. Recorded by strip_page_headers.
+        # after a page header. Recorded by strip_page_headers. A summary break
+        # is a page break that follows a summary page: the open list ended there.
         @page_breaks = {}
+        @summary_breaks = {}
+        # Set while a summary body is skipped. Reported after the description
+        # check: a description that appears only there is still not found.
+        @summary_list_description = false
       end
 
       def call
@@ -471,6 +477,9 @@ module ParityHarness
         check_report_period!(section)
         content = strip_page_headers(section)
         require_descriptions!(content)
+        # A "List of " line in a summary is not an occurrence. Once every
+        # requested description is present, that line is what the page holds.
+        output_error!("summary page holds a list description") if @summary_list_description
         walked = walk(content)
         output_error!("patient-list section has no END OF REPORT") unless @report_ended
         assemble(walked)
@@ -557,13 +566,16 @@ module ParityHarness
       # A matching N-line span is one occurrence. A repeated single line of the
       # same description, with no blank between the copies, is not one span: each
       # copy counts, so the duplicate is still "more than once". A reprint of the
-      # open list directly after a stripped page header is the same occurrence.
+      # open list directly after a stripped list-page header is the same
+      # occurrence. A summary page ends the open list, so the same description
+      # after it is another occurrence.
       def occurrences(lines, description)
         target = normalize(description)
         count = 0
         open_description = nil
         index = 0
         while index < lines.size
+          open_description = nil if summary_break?(index)
           span = description_span(lines, index)
           if span && span[0] == target
             unless reprinted_list?(lines, index, span[0], open_description)
@@ -597,6 +609,9 @@ module ParityHarness
       end
 
       def step(lines, index)
+        # CRS never splits a list around a summary page. The open list ends
+        # there, so a reprinted description on the next list page is a new one.
+        close_list if summary_break?(index)
         line = lines[index]
         if @report_ended
           return index + 1 if blank?(line) || end_marker?(line)
@@ -644,7 +659,8 @@ module ParityHarness
       end
 
       # While a list is open, CRS reprints that list's description at column 1
-      # immediately after the page header (only blank lines may sit between).
+      # immediately after a list-page header (only blank lines may sit between).
+      # A summary page has already closed that list.
       def reprinted_list?(lines, index, description, open_description)
         description == open_description && directly_after_page_header?(lines, index)
       end
@@ -768,20 +784,27 @@ module ParityHarness
       def strip_page_headers(lines)
         out = []
         @page_breaks = {}
+        @summary_breaks = {}
         index = 0
         follows_header = false
+        summary_pending = false
         while index < lines.size
           line = lines[index]
           if glued_form_feed?(line)
             output_error!("page header has a form feed sharing a line with other text")
           elsif bare_form_feed?(line)
             index, summary = consume_header(lines, index)
-            index = skip_summary_body(lines, index) if summary
-            # A summary page closes nothing and opens nothing. The next line
-            # follows a page header only when that next page is a list page.
+            if summary
+              index = skip_summary_body(lines, index)
+              summary_pending = true
+            end
+            # A summary page ends an open list. The next line follows a page
+            # header only when that next page is a list page.
             follows_header = !summary
           else
             @page_breaks[out.size] = true if follows_header
+            @summary_breaks[out.size] = true if follows_header && summary_pending
+            summary_pending = false
             follows_header = false
             out << line
             index += 1
@@ -828,11 +851,44 @@ module ParityHarness
         SUMMARY_HEADER.all? { |kind| seen[kind] }
       end
 
-      # Free text through the next page. Nothing on it is classified. The
-      # form feed that starts the next page stays for the caller.
+      # Free prose through the next page. A patient line, a list line, a page
+      # banner, or an end marker on a summary page means a list was swallowed.
+      # The form feed that starts the next page stays for the caller.
       def skip_summary_body(lines, index)
-        index += 1 while index < lines.size && !bare_form_feed?(lines[index])
+        while index < lines.size && !bare_form_feed?(lines[index])
+          note_summary_line!(lines[index])
+          index += 1
+        end
         index
+      end
+
+      def summary_break?(index) = @summary_breaks[index]
+
+      # A list description is recorded rather than raised here, so the
+      # description check can still report a list that appears only in this
+      # prose. Every other structural line fails closed immediately.
+      def note_summary_line!(line)
+        intrusion = summary_intrusion(line)
+        if intrusion == "a list description"
+          @summary_list_description = true
+        elsif intrusion
+          output_error!("summary page holds #{intrusion}")
+        end
+      end
+
+      # A summary body is prose. These lines are list or page structure.
+      def summary_intrusion(line)
+        return "a form feed" if glued_form_feed?(line)
+        return "a sensitive information banner" if header_start?(line)
+        return "a patient line" if patient_row(line)
+        return "a legend line" if legend?(line)
+        return "a column header" if column_header?(line)
+        return "an explicit zero" if explicit_zero?(line)
+        return "a list total" if line.to_s.strip.start_with?("Total # of patients on list:")
+        return "an end marker" if end_marker?(line)
+        return "a list description" if line.to_s.start_with?("List of ")
+
+        nil
       end
 
       def header_kind(line, seen)
