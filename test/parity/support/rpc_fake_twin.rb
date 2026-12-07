@@ -111,8 +111,8 @@ module ParityHarness
     #   80         ICD DIAGNOSIS      .01 CODE NUMBER — ZZZ.999 is a trap: a
     #                                 prefix match on "ZZZ.99" finds it, an
     #                                 exact match does not
-    #   2          PATIENT            .01 NAME, .02 SEX, .03 DOB (filled by
-    #                                 register; ZZROOKPARITY,T10 is already
+    #   2          PATIENT            .01 NAME, .02 SEX, .03 DOB, .351 DATE OF DEATH
+    #                                 (filled by register; ZZROOKPARITY,T10 is already
     #                                 there, a trap for a prefix match on T1)
     #   9000001    IHS PATIENT        1111 CLASSIFICATION/BENEFICIARY (ptr 9999999.25)
     #   60         LABORATORY TEST     .01 NAME, 3 TYPE, 17 HIGHEST URGENCY, 4
@@ -233,7 +233,8 @@ module ParityHarness
         [ RpmsRpc::DdrFileman, :gets_entry ] => answers.fetch(:gets_entry) { default_gets_entry(fm, state) },
         [ RpmsRpc::DdrFileman, :filer ] => answers.fetch(:filer) { default_filer(state) },
         [ RpmsRpc::SchedulingSetup, :clinic_stops ] => answers.fetch(:clinic_stops) { default_clinic_stops(fm) },
-        [ RpmsRpc::Crs, :site_parameters ] => answers.fetch(:site_parameters) { default_site_parameters(fm) }
+        [ RpmsRpc::Crs, :site_parameters ] => answers.fetch(:site_parameters) { default_site_parameters(fm) },
+        [ RpmsRpc::DgPatientSelect, :date_of_death ] => answers.fetch(:date_of_death) { default_date_of_death(fm) }
       }
 
       apply = lambda do |remaining|
@@ -353,8 +354,13 @@ module ParityHarness
         return { fields: {}, error: true, malformed: false } if entry.nil?
 
         wanted = field_list(fields)
-        got = entry.select { |field, _| wanted.include?(field) }
-        fields_out = got.to_h { |field, v| [ field, { internal: v, external: external(file, field, v) } ] }
+        fields_out =
+          if file.to_s == "2"
+            patient_gets_fields(wanted, entry, file)
+          else
+            got = entry.select { |field, _| wanted.include?(field) }
+            got.to_h { |field, v| [ field, { internal: v, external: external(file, field, v) } ] }
+          end
         if state && file.to_s == "9000010.09"
           state.fetch(:vlab_gets_spoofs, {}).each do |field, internal|
             fields_out[field] = { internal: internal, external: internal.to_s } if wanted.include?(field)
@@ -364,15 +370,37 @@ module ParityHarness
       end
     end
 
+    # Live DDR GETS on PATIENT (#2) returns every requested field, including
+    # unset ones as empty internal/external rows.
+    def self.patient_gets_fields(wanted, entry, file)
+      wanted.to_h do |field|
+        v = entry[field]
+        if v.nil?
+          [ field, { internal: "", external: "" } ]
+        else
+          [ field, { internal: v, external: external(file, field, v) } ]
+        end
+      end
+    end
+
     # GETS^DIQ's external form for the fields the seeder reads back: FileMan
     # dates as "MON DD, YYYY", the PATIENT sex set by its name, pointers by
     # the pointed-to .01.
+    def self.fm_date_external(value)
+      v = value.to_i
+      year = (v / 10_000) + 1700
+      month = (v / 100) % 100
+      day = v % 100
+      return value.to_s unless Date.valid_date?(year, month, day)
+
+      Date.new(year, month, day).strftime("%b %d, %Y").upcase
+    end
+
     def self.external(file, field, value)
       case [ file.to_s, field ]
-      when [ "2", ".03" ]
-        v = value.to_i
-        Date.new((v / 10_000) + 1700, (v / 100) % 100, v % 100).strftime("%b %d, %Y").upcase
+      when [ "2", ".03" ] then fm_date_external(value)
       when [ "2", ".02" ] then { "F" => "FEMALE", "M" => "MALE", "U" => "UNKNOWN" }.fetch(value, value)
+      when [ "2", ".351" ] then fm_date_external(value)
       when [ "9000001", "1111" ] then fileman.dig("9999999.25", value.to_s, ".01") || value
       when [ "9000010.01", ".01" ] then fileman.dig("9999999.07", value.to_s, ".01") || value
       when [ "9000010.01", ".02" ] then fileman.dig("2", value.to_s, ".01") || value
@@ -383,6 +411,22 @@ module ParityHarness
     def self.default_filer(state)
       lambda do |mode:, rows:, iens: {}, flags: "", **_|
         apply_filer(state, mode: mode, rows: rows, iens: iens)
+      end
+    end
+
+    def self.default_date_of_death(fm)
+      lambda do |dfn|
+        entry = entry_for_iens(fm, "2", "#{Integer(dfn)},")
+        return nil if entry.nil?
+
+        internal = entry[".351"]
+        return nil if internal.nil? || internal.to_s.strip.empty? || internal.to_i.zero?
+
+        digits = internal.to_s[/\A\d{7}/]
+        return nil if digits.nil?
+
+        v = digits.to_i
+        Date.new((v / 10_000) + 1700, (v / 100) % 100, v % 100)
       end
     end
 
