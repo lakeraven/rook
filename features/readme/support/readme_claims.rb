@@ -9,6 +9,8 @@ module ReadmeHarness
 
     PARITY_TABLE_REF = "features/parity/report/parity_table.md"
     SECTION_END_HEADING = /\A(# |## )/
+    # #148 adds the recorded-CRS source name here when the generator accepts it.
+    CRS_SOURCES = [].freeze
     # Mirrors ParityHarness::PopulationRenderer::PLATFORMS.
     PLATFORMS = %w[rpms epic greenway ecw nextgen cerner].freeze
 
@@ -16,22 +18,39 @@ module ReadmeHarness
     INDENTED_DASH_ITEM = /\A\s+-\s+/
     STAR_OR_PLUS_ITEM = /\A\s*[*+]\s+/
     TABLE_ROW = /\A\|/
-    OPEN_FENCE = /\A(`{3,}|~{3,})/
 
     CRS_WORD = /\bCRS\b/
+    CLINICAL_REPORTING_SYSTEM = /clinical reporting system/i
+    ROOK_CRS = /Rook::Crs(?:::\w+)*/
+    RUBY_CONSTANT_INLINE = /\A(?:Rook|ParityHarness)::/
+    PATH_LIKE_EXT = /\.(?:md|json|yml|rb)\z/i
+    PATH_LIKE_TOKEN = /\S+\/\S+|\S+\.(?:md|json|yml|rb)\b/i
+    INLINE_CODE_SPAN = /`([^`]+)`/
+
     CLAIM_WORD_PATTERN = /
       \bmatch(?:es|ed|ing)?\b |
-      \bagree(?:s|d|ing)?\b |
+      \bagree(?:s|d|ing|ment)?\b |
       \bidentical\b |
-      \bequivalent\b |
+      \bequivalen\w*\b |
       \bequal\b |
       \bsame\s+as\b |
-      \bproven\b |
-      \bproves\b |
-      \bverified\b |
+      \bprove(?:n|s|d)?\b |
+      \bproof\b |
+      \bverif\w*\b |
+      \bvalidat\w*\b |
       \bfaithful\b |
-      \bparity\s+with\b
+      \bparity\b |
+      \bconsistent\w*\b |
+      \bmirror(?:s|ed|ing)?\b |
+      \breproduc\w*\b |
+      \baccura\w*\b |
+      \bexact\b |
+      \bcertif\w*\b |
+      \bno\s+difference(?:s)?\b |
+      \bconform(?:s|ed|ing)?\b
     /ix
+
+    HIDDEN_CLAIM_MSG = "README must not claim CRS parity"
 
     class Error < StandardError; end
 
@@ -85,6 +104,7 @@ module ReadmeHarness
 
     def run
       check_headings
+      check_duplicate_table_measures
       return result if @matches_errors.any?
 
       matches_body = section_body(HEADING_MATCHES)
@@ -98,6 +118,7 @@ module ReadmeHarness
       check_matches_section_metadata(matches_body)
       check_section_structure
       check_measure_names_in_matches_section(matches_body)
+      check_measure_names_outside_sections
       check_measure_names_in_designed_section(designed_body)
       check_designed_bullet_prefixes(designed_bullets)
       check_hidden_crs_paragraphs
@@ -125,30 +146,58 @@ module ReadmeHarness
       end
     end
 
+    def backtick_fence_opener?(chomp)
+      match = chomp.match(/\A(`{3,})(.*)\z/)
+      return false unless match
+
+      match[2].include?("`") ? false : true
+    end
+
+    def tilde_fence_opener?(chomp)
+      chomp.match?(/\A~{3,}/)
+    end
+
+    def fence_opener?(chomp)
+      backtick_fence_opener?(chomp) || tilde_fence_opener?(chomp)
+    end
+
+    def fence_opener_marker(chomp)
+      if backtick_fence_opener?(chomp)
+        len = chomp.match(/\A(`+)/)[1].length
+        [ "`", len ]
+      elsif tilde_fence_opener?(chomp)
+        len = chomp.match(/\A(~+)/)[1].length
+        [ "~", len ]
+      end
+    end
+
+    def fence_closes?(chomp, marker_char, min_len)
+      return false unless marker_char && min_len
+
+      chomp.match?(/\A#{Regexp.escape(marker_char)}{#{min_len},}\s*\z/)
+    end
+
     def physical_lines
       @physical_lines ||= begin
-        state = { in_fence: false, marker: nil }
+        state = { in_fence: false, marker: nil, fence_len: nil }
         @readme.each_line.with_index(1).map do |line, lineno|
           chomp = line.chomp
           entry_in_fence = state[:in_fence]
           if state[:in_fence]
-            if fence_closes?(chomp, state[:marker])
+            if fence_closes?(chomp, state[:marker], state[:fence_len])
               state[:in_fence] = false
               state[:marker] = nil
+              state[:fence_len] = nil
             end
-          elsif (m = chomp.match(OPEN_FENCE))
+          elsif fence_opener?(chomp)
+            marker, len = fence_opener_marker(chomp)
             state[:in_fence] = true
-            state[:marker] = m[1][0]
+            state[:marker] = marker
+            state[:fence_len] = len
           end
           { line: line, chomp: chomp, lineno: lineno, in_fence: entry_in_fence }
         end
       end
-    end
-
-    def fence_closes?(chomp, marker_char)
-      return false unless marker_char
-
-      chomp.match?(/\A#{Regexp.escape(marker_char)}{3,}\s*\z/)
     end
 
     def section_body(heading_line)
@@ -167,6 +216,25 @@ module ReadmeHarness
         body << entry[:line]
       end
       body.join
+    end
+
+    def section_line_range(heading_line)
+      start_entry = physical_lines.find { |entry| !entry[:in_fence] && entry[:chomp] == heading_line }
+      return nil..nil unless start_entry
+
+      first_line = start_entry[:lineno]
+      last_line = first_line
+      started = false
+      physical_lines.each do |entry|
+        started = true if entry.equal?(start_entry)
+        next unless started
+        next if entry.equal?(start_entry)
+
+        break if !entry[:in_fence] && entry[:chomp].match?(SECTION_END_HEADING)
+
+        last_line = entry[:lineno] unless entry[:in_fence]
+      end
+      first_line..last_line
     end
 
     def each_line_in_section(heading_line)
@@ -200,6 +268,20 @@ module ReadmeHarness
       @table.fetch("measures").find { |row| row.fetch("measure") == name }
     end
 
+    def check_duplicate_table_measures
+      seen = {}
+      @table.fetch("measures").each do |row|
+        name = row.fetch("measure")
+        seen[name] ||= 0
+        seen[name] += 1
+      end
+      seen.each do |name, count|
+        next if count == 1
+
+        @matches_errors << "parity table lists measure #{name.inspect} in #{count} rows (must appear once)"
+      end
+    end
+
     def section_display_name(heading_line)
       case heading_line
       when HEADING_MATCHES then "Matches CRS"
@@ -222,7 +304,7 @@ module ReadmeHarness
       [ HEADING_MATCHES, HEADING_BUILT, HEADING_DESIGNED ].each do |heading|
         label = section_display_name(heading)
         each_line_in_section(heading) do |line, lineno|
-          if line.match?(OPEN_FENCE) || line.match?(/\A(`{3,}|~{3,})\s*\z/)
+          if fence_opener?(line.chomp)
             @matches_errors << "#{label} section must not contain fenced code blocks (line #{lineno})"
             next
           end
@@ -232,6 +314,24 @@ module ReadmeHarness
                              'use "- " bullets at column 0'
         end
       end
+    end
+
+    def matches_section_range
+      @matches_section_range ||= section_line_range(HEADING_MATCHES)
+    end
+
+    def built_section_range
+      @built_section_range ||= section_line_range(HEADING_BUILT)
+    end
+
+    def designed_section_range
+      @designed_section_range ||= section_line_range(HEADING_DESIGNED)
+    end
+
+    def in_checked_section?(lineno)
+      matches_section_range.cover?(lineno) ||
+        built_section_range.cover?(lineno) ||
+        designed_section_range.cover?(lineno)
     end
 
     def check_measure_names_in_matches_section(matches_body)
@@ -244,6 +344,20 @@ module ReadmeHarness
 
           @matches_errors << "Matches CRS section names parity table measure #{name.inspect} outside a bullet " \
                              "(line #{offset}); name claims only as bullets"
+        end
+      end
+    end
+
+    def check_measure_names_outside_sections
+      physical_lines.each do |entry|
+        next if entry[:in_fence]
+        next if in_checked_section?(entry[:lineno])
+
+        table_measures.each do |name|
+          next unless entry[:chomp].include?(name)
+
+          @matches_errors << "README names parity table measure #{name.inspect} outside the measure sections " \
+                             "(line #{entry[:lineno]}); claims by name belong in Matches CRS or Built sections"
         end
       end
     end
@@ -278,7 +392,46 @@ module ReadmeHarness
     end
 
     def strip_inline_formatting(text)
-      text.gsub(/[*_`]/, "")
+      text.gsub(ROOK_CRS, "")
+          .gsub(/<[^>]+>/, "")
+          .gsub(/[*_`]/, "")
+    end
+
+    def path_like_token?(token)
+      token.include?("/") || token.match?(PATH_LIKE_EXT)
+    end
+
+    def exempt_inline_code_content?(content)
+      content.match?(RUBY_CONSTANT_INLINE) || path_like_token?(content)
+    end
+
+    def strip_exempt_inline_code_spans(text)
+      text.gsub(INLINE_CODE_SPAN) do |span|
+        content = Regexp.last_match(1)
+        exempt_inline_code_content?(content) ? " " : span
+      end
+    end
+
+    def strip_path_like_tokens(text)
+      text.gsub(PATH_LIKE_TOKEN, " ")
+    end
+
+    def plain_for_hidden_claim_scan(text)
+      stripped = strip_exempt_inline_code_spans(text)
+      stripped = strip_path_like_tokens(stripped)
+      strip_inline_formatting(stripped)
+    end
+
+    def crs_mention?(plain)
+      plain.match?(CLINICAL_REPORTING_SYSTEM) || plain.match?(CRS_WORD)
+    end
+
+    def hidden_claim?(plain)
+      crs_mention?(plain) && plain.match?(CLAIM_WORD_PATTERN)
+    end
+
+    def exempt_heading_line?(chomp)
+      chomp == HEADING_MATCHES || chomp == HEADING_BUILT
     end
 
     def paragraphs_outside_fences
@@ -286,20 +439,24 @@ module ReadmeHarness
       current_lines = []
       in_fence = false
       fence_marker = nil
+      fence_len = nil
 
       physical_lines.each do |entry|
         chomp = entry[:chomp]
         if in_fence
-          if fence_closes?(chomp, fence_marker)
+          if fence_closes?(chomp, fence_marker, fence_len)
             in_fence = false
             fence_marker = nil
+            fence_len = nil
           end
           next
         end
 
-        if (m = chomp.match(OPEN_FENCE))
+        if fence_opener?(chomp)
+          marker, len = fence_opener_marker(chomp)
           in_fence = true
-          fence_marker = m[1][0]
+          fence_marker = marker
+          fence_len = len
           next
         end
 
@@ -313,44 +470,20 @@ module ReadmeHarness
       end
       paragraphs << current_lines if current_lines.any?
 
-      paragraphs.map do |lines|
-        text = lines.map { |entry| entry[:chomp].strip }.join(" ")
-        { lineno: lines.first[:lineno], text: text, heading: lines.first[:chomp] }
-      end
-    end
-
-    def matches_crs_body_line_range
-      start_entry = physical_lines.find { |entry| !entry[:in_fence] && entry[:chomp] == HEADING_MATCHES }
-      return nil..nil unless start_entry
-
-      first_line = start_entry[:lineno]
-      last_line = first_line - 1
-      started = false
-      physical_lines.each do |entry|
-        started = true if entry.equal?(start_entry)
-        next unless started
-        next if entry.equal?(start_entry)
-
-        if !entry[:in_fence] && entry[:chomp].match?(SECTION_END_HEADING)
-          break
-        end
-
-        last_line = entry[:lineno] unless entry[:in_fence]
-      end
-      first_line..last_line
+      paragraphs
     end
 
     def check_hidden_crs_paragraphs
-      allowed_body = matches_crs_body_line_range
-      paragraphs_outside_fences.each do |paragraph|
-        lineno = paragraph[:lineno]
-        next if allowed_body.cover?(lineno)
-        next if paragraph[:heading] == HEADING_BUILT
+      paragraphs_outside_fences.each do |lines|
+        scan_lines = lines.reject { |entry| exempt_heading_line?(entry[:chomp]) }
+        next if scan_lines.empty?
 
-        plain = strip_inline_formatting(paragraph[:text])
-        next unless plain.match?(CRS_WORD) && plain.match?(CLAIM_WORD_PATTERN)
+        text = scan_lines.map { |entry| entry[:chomp].strip }.join(" ")
+        plain = plain_for_hidden_claim_scan(text)
+        next unless hidden_claim?(plain)
 
-        @matches_errors << "README must not claim CRS parity outside the Matches CRS section (line #{lineno})"
+        lineno = scan_lines.first[:lineno]
+        @matches_errors << "#{HIDDEN_CLAIM_MSG} (line #{lineno})"
       end
     end
 
@@ -405,6 +538,17 @@ module ReadmeHarness
                            "#{PLATFORMS.inspect}"
       end
 
+      golden = row["golden"]
+      if golden.nil?
+        @matches_errors << "README claims #{name.inspect} matches CRS but golden counts are missing"
+      else
+        %w[numerator denominator].each do |key|
+          if golden[key].nil?
+            @matches_errors << "README claims #{name.inspect} matches CRS but golden #{key} is missing"
+          end
+        end
+      end
+
       cells = row.fetch("cells")
       unless cells.keys.sort == PLATFORMS.sort
         @matches_errors << "README claims #{name.inspect} matches CRS but measure cells must include exactly " \
@@ -423,14 +567,30 @@ module ReadmeHarness
           @matches_errors << "README claims #{name.inspect} matches CRS but #{platform} status is #{status.inspect}"
         end
 
-        mismatch_count = cell["mismatch_count"]
-        unless mismatch_count.is_a?(Integer) && mismatch_count.zero?
-          @matches_errors << "README claims #{name.inspect} matches CRS but #{platform} mismatch_count must be 0 " \
-                             "(got #{mismatch_count.inspect})"
+        mismatches = cell["mismatches"]
+        unless mismatches.is_a?(Array)
+          @matches_errors << "README claims #{name.inspect} matches CRS but #{platform} mismatches must be an Array"
+          next
         end
 
-        unless cell.key?("mismatches") && cell.fetch("mismatches").empty?
+        mismatch_count = cell["mismatch_count"]
+        unless mismatch_count.is_a?(Integer) && mismatch_count == mismatches.size
+          @matches_errors << "README claims #{name.inspect} matches CRS but #{platform} mismatch_count must equal " \
+                             "mismatches.size (got mismatch_count=#{mismatch_count.inspect}, " \
+                             "mismatches.size=#{mismatches.size})"
+        end
+
+        unless mismatch_count.is_a?(Integer) && mismatch_count.zero? && mismatches.empty?
           @matches_errors << "README claims #{name.inspect} matches CRS but #{platform} must have no mismatches"
+        end
+
+        next unless status == "determined" && golden
+
+        %w[numerator denominator].each do |key|
+          next unless golden[key].nil? || cell[key] != golden[key]
+
+          @matches_errors << "README claims #{name.inspect} matches CRS but #{platform} #{key} " \
+                             "#{cell[key].inspect} must match golden #{golden[key].inspect}"
         end
       end
     end

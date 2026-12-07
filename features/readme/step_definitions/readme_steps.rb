@@ -49,7 +49,7 @@ module ReadmeHarnessWorld
   end
 
   def readme_claims_crs_sources
-    ParityHarness::ParityTable::SOURCES - %w[fixture]
+    ReadmeHarness::ReadmeClaims::CRS_SOURCES & ParityHarness::ParityTable::SOURCES
   end
 
   def readme_validation_result
