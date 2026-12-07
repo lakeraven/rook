@@ -42,6 +42,18 @@ module ReleasePackagingBoot
     end
   end
 
+  def path_under_prefix?(path, prefix)
+    return false if path.nil? || prefix.nil?
+    return false if path.to_s.empty? || prefix.to_s.empty?
+
+    resolved_path = File.realpath(path)
+    resolved_prefix = File.realpath(prefix)
+    resolved_path == resolved_prefix ||
+      resolved_path.start_with?("#{resolved_prefix}#{File::SEPARATOR}")
+  rescue SystemCallError
+    false
+  end
+
   def boot_check_ruby
     <<~RUBY
       require "rook"

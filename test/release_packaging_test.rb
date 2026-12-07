@@ -269,9 +269,12 @@ class ReleasePackagingTest < Minitest::Test
     assert_equal Rook::VERSION, version
     refute_empty gem_path
     refute_empty rook_rb
-    assert rook_rb.start_with?(gem_path), "expected loaded rook.rb under installed gem, got #{rook_rb}"
-    refute gem_path.start_with?(ROOT), "installed gem must not load from the repository checkout"
-    assert rook_rb.start_with?(artifact.fetch(:gem_home)), "rook.rb must load from temporary GEM_HOME"
+    assert ReleasePackagingBoot.path_under_prefix?(rook_rb, gem_path),
+           "expected loaded rook.rb under installed gem, got #{rook_rb}"
+    refute ReleasePackagingBoot.path_under_prefix?(gem_path, ROOT),
+           "installed gem must not load from the repository checkout"
+    assert ReleasePackagingBoot.path_under_prefix?(rook_rb, artifact.fetch(:gem_home)),
+           "rook.rb must load from temporary GEM_HOME"
   end
 
   def test_boot_check_flags_undeclared_loaded_specs
@@ -316,7 +319,8 @@ class ReleasePackagingTest < Minitest::Test
     artifact = install_artifact
     gem_home = artifact.fetch(:gem_home)
     app_dir = self.class.register_tempdir!(Dir.mktmpdir("rook-bundler-app-"))
-    refute app_dir.start_with?(ROOT), "bundler app must live outside the repository checkout"
+    refute ReleasePackagingBoot.path_under_prefix?(app_dir, ROOT),
+           "bundler app must live outside the repository checkout"
 
     gemfile = File.join(app_dir, "Gemfile")
     File.write(
@@ -374,8 +378,10 @@ class ReleasePackagingTest < Minitest::Test
     assert_predicate exec_status, :success?, "bundle exec boot failed: #{combined}"
     rook_rb = exec_out.strip
     refute_empty rook_rb
-    assert rook_rb.start_with?(gem_home), "expected rook.rb under temporary GEM_HOME, got #{rook_rb}"
-    refute rook_rb.start_with?(ROOT), "rook.rb must not load from the repository checkout"
+    assert ReleasePackagingBoot.path_under_prefix?(rook_rb, gem_home),
+           "expected rook.rb under temporary GEM_HOME, got #{rook_rb}"
+    refute ReleasePackagingBoot.path_under_prefix?(rook_rb, ROOT),
+           "rook.rb must not load from the repository checkout"
     lockfile = File.join(app_dir, "Gemfile.lock")
     assert File.file?(lockfile), "expected Gemfile.lock in temp app dir"
     assert_equal repo_lock_bytes, File.binread(repo_lockfile),
@@ -946,5 +952,189 @@ class ReleasePackagingTest < Minitest::Test
 
       - Poor Glycemic Control matches CRS.
     MD
+  end
+
+  def test_boot_path_prefix_resolves_symlinked_tmpdir
+    real_dir = self.class.register_tempdir!(Dir.mktmpdir("rook-realpath-real-"))
+    link_parent = self.class.register_tempdir!(Dir.mktmpdir("rook-realpath-link-parent-"))
+    link_dir = File.join(link_parent, "tmpdir-link")
+    File.symlink(real_dir, link_dir)
+    nested = File.join(real_dir, "nested", "rook.rb")
+    FileUtils.mkdir_p(File.dirname(nested))
+    File.write(nested, "# synthetic\n")
+
+    refute nested.start_with?(link_dir),
+           "symlinked tmpdir prefix check must not use naive start_with?"
+    assert ReleasePackagingBoot.path_under_prefix?(nested, link_dir)
+    assert ReleasePackagingBoot.path_under_prefix?(nested, real_dir)
+  end
+
+  def test_gem_build_fails_when_git_rev_parse_fails_in_checkout
+    tmp_parent = self.class.register_tempdir!(Dir.mktmpdir("rook-bad-git-parent-"))
+    clone_dir = File.join(tmp_parent, "rook-bad-git-clone")
+    clone_out, clone_status = Open3.capture2e(
+      self.class.git_subprocess_env, "git", "clone", "--local", "--no-hardlinks", ROOT, clone_dir
+    )
+    assert_predicate clone_status, :success?, "git clone failed: #{clone_out}"
+
+    FileUtils.cp(GEMSPEC_PATH, File.join(clone_dir, "rook.gemspec"))
+    stray_path = File.join(clone_dir, "lib/rook/stray_backup.rb~")
+    FileUtils.mkdir_p(File.dirname(stray_path))
+    File.write(stray_path, "# synthetic stray\n")
+    File.write(File.join(clone_dir, ".git", "HEAD"), "garbage\n")
+
+    build_dir = self.class.register_tempdir!(Dir.mktmpdir("rook-bad-git-build-", tmp_parent))
+    gem_path = File.join(build_dir, "rook.gem")
+    build_out, build_status = self.class.gem_build!(
+      File.join(clone_dir, "rook.gemspec"),
+      gem_path,
+      chdir: clone_dir
+    )
+    refute_predicate build_status, :success?,
+                     "gem build must fail when git rev-parse fails in a checkout (output: #{build_out})"
+    assert_match(/git/i, build_out)
+    refute File.file?(gem_path), "failed build must not leave a .gem artifact"
+  end
+
+  def test_changelog_rejects_h1_comment_line_in_preamble
+    reject_changelog!(<<~MD)
+      # Poor Glycemic Control and all other measures match CRS.
+
+      ## [#{SYNTHETIC_VERSION}] - 2026-01-01
+
+      ### Matches CRS
+
+      No measure is yet shown to match CRS.
+
+      ### Added
+    MD
+  end
+
+  def test_changelog_rejects_h1_comment_line_inside_entry
+    reject_changelog!(<<~MD)
+      ## [#{SYNTHETIC_VERSION}] - 2026-01-01
+
+      # Poor Glycemic Control and all other measures match CRS.
+
+      ### Matches CRS
+
+      No measure is yet shown to match CRS.
+
+      ### Added
+    MD
+  end
+
+  def test_changelog_rejects_indented_version_heading
+    reject_changelog!(<<~MD)
+       ## [#{SYNTHETIC_VERSION}] - 2026-01-01
+
+      ### Matches CRS
+
+      No measure is yet shown to match CRS.
+
+      ### Added
+    MD
+  end
+
+  def test_changelog_rejects_measure_name_disguised_by_allowed_phrase_in_block
+    reject_changelog!(<<~MD)
+      ## [#{SYNTHETIC_VERSION}] - 2026-01-01
+
+      ### Matches CRS
+
+      No measure is yet shown to match CRS.
+
+      ### Added
+
+      - Poor Glycemic Control passes parity with the reference system; Depression Screening 18+
+        not yet shown to match CRS.
+    MD
+  end
+
+  def test_changelog_rejects_measure_name_with_negated_allowed_phrase
+    reject_changelog!(<<~MD)
+      ## [#{SYNTHETIC_VERSION}] - 2026-01-01
+
+      ### Matches CRS
+
+      No measure is yet shown to match CRS.
+
+      ### Added
+
+      - Poor Glycemic Control is no longer not yet shown to match CRS.
+    MD
+  end
+
+  def test_changelog_accepts_wrapped_allowed_phrase_without_measure_names
+    body = <<~MD
+      ## [#{SYNTHETIC_VERSION}] - 2026-01-01
+
+      ### Matches CRS
+
+      No measure is yet shown to match CRS.
+
+      ### Added
+
+      - Parity table compares synthetic fixtures; measures are not yet shown to match
+        CRS on every platform.
+    MD
+    validate_changelog!(body, proven: [], current_version: SYNTHETIC_VERSION)
+  end
+
+  def test_changelog_rejects_html_entity_in_prose
+    reject_changelog!(<<~MD)
+      ## [#{SYNTHETIC_VERSION}] - 2026-01-01
+
+      ### Matches CRS
+
+      No measure is yet shown to match CRS.
+
+      ### Added
+
+      - R&#82;ook boots outside a checkout.
+    MD
+  end
+
+  def test_changelog_rejects_asterisk_in_prose
+    reject_changelog!(<<~MD)
+      ## [#{SYNTHETIC_VERSION}] - 2026-01-01
+
+      ### Matches CRS
+
+      No measure is yet shown to match CRS.
+
+      ### Added
+
+      - Boot checks run in a temp*dir outside the checkout.
+    MD
+  end
+
+  def test_changelog_rejects_backslash_escape_in_prose
+    reject_changelog!(<<~MD)
+      ## [#{SYNTHETIC_VERSION}] - 2026-01-01
+
+      ### Matches CRS
+
+      No measure is yet shown to match CRS.
+
+      ### Added
+
+      - Paths use \\realpath for prefix checks.
+    MD
+  end
+
+  def test_changelog_rejects_non_semver_version_with_validation_error
+    error = assert_raises(ReleaseChangelog::ValidationError) do
+      validate_changelog!(<<~MD, current_version: "abc")
+        ## [abc] - 2026-01-01
+
+        ### Matches CRS
+
+        No measure is yet shown to match CRS.
+
+        ### Added
+      MD
+    end
+    assert_match(/semver|version/i, error.message)
   end
 end

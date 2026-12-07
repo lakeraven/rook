@@ -19,7 +19,11 @@ class ReleaseChangelog
   SETEXT_UNDERLINE = /\A(?:=|-){3,}\s*\z/
   NO_MATCH_STATEMENT = "No measure is yet shown to match CRS."
   ALLOWED_PHRASE = "not yet shown to match CRS"
+  CANONICAL_MEASURES_BULLET =
+    /\A- Rook::Crs measures \(built, not yet shown to match CRS\): (?<names>.+)\.\z/
   ROOK_CRS_CONSTANT = /Rook::Crs(?:::[A-Za-z0-9_]+)*/
+  HTML_ENTITY = /&(?:#\d+|#x[0-9A-Fa-f]+|\w+);/
+  BACKSLASH_ESCAPE = /\\[^\s]/
   ALLOWED_SUBSECTION_NAMES = [
     "Added",
     "Changed",
@@ -90,7 +94,7 @@ class ReleaseChangelog
   def validate!(proven_measures:, parity_measures:, current_version: Rook::VERSION)
     physical_lines
     check_disallowed_markdown
-    check_title_heading
+    check_atx_headings
     entries = version_entries
     raise ValidationError, "CHANGELOG has no version entries" if entries.empty?
 
@@ -176,6 +180,15 @@ class ReleaseChangelog
       if chomp.match?(/\A[\*\+] /)
         raise ValidationError, "CHANGELOG must not contain * or + bullets (line #{lineno})"
       end
+      if chomp.include?("*")
+        raise ValidationError, "CHANGELOG must not contain * (line #{lineno})"
+      end
+      if chomp.match?(HTML_ENTITY)
+        raise ValidationError, "CHANGELOG must not contain HTML entities (line #{lineno})"
+      end
+      if chomp.match?(BACKSLASH_ESCAPE)
+        raise ValidationError, "CHANGELOG must not contain backslash escapes (line #{lineno})"
+      end
       if chomp.match?(/\A +\* /) || chomp.match?(/\A +- /)
         raise ValidationError, "CHANGELOG must not contain indented bullets (line #{lineno})"
       end
@@ -188,16 +201,44 @@ class ReleaseChangelog
     end
   end
 
-  def check_title_heading
-    title_lines = physical_lines.select { |e| e.chomp == TITLE_HEADING }
-    if title_lines.size != 1
-      raise ValidationError,
-            "CHANGELOG must contain exactly one #{TITLE_HEADING.inspect} heading (found #{title_lines.size})"
-    end
-    return if title_lines.first.lineno == 1
+  def check_atx_headings
+    first_non_blank = false
+    physical_lines.each do |entry|
+      next if entry.in_fence
 
-    raise ValidationError,
-          "CHANGELOG #{TITLE_HEADING.inspect} must be the first line (found line #{title_lines.first.lineno})"
+      chomp = entry.chomp
+      next if chomp.strip.empty?
+
+      if chomp.match?(/\A {1,3}#/)
+        raise ValidationError,
+              "CHANGELOG must not contain indented headings (line #{entry.lineno})"
+      end
+
+      unless first_non_blank
+        first_non_blank = true
+        unless chomp == TITLE_HEADING
+          raise ValidationError,
+                "CHANGELOG first non-blank line must be #{TITLE_HEADING.inspect} (line #{entry.lineno})"
+        end
+        next
+      end
+
+      idx = chomp.index(/[^\s]/)
+      next unless idx && chomp[idx] == "#"
+
+      rest = chomp[idx..]
+      if rest == TITLE_HEADING
+        raise ValidationError,
+              "CHANGELOG #{TITLE_HEADING.inspect} must appear only as the first non-blank line " \
+              "(line #{entry.lineno})"
+      end
+      next if rest.match?(VERSION_HEADING)
+      next if rest.match?(LOOSE_VERSION_HEADING)
+      next if rest.match?(SUBSECTION_HEADING)
+
+      raise ValidationError,
+            "CHANGELOG must not contain invalid heading #{rest.inspect} (line #{entry.lineno})"
+    end
   end
 
   def version_entries
@@ -292,8 +333,8 @@ class ReleaseChangelog
     end
 
     released.each_cons(2) do |newer, older|
-      newer_v = Gem::Version.new(newer[:version])
-      older_v = Gem::Version.new(older[:version])
+      newer_v = gem_version_or_validation_error(newer[:version], newer[:start_lineno])
+      older_v = gem_version_or_validation_error(older[:version], older[:start_lineno])
       next if newer_v > older_v
 
       raise ValidationError,
@@ -310,6 +351,8 @@ class ReleaseChangelog
 
       version = entry[:version]
       next if version == "Unreleased"
+
+      gem_version_or_validation_error(version, entry[:start_lineno])
 
       heading_line = physical_lines.find { |e| e.lineno == entry[:start_lineno] }&.chomp
       unless heading_line&.match?(VERSION_HEADING_STRICT)
@@ -445,24 +488,46 @@ class ReleaseChangelog
   end
 
   def scrub_block_for_crs(text)
-    scrubbed = text.gsub(ALLOWED_PHRASE, "")
+    normalized = normalize_whitespace(text)
+    scrubbed = normalized.gsub(ALLOWED_PHRASE, "")
     scrubbed = scrubbed.gsub(ROOK_CRS_CONSTANT, "")
     normalize_whitespace(scrubbed)
+  end
+
+  def canonical_measures_bullet?(normalized_text, parity_measures)
+    match = normalized_text.match(CANONICAL_MEASURES_BULLET)
+    return false unless match
+
+    names = match[:names].split(",").map(&:strip)
+    return false if names.empty?
+    return false if names.size != names.uniq.size
+
+    parity_set = parity_measures.to_set
+    names.all? { |name| parity_set.include?(name) }
   end
 
   def check_logical_block(original_text, parity_measures, lineno)
     return if original_text.strip.empty?
 
-    had_allowed_phrase = original_text.include?(ALLOWED_PHRASE)
+    normalized = normalize_whitespace(original_text)
     scrubbed = scrub_block_for_crs(original_text)
     if scrubbed.match?(/crs/i)
       raise ValidationError, "claims a CRS match outside Matches CRS (line #{lineno})"
     end
 
-    mentions_measure = parity_measures.any? { |name| measure_mentioned?(original_text, name) }
-    return unless mentions_measure && !had_allowed_phrase
+    return if canonical_measures_bullet?(normalized, parity_measures)
 
-    raise ValidationError, "claims a CRS match outside Matches CRS (line #{lineno})"
+    if parity_measures.any? { |name| measure_mentioned?(normalized, name) }
+      raise ValidationError,
+            "parity measure must use canonical Rook::Crs measures bullet outside Matches CRS (line #{lineno})"
+    end
+  end
+
+  def gem_version_or_validation_error(version, lineno)
+    Gem::Version.new(version)
+  rescue ArgumentError
+    raise ValidationError,
+          "invalid CHANGELOG version #{version.inspect} (line #{lineno}): expected a semver string"
   end
 
   def each_logical_block_in_lines(line_entries)
