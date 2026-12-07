@@ -32,7 +32,35 @@ module ParityHarness
         exclusion: {}.freeze
       }.freeze
     )
-    MEASURES = [ GLYCEMIC_CONTROL ].freeze
+    # Names are CRS's own indicator names. The patient list prints that
+    # same text as the measure heading.
+    BP_CONTROL = Measure.new(
+      name: "Controlling High Blood Pressure - Million Hearts",
+      indicator: 171,
+      denominator_code: "HTN PT",
+      lists: {
+        numerator: { 364 => "Controlled BP (GPRA)" }.freeze,
+        denominator: {
+          364 => "Controlled BP (GPRA)",
+          365 => "Not Controlled BP (GPRA)"
+        }.freeze,
+        exclusion: {}.freeze
+      }.freeze
+    )
+    DEPRESSION_SCREENING = Measure.new(
+      name: "Depression Screening",
+      indicator: 26,
+      denominator_code: "UP",
+      lists: {
+        numerator: { 40 => "Documented Depression Screening (18+ UP) (GPRA)" }.freeze,
+        denominator: {
+          40 => "Documented Depression Screening (18+ UP) (GPRA)",
+          41 => "No Documented Depression Screening (18+ UP) (GPRA)"
+        }.freeze,
+        exclusion: {}.freeze
+      }.freeze
+    )
+    MEASURES = [ GLYCEMIC_CONTROL, BP_CONTROL, DEPRESSION_SCREENING ].freeze
 
     TAXONOMY_NAME = "ZZROOK PARITY COMMUNITIES"
     TAXONOMY_DESCRIPTION = "synthetic parity community taxonomy"
@@ -250,8 +278,12 @@ module ParityHarness
 
     def descriptions_for(measures)
       descriptions = {}
-      each_list(measures) do |ien, _name, _measure, _role|
-        descriptions[ien] = list_description(ien)
+      measures.each do |measure|
+        list_iens(measure).each do |ien|
+          next if descriptions.key?(ien)
+
+          descriptions[ien] = list_description(ien)
+        end
       end
       descriptions
     end
@@ -265,18 +297,16 @@ module ParityHarness
       joined
     end
 
-    def each_list(measures)
-      measures.each do |measure|
-        %i[numerator denominator exclusion].each do |role|
-          measure.lists.fetch(role).each { |ien, name| yield ien, name, measure, role }
-        end
-      end
+    # One ien can be both the numerator and a denominator list. Queue and
+    # read it once, numerator first, then denominator, then exclusion.
+    def list_iens(measure)
+      %i[numerator denominator exclusion].flat_map { |role| measure.lists.fetch(role).keys }.uniq
     end
 
     def queue_lists(taxonomy, name, measures, period)
       lists = {}
       measures.each do |measure|
-        iens = %i[numerator denominator exclusion].flat_map { |role| measure.lists.fetch(role).keys }
+        iens = list_iens(measure)
         raise ArgumentError, "#{measure.name} names no patient list" if iens.empty?
         raise ArgumentError, "indicator #{measure.indicator} is given more than once" if lists.key?(measure.indicator)
 
@@ -373,10 +403,11 @@ module ParityHarness
     end
 
     # Walks the patient-list section of a captured report. Page headers repeat
-    # on every page. A list opens on a description that starts at column 1 with
-    # "List of " and may continue for any number of lines until the blank line
-    # before the legend. Patients are a line of identity followed by a line of
-    # denominator codes.
+    # on every page. A later measure's definition page has no "All Patients"
+    # line; that page is skipped and is not a list. A list opens on a
+    # description that starts at column 1 with "List of " and may continue for
+    # any number of lines until the blank line before the legend. Patients are
+    # a line of identity followed by a line of denominator codes.
     class Parser
       M_ERROR_MARKERS = [ "MUMPS error", "%YDB-E-", "<UNDEFINED>" ].freeze
       # The name field is 24 columns: 23 of name, then at least one space,
@@ -416,6 +447,9 @@ module ParityHarness
       PERIOD_TEXT = "[A-Z][a-z]{2} \\d{2}, \\d{4}"
       REPORT_PERIOD_DATES = /Report Period:\s+(#{PERIOD_TEXT}) to (#{PERIOD_TEXT})/
       HEADER_REQUIRED = %i[sensitive section title site report_period all_patients].freeze
+      # Definition and statistics pages sit between list pages. They carry the
+      # banner through the baseline period and do not carry "All Patients".
+      SUMMARY_HEADER = %i[sensitive section title site report_period previous baseline].freeze
 
       def initialize(lines, measures, descriptions, period)
         @lines = lines
@@ -593,7 +627,13 @@ module ParityHarness
 
       def open_list(lines, span)
         close_list
-        @current = { description: span[0], patients: [], saw_zero: false, pending: nil }
+        @current = {
+          description: span[0],
+          measure: measure_for(span[0]),
+          patients: [],
+          saw_zero: false,
+          pending: nil
+        }
         skip_preamble(lines, span[1])
       end
 
@@ -735,8 +775,11 @@ module ParityHarness
           if glued_form_feed?(line)
             output_error!("page header has a form feed sharing a line with other text")
           elsif bare_form_feed?(line)
-            index = consume_header(lines, index)
-            follows_header = true
+            index, summary = consume_header(lines, index)
+            index = skip_summary_body(lines, index) if summary
+            # A summary page closes nothing and opens nothing. The next line
+            # follows a page header only when that next page is a list page.
+            follows_header = !summary
           else
             @page_breaks[out.size] = true if follows_header
             follows_header = false
@@ -750,6 +793,8 @@ module ParityHarness
       # A page header runs from its form feed through the dashed rule. Every
       # line in between is a known shape. The site line is the centered line
       # between the title or version and "Report Period:", not a fixed name.
+      # Returns the index after the rule and whether the page is a summary.
+      # A list page still requires HEADER_REQUIRED, including "All Patients".
       def consume_header(lines, index)
         seen = {}
         cursor = index + 1
@@ -758,10 +803,12 @@ module ParityHarness
           if glued_form_feed?(line) || bare_form_feed?(line)
             output_error!("page header ended before its dashed rule")
           elsif dashes?(line)
+            return [ cursor + 1, true ] if summary_header?(seen)
+
             missing = HEADER_REQUIRED.reject { |kind| seen[kind] }
             output_error!("page header is missing #{missing.join(", ")}") unless missing.empty?
 
-            return cursor + 1
+            return [ cursor + 1, false ]
           elsif blank?(line)
             cursor += 1
           else
@@ -773,6 +820,19 @@ module ParityHarness
           end
         end
         output_error!("page header has no dashed rule")
+      end
+
+      def summary_header?(seen)
+        return false if seen[:all_patients]
+
+        SUMMARY_HEADER.all? { |kind| seen[kind] }
+      end
+
+      # Free text through the next page. Nothing on it is classified. The
+      # form feed that starts the next page stays for the caller.
+      def skip_summary_body(lines, index)
+        index += 1 while index < lines.size && !bare_form_feed?(lines[index])
+        index
       end
 
       def header_kind(line, seen)
@@ -942,9 +1002,13 @@ module ParityHarness
         line.to_s.strip.start_with?("PATIENT NAME", "DENOMINATOR")
       end
 
+      # A heading is CRS's indicator name, including a measure the caller did
+      # not ask to score. That line is still a heading, not list content.
       def measure_heading?(line)
         text = normalize(line).sub(/\s*\(con't\)\z/, "")
-        @measures.any? { |measure| text == measure.name }
+        return false if text.empty?
+
+        @measures.any? { |measure| text == measure.name } || MEASURES.any? { |measure| text == measure.name }
       end
 
       def header_start?(line)
@@ -1020,6 +1084,9 @@ module ParityHarness
         stripped = denominator_text(line)
         return nil if stripped.empty?
 
+        phrase = denominator_phrase(stripped)
+        return phrase if phrase
+
         token, rest = stripped.split(/\s+/, 2)
         return nil if token.nil? || token.empty?
 
@@ -1040,6 +1107,53 @@ module ParityHarness
         output_error!("#{list_label}column header has no NUMERATOR") if column.nil?
 
         line.to_s[0, column].strip
+      end
+
+      # Legend codes are single tokens. A measure may name a denominator
+      # phrase that is not one of them. The phrase is the whole denominator
+      # column, and only on a list that belongs to that measure.
+      def denominator_phrase(text)
+        code = list_measure&.denominator_code
+        return nil if code.nil? || LEGEND_CODES.include?(code)
+        return nil unless text == code
+
+        [ code ]
+      end
+
+      def list_measure
+        @current[:measure] if in_list?
+      end
+
+      # descriptions map a list ien to its text. The measures map that ien
+      # to a measure. A list the caller did not ask to score is still in the
+      # section; a known measure that owns the ien supplies its phrase.
+      def measure_for(description)
+        iens = iens_for(description)
+        return nil if iens.empty?
+
+        found = @measures.find { |measure| owns_ien?(measure, iens) }
+        return found if found
+
+        MEASURES.find { |measure| owns_ien?(measure, iens) }
+      end
+
+      def owns_ien?(measure, iens)
+        iens.any? do |ien|
+          ROLES.any? { |role| measure.lists.fetch(role).key?(ien) }
+        end
+      end
+
+      def iens_for(description)
+        iens_by_description[description] || []
+      end
+
+      def iens_by_description
+        @iens_by_description ||= @descriptions.each_with_object({}) do |(ien, text), map|
+          key = normalize(text.to_s)
+          next if key.empty?
+
+          (map[key] ||= []) << ien
+        end
       end
 
       def legend_codes(token)
