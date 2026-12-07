@@ -16,8 +16,8 @@ module ParityHarness
   # so FileMan's input transforms and cross-references fire inside RPMS's own
   # entry points and BGP sees real PCC data. Both seed_lab (V LAB, no stock RPC
   # files it) and seed_problem's DATE ENTERED (.08, not an argument of
-  # Problem.add) file internal values through DDR FILER without an input
-  # transform.
+  # Problem.add) call DDR FILER without the `E` flag, so the values are filed
+  # as internal values.
   #
   # A date of death goes through DDR FILER on PATIENT .351 as the registration
   # persona because no AG window files it, and only onto a harness chart.
@@ -46,9 +46,11 @@ module ParityHarness
   # reuses the patient's undeleted problem for the concept, and a POV whose
   # concept has no seeded problem makes RPMS file a problem-list entry of its
   # own (status Episodic, date entered the seeding day). seed_pov reports the
-  # problem it was linked to. A filed diagnosis with a non-empty additional
-  # list is SeedRejected, naming those extra ICD codes. BGOPROB SET never
-  # dedupes.
+  # problem it was linked to. When problem_ien is given and the linked problem
+  # IEN differs, SeedRejected names the ICD code, the visit IEN, the linked
+  # problem IEN and the expected problem IEN, and says the V POV remains on
+  # the twin. A filed diagnosis with a non-empty additional list is
+  # SeedRejected, naming those extra ICD codes. BGOPROB SET never dedupes.
   class FilemanSeeder
     class SeedRejected < StandardError; end
 
@@ -156,10 +158,18 @@ module ParityHarness
     # Adds a purpose of visit to a visit this seeder opened.
     # snomed_ct must be a String matching SNOMED_CT. Anything else raises
     # ArgumentError before any RPC, the same check seed_problem uses.
+    # problem_ien is optional. nil passes. An Integer, or a String of decimal
+    # digits, is accepted and compared as an Integer. Anything else raises
+    # ArgumentError before any RPC, naming the value with inspect. After the
+    # read-back checks — a missing problem-list link is still rejected first —
+    # a given problem_ien that differs raises SeedRejected naming the ICD code,
+    # the visit IEN, the linked problem IEN and the expected problem IEN, and
+    # saying the V POV remains on the twin.
     # @return [Hash] { ien:, problem_ien: } the V POV and the problem-list entry
     # BEHOENPC linked it to
-    def seed_pov(visit_ien:, dfn:, icd_code:, snomed_ct:)
+    def seed_pov(visit_ien:, dfn:, icd_code:, snomed_ct:, problem_ien: nil)
       require_snomed_ct(snomed_ct, "POV")
+      expected_problem = expected_problem_ien(problem_ien)
       visit = @visits[Integer(visit_ien)]
       raise SeedRejected, "visit #{visit_ien} was not seeded by this seeder" if visit.nil?
       raise SeedRejected, "visit #{visit_ien} belongs to patient #{visit[:dfn]}, not #{dfn}" unless visit[:dfn] == Integer(dfn)
@@ -168,13 +178,18 @@ module ParityHarness
         icd = lookup_icd(icd_code)
         diagnosis = { icd: icd.fetch(:code), snomed: snomed_ct.to_s, narrative: NARRATIVE, primary: true }
         result = save_encounter(visit, [ diagnosis ])
-        raise SeedRejected, "POV #{icd_code} on visit #{visit_ien} refused: #{describe(result)}" unless result[:success]
+        filed = Array(result[:diagnoses]).first
+        # A V POV read back with no problem link is success false, error
+        # :partial. That rejection is the check below, ahead of a problem_ien
+        # mismatch, not a generic refusal.
+        unless result[:success] || (filed && filed[:problem_ien].to_s.empty?)
+          raise SeedRejected, "POV #{icd_code} on visit #{visit_ien} refused: #{describe(result)}"
+        end
 
         unless Integer(result[:visit_ien].to_s, exception: false) == Integer(visit_ien.to_s)
           raise SeedRejected, "POV #{icd_code} was saved onto visit #{result[:visit_ien].inspect}, not visit #{visit_ien}"
         end
 
-        filed = Array(result[:diagnoses]).first
         raise SeedRejected, "POV #{icd_code} on visit #{visit_ien} was not read back" if filed.nil?
         # BEHOENPC files the ICD the SNOMED concept maps to. Compare that with
         # the #80 .01 spelling lookup_icd resolved (I10 is I10. on the twin).
@@ -184,6 +199,7 @@ module ParityHarness
         end
         raise SeedRejected, "POV #{icd_code} on visit #{visit_ien} has no problem-list link" if filed[:problem_ien].to_s.empty?
         reject_extra_diagnoses(filed, icd_code, visit_ien)
+        reject_mismatched_problem(filed, icd_code, visit_ien, expected_problem)
 
         { ien: Integer(filed.fetch(:ien)), problem_ien: Integer(filed.fetch(:problem_ien)) }
       end
@@ -446,6 +462,29 @@ module ParityHarness
     def missing_problem_ien(icd_code, dfn)
       "problem #{icd_code} for patient #{dfn} add reported success with no problem IEN, " \
         "so rollback has nothing to remove"
+    end
+
+    # nil when problem_ien was omitted. An Integer, or a String of decimal
+    # digits, is that Integer. Anything else raises ArgumentError naming the
+    # value, before any RPC.
+    def expected_problem_ien(problem_ien)
+      return if problem_ien.nil?
+      return problem_ien if problem_ien.instance_of?(Integer)
+      return Integer(problem_ien, 10) if problem_ien.instance_of?(String) && problem_ien.match?(/\A\d+\z/)
+
+      raise ArgumentError, "POV problem_ien #{problem_ien.inspect} is not an Integer or a string of decimal digits"
+    end
+
+    # The no-link rejection has already run. A given problem_ien that is not
+    # the problem BEHOENPC linked leaves the V POV on the twin.
+    def reject_mismatched_problem(filed, icd_code, visit_ien, expected)
+      return if expected.nil?
+
+      linked = Integer(filed[:problem_ien])
+      return if linked == expected
+
+      raise SeedRejected, "POV #{icd_code} on visit #{visit_ien} linked problem IEN #{linked}, " \
+                          "expected problem IEN #{expected}; the V POV remains on the twin"
     end
 
     # BEHOENPC files one V POV per ICD a concept maps to. Extras arrive on the
