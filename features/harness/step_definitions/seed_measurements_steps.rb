@@ -99,19 +99,23 @@ When("the shipped parity population is rendered as RPMS seeds") do
 end
 
 Then("no UnseedableFact names vitals") do
-  if @ms_render_error
-    ms_assert @ms_render_error.is_a?(ParityHarness::SeedRenderer::UnseedableFact),
-              "expected render or UnseedableFact, got #{@ms_render_error.inspect}"
-    ms_assert @ms_render_error.facts.none? { |(_id, fact)| fact == "vitals" },
-              "UnseedableFact must not name vitals: #{@ms_render_error.facts.inspect}"
-    return
-  end
-
-  ms_assert @ms_render_calls.is_a?(Array), "expected render to return calls"
   shipped = ParityHarness::ParityPopulation.load(SeedMeasurementsHarnessWorld::SHIPPED_PATH)
   expected_vitals = shipped.patients.sum { |p| Array(p.vitals).size }
   ms_assert expected_vitals.positive?, "shipped population must carry vitals for this assertion"
-  measurement_calls = @ms_render_calls.select { |c| c.fetch(:method) == :seed_measurement }
-  ms_assert_equal expected_vitals, measurement_calls.size,
-                 "expected one seed_measurement per population vital"
+  parity_ids_with_vitals = shipped.patients.select { |p| Array(p.vitals).any? }.map(&:parity_id)
+
+  if @ms_render_error
+    ms_assert @ms_render_error.is_a?(ParityHarness::SeedRenderer::UnseedableFact),
+              "expected render or UnseedableFact, got #{@ms_render_error.inspect}"
+    vital_fact_ids = @ms_render_error.facts.select { |(_id, fact)| fact == "vitals" }.map(&:first)
+    ms_assert vital_fact_ids.empty?,
+              "UnseedableFact must not name vitals; parity ids carrying vitals " \
+              "#{parity_ids_with_vitals.inspect} must be absent from facts as vitals, " \
+              "got vitals pairs for #{vital_fact_ids.inspect}: #{@ms_render_error.facts.inspect}"
+  else
+    ms_assert @ms_render_calls.is_a?(Array), "expected render to return calls"
+    measurement_calls = @ms_render_calls.select { |c| c.fetch(:method) == :seed_measurement }
+    ms_assert_equal expected_vitals, measurement_calls.size,
+                   "expected one seed_measurement per population vital"
+  end
 end
