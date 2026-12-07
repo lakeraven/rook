@@ -12,11 +12,13 @@ module ParityHarness
   # provider, DDR reads for lookups and read-back. Lakeraven authors no M and
   # the harness runs no direct-mode M, so FileMan's input transforms and
   # cross-references fire inside RPMS's own entry points and BGP sees real PCC
-  # data.
+  # data. seed_lab is the exception: no stock RPC files V LAB, so it files
+  # internal values through DDR FILER (no input transform).
   #
   # Every seed that is refused, or that names something the twin does not
   # have, raises SeedRejected and sends nothing after it — a rejected seed
-  # must never look planted.
+  # must never look planted. A seed_lab read-back rejection leaves the filed
+  # row on the disposable twin.
   #
   # A purpose of visit seeded here is also a problem-list entry: BEHOENPC SAVE
   # reuses or files the problem for the diagnosis's SNOMED concept (that is how
@@ -128,8 +130,9 @@ module ParityHarness
     # Guards raise SeedRejected before any RPC, in this order: the visit must
     # be one this seeder opened and belong to the patient; only
     # LabTaxonomySetup::LOINC has a harness laboratory test; a nil, empty, or
-    # whitespace-only +value+ is rejected naming the lab; +resulted+ that is
-    # not a Time or DateTime (a Date, a String) is rejected naming the lab; a
+    # whitespace-only +value+, one with leading or trailing whitespace, or one
+    # containing "^" is rejected naming the lab; +resulted+ that is not a Time
+    # or DateTime (a Date, a String) is rejected naming the lab; a
     # +resulted+ whose FileMan calendar date differs from the visit date is
     # rejected naming the lab and both dates. The 95.3 entry and the file-60
     # test are looked up by exact match; a missing one means lab setup has not
@@ -145,6 +148,9 @@ module ParityHarness
         raise SeedRejected, "no harness laboratory test for LOINC #{loinc}"
       end
       raise SeedRejected, "lab #{lab_name} value is blank" if value.to_s.strip.empty?
+      # M reads " 10" numerically as 0, and "^" shifts the pieces of the V LAB node.
+      raise SeedRejected, "lab #{lab_name} value has leading or trailing whitespace" if value.to_s != value.to_s.strip
+      raise SeedRejected, "lab #{lab_name} value contains ^" if value.to_s.include?("^")
       unless resulted.is_a?(Time) || resulted.is_a?(DateTime)
         raise SeedRejected, "lab #{lab_name} resulted is not a Time or DateTime"
       end
