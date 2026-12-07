@@ -8,7 +8,8 @@ module ParityHarness
   # rpms-rpc's symbolic APIs over stock RPCs, and through nothing else:
   # Registration.register (AGG ADD NEW PATIENT) as the registration persona,
   # Encounter.save (BEHOENPC SAVE) and Problem.add (BGOPROB SET) as the
-  # provider, DDR reads for lookups and read-back. Lakeraven authors no M and
+  # provider, DDR FILER for a problem's DATE ENTERED on the disposable twin,
+  # and DDR reads for lookups and read-back. Lakeraven authors no M and
   # the harness runs no direct-mode M, so FileMan's input transforms and
   # cross-references fire inside RPMS's own entry points and BGP sees real PCC
   # data.
@@ -117,9 +118,14 @@ module ParityHarness
     end
 
     # status: a name BGOPROB SET files ("Chronic", "Inactive", "Episodic", ...).
-    # onset nil = omit. RPMS numbers the problem itself.
+    # onset nil = omit. entered is DATE ENTERED (.08): a Date, filed through
+    # DDR FILER after Problem.add and read back. RPMS numbers the problem itself.
     # @return [Integer] problem IEN
-    def seed_problem(dfn:, icd_code:, snomed_ct:, status: "Chronic", onset: nil)
+    def seed_problem(dfn:, icd_code:, snomed_ct:, entered:, status: "Chronic", onset: nil)
+      unless entered.instance_of?(Date)
+        raise ArgumentError, "problem entered #{entered.inspect} is not a Date"
+      end
+
       @twin.as_provider do |cia|
         require_icd(icd_code)
         problem = { snomed_ct: snomed_ct.to_s, icd_code: icd_code, description: NARRATIVE,
@@ -129,7 +135,9 @@ module ParityHarness
         result = RpmsRpc::Problem.add(Integer(dfn), problem)
         raise SeedRejected, "problem #{icd_code} for patient #{dfn} refused: #{describe(result)}" unless result && result[:success]
 
-        Integer(result.fetch(:ien))
+        ien = Integer(result.fetch(:ien))
+        file_date_entered(ien, entered)
+        ien
       end
     end
 
@@ -160,6 +168,42 @@ module ParityHarness
     def fm_to_date(internal)
       value = Integer(internal.to_s[/\A\d{7}/] || raise(SeedRejected, "not a FileMan date: #{internal.inspect}"))
       Date.new((value / 10_000) + 1700, (value / 100) % 100, value % 100)
+    end
+
+    # DATE ENTERED (.08) is not an argument of Problem.add. File it on the
+    # problem Problem.add just created, still as the provider, then read it
+    # back. A nil reply or success: false names the IEN, the entered date,
+    # and the errors. An unreadable entry or a different date names both dates.
+    def file_date_entered(ien, entered)
+      filed = RpmsRpc::DdrFileman.filer(
+        mode: "EDIT",
+        rows: [ { file: "9000011", field: ".08", iens: "#{ien},", value: fm_date(entered).to_s } ]
+      )
+      if filed.nil? || filed[:success] == false
+        errors = filed.nil? ? "no reply" : Array(filed[:errors]).inspect
+        raise SeedRejected, "problem #{ien} date entered #{entered.iso8601} refused: #{errors}"
+      end
+
+      read_back = date_entered_on(ien)
+      return if read_back == entered
+
+      shown = read_back.nil? ? "unreadable" : read_back.iso8601
+      raise SeedRejected, "problem #{ien} date entered #{entered.iso8601} read back as #{shown}"
+    end
+
+    def date_entered_on(ien)
+      entry = RpmsRpc::DdrFileman.gets_entry(file: "9000011", iens: "#{ien},", fields: ".08", flags: "I")
+      return nil if entry.nil? || entry[:error]
+
+      fields = entry[:fields]
+      return nil unless fields.is_a?(Hash) && !fields.empty?
+
+      internal = fields.dig(".08", :internal)
+      return nil if internal.nil? || internal.to_s.empty?
+
+      fm_to_date(internal)
+    rescue SeedRejected
+      nil
     end
 
     def save_encounter(visit, diagnoses)

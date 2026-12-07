@@ -22,9 +22,9 @@ new explicit step, never a looser parse.
 
 **`a qualifying GPRA diabetic patient "X"`** ≡ User Population patient aged 50
 (above) + diabetes POV (below) first recorded `2018-06-15` + diabetes Problem
-List entry (status Active, entered `2018-06-15`) + 2 ambulatory visits (service
-category A, clinic 01) during the period at `period_start + 60d` and
-`period_start + 240d`.
+List entry (population status `active`, filed as Chronic, entered `2018-06-15`)
++ 2 ambulatory visits (service category A, clinic 01) during the period at
+`period_start + 60d` and `period_start + 240d`.
 
 **`an otherwise-qualifying patient "X" aged N with beneficiary class "<c>"`** /
 **`an otherwise-qualifying patient "X" aged N outside the GPRA community taxonomy`**
@@ -64,6 +64,32 @@ facts; not pregnant.
 | `has a BH depression screening exam recorded <date> with result "<r>"` | BHS record, exam code 36, result `<r>` (`^AMHREC` result field), dated `<date>` |
 | `has no depression screening during the report period` | Absence — seed nothing |
 | `has no hypertension Problem List entry` | Absence — seed nothing |
+
+## Problem status filed on the twin
+
+Population problem status is filed through this table. Anything else is a
+render error naming the patient.
+
+| Population status | Filed status |
+|---|---|
+| `active` | Chronic |
+| `inactive` | Inactive |
+
+## SNOMED CT concepts read back from the twin
+
+Read back from BEHOENPC SAVE on openrpms `bcer-9.0-20261203-78e84d9-ydb`.
+RPMS spells essential hypertension as `I10.`; this map uses the population's
+spelling, `I10`.
+
+| SNOMED CT concept | ICD-10 code |
+|---|---|
+| `44054006` | E11.9 |
+| `38341003` | I10 |
+| `105401000119101` | E08.9 |
+| `8801005` | E13.9 |
+
+Z13.31 has no concept on that build, so RP004's depression-screening POV is
+refused.
 
 ## Membership labels (Then side)
 
