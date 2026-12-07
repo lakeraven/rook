@@ -123,15 +123,19 @@ module ParityHarness
     # Files one V LAB (#9000010.09) result on a visit this seeder opened.
     # BGP reads ^AUPNVLAB("AE",patient,inverse VISIT date,...), so the visit's
     # date is what CRS counts; the collection time filed from +resulted+ does
-    # not choose which visit the result is attributed to. A +resulted+ whose
-    # FileMan calendar date differs from that visit date raises SeedRejected
-    # naming the lab and both dates, before any RPC.
+    # not choose which visit the result is attributed to.
     #
-    # Only LabTaxonomySetup::LOINC has a harness laboratory test. Any other
-    # LOINC is rejected before a write. The 95.3 entry and the file-60 test
-    # are looked up by exact match; a missing one means lab setup has not run.
-    # FileMan time is HHMMSS with trailing zeros dropped (2025-05-01 09:00 is
-    # "3250501.09").
+    # Guards raise SeedRejected before any RPC, in this order: the visit must
+    # be one this seeder opened and belong to the patient; only
+    # LabTaxonomySetup::LOINC has a harness laboratory test; a nil, empty, or
+    # whitespace-only +value+ is rejected naming the lab; +resulted+ that is
+    # not a Time or DateTime (a Date, a String) is rejected naming the lab; a
+    # +resulted+ whose FileMan calendar date differs from the visit date is
+    # rejected naming the lab and both dates. The 95.3 entry and the file-60
+    # test are looked up by exact match; a missing one means lab setup has not
+    # run. A filer that answers success with no resolved V LAB IEN raises
+    # SeedRejected naming the lab. FileMan time is HHMMSS with trailing zeros
+    # dropped (2025-05-01 09:00 is "3250501.09").
     # @return [Integer] V LAB IEN
     def seed_lab(visit_ien:, dfn:, loinc:, value:, resulted:)
       visit = @visits[Integer(visit_ien)]
@@ -139,6 +143,10 @@ module ParityHarness
       raise SeedRejected, "visit #{visit_ien} belongs to patient #{visit[:dfn]}, not #{dfn}" unless visit[:dfn] == Integer(dfn)
       unless loinc.to_s == LabTaxonomySetup::LOINC
         raise SeedRejected, "no harness laboratory test for LOINC #{loinc}"
+      end
+      raise SeedRejected, "lab #{lab_name} value is blank" if value.to_s.strip.empty?
+      unless resulted.is_a?(Time) || resulted.is_a?(DateTime)
+        raise SeedRejected, "lab #{lab_name} resulted is not a Time or DateTime"
       end
 
       visit_day = visit[:datetime].to_s[/\A\d{7}/]
@@ -304,7 +312,7 @@ module ParityHarness
       end
 
       ien = (result.fetch(:iens, {}).to_h[1] || result.dig(:iens, "1")).to_s.split(",").first
-      raise SeedRejected, "lab #{lab_name} could not be read" if ien.empty?
+      raise SeedRejected, "lab #{lab_name} could not be read" if ien.to_s.empty?
 
       require_v_lab(ien, expected)
       Integer(ien)
