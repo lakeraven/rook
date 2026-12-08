@@ -422,6 +422,7 @@ class GoldenMasterRecorderTest < Minitest::Test
     )
     error = assert_raises(ERROR) { recorder.record }
     assert_includes error.message, "RP801"
+    assert_includes error.message, "Depression Screening"
     refute_file_changed
   end
 
@@ -443,6 +444,7 @@ class GoldenMasterRecorderTest < Minitest::Test
     )
     error = assert_raises(ERROR) { recorder.record }
     assert_includes error.message, "RP801"
+    assert_includes error.message, "Depression Screening"
     refute_file_changed
   end
 
@@ -532,6 +534,7 @@ class GoldenMasterRecorderTest < Minitest::Test
     )
     error = assert_raises(ERROR) { recorder.record }
     assert_includes error.message, "RP801"
+    assert_includes error.message, "Depression Screening"
     assert_match(/HRN/i, error.message)
     refute_file_changed
   end
