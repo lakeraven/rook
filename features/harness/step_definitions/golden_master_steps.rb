@@ -8,7 +8,6 @@ require "json"
 require "open3"
 require "tmpdir"
 require "yaml"
-require_relative "../../../test/parity/support/rpc_fake_twin"
 require_relative "../../parity/support/crs_report"
 require_relative "../../parity/support/crs_twin"
 require_relative "../../parity/support/golden_master_recorder"
@@ -78,6 +77,7 @@ Given("the CRS report returns no patient list for one measure") do
   seeder = HarnessGoldenSeeder.new
   report = HarnessGoldenReport.new(
     hrns: seeder.hrns,
+    printed_name_by_hrn: seeder.printed_name_by_hrn,
     omit_measure: @golden_missing_measure
   )
 
@@ -95,7 +95,7 @@ Given("the CRS report returns no patient list for one measure") do
       seeder
     end,
     report_for: ->(_opened) { report },
-    bgp_build_for: ->(_opened) { "BGP v25.1 Build 98" }
+    bgp_build_for: ->(_opened) { "IHS CLINICAL REPORTING 26.0" }
   )
 end
 
@@ -120,8 +120,9 @@ end
 Then(/^it exits non-zero with "(.*)"$/) do |message|
   if @golden_rake_mode
     harness_assert !@golden_rake_status.success?, "expected rake parity:record_golden to fail:\n#{@golden_rake_output}"
-    harness_assert @golden_rake_output.include?(message),
-      "expected stderr/stdout to include #{message.inspect}:\n#{@golden_rake_output}"
+    lines = @golden_rake_output.each_line.map(&:chomp)
+    harness_assert lines.include?(message),
+      "expected stderr/stdout to include its own line #{message.inspect}:\n#{@golden_rake_output}"
   else
     harness_assert @golden_recorder_error, "expected GoldenMasterRecorder::Error, got success"
     harness_assert @golden_recorder_error.message.include?(message),
@@ -168,6 +169,7 @@ When("the golden master is recorded on the twin for a seedable population") do
     patient.fetch("visits").each { |visit| visit["clinic"] = "28" }
   end
   File.write(population_path, YAML.dump(data))
+  @golden_seeded_parity_ids = data.fetch("patients").map { |patient| patient.fetch("parity_id") }.sort
 
   @golden_written_path = HarnessGoldenMasterWorld::RECORDER.new(
     population_path: population_path,
@@ -198,6 +200,14 @@ Then("it has numerator, denominator and exclusion entries for every CRS report m
     harness_assert entry.key?("exclusion") && entry.fetch("exclusion").is_a?(Hash),
       "#{measure.name} must carry an exclusion hash"
   end
+
+  seeded = @golden_payload.fetch("seeded")
+  harness_assert seeded == @golden_seeded_parity_ids,
+    "seeded must list every parity id from the population copy " \
+    "(expected #{@golden_seeded_parity_ids.inspect}, got #{seeded.inspect})"
+  depression_denominator = @golden_payload.dig("measures", "Depression Screening", "denominator")
+  harness_assert depression_denominator.include?("RP801"),
+    "Depression Screening denominator must include RP801 (got #{depression_denominator.inspect})"
 end
 
 # Offline doubles used by the measure read-back scenario.
@@ -214,18 +224,21 @@ class ClosableHarnessTwin
 end
 
 class HarnessGoldenSeeder
-  attr_reader :hrns, :calls
+  attr_reader :hrns, :calls, :printed_name_by_hrn
 
   def initialize
     @calls = []
     @hrns = {}
+    @printed_name_by_hrn = {}
     @next_dfn = 10_001
   end
 
   def seed_patient(**args)
     @calls << [ :seed_patient, args.dup ]
     dfn = (@next_dfn += 1)
-    @hrns[dfn] = format("%06d", dfn)
+    hrn = format("%06d", dfn)
+    @hrns[dfn] = hrn
+    @printed_name_by_hrn[hrn] = "#{ParityHarness::ParityPopulation::NAME_PREFIX}#{args.fetch(:id)}"[0, 23].strip
     dfn
   end
 
@@ -236,8 +249,9 @@ class HarnessGoldenSeeder
 end
 
 class HarnessGoldenReport
-  def initialize(hrns:, omit_measure:)
+  def initialize(hrns:, printed_name_by_hrn:, omit_measure:)
     @hrns = hrns
+    @printed_name_by_hrn = printed_name_by_hrn
     @omit_measure = omit_measure
   end
 
@@ -251,11 +265,30 @@ class HarnessGoldenReport
 
       numerator = measure.lists.fetch(:numerator).values.to_h { |name| [ name, [] ] }
       exclusion = measure.lists.fetch(:exclusion)
+      exclusion_lists = exclusion.empty? ? {} : exclusion.values.to_h { |name| [ name, [] ] }
+      denominator = []
+      if measure.name == "Depression Screening"
+        first_hrn = @hrns.values.first
+        denominator << first_hrn if first_hrn
+      end
       acc[measure.name] = {
         "numerator" => numerator,
-        "denominator" => [],
-        "exclusion" => exclusion.empty? ? {} : exclusion.values.to_h { |name| [ name, [] ] }
+        "denominator" => denominator,
+        "exclusion" => exclusion_lists,
+        "patients" => patients_for_measure(measure, numerator, denominator, exclusion_lists)
       }
+    end
+  end
+
+  def patients_for_measure(measure, numerator, denominator, exclusion)
+    hrns = denominator.dup
+    numerator.each_value { |values| hrns.concat(values) }
+    exclusion.each_value { |values| hrns.concat(values) }
+    code = measure.denominator_code
+    hrns.uniq.to_h do |hrn|
+      name = @printed_name_by_hrn.fetch(hrn)
+      in_denom = denominator.include?(hrn)
+      [ hrn, { "name" => name, "denominators" => in_denom ? [ code ] : [] } ]
     end
   end
 end
