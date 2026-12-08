@@ -10,10 +10,13 @@ module ParityHarness
   # Renders one population to FHIR NDJSON. RPMS keeps beneficiary, GPRA residency,
   # and clinic on the primary resources; every other platform emits those as
   # supplemental Observations. Ids come from the platform and the parity id.
+  # The platform directory also records the population content hash so a
+  # later comparison can reject a rendering of a different population.
   class PopulationRenderer
     PLATFORMS = %w[rpms epic greenway ecw nextgen cerner].freeze
     DEFAULT_ROOT = File.expand_path("../population", __dir__).freeze
     PARITY_ID_SYSTEM = "urn:lakeraven:rook:parity-id"
+    POPULATION_HASH_NAME = "population_hash"
     SUPPLEMENTAL_FACT_SYSTEM = "https://terminology.lakeraven.com/CodeSystem/ihs-supplemental-fact"
     BENEFICIARY_SYSTEM = "https://terminology.lakeraven.com/CodeSystem/ihs-beneficiary-class"
     SUPPLEMENTAL_FACTS = PLATFORMS.to_h { |platform|
@@ -48,6 +51,7 @@ module ParityHarness
         write_bucket(supplemental_dir, { "Observation" => supplemental_observations(platform, facts) })
         feeds << feed(supplemental_dir, platform, :supplemental)
       end
+      write_population_hash(root, platform)
       feeds
     end
 
@@ -220,6 +224,10 @@ module ParityHarness
     def iso_date(value) = value.is_a?(Date) ? value.iso8601 : value.to_s
 
     def document(type, id, fields) = { "resourceType" => type, "id" => id }.merge(fields)
+
+    def write_population_hash(root, platform)
+      File.write(File.join(root, platform, POPULATION_HASH_NAME), "#{@population.content_hash}\n")
+    end
 
     def write_bucket(dir, buckets)
       FileUtils.mkdir_p(dir)
