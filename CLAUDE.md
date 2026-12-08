@@ -28,8 +28,10 @@ session:
    `ROOK_RPMS_BMX_PORT` default to 9100 and 9101. `ROOK_CRS_TWIN_CMD` alone turns nothing on.
    A run with only some of the variables fails, naming each missing one. With none set the live
    tests skip, and a skip is not a pass.
-   `ROOK_RPMS_HOST=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' rpms-rpc-rpms-1) ROOK_RPMS_REGISTRATION_ACCESS=PREG123 ROOK_RPMS_REGISTRATION_VERIFY='PREG123!!' ROOK_RPMS_PROVIDER_ACCESS=PROV123 ROOK_RPMS_PROVIDER_VERIFY='PROV123!!' ROOK_RPMS_OPERATOR_ACCESS=SYS123 ROOK_RPMS_OPERATOR_VERIFY='RPMS.000' VISTA_RPC_ENV=development bundle exec cucumber features/harness`
+   `ROOK_RPMS_HOST=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' rpms-rpc-rpms-1) ROOK_RPMS_REGISTRATION_ACCESS=PREG123 ROOK_RPMS_REGISTRATION_VERIFY='PREG123!!' ROOK_RPMS_PROVIDER_ACCESS=PROV123 ROOK_RPMS_PROVIDER_VERIFY='PROV123!!' ROOK_RPMS_OPERATOR_ACCESS=SYS123 ROOK_RPMS_OPERATOR_VERIFY='RPMS.000' VISTA_RPC_ENV=development ROOK_CRS_TWIN_IMAGE=$(docker inspect -f '{{.Config.Image}}' rpms-rpc-rpms-1) bundle exec cucumber features/harness`
    `ROOK_RPMS_HOST=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' rpms-rpc-rpms-1) ROOK_RPMS_REGISTRATION_ACCESS=PREG123 ROOK_RPMS_REGISTRATION_VERIFY='PREG123!!' ROOK_RPMS_PROVIDER_ACCESS=PROV123 ROOK_RPMS_PROVIDER_VERIFY='PROV123!!' ROOK_RPMS_OPERATOR_ACCESS=SYS123 ROOK_RPMS_OPERATOR_VERIFY='RPMS.000' VISTA_RPC_ENV=development bundle exec rake test`
+   Record the CRS golden master with those variables plus the twin image:
+   `ROOK_RPMS_HOST=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' rpms-rpc-rpms-1) ROOK_RPMS_REGISTRATION_ACCESS=PREG123 ROOK_RPMS_REGISTRATION_VERIFY='PREG123!!' ROOK_RPMS_PROVIDER_ACCESS=PROV123 ROOK_RPMS_PROVIDER_VERIFY='PROV123!!' ROOK_RPMS_OPERATOR_ACCESS=SYS123 ROOK_RPMS_OPERATOR_VERIFY='RPMS.000' VISTA_RPC_ENV=development ROOK_CRS_TWIN_IMAGE=$(docker inspect -f '{{.Config.Image}}' rpms-rpc-rpms-1) bundle exec rake parity:record_golden`
    `features/parity` checks Rook against the BDD, not the twin, unless `DRIVER=crs` is set
    (which today reports pending), so a green `features/parity` run is not live evidence.
 4. `/home/user/rpms-rpc/bin/cloud_rpms down` before you finish.

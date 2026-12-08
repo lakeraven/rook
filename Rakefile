@@ -74,4 +74,27 @@ namespace :parity do
       ParityHarness::ParityTable.check!(committed_dir: ParityTasks.report_dir, **args)
     end
   end
+
+  desc "Record the CRS golden master from the twin"
+  task :record_golden do
+    require_relative "features/parity/support/golden_master_recorder"
+
+    recorder = ParityHarness::GoldenMasterRecorder
+    population = ENV.fetch("GOLDEN_POPULATION", ParityHarness::ParityPopulation::DEFAULT_PATH)
+    out_dir = ENV.fetch("GOLDEN_DIR", recorder::DEFAULT_DIR)
+    begin
+      golden = recorder.new(
+        population_path: population,
+        out_dir: out_dir,
+        twin_image: ENV["ROOK_CRS_TWIN_IMAGE"]
+      )
+      path = golden.record
+      puts path
+      golden.omitted_measures.each do |label|
+        puts "left out #{label}: no seeded patient in its CRS denominator"
+      end
+    rescue recorder::Error => error
+      abort error.message
+    end
+  end
 end

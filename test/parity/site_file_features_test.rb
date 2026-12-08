@@ -10,13 +10,15 @@ class SiteFileFeaturesTest < Minitest::Test
     "features/harness/community_taxonomy.feature",
     "features/harness/a1c_seeding.feature",
     "features/harness/crs_report.feature",
-    "features/harness/crs_report_bp_depression.feature"
+    "features/harness/crs_report_bp_depression.feature",
+    "features/harness/golden_master.feature"
   ].freeze
 
   EXPECTED_CRS_FIRST = [
     "features/harness/a1c_seeding.feature",
     "features/harness/crs_report.feature",
     "features/harness/crs_report_bp_depression.feature",
+    "features/harness/golden_master.feature",
     "features/harness/community_taxonomy.feature"
   ].freeze
 
