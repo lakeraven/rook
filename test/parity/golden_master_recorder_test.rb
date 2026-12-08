@@ -407,7 +407,7 @@ class GoldenMasterRecorderTest < Minitest::Test
       out_dir: @out_dir,
       twin_image: twin_image,
       twin_source: source,
-      site_setup: hooks.fetch(:site_setup, ->(_t) {}),
+      site_setup: hooks.fetch(:site_setup, ->(_t) { }),
       seeder_for: hooks[:seeder_for] || ->(_t) { ReplaySeeder.new(default_dfn_map) },
       report_for: hooks[:report_for] || lambda { |_t|
         FakeReport.new(hrns: default_hrns, run_result: success_report)
