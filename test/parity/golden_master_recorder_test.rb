@@ -18,6 +18,7 @@ class GoldenMasterRecorderTest < Minitest::Test
   PREFIX = RECORDER::PREFIX
   NO_TWIN = RECORDER::NO_TWIN
   SCHEMA = RECORDER::SCHEMA
+  GOLDEN_SCHEMA = "rook-crs-golden-master/1"
   REPORT = ParityHarness::CrsReport
   POP = ParityHarness::ParityPopulation
   RENDERER = ParityHarness::SeedRenderer
@@ -47,6 +48,15 @@ class GoldenMasterRecorderTest < Minitest::Test
     dir = @out_dir
     expected = File.join(dir, "crs-v25-2025-01-01_2025-12-31.json")
     assert_equal expected, RECORDER.path_for(@period, dir: dir)
+  end
+
+  def test_path_for_uses_crs_v25_stem_and_default_dir
+    dir = @out_dir
+    period = Date.new(2026, 1, 1)..Date.new(2026, 12, 31)
+    expected = File.join(dir, "crs-v25-2026-01-01_2026-12-31.json")
+    assert_equal expected, RECORDER.path_for(period, dir: dir)
+    assert_equal File.join(RECORDER::DEFAULT_DIR, "crs-v25-2026-01-01_2026-12-31.json"),
+      RECORDER.path_for(period)
   end
 
   def test_population_hash_is_sha256_of_exact_file_bytes
@@ -112,7 +122,8 @@ class GoldenMasterRecorderTest < Minitest::Test
     assert_equal 1, twin.close_count
 
     payload = JSON.parse(File.read(path))
-    assert_equal SCHEMA, payload.fetch("schema")
+    assert_equal GOLDEN_SCHEMA, payload.fetch("schema")
+    assert_equal GOLDEN_SCHEMA, RECORDER::SCHEMA
     assert_equal(
       { "system" => "CRS", "bgp_build" => "BGP v25.1 Build 98", "twin_image" => TWIN_IMAGE },
       payload.fetch("source")

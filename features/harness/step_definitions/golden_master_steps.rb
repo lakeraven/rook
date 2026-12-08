@@ -52,20 +52,22 @@ end
 
 Given("no twin is configured") do
   @golden_rake_mode = true
-  @golden_saved_env = TWIN_ENV_KEYS.to_h { |key| [ key, ENV.delete(key) ] }
+  @golden_saved_env = HarnessGoldenMasterWorld::TWIN_ENV_KEYS.to_h { |key| [ key, ENV.delete(key) ] }
   @golden_dir = Dir.mktmpdir("rook-golden-harness-")
   path = golden_target_path(@golden_dir)
   @golden_file_path = path
   @golden_bytes_before = "pinned placeholder for no-twin scenario\n"
   File.write(path, @golden_bytes_before)
+  @golden_entries_before = Dir.children(@golden_dir).sort
 end
 
 Given("the CRS report returns no patient list for one measure") do
   @golden_rake_mode = false
-  @golden_missing_measure = REPORT::MEASURES.last.name
+  @golden_missing_measure = HarnessGoldenMasterWorld::REPORT::MEASURES.last.name
   @golden_dir = Dir.mktmpdir("rook-golden-harness-")
   @golden_file_path = golden_target_path(@golden_dir)
   @golden_bytes_before = nil
+  @golden_entries_before = Dir.children(@golden_dir).sort
 
   population_path = File.join(Dir.mktmpdir("rook-golden-population-"), "seedable.yml")
   FileUtils.cp(HarnessGoldenMasterWorld::SEEDABLE_TEMPLATE, population_path)
@@ -79,7 +81,7 @@ Given("the CRS report returns no patient list for one measure") do
     omit_measure: @golden_missing_measure
   )
 
-  @golden_recorder = RECORDER.new(
+  @golden_recorder = HarnessGoldenMasterWorld::RECORDER.new(
     population_path: population_path,
     out_dir: @golden_dir,
     twin_image: "example.test/rook-parity:offline",
@@ -109,7 +111,7 @@ When("the golden master task runs") do
     @golden_recorder_error = nil
     begin
       @golden_recorder.record
-    rescue RECORDER::Error => error
+    rescue HarnessGoldenMasterWorld::RECORDER::Error => error
       @golden_recorder_error = error
     end
   end
@@ -141,13 +143,17 @@ Then("no golden master file is written or changed") do
   else
     harness_assert !File.exist?(path), "golden master file must not be created at #{path}"
   end
-  json_files = Dir.glob(File.join(@golden_dir, "*.json"))
-  harness_assert json_files.empty?, "no golden JSON must be written (found #{json_files.inspect})"
+  entries_after = Dir.children(@golden_dir).sort
+  harness_assert @golden_entries_before == entries_after,
+    "golden directory entries must be unchanged (before=#{@golden_entries_before.inspect}, after=#{entries_after.inspect})"
 end
 
 When("the golden master is recorded on the twin for a seedable population") do
   twin_image = ENV.fetch("ROOK_CRS_TWIN_IMAGE", "").strip
-  raise RECORDER::Error, "#{RECORDER::PREFIX}: ROOK_CRS_TWIN_IMAGE not set" if twin_image.empty?
+  if twin_image.empty?
+    raise HarnessGoldenMasterWorld::RECORDER::Error,
+      "#{HarnessGoldenMasterWorld::RECORDER::PREFIX}: ROOK_CRS_TWIN_IMAGE not set"
+  end
 
   @golden_dir = Dir.mktmpdir("rook-golden-live-")
   population_path = File.join(@golden_dir, "population.yml")
@@ -159,7 +165,7 @@ When("the golden master is recorded on the twin for a seedable population") do
   end
   File.write(population_path, YAML.dump(data))
 
-  @golden_written_path = RECORDER.new(
+  @golden_written_path = HarnessGoldenMasterWorld::RECORDER.new(
     population_path: population_path,
     out_dir: @golden_dir,
     twin_image: twin_image
@@ -179,7 +185,7 @@ end
 
 Then("it has numerator, denominator and exclusion entries for every CRS report measure") do
   measures = @golden_payload.fetch("measures")
-  REPORT::MEASURES.each do |measure|
+  HarnessGoldenMasterWorld::REPORT::MEASURES.each do |measure|
     entry = measures.fetch(measure.name)
     harness_assert entry.key?("numerator") && entry.fetch("numerator").is_a?(Hash),
       "#{measure.name} must carry a numerator hash"
@@ -236,7 +242,7 @@ class HarnessGoldenReport
   end
 
   def run(period:)
-    REPORT::MEASURES.each_with_object({}) do |measure, acc|
+    HarnessGoldenMasterWorld::REPORT::MEASURES.each_with_object({}) do |measure, acc|
       next acc if measure.name == @omit_measure
 
       numerator = measure.lists.fetch(:numerator).values.to_h { |name| [ name, [] ] }
