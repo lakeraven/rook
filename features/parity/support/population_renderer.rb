@@ -113,7 +113,7 @@ module ParityHarness
       encounter_id, visit_date = encounter_for(platform, patient, pov["visit"])
       document("Condition", resource_id(platform, patient, "pov", n),
         "category" => [ codeable(COND_CATEGORY, "encounter-diagnosis") ],
-        "code" => codeable(T::ICD10, pov["code"].to_s), "subject" => subject(platform, patient),
+        "code" => diagnosis_code(pov), "subject" => subject(platform, patient),
         "encounter" => ref("Encounter", encounter_id), "recordedDate" => visit_date)
     end
 
@@ -121,7 +121,7 @@ module ParityHarness
       resource = document("Condition", resource_id(platform, patient, "problem", n),
         "clinicalStatus" => codeable(CLINICAL_STATUS, problem["status"].to_s),
         "category" => [ codeable(COND_CATEGORY, "problem-list-item") ],
-        "code" => codeable(T::ICD10, problem["code"].to_s), "subject" => subject(platform, patient),
+        "code" => diagnosis_code(problem), "subject" => subject(platform, patient),
         "recordedDate" => iso_date(problem["entered"]))
       resource["onsetDateTime"] = iso_date(problem["onset"]) if problem["onset"]
       resource
@@ -202,6 +202,14 @@ module ParityHarness
     def subject(platform, patient) = ref("Patient", patient_id(platform, patient))
 
     def ref(type, id) = { "reference" => "#{type}/#{id}" }
+
+    # ICD-10, then SNOMED CT when the row carries snomed_ct.
+    def diagnosis_code(row)
+      codings = [ coding(T::ICD10, row["code"].to_s) ]
+      snomed = row["snomed_ct"]
+      codings << coding(T::SNOMED, snomed) if snomed.is_a?(String)
+      { "coding" => codings }
+    end
 
     def coding(system, code) = { "system" => system, "code" => code }
 

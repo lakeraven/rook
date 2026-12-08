@@ -3,10 +3,13 @@
 # Steps for features/harness/crs_report.feature (rook#146).
 
 require "date"
+require "time"
 require_relative "../../../test/parity/support/rpc_fake_twin"
 require_relative "../../parity/support/crs_twin"
 require_relative "../../parity/support/crs_report"
 require_relative "../../parity/support/fileman_seeder"
+require_relative "../../parity/support/lab_taxonomy_setup"
+require_relative "../../parity/support/site_file_setup"
 
 module HarnessCrsReportWorld
   FIXTURE = File.expand_path("../../../test/parity/fixtures/crs_npl_glycemic_control.txt", __dir__)
@@ -29,15 +32,6 @@ module HarnessCrsReportWorld
 
   def crs_seeder = (@crs_seeder ||= ParityHarness::FilemanSeeder.new(crs_live_twin))
 
-  def crs_first_community_name
-    ParityHarness::RpcDoubles.rpms_rpc!
-    crs_live_twin.as_registration do
-      rows = RpmsRpc::DdrFileman.list_all(file: "9999999.05", fields: "@;.01", xref: "#", page: 500)
-      harness_assert rows.any?, "COMMUNITY file 9999999.05 must list at least one entry on the twin"
-      rows.first.fetch(:pieces).first
-    end
-  end
-
   def crs_lines_without_poor_control_section(lines)
     out = lines.dup
     start_idx = out.index { |l| l.include?("poor Glycemic control") }
@@ -52,10 +46,28 @@ World(HarnessCrsReportWorld)
 
 After("@harness") { @crs_live_twin&.close }
 
-# -- @wip: A1c 10 scenario (issue text) -----------------------------------------
-
 Given("a seeded diabetic patient with an A1c of 10 in the period") do
-  skip_this_scenario("A1c seeding through rpms-rpc is not available yet")
+  ParityHarness::RpcDoubles.rpms_rpc!
+  ParityHarness::LabTaxonomySetup.new(crs_live_twin).run
+  community = ParityHarness::SiteFileSetup::COMMUNITY
+  @community = community
+  letters = ("A".."Z").to_a
+  id = "CRS" + 6.times.map { letters.sample }.join
+  @dfn = crs_seeder.seed_patient(id: id, sex: "F", dob: Date.new(1970, 3, 3), community: community)
+  problem_ien = crs_seeder.seed_problem(
+    dfn: @dfn, icd_code: "E11.9", snomed_ct: "44054006", status: "Chronic",
+    entered: Date.new(2019, 1, 15), onset: Date.new(2019, 1, 15)
+  )
+  visit1 = crs_seeder.seed_visit(dfn: @dfn, date: Date.new(2025, 3, 15), clinic: "28")
+  crs_seeder.seed_pov(visit_ien: visit1, dfn: @dfn, icd_code: "E11.9", snomed_ct: "44054006", problem_ien: problem_ien)
+  visit2 = crs_seeder.seed_visit(dfn: @dfn, date: Date.new(2025, 5, 1), clinic: "28")
+  crs_seeder.seed_pov(visit_ien: visit2, dfn: @dfn, icd_code: "E11.9", snomed_ct: "44054006", problem_ien: problem_ien)
+  resulted = Time.new(2025, 5, 1, 9, 0, 0)
+  crs_seeder.seed_lab(visit_ien: visit2, dfn: @dfn, loinc: "4548-4", value: "10", resulted: resulted)
+
+  report = crs_report_class.new(crs_live_twin)
+  report.ensure_site!(community: ParityHarness::SiteFileSetup::COMMUNITY)
+  @hrn = report.hrn(@dfn)
 end
 
 Then("the patient is in the poor glycemic control numerator") do
@@ -67,19 +79,22 @@ end
 
 Given("a seeded diabetic patient with no A1c in the period") do
   ParityHarness::RpcDoubles.rpms_rpc!
-  community = crs_first_community_name
+  community = ParityHarness::SiteFileSetup::COMMUNITY
   @community = community
   letters = ("A".."Z").to_a
   id = "CRS" + 6.times.map { letters.sample }.join
   @dfn = crs_seeder.seed_patient(id: id, sex: "F", dob: Date.new(1970, 3, 3), community: community)
+  problem_ien = crs_seeder.seed_problem(
+    dfn: @dfn, icd_code: "E11.9", snomed_ct: "44054006", status: "Chronic",
+    entered: Date.new(2019, 1, 15), onset: Date.new(2019, 1, 15)
+  )
   visit1 = crs_seeder.seed_visit(dfn: @dfn, date: Date.new(2025, 3, 15), clinic: "28")
-  crs_seeder.seed_pov(visit_ien: visit1, dfn: @dfn, icd_code: "E11.9", snomed_ct: "44054006")
+  crs_seeder.seed_pov(visit_ien: visit1, dfn: @dfn, icd_code: "E11.9", snomed_ct: "44054006", problem_ien: problem_ien)
   visit2 = crs_seeder.seed_visit(dfn: @dfn, date: Date.new(2025, 9, 10), clinic: "28")
-  crs_seeder.seed_pov(visit_ien: visit2, dfn: @dfn, icd_code: "E11.9", snomed_ct: "44054006")
-  crs_seeder.seed_problem(dfn: @dfn, icd_code: "E11.9", snomed_ct: "44054006", status: "Chronic", onset: Date.new(2019, 1, 15))
+  crs_seeder.seed_pov(visit_ien: visit2, dfn: @dfn, icd_code: "E11.9", snomed_ct: "44054006", problem_ien: problem_ien)
 
   report = crs_report_class.new(crs_live_twin)
-  report.ensure_site!(community: community)
+  report.ensure_site!(community: ParityHarness::SiteFileSetup::COMMUNITY)
   @hrn = report.hrn(@dfn)
 end
 
@@ -104,7 +119,7 @@ end
 
 Given("the report output lacks a measure the harness asked for") do
   @parse_lines = crs_lines_without_poor_control_section(crs_fixture_lines)
-  @parse_measures = crs_report_class::MEASURES
+  @parse_measures = [ crs_report_class::GLYCEMIC_CONTROL ]
   @parse_descriptions = HarnessCrsReportWorld::GLYCEMIC_DESCRIPTIONS
 end
 
@@ -157,4 +172,61 @@ end
 
 Then("CRS report running raises a harness error") do
   harness_assert @run_error.is_a?(ParityHarness::CrsReport::Error), "expected CrsReport::Error, got #{@run_error.inspect}"
+end
+
+# -- live: BP control and depression screening (rook#192) -----------------------
+
+Given("a seeded hypertensive patient with a BP of 128\\/78 in the period") do
+  ParityHarness::RpcDoubles.rpms_rpc!
+  community = ParityHarness::SiteFileSetup::COMMUNITY
+  @community = community
+  letters = ("A".."Z").to_a
+  id = "CRS" + 6.times.map { letters.sample }.join
+  @dfn = crs_seeder.seed_patient(id: id, sex: "M", dob: Date.new(1965, 4, 4), community: community)
+  problem_ien = crs_seeder.seed_problem(
+    dfn: @dfn, icd_code: "I10.", snomed_ct: "38341003", status: "Chronic",
+    entered: Date.new(2019, 1, 15), onset: Date.new(2019, 1, 15)
+  )
+  visit1 = crs_seeder.seed_visit(dfn: @dfn, date: Date.new(2025, 2, 10), clinic: "28")
+  crs_seeder.seed_pov(visit_ien: visit1, dfn: @dfn, icd_code: "I10.", snomed_ct: "38341003", problem_ien: problem_ien)
+  visit2 = crs_seeder.seed_visit(dfn: @dfn, date: Date.new(2025, 6, 10), clinic: "28")
+  crs_seeder.seed_pov(visit_ien: visit2, dfn: @dfn, icd_code: "I10.", snomed_ct: "38341003", problem_ien: problem_ien)
+  crs_seeder.seed_measurement(visit_ien: visit2, dfn: @dfn, type: "BP", value: "128/78")
+
+  report = crs_report_class.new(crs_live_twin)
+  report.ensure_site!(community: ParityHarness::SiteFileSetup::COMMUNITY)
+  @hrn = report.hrn(@dfn)
+end
+
+Given("a seeded adult patient with a PHQ-9 screening in the period") do
+  ParityHarness::RpcDoubles.rpms_rpc!
+  community = ParityHarness::SiteFileSetup::COMMUNITY
+  @community = community
+  letters = ("A".."Z").to_a
+  id = "CRS" + 6.times.map { letters.sample }.join
+  @dfn = crs_seeder.seed_patient(id: id, sex: "F", dob: Date.new(1980, 5, 5), community: community)
+  visit = crs_seeder.seed_visit(dfn: @dfn, date: Date.new(2025, 4, 2), clinic: "28")
+  crs_seeder.seed_measurement(visit_ien: visit, dfn: @dfn, type: "PHQ9", value: 3)
+
+  report = crs_report_class.new(crs_live_twin)
+  report.ensure_site!(community: ParityHarness::SiteFileSetup::COMMUNITY)
+  @hrn = report.hrn(@dfn)
+end
+
+Then("the patient is in the BP control numerator and denominator") do
+  measure = @report_result.fetch("Controlling High Blood Pressure - Million Hearts")
+  numerators = measure.dig("numerator", "Controlled BP (GPRA)")
+  harness_assert numerators.include?(@hrn),
+    "expected HRN #{@hrn} in BP control numerator, got #{numerators.inspect}"
+  denominator = measure.fetch("denominator")
+  harness_assert denominator.include?(@hrn),
+    "expected HRN #{@hrn} in BP control denominator, got #{denominator.inspect}"
+end
+
+Then("the patient is in the depression screening numerator") do
+  numerators = @report_result.dig(
+    "Depression Screening", "numerator", "Documented Depression Screening (18+ UP) (GPRA)"
+  )
+  harness_assert numerators.include?(@hrn),
+    "expected HRN #{@hrn} in depression screening numerator, got #{numerators.inspect}"
 end

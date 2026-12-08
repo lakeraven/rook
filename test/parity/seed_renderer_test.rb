@@ -15,10 +15,19 @@ class SeedRendererTest < Minitest::Test
   RENDERER = ParityHarness::SeedRenderer
   TWIN_GPRA_COMMUNITIES = ParityHarness::CommunityTaxonomySetup::COMMUNITIES
   SEEDABLE_PATH = File.expand_path("fixtures/seedable_population.yml", __dir__).freeze
+  SNOMED_SEEDABLE_PATH = File.expand_path("fixtures/snomed_seedable_population.yml", __dir__).freeze
   SHIPPED_PATH = POP::DEFAULT_PATH
+  # RPMS twin codes 38341003 as I10., but population YAML and SeedRenderer use I10.
+  EXPECTED_TWIN_SNOMED_ICD10 = {
+    "44054006" => "E11.9",
+    "38341003" => "I10",
+    "105401000119101" => "E08.9",
+    "8801005" => "E13.9"
+  }.freeze
+  EXPECTED_PROBLEM_STATUS = { "active" => "Chronic", "inactive" => "Inactive" }.freeze
   CHARLIE_COMMUNITY = "ZZROOKPARITY CHARLIE"
   # Matches SeedRenderer::SEEDING iteration order for facts with a refusal reason.
-  UNSEEDABLE_FACT_ORDER = %w[povs problems labs vitals deceased gpra_taxonomy].freeze
+  UNSEEDABLE_FACT_ORDER = %w[povs problems labs gpra_taxonomy].freeze
   FIELD_DISPOSITIONS = %i[rendered refused label].freeze
   EXPECTED_PATIENT_ARGS = {
     "name" => :id,
@@ -48,6 +57,7 @@ class SeedRendererTest < Minitest::Test
     end
     assert_ref_args_point_to_earlier_refs(calls)
     assert_patients_before_their_visits(calls)
+    assert_problems_before_povs(calls)
   end
 
   def test_seed_patient_id_round_trips_population_name
@@ -86,6 +96,147 @@ class SeedRendererTest < Minitest::Test
     refute_invented_snomed(calls)
   end
 
+  def test_twin_snomed_icd10_map_is_pinned
+    assert_equal EXPECTED_TWIN_SNOMED_ICD10, RENDERER::TWIN_SNOMED_ICD10
+    assert RENDERER::TWIN_SNOMED_ICD10.frozen?
+  end
+
+  def test_problem_status_table_is_pinned
+    assert_equal EXPECTED_PROBLEM_STATUS, RENDERER::PROBLEM_STATUS
+    assert RENDERER::PROBLEM_STATUS.frozen?
+  end
+
+  def test_snomed_seedable_population_loads
+    population = POP.load(SNOMED_SEEDABLE_PATH)
+    patient = population.patients.find { |p| p.parity_id == "RP901" }
+    refute_nil patient
+    patient.povs.each do |pov|
+      assert_kind_of String, pov.fetch("snomed_ct")
+      assert_match(/\A[1-9]\d{5,17}\z/, pov.fetch("snomed_ct"))
+    end
+    patient.problems.each do |problem|
+      assert_kind_of String, problem.fetch("snomed_ct")
+    end
+  end
+
+  def test_renders_seed_pov_and_seed_problem_calls_in_population_order
+    population = POP.load(SNOMED_SEEDABLE_PATH)
+    calls = render(population)
+    patient = population.patients.first
+    pid = patient.parity_id
+    assert_problems_before_povs(calls, parity_id: pid)
+    pov_calls = calls.select { |c| c.fetch(:method) == :seed_pov && c.fetch(:parity_id) == pid }
+    problem_calls = calls.select { |c| c.fetch(:method) == :seed_problem && c.fetch(:parity_id) == pid }
+    assert_equal 2, pov_calls.size
+    assert_equal 2, problem_calls.size
+    assert_equal [ "#{pid}/pov/1", "#{pid}/pov/2" ], pov_calls.map { |c| c.fetch(:ref) }
+    assert_equal [ "#{pid}/problem/1", "#{pid}/problem/2" ], problem_calls.map { |c| c.fetch(:ref) }
+
+    first_pov = pov_calls.first.fetch(:args)
+    assert_equal({ ref: "#{pid}/v1" }, first_pov.fetch(:visit_ien))
+    assert_equal({ ref: pid }, first_pov.fetch(:dfn))
+    assert_equal "E11.9", first_pov.fetch(:icd_code)
+    assert_equal "44054006", first_pov.fetch(:snomed_ct)
+
+    patient.povs.each_with_index do |pov_row, index|
+      args = pov_calls.fetch(index).fetch(:args)
+      assert_equal pov_row.fetch("snomed_ct"), args.fetch(:snomed_ct),
+        "seed_pov for #{pov_row.fetch('code')} must carry the population SNOMED CT"
+    end
+
+    first_problem = problem_calls.first.fetch(:args)
+    assert_equal "Chronic", first_problem.fetch(:status)
+    assert_equal Date.new(2018, 6, 15), first_problem.fetch(:entered)
+    refute first_problem.key?(:onset)
+
+    second_problem = problem_calls.last.fetch(:args)
+    assert_equal "Inactive", second_problem.fetch(:status)
+    assert_equal Date.new(2018, 12, 1), second_problem.fetch(:onset)
+    assert_equal Date.new(2019, 1, 10), second_problem.fetch(:entered)
+
+    patient.problems.each_with_index do |problem_row, index|
+      args = problem_calls.fetch(index).fetch(:args)
+      assert_equal problem_row.fetch("snomed_ct"), args.fetch(:snomed_ct),
+        "seed_problem for #{problem_row.fetch('code')} must carry the population SNOMED CT"
+    end
+  end
+
+  def test_povs_and_problems_with_snomed_do_not_raise_unseedable_for_those_facts
+    population = POP.load(SNOMED_SEEDABLE_PATH)
+    calls = render(population)
+    refute_nil calls
+    assert calls.any? { |c| c.fetch(:method) == :seed_pov }
+    assert calls.any? { |c| c.fetch(:method) == :seed_problem }
+  end
+
+  def test_unseedable_problems_reason_names_missing_snomed
+    problem = { "code" => "E11.9", "status" => "active", "entered" => Date.new(2018, 6, 15) }
+    population = with_patient_fact("RP804", "problems", problem)
+    error = assert_raises(RENDERER::UnseedableFact) { render(population) }
+    assert_includes error.message, "seed_problem needs a SNOMED CT concept the population does not carry"
+  end
+
+  def test_unknown_snomed_concept_raises_argument_error
+    povs = [ pov_row("E11.9", "v1", snomed_ct: "9999999999") ]
+    population = population_stub([ clinical_patient("RP881", povs: povs) ], @seedable.gpra_communities)
+    error = assert_raises(ArgumentError) { render(population) }
+    assert_match(/RP881/, error.message)
+    assert_match(/9999999999/, error.message)
+    assert_match(/E11\.9/, error.message)
+  end
+
+  def test_snomed_icd_mismatch_raises_argument_error
+    povs = [ pov_row("I10", "v1", snomed_ct: "44054006") ]
+    population = population_stub([ clinical_patient("RP882", povs: povs) ], @seedable.gpra_communities)
+    error = assert_raises(ArgumentError) { render(population) }
+    assert_match(/RP882/, error.message)
+    assert_match(/44054006/, error.message)
+    assert_match(/I10/, error.message)
+  end
+
+  def test_unknown_problem_status_raises_argument_error
+    problem = {
+      "code" => "E11.9",
+      "status" => "resolved",
+      "entered" => Date.new(2018, 6, 15),
+      "snomed_ct" => "44054006"
+    }
+    population = population_stub([ problem_patient("RP883", problems: [ problem ]) ], @seedable.gpra_communities)
+    error = assert_raises(ArgumentError) { render(population) }
+    assert_match(/RP883/, error.message)
+    assert_match(/resolved/, error.message)
+  end
+
+  def test_nil_problem_status_message_names_nil_explicitly
+    problem = {
+      "code" => "E11.9",
+      "status" => nil,
+      "entered" => Date.new(2018, 6, 15),
+      "snomed_ct" => "44054006"
+    }
+    population = population_stub([ problem_patient("RP884", problems: [ problem ]) ], @seedable.gpra_communities)
+    error = assert_raises(ArgumentError) { render(population) }
+    assert_match(/RP884/, error.message)
+    assert_match(/status nil/, error.message)
+  end
+
+  def test_unmapped_snomed_raises_argument_error_even_when_another_patient_carries_unseedable_labs
+    lab_patient = with_patient_fact("RP801", "labs", sample_lab).patients.find { |p| p.parity_id == "RP801" }
+    povs = [ pov_row("E11.9", "v1", snomed_ct: "9999999999") ]
+    bad = clinical_patient("RP885", povs: povs)
+    population = population_stub([ bad, lab_patient ], @seedable.gpra_communities)
+    error = assert_raises(ArgumentError) { render(population) }
+    assert_match(/RP885/, error.message)
+    assert_match(/9999999999/, error.message)
+  end
+
+  def test_shipped_population_only_rp004_povs_unseedable_among_povs_and_problems
+    population = POP.load(SHIPPED_PATH)
+    error = assert_raises(RENDERER::UnseedableFact) { render(population) }
+    clinical = error.facts.select { |_, fact| %w[povs problems].include?(fact) }
+    assert_equal [ [ "RP004", "povs" ] ], clinical
+  end
+
   def test_patient_and_visit_args_tables_are_pinned
     assert_equal EXPECTED_PATIENT_ARGS, RENDERER::PATIENT_ARGS
     assert_equal EXPECTED_VISIT_ARGS, RENDERER::VISIT_ARGS
@@ -95,6 +246,7 @@ class SeedRendererTest < Minitest::Test
     calls = render(@seedable)
     patient_keys = RENDERER::PATIENT_ARGS.values.sort
     visit_keys = (RENDERER::VISIT_ARGS.values + [ :dfn ]).sort
+    measurement_keys = %i[dfn visit_ien type value].sort
     calls.each do |call|
       arg_keys = call.fetch(:args).keys.sort
       case call.fetch(:method)
@@ -102,6 +254,10 @@ class SeedRendererTest < Minitest::Test
         assert_equal patient_keys, arg_keys
       when :seed_visit
         assert_equal visit_keys, arg_keys
+      when :seed_measurement
+        assert_equal measurement_keys, arg_keys
+      when :seed_death
+        assert_equal %i[date dfn].sort, arg_keys
       end
     end
   end
@@ -156,16 +312,45 @@ class SeedRendererTest < Minitest::Test
     assert_match(/labs/, error.message)
   end
 
-  def test_unseedable_vitals_names_parity_id_and_fact
+  def test_seedable_vitals_render_as_seed_measurement_calls
     population = with_patient_fact("RP802", "vitals", sample_bp_vital)
-    error = assert_raises(RENDERER::UnseedableFact) { render(population) }
-    assert_includes error.facts, [ "RP802", "vitals" ]
+    calls = render(population)
+    vital_call = calls.find { |row| row.fetch(:method) == :seed_measurement }
+    refute_nil vital_call, "expected a seed_measurement call for population vitals"
+    assert_equal "RP802/vitals/1", vital_call.fetch(:ref)
+    assert_equal({ ref: "RP802" }, vital_call.fetch(:args).fetch(:dfn))
+    assert_equal({ ref: "RP802/v1" }, vital_call.fetch(:args).fetch(:visit_ien))
+    assert_equal "BP", vital_call.fetch(:args).fetch(:type)
+    assert_equal "128/78", vital_call.fetch(:args).fetch(:value)
   end
 
-  def test_unseedable_deceased_names_parity_id_and_fact
-    population = with_patient_field("RP803", "deceased", Date.new(2025, 6, 30))
-    error = assert_raises(RENDERER::UnseedableFact) { render(population) }
-    assert_includes error.facts, [ "RP803", "deceased" ]
+  def test_vitals_seeding_entry_pins_seed_measurement
+    row = RENDERER::SEEDING.fetch("vitals")
+    assert_equal :seed_measurement, row.fetch(:method)
+    assert_nil row.fetch(:reason)
+  end
+
+  def test_deceased_date_renders_as_seed_death_call
+    deceased = Date.new(2025, 6, 30)
+    population = deceased_only_population("RP803", deceased)
+    calls = render(population)
+    death_call = calls.find { |row| row.fetch(:method) == :seed_death }
+    refute_nil death_call, "expected a seed_death call for population deceased date"
+    assert_equal "RP803/deceased", death_call.fetch(:ref)
+    assert_equal({ ref: "RP803" }, death_call.fetch(:args).fetch(:dfn))
+    assert_equal deceased, death_call.fetch(:args).fetch(:date)
+  end
+
+  def test_deceased_seeding_entry_pins_seed_death
+    row = RENDERER::SEEDING.fetch("deceased")
+    assert_equal :seed_death, row.fetch(:method)
+    assert_nil row.fetch(:reason)
+  end
+
+  def test_patient_without_deceased_renders_no_seed_death_call
+    population = deceased_only_population("RP803", nil)
+    calls = render(population)
+    assert_empty calls.select { |row| row.fetch(:method) == :seed_death }
   end
 
   def test_unseedable_povs_names_parity_id_and_fact
@@ -185,13 +370,11 @@ class SeedRendererTest < Minitest::Test
     data = seedable_document
     lab_patient = data.fetch("patients").find { |row| row["parity_id"] == "RP801" }
     lab_patient["labs"] = [ sample_lab ]
-    vital_patient = data.fetch("patients").find { |row| row["parity_id"] == "RP802" }
-    vital_patient["vitals"] = [ sample_bp_vital ]
     population = POP.new(data)
     error = assert_raises(RENDERER::UnseedableFact) { render(population) }
     assert_includes error.facts, [ "RP801", "labs" ]
-    assert_includes error.facts, [ "RP802", "vitals" ]
-    assert_operator error.facts.size, :>=, 2
+    refute error.facts.any? { |(_id, fact)| fact == "deceased" }
+    assert_operator error.facts.size, :>=, 1
   end
 
   def test_omitted_fact_keys_render_without_unseedable_error
@@ -217,6 +400,7 @@ class SeedRendererTest < Minitest::Test
     error = assert_raises(RENDERER::UnseedableFact) { render(population) }
     expected = unseedable_pairs_from_shipped_yaml(SHIPPED_PATH)
     assert_equal expected, error.facts
+    refute error.facts.any? { |(_id, fact)| fact == "vitals" }, "vitals seed through seed_measurement and must not appear in facts"
   end
 
   def test_gpra_taxonomy_false_raises_unseedable_fact_per_bravo_patient
@@ -359,9 +543,11 @@ class SeedRendererTest < Minitest::Test
     %w[name sex dob beneficiary community visits].each do |field|
       assert_equal :rendered, RENDERER::PATIENT_FIELDS.fetch(field)
     end
-    %w[povs problems labs vitals deceased].each do |field|
+    %w[povs problems labs].each do |field|
       assert_equal :refused, RENDERER::PATIENT_FIELDS.fetch(field)
     end
+    assert_equal :rendered, RENDERER::PATIENT_FIELDS.fetch("vitals")
+    assert_equal :rendered, RENDERER::PATIENT_FIELDS.fetch("deceased")
 
     assert_equal POP::VISIT_KEYS.sort, RENDERER::VISIT_FIELDS.keys.sort
     RENDERER::VISIT_FIELDS.each_value do |disposition|
@@ -371,6 +557,126 @@ class SeedRendererTest < Minitest::Test
     %w[date service_category clinic].each do |field|
       assert_equal :rendered, RENDERER::VISIT_FIELDS.fetch(field)
     end
+  end
+
+  def test_phq9_vital_renders_integer_score_and_type
+    population = with_patient_fact("RP802", "vitals", { "type" => "PHQ9", "score" => 4, "visit" => "v1" })
+    calls = render(population)
+    vital_call = calls.find { |row| row.fetch(:method) == :seed_measurement }
+    assert_equal "PHQ9", vital_call.fetch(:args).fetch(:type)
+    assert_equal 4, vital_call.fetch(:args).fetch(:value)
+  end
+
+  def test_render_raises_argument_error_when_phq9_score_exceeds_seeder_range
+    population = vitals_only_population("RP802", { "type" => "PHQ9", "score" => 28, "visit" => "v1" })
+    error = assert_raises(ArgumentError) { render(population) }
+    assert_match(/RP802/, error.message)
+    assert_match(/PHQ9/, error.message)
+    assert_includes error.message, 28.inspect
+  end
+
+  def test_render_raises_argument_error_when_phq9_score_is_not_an_integer
+    population = vitals_only_population("RP802", { "type" => "PHQ9", "score" => 4.0, "visit" => "v1" })
+    error = assert_raises(ArgumentError) { render(population) }
+    assert_match(/RP802/, error.message)
+    assert_match(/PHQ9/, error.message)
+    assert_includes error.message, 4.0.inspect
+  end
+
+  def test_render_raises_argument_error_when_bp_systolic_is_not_greater_than_diastolic
+    vital = { "type" => "BP", "systolic" => 78, "diastolic" => 128, "visit" => "v1" }
+    population = vitals_only_population("RP802", vital)
+    error = assert_raises(ArgumentError) { render(population) }
+    assert_match(/RP802/, error.message)
+    assert_match(/BP/, error.message)
+    assert_includes error.message, "78/128".inspect
+  end
+
+  def test_renderer_and_measurement_refusal_agree_on_rendered_vital_values
+    cases = [
+      [ { "type" => "BP", "systolic" => 128, "diastolic" => 78, "visit" => "v1" }, false ],
+      [ { "type" => "PHQ9", "score" => 4, "visit" => "v1" }, false ],
+      [ { "type" => "PHQ9", "score" => 28, "visit" => "v1" }, true ],
+      [ { "type" => "PHQ9", "score" => 4.0, "visit" => "v1" }, true ],
+      [ { "type" => "BP", "systolic" => 78, "diastolic" => 128, "visit" => "v1" }, true ]
+    ]
+    cases.each do |vital, must_refuse|
+      type = vital.fetch("type")
+      value = rendered_vital_value(vital)
+      refusal = SEEDER.measurement_refusal(type, value)
+      population = vitals_only_population("RP802", vital)
+      if must_refuse
+        refute_nil refusal, "measurement_refusal must refuse #{type} #{value.inspect}"
+        error = assert_raises(ArgumentError) { render(population) }
+        assert_match(/RP802/, error.message)
+        assert_match(/#{type}/, error.message)
+        assert_includes error.message, value.inspect
+      else
+        assert_nil refusal, "measurement_refusal must accept #{type} #{value.inspect}"
+        calls = render(population)
+        refute_empty calls.select { |call| call.fetch(:method) == :seed_measurement }
+      end
+    end
+  end
+
+  def test_each_vital_renders_after_that_patients_visits_in_population_order
+    data = Marshal.load(Marshal.dump(seedable_document))
+    patient = data.fetch("patients").find { |row| row["parity_id"] == "RP801" }
+    patient["vitals"] = [
+      { "type" => "BP", "systolic" => 128, "diastolic" => 78, "visit" => "v1" },
+      { "type" => "PHQ9", "score" => 3, "visit" => "v2" }
+    ]
+    population = POP.new(data)
+    calls = render(population)
+    refs = calls.map { |call| call.fetch(:ref) }
+    v1_index = refs.index("RP801/v1")
+    v2_index = refs.index("RP801/v2")
+    vitals1_index = refs.index("RP801/vitals/1")
+    vitals2_index = refs.index("RP801/vitals/2")
+    refute_nil v1_index
+    refute_nil v2_index
+    refute_nil vitals1_index
+    refute_nil vitals2_index
+    assert_operator vitals1_index, :>, v1_index
+    assert_operator vitals1_index, :>, v2_index, "vitals follow all visit calls for the patient"
+    assert_operator vitals2_index, :>, vitals1_index
+    assert_equal "RP801/v1", calls[vitals1_index].fetch(:args).fetch(:visit_ien).fetch(:ref)
+    assert_equal "RP801/v2", calls[vitals2_index].fetch(:args).fetch(:visit_ien).fetch(:ref)
+  end
+
+  def test_deceased_renders_last_among_that_patients_calls_after_visits_and_vitals
+    deceased = Date.new(2025, 9, 15)
+    data = Marshal.load(Marshal.dump(seedable_document))
+    patient = data.fetch("patients").find { |row| row["parity_id"] == "RP801" }
+    patient["deceased"] = deceased
+    patient["vitals"] = [
+      { "type" => "BP", "systolic" => 128, "diastolic" => 78, "visit" => "v1" }
+    ]
+    %w[povs problems labs].each { |key| patient[key] = [] }
+    population = POP.new(data)
+    calls = render(population)
+    parity_calls = calls.select { |call| call.fetch(:parity_id) == "RP801" }
+    refs = parity_calls.map { |call| call.fetch(:ref) }
+    death_index = refs.index("RP801/deceased")
+    refute_nil death_index
+    assert_operator death_index, :>, refs.index("RP801")
+    assert_operator death_index, :>, refs.index("RP801/v1")
+    assert_operator death_index, :>, refs.index("RP801/v2")
+    assert_operator death_index, :>, refs.index("RP801/vitals/1")
+    death_call = parity_calls[death_index]
+    assert_equal deceased, death_call.fetch(:args).fetch(:date)
+    assert_equal({ ref: "RP801" }, death_call.fetch(:args).fetch(:dfn))
+  end
+
+  def test_patient_with_vitals_and_labs_raises_unseedable_for_labs_only
+    data = Marshal.load(Marshal.dump(seedable_document))
+    patient = data.fetch("patients").find { |row| row["parity_id"] == "RP801" }
+    patient["vitals"] = [ sample_bp_vital ]
+    patient["labs"] = [ sample_lab ]
+    population = POP.new(data)
+    error = assert_raises(RENDERER::UnseedableFact) { render(population) }
+    assert_includes error.facts, [ "RP801", "labs" ]
+    refute error.facts.include?([ "RP801", "vitals" ])
   end
 
   def test_every_string_in_call_args_and_ref_links_is_frozen
@@ -405,11 +711,14 @@ class SeedRendererTest < Minitest::Test
 
   def unseedable_fact_carried_in_yaml?(raw, fact, gpra_communities)
     case fact
-    when "povs", "problems", "labs", "vitals"
+    when "povs", "problems"
+      list = raw[fact]
+      !list.nil? && list.is_a?(Array) && list.any? { |row| row.is_a?(Hash) && !row.fetch("snomed_ct", nil).is_a?(String) }
+    when "labs"
       list = raw[fact]
       !list.nil? && list.is_a?(Array) && !list.empty?
-    when "deceased"
-      raw.key?("deceased") && !raw["deceased"].nil?
+    when "vitals", "deceased"
+      false
     when "gpra_taxonomy"
       community = raw.fetch("community")
       population_gpra = gpra_communities.include?(community)
@@ -467,12 +776,79 @@ class SeedRendererTest < Minitest::Test
     POP.new(data)
   end
 
+  def pov_row(code, visit, snomed_ct: nil)
+    row = { "code" => code, "visit" => visit }
+    row["snomed_ct"] = snomed_ct if snomed_ct
+    row
+  end
+
+  def clinical_patient(parity_id, povs: nil, problems: nil)
+    base = @seedable.patients.find { |p| p.parity_id == "RP801" }
+    POP::Patient.new(
+      parity_id: parity_id,
+      name: "ZZROOKPARITY,STUB",
+      sex: base.sex,
+      dob: base.dob,
+      beneficiary: base.beneficiary,
+      community: base.community,
+      cohorts: base.cohorts,
+      visits: base.visits,
+      povs: povs,
+      problems: problems,
+      labs: nil,
+      vitals: nil,
+      deceased: nil
+    )
+  end
+
+  def problem_patient(parity_id, problems:)
+    clinical_patient(parity_id, problems: problems)
+  end
+
   def sample_lab
     { "loinc" => "4548-4", "value" => 9.5, "unit" => "%", "resulted" => "2025-05-01T09:00:00Z" }
   end
 
   def sample_bp_vital
     { "type" => "BP", "systolic" => 128, "diastolic" => 78, "visit" => "v1" }
+  end
+
+  def deceased_only_population(parity_id, deceased_date)
+    data = Marshal.load(Marshal.dump(seedable_document))
+    data.fetch("patients").each do |patient|
+      %w[povs problems labs deceased vitals].each { |key| patient.delete(key) }
+      patient["povs"] = []
+      patient["problems"] = []
+      patient["labs"] = []
+      patient["vitals"] = []
+      next unless patient["parity_id"] == parity_id
+
+      patient["deceased"] = deceased_date unless deceased_date.nil?
+    end
+    POP.new(data)
+  end
+
+  def vitals_only_population(parity_id, vital)
+    data = Marshal.load(Marshal.dump(seedable_document))
+    data.fetch("patients").each do |patient|
+      %w[povs problems labs deceased].each { |key| patient.delete(key) }
+      patient["povs"] = []
+      patient["problems"] = []
+      patient["labs"] = []
+      patient["vitals"] = patient["parity_id"] == parity_id ? [ vital ] : []
+    end
+    POP.new(data)
+  end
+
+  def rendered_vital_value(vital)
+    case vital.fetch("type")
+    when "BP"
+      "#{vital.fetch("systolic")}/#{vital.fetch("diastolic")}"
+    when "PHQ9", "PHQ2"
+      vital.fetch("score")
+    else
+      raise ArgumentError, "vital type #{vital.fetch("type").inspect} has no rendered value"
+    end
   end
 
   def keyword_names(parameters)
@@ -517,6 +893,38 @@ class SeedRendererTest < Minitest::Test
         ref = "#{patient.parity_id}/#{visit.fetch("key")}"
         assert_operator positions.fetch(ref), :>, patient_index
       end
+    end
+  end
+
+  # Per patient: seed_patient, all seed_visit calls, every seed_problem, then
+  # every seed_pov — each list in population order.
+  def assert_problems_before_povs(calls, parity_id: nil)
+    positions = calls.each_with_index.to_h { |call, index| [ call.fetch(:ref), index ] }
+    ids = parity_id ? [ parity_id ] : calls.map { |c| c.fetch(:parity_id) }.uniq
+    ids.each do |pid|
+      problem_indices = calls.each_with_index.filter_map { |call, index|
+        next unless call.fetch(:parity_id) == pid && call.fetch(:method) == :seed_problem
+
+        index
+      }
+      pov_indices = calls.each_with_index.filter_map { |call, index|
+        next unless call.fetch(:parity_id) == pid && call.fetch(:method) == :seed_pov
+
+        index
+      }
+      if parity_id
+        refute_empty problem_indices, "for #{pid} expected at least one seed_problem call before ordering check"
+        refute_empty pov_indices, "for #{pid} expected at least one seed_pov call before ordering check"
+      else
+        next if problem_indices.empty? || pov_indices.empty?
+      end
+
+      assert problem_indices.max < pov_indices.min,
+        "for #{pid} every seed_problem must precede every seed_pov; problem indices #{problem_indices.inspect}, pov #{pov_indices.inspect}"
+      problem_refs = calls.select { |c| c.fetch(:parity_id) == pid && c.fetch(:method) == :seed_problem }.map { |c| c.fetch(:ref) }
+      pov_refs = calls.select { |c| c.fetch(:parity_id) == pid && c.fetch(:method) == :seed_pov }.map { |c| c.fetch(:ref) }
+      problem_refs.each_cons(2) { |a, b| assert_operator positions.fetch(b), :>, positions.fetch(a), "seed_problem population order for #{pid}" }
+      pov_refs.each_cons(2) { |a, b| assert_operator positions.fetch(b), :>, positions.fetch(a), "seed_pov population order for #{pid}" }
     end
   end
 

@@ -3,8 +3,9 @@
 # and cite their CRS evidence; this one pins the SEEDING PATH: every write is
 # an RPC sent through rpms-rpc, the harness authors no M, and no direct-mode M
 # runs. The first and third scenarios run against a recording double at the
-# rpms-rpc module boundary; the second needs a configured twin (ROOK_RPMS_HOST)
-# and is skipped without one.
+# rpms-rpc module boundary; the second is a live run. Live runs need every
+# variable CLAUDE.md lists, a partial set fails naming the missing ones, and
+# none set skips.
 #
 # The problem-list micro-parity check against $$PLTAXNDR^BGPXDU that #142's
 # text named is replaced by report-level parity from CRS's own patient lists

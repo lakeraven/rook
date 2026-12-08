@@ -6,8 +6,8 @@ require "minitest/mock"
 # Test double for the parity harness's RPMS twin at the rpms-rpc MODULE
 # boundary (rook#142). Nothing here touches a wire: the twin double records
 # which persona each rpms-rpc call ran under, and the rpms-rpc API modules
-# the seeder drives (Registration, Encounter, Problem, DdrFileman,
-# SchedulingSetup) are stubbed with Minitest's stub to answer from a small
+# the seeder drives (Registration, Encounter, Problem, Measurement,
+# DdrFileman, SchedulingSetup) are stubbed with Minitest's stub to answer from a small
 # in-memory FileMan. Shared by test/parity/*_test.rb and
 # features/harness/step_definitions.
 #
@@ -111,10 +111,20 @@ module ParityHarness
     #   80         ICD DIAGNOSIS      .01 CODE NUMBER — ZZZ.999 is a trap: a
     #                                 prefix match on "ZZZ.99" finds it, an
     #                                 exact match does not
-    #   2          PATIENT            .01 NAME, .02 SEX, .03 DOB (filled by
-    #                                 register; ZZROOKPARITY,T10 is already
+    #   2          PATIENT            .01 NAME, .02 SEX, .03 DOB, .351 DATE OF DEATH
+    #                                 (filled by register; ZZROOKPARITY,T10 is already
     #                                 there, a trap for a prefix match on T1)
     #   9000001    IHS PATIENT        1111 CLASSIFICATION/BENEFICIARY (ptr 9999999.25)
+    #   60         LABORATORY TEST     .01 NAME, 3 TYPE, 17 HIGHEST URGENCY, 4
+    #                                 SUBSCRIPT, 51 PRINT NAME, 999999902 IHS LOINC
+    #   95.3       LAB LOINC          .01 LOINC code prefix
+    #   9002228    LAB TAXONOMY       .01 NAME
+    #   9002228.02101 members         .01 LAB TEST (ptr 60)
+    #   9000010.09 V LAB              .01 LAB TEST, .02 PATIENT, .03 VISIT, .04
+    #                                 RESULTS, 1201 COLLECTION DATE/TIME,
+    #                                 1113 LOINC CODE (ptr 95.3)
+    #   9999999.07 MEASUREMENT TYPE   .01 TYPE abbreviation (BP, PHQ2, PHQ9, …)
+    #   9000010.01 V MEASUREMENT      .01 ptr 9999999.07, .02 PATIENT, .03 VISIT, .04 VALUE
     def self.fileman
       {
         "9999999.25" => { "1" => { ".01" => "INDIAN/ALASKA NATIVE", ".02" => "01" },
@@ -139,10 +149,61 @@ module ParityHarness
                   "10" => { ".01" => "EXAMPLE OLD NUTRITION", "2" => "C", "8" => "12", "2505" => "3240101", "2506" => "" },
                   "11" => { ".01" => "EXAMPLE SURGICAL WARD", "2" => "W", "8" => "13" },
                   "12" => { ".01" => "EXAMPLE LAB MODULE", "2" => "M", "8" => "13" } },
-        "80" => { "5001" => { ".01" => "E11.9" }, "5002" => { ".01" => "I10" }, "5003" => { ".01" => "ZZZ.999" } },
+        "80" => { "5001" => { ".01" => "E11.9" }, "5002" => { ".01" => "I10." }, "5003" => { ".01" => "ZZZ.999" } },
         "2" => { "99" => { ".01" => "ZZROOKPARITY,T10", ".02" => "F", ".03" => "2750701" } },
-        "9000001" => { "99" => { "1111" => "1" } }
+        "9000001" => { "99" => { "1111" => "1" } },
+        "60" => { "10" => { ".01" => "SYNTHETIC GLUCOSE", "3" => "I", "17" => "9", "4" => "CH",
+                             "51" => "SYNTHETIC GLUCOSE", "999999902" => "8001" },
+                  "11" => { ".01" => "SYNTHETIC CBC", "3" => "I", "17" => "9", "4" => "CH",
+                            "51" => "SYNTHETIC CBC", "999999902" => "8002" },
+                  "12" => { ".01" => "ZZROOKPARITY HGB A1C EXTRA", "3" => "I", "17" => "9", "4" => "CH",
+                            "51" => "SYNTHETIC EXTRA A1C", "999999902" => "8001" } },
+        "95.3" => { "4548" => { ".01" => "4548" }, "45481" => { ".01" => "45481" },
+                    "8001" => { ".01" => "2345" }, "8002" => { ".01" => "5702" } },
+        "9002228" => { "5" => { ".01" => "DM AUDIT HGB A1C TAX" },
+                       "6" => { ".01" => "OTHER LAB TAXONOMY" },
+                       "7" => { ".01" => "DM AUDIT HGB A1C TAX OLD" } },
+        # Stock member of DM AUDIT HGB A1C TAX (IEN 5): synthetic glucose, not the harness test.
+        "9002228.02101" => { "1,5," => { ".01" => "10" } },
+        "9000010.09" => {},
+        "9999999.07" => { "4" => { ".01" => "BP" }, "41" => { ".01" => "PHQ2" }, "42" => { ".01" => "PHQ9" } },
+        "9000010.01" => {}
       }
+    end
+
+    LAB_TAXONOMY_IEN = "5"
+    STOCK_TAXONOMY_MEMBER_TEST_IEN = "10"
+    LOINC_4548_IEN = "4548"
+    ROUTINE_URGENCY_IEN = "9"
+
+    # When set on the +state+ passed to +with_rpc_stubs+, V LAB filer rows for
+    # +field+ store +stored_value+ instead of the one sent (read-back mismatch tests).
+    def self.spoof_vlab_field!(state, field, stored_value)
+      state[:vlab_spoofs] ||= {}
+      state[:vlab_spoofs][field.to_s] = stored_value.to_s
+    end
+
+    def self.spoof_vlab_results!(state, stored_value)
+      spoof_vlab_field!(state, ".04", stored_value)
+    end
+
+    def self.spoof_vlab_collected!(state, stored_value)
+      spoof_vlab_field!(state, "1201", stored_value)
+    end
+
+    # On DDR GETS ENTRY for V LAB (#9000010.09), force +field+ to answer as
+    # +internal+ (e.g. "" for an unfiled .04 on the wire) while other fields
+    # still read from FileMan.
+    def self.spoof_vlab_gets!(state, field, internal)
+      state[:vlab_gets_spoofs] ||= {}
+      state[:vlab_gets_spoofs][field.to_s] = internal
+    end
+
+    # When set on +state+ passed to +with_rpc_stubs+, the next POV-bearing
+    # Encounter.save answers this problem-list IEN on the filed diagnosis
+    # instead of allocating the next counter.
+    def self.pov_problem_link!(state, ien)
+      state[:pov_problem_link] = Integer(ien)
     end
 
     UNKNOWN_COMMUNITY_IEN = "1"
@@ -151,6 +212,8 @@ module ParityHarness
     FIRST_VISIT = 301
     FIRST_POV = 501
     FIRST_PROBLEM = 9001
+    FIRST_VLAB = 601
+    FIRST_MEASUREMENT = 427
 
     # Runs the block with the rpms-rpc modules stubbed to answer from +twin+'s
     # FileMan. Each stub records its call on the twin with the persona in
@@ -163,18 +226,23 @@ module ParityHarness
     def self.with_rpc_stubs(twin, answers = {}, &block)
       rpms_rpc!
       fm = fileman
-      state = { dfn: FIRST_DFN, visit: FIRST_VISIT, pov: FIRST_POV, problem: FIRST_PROBLEM, fileman: fm }
+      state = { dfn: FIRST_DFN, visit: FIRST_VISIT, pov: FIRST_POV, problem: FIRST_PROBLEM,
+                measurement: FIRST_MEASUREMENT, fileman: fm,
+                vlab: FIRST_VLAB, vlab_spoofs: {}, vlab_gets_spoofs: {} }
 
       stubs = {
         [ RpmsRpc::Registration, :register ] => answers.fetch(:register) { default_register(state) },
         [ RpmsRpc::Encounter, :save ] => answers.fetch(:save) { default_save(state) },
         [ RpmsRpc::Problem, :add ] => answers.fetch(:add) { default_add(state) },
+        [ RpmsRpc::Problem, :delete ] => answers.fetch(:delete) { default_delete(state) },
+        [ RpmsRpc::Measurement, :add ] => answers.fetch(:measurement_add) { default_measurement_add(state) },
         [ RpmsRpc::DdrFileman, :list_all ] => answers.fetch(:list_all) { default_list_all(fm) },
         [ RpmsRpc::DdrFileman, :lister ] => answers.fetch(:lister) { default_lister(fm) },
-        [ RpmsRpc::DdrFileman, :gets_entry ] => answers.fetch(:gets_entry) { default_gets_entry(fm) },
+        [ RpmsRpc::DdrFileman, :gets_entry ] => answers.fetch(:gets_entry) { default_gets_entry(fm, state) },
         [ RpmsRpc::DdrFileman, :filer ] => answers.fetch(:filer) { default_filer(state) },
         [ RpmsRpc::SchedulingSetup, :clinic_stops ] => answers.fetch(:clinic_stops) { default_clinic_stops(fm) },
-        [ RpmsRpc::Crs, :site_parameters ] => answers.fetch(:site_parameters) { default_site_parameters(fm) }
+        [ RpmsRpc::Crs, :site_parameters ] => answers.fetch(:site_parameters) { default_site_parameters(fm) },
+        [ RpmsRpc::DgPatientSelect, :date_of_death ] => answers.fetch(:date_of_death) { default_date_of_death(fm) }
       }
 
       apply = lambda do |remaining|
@@ -230,7 +298,8 @@ module ParityHarness
         found ||= { dfn: dfn.to_s, location: location_ien.to_s, category: service_category.to_s, at: at,
                     ien: (state[:visit] += 1) - 1 }.tap { |v| state[:visits] << v }
         linked = Array(diagnoses).map do |d|
-          { ien: (state[:pov] += 1) - 1, icd: d[:icd], snomed: d[:snomed], problem_ien: (state[:problem] += 1) - 1 }
+          link = state.delete(:pov_problem_link) || (state[:problem] += 1) - 1
+          { ien: (state[:pov] += 1) - 1, icd: d[:icd], snomed: d[:snomed], problem_ien: link }
         end
         { success: true, raw: "0", visit_ien: found[:ien], diagnoses: linked, procedures: [], health_factors: [],
           provider: { duz: PROVIDER_DUZ, primary: true, pre_existing: false }, not_filed: [], unattributed: [] }
@@ -252,7 +321,60 @@ module ParityHarness
     end
 
     def self.default_add(state)
-      ->(_dfn, _problem) { { success: true, ien: (state[:problem] += 1) - 1, raw: "" } }
+      lambda do |_dfn, problem|
+        ien = (state[:problem] += 1) - 1
+        fm = state[:fileman]
+        icd_ien = icd_diagnosis_ien(fm, problem[:icd_code].to_s)
+        fm["9000011"] ||= {}
+        fm["9000011"][ien.to_s] = { ".01" => icd_ien.to_s }
+        { success: true, ien: ien, raw: "" }
+      end
+    end
+
+    def self.default_delete(state)
+      lambda do |_dfn, ien, reason:|
+        fm = state[:fileman]
+        table = fm["9000011"] ||= {}
+        entry = table[ien.to_s]
+        return { success: false, ien: ien } if entry.nil?
+        raise ArgumentError, "delete reason must be non-empty" if reason.to_s.empty?
+
+        entry[".12"] = "D"
+        { success: true, ien: ien }
+      end
+    end
+
+    # PROBLEM .01 points at ICD DIAGNOSIS (#80); match the code filed, including
+    # RPMS's trailing-dot spelling for codes without a subdivision.
+    def self.icd_diagnosis_ien(fm, code)
+      table = fm.fetch("80", {})
+      pair = table.find { |_, fields| fields[".01"].to_s == code }
+      return pair.first if pair
+
+      if !code.include?(".")
+        dotted = "#{code}."
+        pair = table.find { |_, fields| fields[".01"].to_s == dotted }
+        return pair.first if pair
+      end
+
+      raise ArgumentError, "fake twin has no ICD DIAGNOSIS (#80) entry for #{code.inspect}"
+    end
+
+    def self.default_measurement_add(state)
+      lambda do |_dfn, visit_ien, measurement_type, value, units:, qualifier: nil|
+        fm = state[:fileman]
+        type_abbrev = measurement_type.to_s
+        type_row = fm["9999999.07"].find { |_ien, fields| fields[".01"] == type_abbrev }
+        unless type_row
+          return { success: false, ien: nil, raw: "-1087^The specified measurement type is invalid." }
+        end
+
+        type_ien, = type_row
+        ien = (state[:measurement] += 1) - 1
+        fm["9000010.01"][ien.to_s] = { ".01" => type_ien, ".02" => _dfn.to_s, ".03" => visit_ien.to_s,
+                                       ".04" => value.to_s }
+        { success: true, ien: ien, raw: ien.to_s }
+      end
     end
 
     def self.default_clinic_stops(fm)
@@ -271,28 +393,62 @@ module ParityHarness
       end
     end
 
-    def self.default_gets_entry(fm)
+    def self.default_gets_entry(fm, state = nil)
       lambda do |file:, iens:, fields:, flags: "", **_|
         entry = entry_for_iens(fm, file.to_s, iens.to_s)
         return { fields: {}, error: true, malformed: false } if entry.nil?
 
         wanted = field_list(fields)
-        got = entry.select { |field, _| wanted.include?(field) }
-        { fields: got.to_h { |field, v| [ field, { internal: v, external: external(file, field, v) } ] },
-          error: false, malformed: false }
+        fields_out =
+          if file.to_s == "2"
+            patient_gets_fields(wanted, entry, file)
+          else
+            got = entry.select { |field, _| wanted.include?(field) }
+            got.to_h { |field, v| [ field, { internal: v, external: external(file, field, v) } ] }
+          end
+        if state && file.to_s == "9000010.09"
+          state.fetch(:vlab_gets_spoofs, {}).each do |field, internal|
+            fields_out[field] = { internal: internal, external: internal.to_s } if wanted.include?(field)
+          end
+        end
+        { fields: fields_out, error: false, malformed: false }
+      end
+    end
+
+    # Live DDR GETS on PATIENT (#2) returns every requested field, including
+    # unset ones as empty internal/external rows.
+    def self.patient_gets_fields(wanted, entry, file)
+      wanted.to_h do |field|
+        v = entry[field]
+        if v.nil?
+          [ field, { internal: "", external: "" } ]
+        else
+          [ field, { internal: v, external: external(file, field, v) } ]
+        end
       end
     end
 
     # GETS^DIQ's external form for the fields the seeder reads back: FileMan
     # dates as "MON DD, YYYY", the PATIENT sex set by its name, pointers by
     # the pointed-to .01.
+    def self.fm_date_external(value)
+      v = value.to_i
+      year = (v / 10_000) + 1700
+      month = (v / 100) % 100
+      day = v % 100
+      return value.to_s unless Date.valid_date?(year, month, day)
+
+      Date.new(year, month, day).strftime("%b %d, %Y").upcase
+    end
+
     def self.external(file, field, value)
       case [ file.to_s, field ]
-      when [ "2", ".03" ]
-        v = value.to_i
-        Date.new((v / 10_000) + 1700, (v / 100) % 100, v % 100).strftime("%b %d, %Y").upcase
+      when [ "2", ".03" ] then fm_date_external(value)
       when [ "2", ".02" ] then { "F" => "FEMALE", "M" => "MALE", "U" => "UNKNOWN" }.fetch(value, value)
+      when [ "2", ".351" ] then fm_date_external(value)
       when [ "9000001", "1111" ] then fileman.dig("9999999.25", value.to_s, ".01") || value
+      when [ "9000010.01", ".01" ] then fileman.dig("9999999.07", value.to_s, ".01") || value
+      when [ "9000010.01", ".02" ] then fileman.dig("2", value.to_s, ".01") || value
       else value
       end
     end
@@ -300,6 +456,22 @@ module ParityHarness
     def self.default_filer(state)
       lambda do |mode:, rows:, iens: {}, flags: "", **_|
         apply_filer(state, mode: mode, rows: rows, iens: iens)
+      end
+    end
+
+    def self.default_date_of_death(fm)
+      lambda do |dfn|
+        entry = entry_for_iens(fm, "2", "#{Integer(dfn)},")
+        return nil if entry.nil?
+
+        internal = entry[".351"]
+        return nil if internal.nil? || internal.to_s.strip.empty? || internal.to_i.zero?
+
+        digits = internal.to_s[/\A\d{7}/]
+        return nil if digits.nil?
+
+        v = digits.to_i
+        Date.new((v / 10_000) + 1700, (v / 100) % 100, v % 100)
       end
     end
 
@@ -335,6 +507,9 @@ module ParityHarness
         field = row[:field].to_s
         row_iens = row[:iens].to_s
         value = row[:value].to_s
+        if file == "9000010.09" && state[:vlab_spoofs].key?(field)
+          value = state[:vlab_spoofs][field].to_s
+        end
         entry_key, placeholder, resolved_ien = resolve_filer_iens(row_iens, pins, resolved, fm, file)
         resolved[placeholder] = resolved_ien if placeholder
         fm[file] ||= {}
@@ -459,6 +634,7 @@ module ParityHarness
 
     def self.index_field_for(file, xref)
       return ".08" if file.to_s == "9999999.05" && xref.to_s == "C"
+      return "51" if file.to_s == "60" && xref.to_s == "D"
 
       { "B" => ".01", "C" => ".02", "#" => nil }.fetch(xref.to_s) { ".01" }
     end

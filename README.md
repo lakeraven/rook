@@ -4,7 +4,7 @@ Rook is a Rails-free, EHR-agnostic Ruby compute gem. A host application supplies
 
 Ruby 4.0 or newer is required (`rook.gemspec` sets `required_ruby_version` to `>= 4.0.0`).
 
-This README ships inside the gem, which packages only `lib/`, `MIT-LICENSE`, `Rakefile`, and `README.md`. Paths such as `features/`, `docs/`, `CLAUDE.md`, and `SECURITY.md` refer to the repository at https://github.com/lakeraven/rook, not the installed gem.
+This README ships inside the gem, which packages only `lib/`, `LICENSE`, `NOTICE`, and `README.md`. Paths such as `features/`, `docs/`, `CLAUDE.md`, and `SECURITY.md` refer to the repository at https://github.com/lakeraven/rook, not the installed gem.
 
 `Rook::Demo` is a UDS-shaped preview over synthetic FHIR. It is not the CRS engine. `Rook::Crs` re-encodes the CRS v25 GPRA measure logic.
 
@@ -85,7 +85,7 @@ Parity renders one synthetic population six ways and compares each rendering wit
 
 The golden master committed today is the hand-written fixture `features/parity/golden_master/fixture.yml`. It is not output recorded from CRS.
 
-The population is synthetic, and the RPMS twin used for a live run is synthetic. `CLAUDE.md` describes how to run these checks against the twin (`ROOK_CRS_TWIN_CMD`). The twin is disposable and holds only synthetic patients.
+The population is synthetic, and the RPMS twin used for a live run is synthetic. `CLAUDE.md` lists every variable the live tests need. The twin is disposable and holds only synthetic patients.
 
 ## Matches CRS
 
@@ -124,7 +124,7 @@ These measures are implemented in `Rook::Crs`. Their current per-platform result
 
 ## License
 
-MIT. See `MIT-LICENSE`.
+Apache-2.0. See `LICENSE` and `NOTICE`.
 
 ## Security
 

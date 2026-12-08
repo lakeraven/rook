@@ -12,10 +12,14 @@ require "rpms_rpc/bmx_client"
 # Three personas, each a signed-on session. Configuration is by environment —
 # the harness never hardcodes a machine:
 #
-#   ROOK_RPMS_HOST                          the twin's address. Unset = no
-#                                           twin: the CRS driver reports
-#                                           unavailable and the smoke tests
-#                                           skip.
+#   ROOK_RPMS_HOST                          the twin's address. Live tests run
+#                                           only when this and every persona
+#                                           code are set. None of them set:
+#                                           the live tests skip, and a skip
+#                                           is not a pass. Some set:
+#                                           Unavailable names each missing
+#                                           one. ROOK_CRS_TWIN_CMD alone is
+#                                           not a twin.
 #   ROOK_RPMS_CIA_PORT                      CIA broker (default 9100)
 #   ROOK_RPMS_BMX_PORT                      BMX broker (default 9101)
 #   ROOK_RPMS_REGISTRATION_ACCESS/_VERIFY   registration persona (CIA + BMX)
@@ -37,9 +41,47 @@ module ParityHarness
       operator: %w[ROOK_RPMS_OPERATOR_ACCESS ROOK_RPMS_OPERATOR_VERIFY]
     }.freeze
 
+    # Host, then each persona's access and verify codes. Names live on PERSONAS.
+    LIVE_VARIABLES = (%w[ROOK_RPMS_HOST] + PERSONAS.values.flatten).freeze
+
+    # Any non-blank one of these means a live run was asked for. Ports are
+    # optional at sign-on (they have defaults) but setting one is still a request.
+    REQUEST_VARIABLES = (
+      LIVE_VARIABLES + %w[ROOK_CRS_TWIN_CMD ROOK_RPMS_CIA_PORT ROOK_RPMS_BMX_PORT]
+    ).freeze
+
+    # Shared offline skip reason for the minitest gate and the cucumber step.
+    OFFLINE_MESSAGE = "no twin variables set (see CLAUDE.md, The CRS twin): " \
+                      "live tests skipped, and a skip is not a pass"
+
     def self.configured?
-      !ENV["ROOK_RPMS_HOST"].to_s.strip.empty?
+      env_present?("ROOK_RPMS_HOST")
     end
+
+    # Unset or blank live variables, in LIVE_VARIABLES order. Opens no socket.
+    def self.missing_variables
+      LIVE_VARIABLES.reject { |name| env_present?(name) }
+    end
+
+    def self.requested?
+      REQUEST_VARIABLES.any? { |name| env_present?(name) }
+    end
+
+    # :run when every live variable is set. :offline when nothing was requested.
+    # Otherwise Unavailable, one line per missing variable. required: true treats
+    # an unrequested run as unavailable too (DRIVER=crs asked for the twin).
+    def self.live_check(required: false)
+      missing = missing_variables
+      return :run if missing.empty?
+      return :offline unless required || requested?
+
+      raise Unavailable, missing.map { |name| "#{name} not set: live tests not run" }.join("\n")
+    end
+
+    def self.env_present?(name)
+      !ENV[name].to_s.strip.empty?
+    end
+    private_class_method :env_present?
 
     # { persona => [access, verify] }, read without opening a socket. A
     # missing variable raises Unavailable naming it, so a half-configured twin
