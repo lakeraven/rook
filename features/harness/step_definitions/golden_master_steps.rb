@@ -176,11 +176,12 @@ When("the golden master is recorded on the twin for a seedable population") do
   @golden_population_path = population_path
   @golden_population = HarnessGoldenMasterWorld::POP.load(population_path)
 
-  @golden_written_path = HarnessGoldenMasterWorld::RECORDER.new(
+  @golden_recorder = HarnessGoldenMasterWorld::RECORDER.new(
     population_path: population_path,
     out_dir: @golden_dir,
     twin_image: twin_image
-  ).record
+  )
+  @golden_written_path = @golden_recorder.record
   @golden_payload = JSON.parse(File.read(@golden_written_path))
 end
 
@@ -200,14 +201,24 @@ Then("the file names a non-blank BGP build, the twin image and the population ha
     "(expected #{@golden_population.content_hash.inspect}, got #{sha.inspect})"
 end
 
-Then("it has numerator, denominator and exclusion entries for every CRS report measure") do
-  golden = HarnessGoldenMasterWorld::TABLE.load_golden_master(@golden_written_path, population: @golden_population)
-  harness_assert golden.measures.any?, "load_crs_golden_master must return at least one measure"
+Then("every mapped measure is either recorded or named as left out") do
+  golden = ParityHarness::ParityTable.load_golden_master(@golden_written_path, population: @golden_population)
+  harness_assert golden.measures.any?, "ParityTable.load_golden_master must return at least one measure"
 
+  mapped_labels = ParityHarness::GoldenMasterRecorder::MEASURE_LABELS.values
   measures = @golden_payload.fetch("measures")
+  recorded = measures.keys
+  omitted = @golden_recorder.omitted_measures
+
+  harness_assert (recorded & omitted).empty?,
+    "recorded measures and omitted_measures must not overlap " \
+    "(recorded=#{recorded.inspect}, omitted=#{omitted.inspect})"
+  union = (recorded + omitted).uniq.sort
+  harness_assert union == mapped_labels.sort,
+    "recorded plus omitted must equal mapped labels " \
+    "(expected #{mapped_labels.sort.inspect}, got #{union.inspect})"
+
   measures.each_key do |label|
-    harness_assert HarnessGoldenMasterWorld::PARITY_MEASURES.include?(label),
-      "measures key #{label.inspect} must be a ParityTable::MEASURES label"
     entry = measures.fetch(label)
     %w[denominator numerator exclusion].each do |field|
       harness_assert entry.fetch(field).is_a?(Array),

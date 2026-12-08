@@ -21,4 +21,4 @@ Feature: CRS golden master recording
     Given a configured RPMS twin
     When the golden master is recorded on the twin for a seedable population
     Then the file names a non-blank BGP build, the twin image and the population hash
-    And it has numerator, denominator and exclusion entries for every CRS report measure
+    And every mapped measure is either recorded or named as left out

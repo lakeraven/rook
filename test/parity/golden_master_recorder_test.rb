@@ -27,7 +27,10 @@ class GoldenMasterRecorderTest < Minitest::Test
   LIVE_VARIABLES = ParityHarness::CrsTwin::LIVE_VARIABLES
   TWIN_ENV_KEYS = ParityHarness::CrsTwin::REQUEST_VARIABLES
   TWIN_IMAGE = "registry.example.test/rook/openrpms:pin"
+  TWIN_IMAGE_PIPE = "registry.example.test/rook|parity:pin"
+  TWIN_IMAGE_NONE = "<none>:<none>"
   BGP_BUILD = "IHS CLINICAL REPORTING 26.0"
+  BGP_BUILD_WITH_NEWLINE = "IHS CLINICAL REPORTING 26.0\nx"
   CRS_TOP_KEYS = TABLE::CRS_TOP_KEYS
   MAPPED_MEASURES = [
     "Poor Glycemic Control",
@@ -393,6 +396,39 @@ class GoldenMasterRecorderTest < Minitest::Test
     assert_includes error.message, "bgp_build"
     assert_equal 1, twin.close_count
     refute_file_changed
+  end
+
+  def test_twin_image_pipe_rejects_reader_complaint_and_writes_nothing
+    twin = ClosableTwin.new
+    recorder = build_recorder(twin: twin, twin_image: TWIN_IMAGE_PIPE)
+    error = assert_raises(ERROR) { recorder.record }
+    assert_includes error.message, "twin_image"
+    refute_file_changed
+  end
+
+  def test_bgp_build_with_newline_rejects_reader_complaint_and_writes_nothing
+    twin = ClosableTwin.new
+    recorder = build_recorder(
+      twin: twin,
+      bgp_build_for: ->(_twin) { BGP_BUILD_WITH_NEWLINE }
+    )
+    error = assert_raises(ERROR) { recorder.record }
+    assert_includes error.message, "bgp_build"
+    refute_file_changed
+    assert_equal 1, twin.close_count
+  end
+
+  def test_twin_image_none_leaves_existing_golden_file_byte_identical
+    path = RECORDER.path_for(@period, dir: @out_dir)
+    original = "{ \"schema\": \"do not change\" }\n"
+    File.write(path, original)
+    before_entries = Dir.children(@out_dir).sort
+
+    twin = ClosableTwin.new
+    recorder = build_recorder(twin: twin, twin_image: TWIN_IMAGE_NONE)
+    assert_raises(ERROR) { recorder.record }
+    assert_equal original, File.read(path)
+    assert_equal before_entries, Dir.children(@out_dir).sort
   end
 
   def test_failed_run_leaves_existing_golden_file_byte_identical
