@@ -53,12 +53,44 @@ module CrsReportRendererTestSupport
     JSON.parse(File.read(COMMITTED_TABLE, encoding: "UTF-8"))
   end
 
+  # The committed table awaits a CRS recording, so its cells are not determined.
+  # Verification scenarios need a complete crs-sourced table whose counts match
+  # the report under test.
   def verified_parity_table(base = committed_parity_table)
     table = JSON.parse(JSON.generate(base))
     table["complete"] = true
     table["incomplete_reasons"] = []
-    table["golden_master"] = table.fetch("golden_master").merge("source" => "crs")
+    table["golden_master"] = (table["golden_master"] || {}).merge("source" => "crs")
+    table["measures"] = verified_measure_rows(table.fetch("platforms"))
     table
+  end
+
+  def verified_measure_rows(platforms)
+    @report.results.map { |result| verified_measure_row(result, platforms) }
+  end
+
+  def verified_measure_row(result, platforms)
+    counts = {
+      "numerator" => result.numerator,
+      "denominator" => result.denominator,
+      "exclusion" => nil
+    }
+    {
+      "measure" => parity_label_for(result),
+      "golden" => counts,
+      "cells" => platforms.to_h { |platform| [ platform, verified_cell(counts) ] }
+    }
+  end
+
+  def verified_cell(counts)
+    {
+      "status" => "determined",
+      "numerator" => counts.fetch("numerator"),
+      "denominator" => counts.fetch("denominator"),
+      "exclusion" => nil,
+      "mismatch_count" => 0,
+      "mismatches" => []
+    }
   end
 
   def parity_label_for(result)

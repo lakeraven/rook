@@ -1,6 +1,8 @@
 # frozen_string_literal: true
 
 require "date"
+require "digest"
+require "json"
 require "yaml"
 
 module ParityHarness
@@ -45,7 +47,7 @@ module ParityHarness
       :parity_id, :name, :sex, :dob, :beneficiary, :community, :cohorts,
       :visits, :povs, :problems, :labs, :vitals, :deceased
     )
-    attr_reader :period, :patients, :communities, :gpra_communities
+    attr_reader :period, :patients, :communities, :gpra_communities, :content_hash
 
     def self.load(path = DEFAULT_PATH)
       data = YAML.safe_load_file(path, permitted_classes: [ Date ], aliases: false)
@@ -61,6 +63,7 @@ module ParityHarness
       @period = period_from(data)
       @communities, @gpra_communities = communities_from(data)
       @patients = patients_from(data)
+      @content_hash = content_hash_of(data)
       freeze
     end
 
@@ -401,6 +404,25 @@ module ParityHarness
       end
 
       value
+    end
+
+    # sha256 of the parsed document, not of the objects built from it.
+    # Keys are sorted so YAML key order does not change the digest.
+    def content_hash_of(data)
+      "sha256:#{Digest::SHA256.hexdigest(JSON.generate(canon_value(data)))}"
+    end
+
+    def canon_value(value)
+      case value
+      when Hash then canon_hash(value)
+      when Array then value.map { |element| canon_value(element) }
+      when Date then value.iso8601
+      else value
+      end
+    end
+
+    def canon_hash(value)
+      value.to_h { |key, child| [ key.to_s, canon_value(child) ] }.sort.to_h
     end
   end
 end
