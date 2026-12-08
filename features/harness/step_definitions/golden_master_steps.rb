@@ -1,0 +1,257 @@
+# frozen_string_literal: true
+
+# Steps for features/harness/golden_master.feature (rook#205).
+
+require "date"
+require "fileutils"
+require "json"
+require "open3"
+require "securerandom"
+require "tmpdir"
+require "yaml"
+require_relative "../../../test/parity/support/rpc_fake_twin"
+require_relative "../../parity/support/crs_report"
+require_relative "../../parity/support/crs_twin"
+require_relative "../../parity/support/golden_master_recorder"
+require_relative "../../parity/support/parity_population"
+require_relative "../../parity/support/seed_renderer"
+
+module HarnessGoldenMasterWorld
+  ROOT = File.expand_path("../../..", __dir__).freeze
+  SEEDABLE_TEMPLATE = File.expand_path("../../../test/parity/fixtures/seedable_population.yml", __dir__).freeze
+  RECORDER = ParityHarness::GoldenMasterRecorder
+  REPORT = ParityHarness::CrsReport
+  POP = ParityHarness::ParityPopulation
+  SHIPPED_POPULATION = POP::DEFAULT_PATH
+  TWIN_ENV_KEYS = ParityHarness::CrsTwin::REQUEST_VARIABLES
+
+  def harness_assert(condition, message)
+    raise "harness assertion failed: #{message}" unless condition
+  end
+
+  def isolated_twin_env(extra = {})
+    env = ENV.to_h
+    TWIN_ENV_KEYS.each { |key| env.delete(key) }
+    extra.each { |key, value| env[key] = value }
+    env
+  end
+
+  def golden_period
+    POP.load(SHIPPED_POPULATION).period
+  end
+
+  def golden_target_path(dir)
+    RECORDER.path_for(golden_period, dir: dir)
+  end
+end
+World(HarnessGoldenMasterWorld)
+
+After("@harness") do
+  @golden_saved_env&.each { |key, value| value.nil? ? ENV.delete(key) : ENV[key] = value }
+  @golden_live_twin&.close
+end
+
+Given("no twin is configured") do
+  @golden_rake_mode = true
+  @golden_saved_env = TWIN_ENV_KEYS.to_h { |key| [ key, ENV.delete(key) ] }
+  @golden_dir = Dir.mktmpdir("rook-golden-harness-")
+  path = golden_target_path(@golden_dir)
+  @golden_file_path = path
+  @golden_bytes_before = "pinned placeholder for no-twin scenario\n"
+  File.write(path, @golden_bytes_before)
+end
+
+Given("the CRS report returns no patient list for one measure") do
+  @golden_rake_mode = false
+  @golden_missing_measure = REPORT::MEASURES.last.name
+  @golden_dir = Dir.mktmpdir("rook-golden-harness-")
+  @golden_file_path = golden_target_path(@golden_dir)
+  @golden_bytes_before = nil
+
+  population_path = File.join(Dir.mktmpdir("rook-golden-population-"), "seedable.yml")
+  FileUtils.cp(HarnessGoldenMasterWorld::SEEDABLE_TEMPLATE, population_path)
+
+  twin = ClosableHarnessTwin.new
+  @golden_live_twin = twin
+  site_setup_seen = false
+  seeder = HarnessGoldenSeeder.new
+  report = HarnessGoldenReport.new(
+    hrns: seeder.hrns,
+    omit_measure: @golden_missing_measure
+  )
+
+  @golden_recorder = RECORDER.new(
+    population_path: population_path,
+    out_dir: @golden_dir,
+    twin_image: "example.test/rook-parity:offline",
+    twin_source: -> { twin },
+    site_setup: lambda do |opened|
+      site_setup_seen = true
+      harness_assert opened.equal?(twin), "site_setup must receive the opened twin"
+    end,
+    seeder_for: lambda do |_opened|
+      harness_assert site_setup_seen, "site_setup must run before seeding"
+      seeder
+    end,
+    report_for: ->(_opened) { report },
+    bgp_build_for: ->(_opened) { "BGP v25.1 Build 98" }
+  )
+end
+
+When("the golden master task runs") do
+  if @golden_rake_mode
+    output, status = Open3.capture2e(
+      isolated_twin_env("GOLDEN_DIR" => @golden_dir),
+      "bundle", "exec", "rake", "parity:record_golden"
+    )
+    @golden_rake_output = output
+    @golden_rake_status = status
+  else
+    @golden_recorder_error = nil
+    begin
+      @golden_recorder.record
+    rescue RECORDER::Error => error
+      @golden_recorder_error = error
+    end
+  end
+end
+
+Then(/^it exits non-zero with "(.*)"$/) do |message|
+  if @golden_rake_mode
+    harness_assert !@golden_rake_status.success?, "expected rake parity:record_golden to fail:\n#{@golden_rake_output}"
+    harness_assert @golden_rake_output.include?(message),
+      "expected stderr/stdout to include #{message.inspect}:\n#{@golden_rake_output}"
+  else
+    harness_assert @golden_recorder_error, "expected GoldenMasterRecorder::Error, got success"
+    harness_assert @golden_recorder_error.message.include?(message),
+      "expected #{message.inspect} in #{@golden_recorder_error.message.inspect}"
+  end
+end
+
+Then("it exits non-zero, naming that measure") do
+  harness_assert @golden_recorder_error, "expected GoldenMasterRecorder::Error"
+  harness_assert @golden_recorder_error.message.include?(@golden_missing_measure),
+    "expected the error to name #{@golden_missing_measure.inspect}: #{@golden_recorder_error.message}"
+end
+
+Then("no golden master file is written or changed") do
+  path = @golden_file_path
+  if @golden_bytes_before
+    harness_assert File.exist?(path), "expected the placeholder file to still exist at #{path}"
+    harness_assert @golden_bytes_before == File.binread(path), "golden master file must be unchanged"
+  else
+    harness_assert !File.exist?(path), "golden master file must not be created at #{path}"
+  end
+  json_files = Dir.glob(File.join(@golden_dir, "*.json"))
+  harness_assert json_files.empty?, "no golden JSON must be written (found #{json_files.inspect})"
+end
+
+Given("a configured RPMS twin") do
+  skip_this_scenario(ParityHarness::CrsTwin::OFFLINE_MESSAGE) if ParityHarness::CrsTwin.live_check == :offline
+end
+
+When("the golden master is recorded on the twin for a seedable population") do
+  twin_image = ENV.fetch("ROOK_CRS_TWIN_IMAGE", "").strip
+  raise RECORDER::Error, "#{RECORDER::PREFIX}: ROOK_CRS_TWIN_IMAGE not set" if twin_image.empty?
+
+  @golden_dir = Dir.mktmpdir("rook-golden-live-")
+  population_path = File.join(@golden_dir, "population.yml")
+  data = YAML.safe_load_file(HarnessGoldenMasterWorld::SEEDABLE_TEMPLATE, permitted_classes: [ Date ], aliases: false)
+  suffix = SecureRandom.alphanumeric(1).upcase
+  data.fetch("patients").each do |patient|
+    family, given = patient.fetch("name").split(",", 2)
+    patient["name"] = "#{family},#{given}#{suffix}"
+  end
+  File.write(population_path, YAML.dump(data))
+
+  @golden_live_twin = ParityHarness::CrsTwin.from_env
+  @golden_written_path = RECORDER.new(
+    population_path: population_path,
+    out_dir: @golden_dir,
+    twin_image: twin_image
+  ).record
+  @golden_payload = JSON.parse(File.read(@golden_written_path))
+end
+
+Then("the file names a non-blank BGP build, the twin image and the population hash") do
+  source = @golden_payload.fetch("source")
+  bgp_build = source.fetch("bgp_build").to_s.strip
+  harness_assert !bgp_build.empty?, "source.bgp_build must be non-blank"
+  twin_image = source.fetch("twin_image").to_s.strip
+  harness_assert !twin_image.empty?, "source.twin_image must be non-blank"
+  sha = @golden_payload.dig("population", "sha256").to_s
+  harness_assert_match(/\Asha256:[0-9a-f]{64}\z/, sha, "population.sha256 must be a sha256 digest")
+end
+
+Then("it has numerator, denominator and exclusion entries for every CRS report measure") do
+  measures = @golden_payload.fetch("measures")
+  REPORT::MEASURES.each do |measure|
+    entry = measures.fetch(measure.name)
+    harness_assert entry.key?("numerator") && entry.fetch("numerator").is_a?(Hash),
+      "#{measure.name} must carry a numerator hash"
+    harness_assert entry.key?("denominator") && entry.fetch("denominator").is_a?(Array),
+      "#{measure.name} must carry a denominator array"
+    harness_assert entry.key?("exclusion") && entry.fetch("exclusion").is_a?(Hash),
+      "#{measure.name} must carry an exclusion hash"
+  end
+end
+
+# Offline doubles used by the measure read-back scenario.
+class ClosableHarnessTwin
+  attr_reader :close_count
+
+  def initialize
+    @close_count = 0
+  end
+
+  def close
+    @close_count += 1
+  end
+end
+
+class HarnessGoldenSeeder
+  attr_reader :hrns, :calls
+
+  def initialize
+    @calls = []
+    @hrns = {}
+    @next_dfn = 10_001
+  end
+
+  def seed_patient(**args)
+    @calls << [ :seed_patient, args.dup ]
+    dfn = (@next_dfn += 1)
+    @hrns[dfn] = format("%06d", dfn)
+    dfn
+  end
+
+  def seed_visit(**args)
+    @calls << [ :seed_visit, args.dup ]
+    @next_dfn += 1
+  end
+end
+
+class HarnessGoldenReport
+  def initialize(hrns:, omit_measure:)
+    @hrns = hrns
+    @omit_measure = omit_measure
+  end
+
+  def hrn(dfn)
+    @hrns.fetch(dfn)
+  end
+
+  def run(period:)
+    REPORT::MEASURES.each_with_object({}) do |measure, acc|
+      next acc if measure.name == @omit_measure
+
+      numerator = measure.lists.fetch(:numerator).values.index_with { [] }
+      exclusion = measure.lists.fetch(:exclusion)
+      acc[measure.name] = {
+        "numerator" => numerator,
+        "denominator" => [],
+        "exclusion" => exclusion.empty? ? {} : exclusion.values.index_with { [] }
+      }
+    end
+  end
+end
