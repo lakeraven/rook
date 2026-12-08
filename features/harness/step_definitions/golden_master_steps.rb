@@ -163,6 +163,10 @@ When("the golden master is recorded on the twin for a seedable population") do
     family, given = patient.fetch("name").split(",", 2)
     patient["name"] = "#{family},#{given}#{suffix}"
   end
+  # Twin has no hospital location for clinic stop 01 (recorder fails closed naming it); live CRS seeds use clinic 28.
+  data.fetch("patients").each do |patient|
+    patient.fetch("visits").each { |visit| visit["clinic"] = "28" }
+  end
   File.write(population_path, YAML.dump(data))
 
   @golden_written_path = HarnessGoldenMasterWorld::RECORDER.new(
