@@ -200,7 +200,7 @@ Then("the file names a non-blank BGP build, the twin image and the population ha
 end
 
 Then("it has numerator, denominator and exclusion entries for every CRS report measure") do
-  golden = TABLE.load_crs_golden_master(@golden_written_path, population: @golden_population)
+  golden = TABLE.load_golden_master(@golden_written_path, population: @golden_population)
   harness_assert golden.measures.any?, "load_crs_golden_master must return at least one measure"
 
   measures = @golden_payload.fetch("measures")

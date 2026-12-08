@@ -55,6 +55,9 @@ class GoldenMasterRecorderTest < Minitest::Test
     dir = @out_dir
     expected = File.join(dir, "crs-v25-2025-01-01_2025-12-31.json")
     assert_equal expected, RECORDER.path_for(@period, dir: dir)
+    pop = @population
+    assert_equal TABLE.crs_golden_path(pop),
+      RECORDER.path_for(pop.period, dir: TABLE::GOLDEN_DIR)
   end
 
   def test_path_for_uses_crs_v25_stem_and_default_dir
@@ -164,7 +167,7 @@ class GoldenMasterRecorderTest < Minitest::Test
 
     assert_equal [], recorder.omitted_measures
 
-    golden = TABLE.load_crs_golden_master(path, population: POP.load(@population_path))
+    golden = TABLE.load_golden_master(path, population: POP.load(@population_path))
     assert_equal glycemic.fetch("denominator"), golden.measures.fetch("Poor Glycemic Control").denominator
     assert_equal glycemic.fetch("numerator"), golden.measures.fetch("Poor Glycemic Control").numerator
     assert_equal bp.fetch("denominator"), golden.measures.fetch("Controlling High Blood Pressure").denominator
@@ -203,7 +206,7 @@ class GoldenMasterRecorderTest < Minitest::Test
       [ "Controlling High Blood Pressure", "Poor Glycemic Control" ],
       recorder.omitted_measures
     )
-    TABLE.load_crs_golden_master(path, population: POP.load(@population_path))
+    TABLE.load_golden_master(path, population: POP.load(@population_path))
   end
 
   def test_no_twin_variables_raises_exact_no_twin_message
