@@ -5,7 +5,6 @@ require "digest"
 require "fileutils"
 require "json"
 require "date"
-require "pathname"
 require "yaml"
 require_relative "../../features/parity/support/crs_report"
 require_relative "../../features/parity/support/crs_twin"
@@ -22,7 +21,6 @@ class GoldenMasterRecorderTest < Minitest::Test
   REPORT = ParityHarness::CrsReport
   POP = ParityHarness::ParityPopulation
   RENDERER = ParityHarness::SeedRenderer
-  ROOT = File.expand_path("../..", __dir__).freeze
   SEEDABLE_PATH = File.expand_path("fixtures/seedable_population.yml", __dir__).freeze
   SHIPPED_PATH = POP::DEFAULT_PATH
   LIVE_VARIABLES = ParityHarness::CrsTwin::LIVE_VARIABLES
@@ -119,8 +117,7 @@ class GoldenMasterRecorderTest < Minitest::Test
       { "system" => "CRS", "bgp_build" => "BGP v25.1 Build 98", "twin_image" => TWIN_IMAGE },
       payload.fetch("source")
     )
-    rel_path = Pathname.new(@population_path).relative_path_from(Pathname.new(ROOT)).to_s
-    assert_equal rel_path, payload.dig("population", "path")
+    assert_equal File.expand_path(@population_path), payload.dig("population", "path")
     assert_equal RECORDER.population_hash(@population_path), payload.dig("population", "sha256")
     assert_equal({ "start" => "2025-01-01", "end" => "2025-12-31" }, payload.fetch("period"))
 
@@ -152,14 +149,22 @@ class GoldenMasterRecorderTest < Minitest::Test
     assert_operator File.read(path), :include?, "\n  "
     assert_equal %i[open site_setup seeder report bgp], order.take(5)
 
-    calls = seeder.calls.map { |method, _args| method }
-    assert_equal calls, calls.sort_by { |method| calls.index(method) }
-    assert_includes calls, :seed_patient
-    assert_includes calls, :seed_visit
+    dfn_by_parity = hrn_map.transform_values(&:to_i)
+    assert_equal expected_replay_calls(dfn_by_parity), seeder.calls
+  end
+
+  def test_population_label_is_repo_relative_inside_root_otherwise_absolute
+    assert_equal "features/parity/population/population.yml", RECORDER.population_label(SHIPPED_PATH)
+    assert_equal File.expand_path(@population_path), RECORDER.population_label(@population_path)
   end
 
   def test_no_twin_variables_raises_exact_no_twin_message
-    error = assert_raises(ERROR) { build_recorder.record }
+    recorder = RECORDER.new(
+      population_path: @population_path,
+      out_dir: @out_dir,
+      twin_image: TWIN_IMAGE
+    )
+    error = assert_raises(ERROR) { recorder.record }
     assert_equal NO_TWIN, error.message
     assert_empty Dir.glob(File.join(@out_dir, "*.json"))
   end
@@ -168,7 +173,12 @@ class GoldenMasterRecorderTest < Minitest::Test
     ENV["ROOK_RPMS_HOST"] = "twin.example.test"
     ENV["ROOK_RPMS_REGISTRATION_ACCESS"] = "REG1"
     missing = LIVE_VARIABLES - %w[ROOK_RPMS_HOST ROOK_RPMS_REGISTRATION_ACCESS]
-    error = assert_raises(ERROR) { build_recorder.record }
+    recorder = RECORDER.new(
+      population_path: @population_path,
+      out_dir: @out_dir,
+      twin_image: TWIN_IMAGE
+    )
+    error = assert_raises(ERROR) { recorder.record }
     assert_operator error.message, :start_with?, NO_TWIN
     missing.each { |name| assert_includes error.message, name }
   end
@@ -316,7 +326,7 @@ class GoldenMasterRecorderTest < Minitest::Test
   def test_crs_report_error_is_wrapped
     twin = ClosableTwin.new
     failing = Object.new
-    def failing.hrn(_dfn) = "880801"
+    def failing.hrn(dfn) = format("%06d", dfn)
     def failing.run(period:) = raise ParityHarness::CrsReport::Error, "list timeout"
 
     recorder = build_recorder(twin: twin, report_for: ->(_twin) { failing })
@@ -397,7 +407,7 @@ class GoldenMasterRecorderTest < Minitest::Test
       out_dir: @out_dir,
       twin_image: twin_image,
       twin_source: source,
-      site_setup: hooks[:site_setup],
+      site_setup: hooks.fetch(:site_setup, ->(_t) {}),
       seeder_for: hooks[:seeder_for] || ->(_t) { ReplaySeeder.new(default_dfn_map) },
       report_for: hooks[:report_for] || lambda { |_t|
         FakeReport.new(hrns: default_hrns, run_result: success_report)
@@ -416,7 +426,35 @@ class GoldenMasterRecorderTest < Minitest::Test
   end
 
   def default_hrns
-    default_dfn_map.transform_values { |dfn| format("%06d", dfn) }
+    default_dfn_map.values.to_h { |dfn| [ dfn, format("%06d", dfn) ] }
+  end
+
+  def expected_replay_calls(dfn_by_parity)
+    dfn_by_parity = dfn_by_parity.transform_keys(&:to_s)
+    ref_values = {}
+    visit_ien = 70_000
+    RENDERER.new(@population).render.map do |call|
+      method = call.fetch(:method)
+      args = resolve_replay_refs(call.fetch(:args), ref_values)
+      case method
+      when :seed_patient
+        ref_values[call.fetch(:ref)] = dfn_by_parity.fetch(call.fetch(:ref))
+      when :seed_visit
+        visit_ien += 1
+        ref_values[call.fetch(:ref)] = visit_ien
+      end
+      [ method, args ]
+    end
+  end
+
+  def resolve_replay_refs(value, ref_values)
+    if value.is_a?(Hash) && value.key?(:ref) && value.keys == [ :ref ]
+      ref_values.fetch(value.fetch(:ref))
+    elsif value.is_a?(Hash)
+      value.transform_values { |nested| resolve_replay_refs(nested, ref_values) }
+    else
+      value
+    end
   end
 
   def success_report( # rubocop:disable Metrics/ParameterLists

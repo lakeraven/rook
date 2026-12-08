@@ -6,7 +6,6 @@ require "date"
 require "fileutils"
 require "json"
 require "open3"
-require "securerandom"
 require "tmpdir"
 require "yaml"
 require_relative "../../../test/parity/support/rpc_fake_twin"
@@ -146,10 +145,6 @@ Then("no golden master file is written or changed") do
   harness_assert json_files.empty?, "no golden JSON must be written (found #{json_files.inspect})"
 end
 
-Given("a configured RPMS twin") do
-  skip_this_scenario(ParityHarness::CrsTwin::OFFLINE_MESSAGE) if ParityHarness::CrsTwin.live_check == :offline
-end
-
 When("the golden master is recorded on the twin for a seedable population") do
   twin_image = ENV.fetch("ROOK_CRS_TWIN_IMAGE", "").strip
   raise RECORDER::Error, "#{RECORDER::PREFIX}: ROOK_CRS_TWIN_IMAGE not set" if twin_image.empty?
@@ -157,14 +152,13 @@ When("the golden master is recorded on the twin for a seedable population") do
   @golden_dir = Dir.mktmpdir("rook-golden-live-")
   population_path = File.join(@golden_dir, "population.yml")
   data = YAML.safe_load_file(HarnessGoldenMasterWorld::SEEDABLE_TEMPLATE, permitted_classes: [ Date ], aliases: false)
-  suffix = SecureRandom.alphanumeric(1).upcase
+  suffix = Array.new(4) { ("A".."Z").to_a.sample }.join
   data.fetch("patients").each do |patient|
     family, given = patient.fetch("name").split(",", 2)
     patient["name"] = "#{family},#{given}#{suffix}"
   end
   File.write(population_path, YAML.dump(data))
 
-  @golden_live_twin = ParityHarness::CrsTwin.from_env
   @golden_written_path = RECORDER.new(
     population_path: population_path,
     out_dir: @golden_dir,
@@ -180,7 +174,7 @@ Then("the file names a non-blank BGP build, the twin image and the population ha
   twin_image = source.fetch("twin_image").to_s.strip
   harness_assert !twin_image.empty?, "source.twin_image must be non-blank"
   sha = @golden_payload.dig("population", "sha256").to_s
-  harness_assert_match(/\Asha256:[0-9a-f]{64}\z/, sha, "population.sha256 must be a sha256 digest")
+  harness_assert sha.match?(/\Asha256:[0-9a-f]{64}\z/), "population.sha256 must be a sha256 digest"
 end
 
 Then("it has numerator, denominator and exclusion entries for every CRS report measure") do
@@ -245,12 +239,12 @@ class HarnessGoldenReport
     REPORT::MEASURES.each_with_object({}) do |measure, acc|
       next acc if measure.name == @omit_measure
 
-      numerator = measure.lists.fetch(:numerator).values.index_with { [] }
+      numerator = measure.lists.fetch(:numerator).values.to_h { |name| [ name, [] ] }
       exclusion = measure.lists.fetch(:exclusion)
       acc[measure.name] = {
         "numerator" => numerator,
         "denominator" => [],
-        "exclusion" => exclusion.empty? ? {} : exclusion.values.index_with { [] }
+        "exclusion" => exclusion.empty? ? {} : exclusion.values.to_h { |name| [ name, [] ] }
       }
     end
   end
