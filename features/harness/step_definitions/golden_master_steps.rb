@@ -174,7 +174,7 @@ When("the golden master is recorded on the twin for a seedable population") do
   end
   File.write(population_path, YAML.dump(data))
   @golden_population_path = population_path
-  @golden_population = POP.load(population_path)
+  @golden_population = HarnessGoldenMasterWorld::POP.load(population_path)
 
   @golden_written_path = HarnessGoldenMasterWorld::RECORDER.new(
     population_path: population_path,
@@ -185,8 +185,9 @@ When("the golden master is recorded on the twin for a seedable population") do
 end
 
 Then("the file names a non-blank BGP build, the twin image and the population hash") do
-  harness_assert CRS_TOP_KEYS.sort == @golden_payload.keys.sort,
-    "golden master top-level keys must be #{CRS_TOP_KEYS.inspect} (got #{@golden_payload.keys.sort.inspect})"
+  harness_assert HarnessGoldenMasterWorld::CRS_TOP_KEYS.sort == @golden_payload.keys.sort,
+    "golden master top-level keys must be #{HarnessGoldenMasterWorld::CRS_TOP_KEYS.inspect} " \
+    "(got #{@golden_payload.keys.sort.inspect})"
   harness_assert @golden_payload.fetch("source") == "crs", 'source must be the string "crs"'
   bgp_build = @golden_payload.fetch("bgp_build").to_s.strip
   harness_assert !bgp_build.empty?, "bgp_build must be non-blank"
@@ -200,12 +201,12 @@ Then("the file names a non-blank BGP build, the twin image and the population ha
 end
 
 Then("it has numerator, denominator and exclusion entries for every CRS report measure") do
-  golden = TABLE.load_golden_master(@golden_written_path, population: @golden_population)
+  golden = HarnessGoldenMasterWorld::TABLE.load_golden_master(@golden_written_path, population: @golden_population)
   harness_assert golden.measures.any?, "load_crs_golden_master must return at least one measure"
 
   measures = @golden_payload.fetch("measures")
   measures.each_key do |label|
-    harness_assert PARITY_MEASURES.include?(label),
+    harness_assert HarnessGoldenMasterWorld::PARITY_MEASURES.include?(label),
       "measures key #{label.inspect} must be a ParityTable::MEASURES label"
     entry = measures.fetch(label)
     %w[denominator numerator exclusion].each do |field|
