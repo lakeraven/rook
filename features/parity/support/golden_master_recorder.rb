@@ -15,6 +15,8 @@ require "rpms_rpc/api/ddr_fileman"
 
 module ParityHarness
   # CRS golden master written from the twin (rook#205).
+  # Before rename, the temp file is loaded through ParityTable.load_golden_master,
+  # and a file the reader rejects is removed instead of installed.
   # ParityTable.load_crs_golden_master reads this file. Keys, in order:
   # source, bgp_build, twin_image, population_hash, period, measures.
   # source is the string "crs". bgp_build is the BGP package name and
@@ -190,7 +192,7 @@ module ParityHarness
       require_population_unchanged!(population_sha)
       body = "#{JSON.pretty_generate(document(population, image, bgp, measures))}\n"
       path = self.class.path_for(population.period, dir: @out_dir)
-      atomic_write(path, body)
+      atomic_write(path, body, population)
       @omitted_measures = omitted
       path
     end
@@ -582,19 +584,30 @@ module ParityHarness
     end
 
     # The temp file lives beside the destination and replaces it only once
-    # the body is complete. A rename failure removes the temp file and leaves
+    # the body is complete and ParityTable.load_golden_master accepts it. A
+    # rename failure, or a reader rejection, removes the temp file and leaves
     # an existing golden file byte-identical. Cleanup unlinks the temp; it
     # does not rename, so a broken rename cannot touch the destination.
-    def atomic_write(path, body)
+    def atomic_write(path, body, population)
       temp = nil
       renamed = false
       FileUtils.mkdir_p(@out_dir)
-      temp = File.join(@out_dir, ".#{File.basename(path)}.#{Process.pid}.tmp")
+      stem = File.basename(path, ".json")
+      temp = File.join(@out_dir, ".#{stem}.#{Process.pid}.tmp.json")
       File.binwrite(temp, body)
+      require_loadable_golden_master!(temp, population)
       File.rename(temp, path)
       renamed = true
     ensure
       discard_temp(temp) if temp && !renamed
+    end
+
+    # The reader is the contract. Its ArgumentError and ParityTable::Error
+    # both mean this recording must not be renamed into place.
+    def require_loadable_golden_master!(temp, population)
+      ParityTable.load_golden_master(temp, population: population)
+    rescue ArgumentError, ParityTable::Error => error
+      raise Error, "#{PREFIX}: the golden master would not load: #{error.message}", cause: error
     end
 
     def discard_temp(temp)
