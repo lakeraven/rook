@@ -83,12 +83,16 @@ namespace :parity do
     population = ENV.fetch("GOLDEN_POPULATION", ParityHarness::ParityPopulation::DEFAULT_PATH)
     out_dir = ENV.fetch("GOLDEN_DIR", recorder::DEFAULT_DIR)
     begin
-      path = recorder.new(
+      golden = recorder.new(
         population_path: population,
         out_dir: out_dir,
         twin_image: ENV["ROOK_CRS_TWIN_IMAGE"]
-      ).record
+      )
+      path = golden.record
       puts path
+      golden.omitted_measures.each do |label|
+        puts "left out #{label}: no seeded patient in its CRS denominator"
+      end
     rescue recorder::Error => error
       abort error.message
     end

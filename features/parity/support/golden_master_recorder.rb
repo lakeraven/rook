@@ -9,69 +9,105 @@ require_relative "crs_twin"
 require_relative "fileman_seeder"
 require_relative "lab_taxonomy_setup"
 require_relative "parity_population"
+require_relative "parity_table"
 require_relative "seed_renderer"
 require "rpms_rpc/api/ddr_fileman"
 
 module ParityHarness
-  # CRS golden master written from the twin (rook#205). Issue #206 reads this
-  # file. Keys, in order: schema, source, population, period, seeded, measures.
-  # schema is SCHEMA. source is system "CRS", the BGP package name and version
-  # read from the twin, and the twin image. population is the repo-relative
-  # path when the file sits inside this repo (otherwise the absolute path) and
-  # "sha256:" plus the hex digest of the population file's bytes at the start
-  # of recording. period is the inclusive start and end as ISO-8601 dates.
-  # seeded is the sorted parity ids of every seed_patient call. measures maps
-  # each CRS measure name to numerator (list name to sorted unique parity ids),
-  # denominator (sorted unique parity ids) and exclusion (same shape as
-  # numerator). Numerator and exclusion keys are exactly the measure's
-  # declared CRS lists, so "exclusion": {} means CrsReport declares no
-  # exclusion list for that measure (CRS's own exclusions show only as
-  # absence from the denominator). The denominator holds the rows CRS lists
-  # with the measure's denominator code. Report health record numbers
-  # become those parity ids; an HRN that is not a seeded patient is dropped.
-  # Per measure, a patients row is read back only when its name and HRN agree.
-  # An HRN that maps to a seeded parity id must print that patient's CRS name
-  # (the population name truncated to 23 characters and stripped). A row that
-  # prints a seeded patient's CRS name under an HRN the recorder did not map
-  # for that patient cannot be read back. Every HRN listed in the measure's
-  # denominator, numerator lists or exclusion lists must have a patients row
-  # in that measure. Every numerator HRN and every exclusion HRN must be in
-  # that measure's denominator. No HRN, DFN or patient name is written.
+  # CRS golden master written from the twin (rook#205).
+  # ParityTable.load_crs_golden_master reads this file. Keys, in order:
+  # source, bgp_build, twin_image, population_hash, period, measures.
+  # source is the string "crs". bgp_build is the BGP package name and
+  # version read from the twin. twin_image is the image the recording ran
+  # against. population_hash is the loaded population's content_hash. The
+  # sha256 of the population file's bytes is only the guard that those
+  # bytes did not change during the run; it is not written. period is the
+  # inclusive start and end as ISO-8601 dates. measures maps each
+  # ParityTable::MEASURES label that has a seeded denominator to
+  # denominator, numerator and exclusion, each a sorted unique list of
+  # parity ids. MEASURE_LABELS pairs a CRS measure name and a numerator
+  # list name with that label. Numerator ids are that one list. Exclusion
+  # ids are every id on the CRS measure's exclusion lists, so an empty
+  # exclusion list is what CrsReport declares when a measure has none
+  # (CRS's own exclusions show only as absence from the denominator). A
+  # mapped measure whose denominator is empty is left out of measures.
+  # omitted_measures is those labels, sorted, after the last successful
+  # record. Recording raises when every mapped measure would be left out.
+  # Report health record numbers become those parity ids; an HRN that is
+  # not a seeded patient is dropped. Read-back runs on each CRS measure
+  # before that mapping. Per measure, a patients row is read back only
+  # when its name and HRN agree. An HRN that maps to a seeded parity id
+  # must print that patient's CRS name (the population name truncated to
+  # 23 characters and stripped). A row that prints a seeded patient's CRS
+  # name under an HRN the recorder did not map for that patient cannot be
+  # read back. Every HRN listed in the measure's denominator, numerator
+  # lists or exclusion lists must have a patients row in that measure.
+  # Every numerator HRN and every exclusion HRN must be in that measure's
+  # denominator. No HRN, DFN or patient name is written.
   class GoldenMasterRecorder
     class Error < StandardError; end
 
     PREFIX = "could not determine CRS membership"
     NO_TWIN = "#{PREFIX}: no twin configured".freeze
-    SCHEMA = "rook-crs-golden-master/1"
-    DEFAULT_DIR = File.expand_path("../golden", __dir__).freeze
+    # Same directory and file name as ParityTable.crs_golden_path.
+    DEFAULT_DIR = ParityTable::GOLDEN_DIR
     # Width of the CRS patient-list name column (CrsReport patient line).
     CRS_NAME_WIDTH = 23
-    ROOT = File.expand_path("../../..", __dir__).freeze
-    private_constant :CRS_NAME_WIDTH, :ROOT
+    # CRS measure name and numerator list name, mapped to the label written
+    # for that list. A label outside ParityTable::MEASURES is a programming
+    # error, refused when this file loads.
+    MEASURE_LABELS = {
+      [ "Diabetes: Glycemic Control", "Poor Glycemic Control (GPRA)" ] =>
+        "Poor Glycemic Control",
+      [ "Controlling High Blood Pressure - Million Hearts", "Controlled BP (GPRA)" ] =>
+        "Controlling High Blood Pressure",
+      [ "Depression Screening", "Documented Depression Screening (18+ UP) (GPRA)" ] =>
+        "Depression Screening 18+"
+    }.freeze
+    private_constant :CRS_NAME_WIDTH
 
-    # The stem is the literal "crs-v25" (the CRS v25 measure set CrsReport
-    # encodes), never derived from the period year. The bounds stay in the
-    # name so two periods never share a file. dir defaults to DEFAULT_DIR.
+    def self.assert_measure_labels!
+      seen = {}
+      MEASURE_LABELS.each do |(crs_name, list_name), label|
+        raise Error, "#{PREFIX}: #{label} is mapped more than once" if seen[label]
+
+        seen[label] = true
+        unless ParityTable::MEASURES.include?(label)
+          raise Error, "#{PREFIX}: #{label} is not a parity measure"
+        end
+
+        measure = CrsReport::MEASURES.find { |item| item.name == crs_name }
+        raise Error, "#{PREFIX}: #{crs_name} is not a CRS measure" unless measure
+
+        declared = measure.lists.fetch(:numerator).values
+        next if declared.include?(list_name)
+
+        raise Error, "#{PREFIX}: #{crs_name} list #{list_name} is not a numerator list"
+      end
+    end
+    assert_measure_labels!
+
+    # File name is the literal stem "crs-v25" plus the inclusive bounds, never
+    # a name derived from the period year. The same name
+    # ParityTable.crs_golden_path writes for that period. dir defaults to
+    # ParityTable's golden directory. The directory argument stays so a
+    # recording can be written somewhere else.
     def self.path_for(period, dir: DEFAULT_DIR)
       File.join(dir, "crs-v25-#{period.begin.iso8601}_#{period.end.iso8601}.json")
     end
 
+    # Byte digest of the population file. The written population_hash is
+    # ParityPopulation#content_hash; this digest only detects a file that
+    # changes during record.
     def self.population_hash(path)
       "sha256:#{Digest::SHA256.file(path).hexdigest}"
     end
 
-    # A path inside this repo is recorded relative to the root so the file
-    # still names the population after the repo is checked out elsewhere.
-    def self.population_label(path)
-      expanded = File.expand_path(path)
-      prefix = "#{ROOT}/"
-      return expanded.delete_prefix(prefix) if expanded.start_with?(prefix)
-
-      expanded
-    end
+    attr_reader :omitted_measures
 
     def initialize(population_path:, out_dir:, twin_image:, twin_source: nil,
       site_setup: nil, seeder_for: nil, report_for: nil, bgp_build_for: nil)
+      @omitted_measures = []
       @population_path = population_path
       @out_dir = out_dir
       @twin_image = twin_image
@@ -91,8 +127,9 @@ module ParityHarness
       # never touches the twin.
       check_twin_env! if @check_env
       image = required_twin_image
-      # The digest written into the file. Taken before render or the twin,
-      # and checked again immediately before the rename.
+      # Byte digest of the population file. Taken before render or the twin,
+      # and checked again immediately before the rename. The written
+      # population_hash is the loaded population's content_hash.
       population_sha = self.class.population_hash(@population_path)
       population = ParityPopulation.load(@population_path)
       calls = SeedRenderer.new(population).render
@@ -103,7 +140,7 @@ module ParityHarness
 
       twin = @twin_source.call
       begin
-        write_master(twin, population, calls, image, population_sha, seeded, printed)
+        write_master(twin, population, calls, image, population_sha, printed)
       ensure
         twin.close
       end
@@ -140,19 +177,21 @@ module ParityHarness
       LabTaxonomySetup.new(twin).run
     end
 
-    def write_master(twin, population, calls, image, population_sha, seeded, printed)
+    def write_master(twin, population, calls, image, population_sha, printed)
       @site_setup.call(twin)
       seeder = @seeder_for.call(twin)
       planted = replay(seeder, calls)
       report = @report_for.call(twin)
       hrn_to_parity, hrns_by_parity = health_record_numbers(report, planted)
       result = report.run(period: population.period)
-      measures = read_measures(result, hrn_to_parity, hrns_by_parity, printed, seeded)
+      crs_measures = read_measures(result, hrn_to_parity, hrns_by_parity, printed)
+      measures, omitted = parity_measures(crs_measures)
       bgp = checked_bgp_build(twin)
       require_population_unchanged!(population_sha)
-      body = "#{JSON.pretty_generate(document(population, image, bgp, measures, population_sha, seeded))}\n"
+      body = "#{JSON.pretty_generate(document(population, image, bgp, measures))}\n"
       path = self.class.path_for(population.period, dir: @out_dir)
       atomic_write(path, body)
+      @omitted_measures = omitted
       path
     end
 
@@ -245,16 +284,14 @@ module ParityHarness
       raise Error, "#{PREFIX}: #{detail} share a health record number"
     end
 
-    def read_measures(result, hrn_to_parity, hrns_by_parity, printed_by_parity, seeded)
+    def read_measures(result, hrn_to_parity, hrns_by_parity, printed_by_parity)
       raise Error, "#{PREFIX}: CRS report returned no measure results" unless result.is_a?(Hash)
 
-      measures = CrsReport::MEASURES.to_h do |measure|
+      CrsReport::MEASURES.to_h do |measure|
         name = measure.name
         entry = read_measure(measure, result[name], hrn_to_parity, hrns_by_parity, printed_by_parity)
         [ name, entry ]
       end
-      require_seeded_denominator!(measures, seeded)
-      measures
     end
 
     def read_measure(measure, entry, hrn_to_parity, hrns_by_parity, printed_by_parity)
@@ -398,8 +435,49 @@ module ParityHarness
       raise Error, "#{PREFIX}: #{detail} share a printed name"
     end
 
-    def require_seeded_denominator!(measures, seeded)
-      return if measures.any? { |_name, entry| (entry.fetch("denominator") & seeded).any? }
+    # Read-back has already turned CRS health record numbers into parity ids.
+    # A mapped row with an empty denominator is left out. None remaining
+    # means no seeded patient is in a denominator this file records.
+    def parity_measures(crs_measures)
+      rows = MEASURE_LABELS.to_h do |(crs_name, list_name), label|
+        [ label, parity_row(crs_measures, crs_name, list_name) ]
+      end
+      require_seeded_denominator!(rows)
+      omitted = rows.select { |_label, row| row.fetch("denominator").empty? }.keys.sort
+      kept = rows.reject { |_label, row| row.fetch("denominator").empty? }
+      [ kept, omitted ]
+    end
+
+    def parity_row(crs_measures, crs_name, list_name)
+      entry = crs_measures[crs_name]
+      raise Error, "#{PREFIX}: #{crs_name} could not be read back" unless entry.is_a?(Hash)
+
+      {
+        "denominator" => sorted_ids(entry.fetch("denominator")),
+        "numerator" => sorted_ids(numerator_ids(entry, crs_name, list_name)),
+        "exclusion" => exclusion_ids(entry.fetch("exclusion"))
+      }
+    end
+
+    def numerator_ids(entry, crs_name, list_name)
+      lists = entry.fetch("numerator")
+      unless lists.is_a?(Hash) && lists.key?(list_name)
+        raise Error, "#{PREFIX}: #{crs_name} list #{list_name} could not be read back"
+      end
+
+      lists.fetch(list_name)
+    end
+
+    def exclusion_ids(lists)
+      sorted_ids(lists.each_value.flat_map { |ids| ids })
+    end
+
+    def sorted_ids(ids)
+      ids.uniq.sort
+    end
+
+    def require_seeded_denominator!(measures)
+      return if measures.any? { |_label, entry| entry.fetch("denominator").any? }
 
       raise Error, "#{PREFIX}: no seeded patient is in any denominator"
     end
@@ -481,30 +559,24 @@ module ParityHarness
     end
 
     # Re-read the population bytes and refuse to write when they are no longer
-    # the digest captured at the start of record. The file stores that digest.
+    # the digest captured at the start of record. The file stores the loaded
+    # population's content_hash, not this digest.
     def require_population_unchanged!(population_sha)
       return if self.class.population_hash(@population_path) == population_sha
 
       raise Error, "#{PREFIX}: population changed during recording"
     end
 
-    def document(population, image, bgp_build, measures, population_sha, seeded)
+    def document(population, image, bgp_build, measures)
       {
-        "schema" => SCHEMA,
-        "source" => {
-          "system" => "CRS",
-          "bgp_build" => bgp_build,
-          "twin_image" => image
-        },
-        "population" => {
-          "path" => self.class.population_label(@population_path),
-          "sha256" => population_sha
-        },
+        "source" => "crs",
+        "bgp_build" => bgp_build,
+        "twin_image" => image,
+        "population_hash" => population.content_hash,
         "period" => {
           "start" => population.period.begin.iso8601,
           "end" => population.period.end.iso8601
         },
-        "seeded" => seeded,
         "measures" => measures
       }
     end
