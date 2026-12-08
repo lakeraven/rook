@@ -254,7 +254,7 @@ class CrsGoldenMasterTest < Minitest::Test
         causes_path: causes_path
       )
       assert_equal "does not match CRS", measure_row(table, "Poor Glycemic Control").fetch("crs_parity")
-      TABLE::MEASURES.without("Poor Glycemic Control").each do |label|
+      (TABLE::MEASURES - [ "Poor Glycemic Control" ]).each do |label|
         assert_equal "matches CRS", measure_row(table, label).fetch("crs_parity"), label
       end
     end
