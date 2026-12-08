@@ -26,10 +26,14 @@ module ParityHarness
   # numerator). Numerator keys are that measure's numerator list names and
   # exclusion keys are its exclusion list names. Report health record numbers
   # become those parity ids; an HRN that is not a seeded patient is dropped.
-  # A patients row whose stripped name equals a seeded patient's CRS name
-  # (the population name truncated to 23 characters and stripped) and whose
-  # HRN is not one of the HRNs the recorder mapped for that patient cannot
-  # be read back. No HRN, DFN or patient name is written.
+  # Per measure, a patients row is read back only when its name and HRN agree.
+  # An HRN that maps to a seeded parity id must print that patient's CRS name
+  # (the population name truncated to 23 characters and stripped). A row that
+  # prints a seeded patient's CRS name under an HRN the recorder did not map
+  # for that patient cannot be read back. Every HRN listed in the measure's
+  # denominator, numerator lists or exclusion lists must have a patients row
+  # in that measure. Every numerator HRN and every exclusion HRN must be in
+  # that measure's denominator. No HRN, DFN or patient name is written.
   class GoldenMasterRecorder
     class Error < StandardError; end
 
@@ -79,8 +83,9 @@ module ParityHarness
     end
 
     def record
-      # missing_variables opens no socket. Sign-on waits until the population
-      # has rendered, so a bad population never touches the twin.
+      # missing_variables opens no socket. Printed names are refused right
+      # after render, and sign-on waits until then, so a bad population
+      # never touches the twin.
       check_twin_env! if @check_env
       image = required_twin_image
       # The digest written into the file. Taken before render or the twin,
@@ -89,11 +94,13 @@ module ParityHarness
       population = ParityPopulation.load(@population_path)
       calls = SeedRenderer.new(population).render
       seeded = seeded_parity_ids(calls)
+      printed = printed_names(population, seeded)
+      refuse_shared_printed_names!(printed)
       raise Error, "#{PREFIX}: no seed_patient call" if seeded.empty?
 
       twin = @twin_source.call
       begin
-        write_master(twin, population, calls, image, population_sha, seeded)
+        write_master(twin, population, calls, image, population_sha, seeded, printed)
       ensure
         twin.close
       end
@@ -130,14 +137,13 @@ module ParityHarness
       LabTaxonomySetup.new(twin).run
     end
 
-    def write_master(twin, population, calls, image, population_sha, seeded)
+    def write_master(twin, population, calls, image, population_sha, seeded, printed)
       @site_setup.call(twin)
       seeder = @seeder_for.call(twin)
       planted = replay(seeder, calls)
       report = @report_for.call(twin)
       hrn_to_parity, hrns_by_parity = health_record_numbers(report, planted)
       result = report.run(period: population.period)
-      printed = printed_names(population, seeded)
       measures = read_measures(result, hrn_to_parity, hrns_by_parity, printed, seeded)
       bgp = checked_bgp_build(twin)
       require_population_unchanged!(population_sha)
@@ -166,6 +172,7 @@ module ParityHarness
       calls.each do |call|
         args = resolve_refs(call.fetch(:args), refs)
         result = seeder.public_send(call.fetch(:method), **args)
+        require_dfn!(call, result)
         refs[call.fetch(:ref)] = result
         next unless call.fetch(:method) == :seed_patient
 
@@ -192,6 +199,15 @@ module ParityHarness
       raise Error, "#{PREFIX}: unknown ref #{ref}" unless refs.key?(ref)
 
       refs.fetch(ref)
+    end
+
+    # A chart lookup needs the DFN seed_patient returned. Anything that is
+    # not a positive integer is not a DFN.
+    def require_dfn!(call, result)
+      return unless call.fetch(:method) == :seed_patient
+      return if result.is_a?(Integer) && result.positive?
+
+      raise Error, "#{PREFIX}: #{call.fetch(:parity_id)} has no DFN"
     end
 
     def health_record_numbers(report, planted)
@@ -250,7 +266,9 @@ module ParityHarness
       raise Error, "#{PREFIX}: #{name} exclusion could not be read back" unless exclusion.is_a?(Hash)
 
       patients = require_patients(name, entry["patients"])
-      verify_printed_names!(patients, hrns_by_parity, printed_by_parity)
+      verify_printed_names!(patients, hrn_to_parity, hrns_by_parity, printed_by_parity)
+      require_listed_patient_rows!(name, denominator, numerator, exclusion, patients)
+      require_members_in_denominator!(name, numerator, exclusion, denominator)
       {
         "numerator" => translate_role(measure, :numerator, numerator, hrn_to_parity),
         "denominator" => translate_ids(denominator, hrn_to_parity),
@@ -270,19 +288,73 @@ module ParityHarness
       row.is_a?(Hash) && row["name"].is_a?(String) && row["denominators"].is_a?(Array)
     end
 
-    # A patients row that prints a seeded patient's CRS name under an HRN the
-    # recorder did not map for that patient cannot be read back.
-    def verify_printed_names!(patients, hrns_by_parity, printed_by_parity)
+    # Two-way, per measure. A row whose HRN maps to a seeded parity id must
+    # print that patient's CRS name. A row that prints a seeded patient's CRS
+    # name must use an HRN mapped for that patient.
+    def verify_printed_names!(patients, hrn_to_parity, hrns_by_parity, printed_by_parity)
       patients.each do |hrn, row|
-        printed_by_parity.each do |parity_id, printed|
-          next unless row["name"].strip == printed
-
-          expected = hrns_for(hrns_by_parity, parity_id)
-          next if expected.include?(hrn.to_s.strip)
-
-          raise Error, "#{PREFIX}: #{parity_id} HRN does not match"
-        end
+        text = hrn.to_s.strip
+        printed_name = row["name"].strip
+        parity_id = hrn_to_parity[text]
+        verify_mapped_printed_name!(parity_id, printed_name, printed_by_parity) if parity_id
+        verify_printed_name_hrn!(text, printed_name, hrns_by_parity, printed_by_parity)
       end
+    end
+
+    def verify_mapped_printed_name!(parity_id, printed_name, printed_by_parity)
+      return if printed_by_parity[parity_id] == printed_name
+
+      raise Error, "#{PREFIX}: #{parity_id} CRS name does not match"
+    end
+
+    def verify_printed_name_hrn!(hrn, printed_name, hrns_by_parity, printed_by_parity)
+      printed_by_parity.each do |parity_id, printed|
+        next unless printed_name == printed
+        next if hrns_for(hrns_by_parity, parity_id).include?(hrn)
+
+        raise Error, "#{PREFIX}: #{parity_id} HRN does not match"
+      end
+    end
+
+    # Every HRN on the denominator, a numerator list or an exclusion list
+    # has to come back as a patients row. Membership in the denominator is
+    # required of every numerator and exclusion HRN.
+    def require_listed_patient_rows!(measure_name, denominator, numerator, exclusion, patients)
+      listed = listed_hrns(denominator, numerator, exclusion)
+      present = patients.each_key.map { |hrn| hrn.to_s.strip }
+      return if (listed - present).empty?
+
+      raise Error, "#{PREFIX}: #{measure_name} has a listed HRN with no patients row"
+    end
+
+    def require_members_in_denominator!(measure_name, numerator, exclusion, denominator)
+      covered = member_hrns(denominator)
+      outside = lists_outside_denominator(numerator, covered)
+      outside += lists_outside_denominator(exclusion, covered)
+      return if outside.empty?
+
+      raise Error, "#{PREFIX}: #{measure_name} list #{outside.join(", ")} is not in the denominator"
+    end
+
+    def listed_hrns(denominator, numerator, exclusion)
+      member_hrns(denominator) + hrns_in_lists(numerator) + hrns_in_lists(exclusion)
+    end
+
+    def hrns_in_lists(lists)
+      lists.each_value.flat_map { |hrns| hrns.is_a?(Array) ? member_hrns(hrns) : [] }
+    end
+
+    def lists_outside_denominator(lists, covered)
+      lists.filter_map { |list_name, hrns|
+        next unless hrns.is_a?(Array)
+        next if member_hrns(hrns).all? { |hrn| covered.include?(hrn) }
+
+        list_name
+      }
+    end
+
+    def member_hrns(hrns)
+      hrns.map { |hrn| hrn.to_s.strip }
     end
 
     def hrns_for(hrns_by_parity, parity_id)
@@ -298,11 +370,29 @@ module ParityHarness
         name = by_id[parity_id]
         raise Error, "#{PREFIX}: #{parity_id} is not in the population" if name.nil?
 
-        printed = name[0, CRS_NAME_WIDTH].strip
+        printed = crs_printed_name(name)
         raise Error, "#{PREFIX}: #{parity_id} has no CRS name" if printed.empty?
 
         [ parity_id, printed ]
       end
+    end
+
+    def crs_printed_name(name)
+      name.to_s[0, CRS_NAME_WIDTH].strip
+    end
+
+    # The same printed CRS name on two seeded patients cannot be read back
+    # to one parity id. Ids in the message are sorted.
+    def refuse_shared_printed_names!(printed_by_parity)
+      by_name = {}
+      printed_by_parity.each do |parity_id, printed|
+        (by_name[printed] ||= []) << parity_id
+      end
+      shared = by_name.values.select { |ids| ids.uniq.size > 1 }
+      return if shared.empty?
+
+      detail = shared.map { |ids| ids.uniq.sort.join(" and ") }.sort.join("; ")
+      raise Error, "#{PREFIX}: #{detail} share a printed name"
     end
 
     def require_seeded_denominator!(measures, seeded)
