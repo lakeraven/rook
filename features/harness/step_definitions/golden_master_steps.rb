@@ -12,6 +12,7 @@ require_relative "../../parity/support/crs_report"
 require_relative "../../parity/support/crs_twin"
 require_relative "../../parity/support/golden_master_recorder"
 require_relative "../../parity/support/parity_population"
+require_relative "../../parity/support/parity_table"
 require_relative "../../parity/support/seed_renderer"
 
 module HarnessGoldenMasterWorld
@@ -20,6 +21,9 @@ module HarnessGoldenMasterWorld
   RECORDER = ParityHarness::GoldenMasterRecorder
   REPORT = ParityHarness::CrsReport
   POP = ParityHarness::ParityPopulation
+  TABLE = ParityHarness::ParityTable
+  CRS_TOP_KEYS = TABLE::CRS_TOP_KEYS
+  PARITY_MEASURES = TABLE::MEASURES
   SHIPPED_POPULATION = POP::DEFAULT_PATH
   TWIN_ENV_KEYS = ParityHarness::CrsTwin::REQUEST_VARIABLES
 
@@ -169,7 +173,8 @@ When("the golden master is recorded on the twin for a seedable population") do
     patient.fetch("visits").each { |visit| visit["clinic"] = "28" }
   end
   File.write(population_path, YAML.dump(data))
-  @golden_seeded_parity_ids = data.fetch("patients").map { |patient| patient.fetch("parity_id") }.sort
+  @golden_population_path = population_path
+  @golden_population = POP.load(population_path)
 
   @golden_written_path = HarnessGoldenMasterWorld::RECORDER.new(
     population_path: population_path,
@@ -180,34 +185,38 @@ When("the golden master is recorded on the twin for a seedable population") do
 end
 
 Then("the file names a non-blank BGP build, the twin image and the population hash") do
-  source = @golden_payload.fetch("source")
-  bgp_build = source.fetch("bgp_build").to_s.strip
-  harness_assert !bgp_build.empty?, "source.bgp_build must be non-blank"
-  twin_image = source.fetch("twin_image").to_s.strip
-  harness_assert !twin_image.empty?, "source.twin_image must be non-blank"
-  sha = @golden_payload.dig("population", "sha256").to_s
-  harness_assert sha.match?(/\Asha256:[0-9a-f]{64}\z/), "population.sha256 must be a sha256 digest"
+  harness_assert CRS_TOP_KEYS.sort == @golden_payload.keys.sort,
+    "golden master top-level keys must be #{CRS_TOP_KEYS.inspect} (got #{@golden_payload.keys.sort.inspect})"
+  harness_assert @golden_payload.fetch("source") == "crs", 'source must be the string "crs"'
+  bgp_build = @golden_payload.fetch("bgp_build").to_s.strip
+  harness_assert !bgp_build.empty?, "bgp_build must be non-blank"
+  twin_image = @golden_payload.fetch("twin_image").to_s.strip
+  harness_assert !twin_image.empty?, "twin_image must be non-blank"
+  sha = @golden_payload.fetch("population_hash").to_s
+  harness_assert sha.match?(/\Asha256:[0-9a-f]{64}\z/), "population_hash must be a sha256 digest"
+  harness_assert sha == @golden_population.content_hash,
+    "population_hash must be the population content_hash " \
+    "(expected #{@golden_population.content_hash.inspect}, got #{sha.inspect})"
 end
 
 Then("it has numerator, denominator and exclusion entries for every CRS report measure") do
+  golden = TABLE.load_crs_golden_master(@golden_written_path, population: @golden_population)
+  harness_assert golden.measures.any?, "load_crs_golden_master must return at least one measure"
+
   measures = @golden_payload.fetch("measures")
-  HarnessGoldenMasterWorld::REPORT::MEASURES.each do |measure|
-    entry = measures.fetch(measure.name)
-    harness_assert entry.key?("numerator") && entry.fetch("numerator").is_a?(Hash),
-      "#{measure.name} must carry a numerator hash"
-    harness_assert entry.key?("denominator") && entry.fetch("denominator").is_a?(Array),
-      "#{measure.name} must carry a denominator array"
-    harness_assert entry.key?("exclusion") && entry.fetch("exclusion").is_a?(Hash),
-      "#{measure.name} must carry an exclusion hash"
+  measures.each_key do |label|
+    harness_assert PARITY_MEASURES.include?(label),
+      "measures key #{label.inspect} must be a ParityTable::MEASURES label"
+    entry = measures.fetch(label)
+    %w[denominator numerator exclusion].each do |field|
+      harness_assert entry.fetch(field).is_a?(Array),
+        "#{label} #{field} must be a flat parity-id array (got #{entry.fetch(field).class})"
+    end
   end
 
-  seeded = @golden_payload.fetch("seeded")
-  harness_assert seeded == @golden_seeded_parity_ids,
-    "seeded must list every parity id from the population copy " \
-    "(expected #{@golden_seeded_parity_ids.inspect}, got #{seeded.inspect})"
-  depression_denominator = @golden_payload.dig("measures", "Depression Screening", "denominator")
-  harness_assert depression_denominator.include?("RP801"),
-    "Depression Screening denominator must include RP801 (got #{depression_denominator.inspect})"
+  depression_denominator = measures.dig("Depression Screening 18+", "denominator")
+  harness_assert depression_denominator&.include?("RP801"),
+    "Depression Screening 18+ denominator must include RP801 (got #{depression_denominator.inspect})"
 end
 
 # Offline doubles used by the measure read-back scenario.

@@ -11,6 +11,7 @@ require_relative "../../features/parity/support/crs_report"
 require_relative "../../features/parity/support/crs_twin"
 require_relative "../../features/parity/support/golden_master_recorder"
 require_relative "../../features/parity/support/parity_population"
+require_relative "../../features/parity/support/parity_table"
 require_relative "../../features/parity/support/seed_renderer"
 
 class GoldenMasterRecorderTest < Minitest::Test
@@ -18,18 +19,21 @@ class GoldenMasterRecorderTest < Minitest::Test
   ERROR = RECORDER::Error
   PREFIX = RECORDER::PREFIX
   NO_TWIN = RECORDER::NO_TWIN
-  SCHEMA = RECORDER::SCHEMA
-  GOLDEN_SCHEMA = "rook-crs-golden-master/1"
   REPORT = ParityHarness::CrsReport
   POP = ParityHarness::ParityPopulation
+  TABLE = ParityHarness::ParityTable
   RENDERER = ParityHarness::SeedRenderer
   SEEDABLE_PATH = File.expand_path("fixtures/seedable_population.yml", __dir__).freeze
-  SHIPPED_PATH = POP::DEFAULT_PATH
   LIVE_VARIABLES = ParityHarness::CrsTwin::LIVE_VARIABLES
   TWIN_ENV_KEYS = ParityHarness::CrsTwin::REQUEST_VARIABLES
   TWIN_IMAGE = "registry.example.test/rook/openrpms:pin"
   BGP_BUILD = "IHS CLINICAL REPORTING 26.0"
-  DOCUMENT_KEYS = %w[schema source population period seeded measures].freeze
+  CRS_TOP_KEYS = TABLE::CRS_TOP_KEYS
+  MAPPED_MEASURES = [
+    "Poor Glycemic Control",
+    "Controlling High Blood Pressure",
+    "Depression Screening 18+"
+  ].freeze
 
   def setup
     @saved_env = TWIN_ENV_KEYS.to_h { |key| [ key, ENV.delete(key) ] }
@@ -127,38 +131,44 @@ class GoldenMasterRecorderTest < Minitest::Test
     assert_equal 1, twin.close_count
 
     payload = JSON.parse(File.read(path))
-    assert_equal GOLDEN_SCHEMA, payload.fetch("schema")
-    assert_equal GOLDEN_SCHEMA, RECORDER::SCHEMA
-    assert_equal DOCUMENT_KEYS.sort, payload.keys.sort
-    assert_equal(
-      { "system" => "CRS", "bgp_build" => BGP_BUILD, "twin_image" => TWIN_IMAGE },
-      payload.fetch("source")
-    )
-    assert_equal %w[RP801 RP802 RP803 RP804], payload.fetch("seeded")
-    assert_equal File.expand_path(@population_path), payload.dig("population", "path")
-    assert_equal RECORDER.population_hash(@population_path), payload.dig("population", "sha256")
+    assert_equal CRS_TOP_KEYS.sort, payload.keys.sort
+    assert_equal "crs", payload.fetch("source")
+    assert_equal BGP_BUILD, payload.fetch("bgp_build")
+    assert_equal TWIN_IMAGE, payload.fetch("twin_image")
+    assert_equal POP.load(@population_path).content_hash, payload.fetch("population_hash")
     assert_equal({ "start" => "2025-01-01", "end" => "2025-12-31" }, payload.fetch("period"))
+    assert_equal MAPPED_MEASURES.sort, payload.fetch("measures").keys.sort
+    refute payload.fetch("measures").key?("Good Glycemic Control")
+    refute payload.fetch("measures").key?("Depression Screening 12-17")
 
-    glycemic = payload.dig("measures", "Diabetes: Glycemic Control")
-    assert_equal %w[RP801], glycemic.dig("numerator", "Poor Glycemic Control (GPRA)")
+    glycemic = payload.dig("measures", "Poor Glycemic Control")
+    assert_equal %w[RP801], glycemic.fetch("numerator")
     assert_equal %w[RP801 RP802 RP803 RP804], glycemic.fetch("denominator")
-    assert_equal({}, glycemic.fetch("exclusion"))
+    assert_equal [], glycemic.fetch("exclusion")
 
-    bp = payload.dig("measures", "Controlling High Blood Pressure - Million Hearts")
-    assert_equal %w[RP802], bp.dig("numerator", "Controlled BP (GPRA)")
+    bp = payload.dig("measures", "Controlling High Blood Pressure")
+    assert_equal %w[RP802], bp.fetch("numerator")
     assert_equal %w[RP802 RP804], bp.fetch("denominator")
-    assert_equal({}, bp.fetch("exclusion"))
+    assert_equal [], bp.fetch("exclusion")
 
-    depression = payload.dig("measures", "Depression Screening")
-    assert_equal [], depression.dig("numerator", "Documented Depression Screening (18+ UP) (GPRA)")
+    depression = payload.dig("measures", "Depression Screening 18+")
+    assert_equal [], depression.fetch("numerator")
     assert_equal %w[RP801], depression.fetch("denominator")
-    assert_equal({}, depression.fetch("exclusion"))
+    assert_equal [], depression.fetch("exclusion")
 
     payload.fetch("measures").each_value do |measure|
-      measure.fetch("numerator").each_value { |ids| assert_sorted_unique(ids) }
       assert_sorted_unique(measure.fetch("denominator"))
-      measure.fetch("exclusion").each_value { |ids| assert_sorted_unique(ids) }
+      assert_sorted_unique(measure.fetch("numerator"))
+      assert_equal [], measure.fetch("exclusion")
     end
+
+    assert_equal [], recorder.omitted_measures
+
+    golden = TABLE.load_crs_golden_master(path, population: POP.load(@population_path))
+    assert_equal glycemic.fetch("denominator"), golden.measures.fetch("Poor Glycemic Control").denominator
+    assert_equal glycemic.fetch("numerator"), golden.measures.fetch("Poor Glycemic Control").numerator
+    assert_equal bp.fetch("denominator"), golden.measures.fetch("Controlling High Blood Pressure").denominator
+    assert_equal depression.fetch("denominator"), golden.measures.fetch("Depression Screening 18+").denominator
 
     refute_includes payload.to_s, "patients"
     refute_match(/880\d{3}/, payload.to_s)
@@ -171,9 +181,29 @@ class GoldenMasterRecorderTest < Minitest::Test
     assert_equal expected_replay_calls(dfn_by_parity), seeder.calls
   end
 
-  def test_population_label_is_repo_relative_inside_root_otherwise_absolute
-    assert_equal "features/parity/population/population.yml", RECORDER.population_label(SHIPPED_PATH)
-    assert_equal File.expand_path(@population_path), RECORDER.population_label(@population_path)
+  def test_only_depression_with_seeded_denominator_omits_other_mapped_measures
+    foreign = "999999"
+    name_by_hrn = { foreign => "FOREIGN,SYNTHETIC", default_hrns.fetch(default_dfn_map.fetch("RP801")) => printed_name_for_parity("RP801") }
+    twin = ClosableTwin.new
+    report = FakeReport.new(
+      hrns: default_hrns,
+      run_result: success_report(
+        glycemic_denominator: [ foreign ],
+        bp_denominator: [ foreign ],
+        depression_denominator: [ default_hrns.fetch(default_dfn_map.fetch("RP801")) ],
+        name_by_hrn: name_by_hrn
+      )
+    )
+    recorder = build_recorder(twin: twin, report_for: ->(_twin) { report })
+    path = recorder.record
+    payload = JSON.parse(File.read(path))
+    assert_equal [ "Depression Screening 18+" ], payload.fetch("measures").keys.sort
+    assert_equal %w[RP801], payload.dig("measures", "Depression Screening 18+", "denominator")
+    assert_equal(
+      [ "Controlling High Blood Pressure", "Poor Glycemic Control" ],
+      recorder.omitted_measures
+    )
+    TABLE.load_crs_golden_master(path, population: POP.load(@population_path))
   end
 
   def test_no_twin_variables_raises_exact_no_twin_message
@@ -226,7 +256,7 @@ class GoldenMasterRecorderTest < Minitest::Test
 
   def test_unrenderable_population_fails_before_twin_source_runs
     shipped_copy = File.join(@out_dir, "shipped.yml")
-    FileUtils.cp(SHIPPED_PATH, shipped_copy)
+    FileUtils.cp(POP::DEFAULT_PATH, shipped_copy)
     twin_opened = false
     recorder = RECORDER.new(
       population_path: shipped_copy,
@@ -682,7 +712,7 @@ class GoldenMasterRecorderTest < Minitest::Test
     end
     RpmsRpc::DdrFileman.stub(:list_all, list_all) do
       path = recorder.record
-      bgp = JSON.parse(File.read(path)).dig("source", "bgp_build")
+      bgp = JSON.parse(File.read(path)).fetch("bgp_build")
       assert_equal BGP_BUILD, bgp
     end
     assert_equal "9.4", list_args.fetch(:file)
