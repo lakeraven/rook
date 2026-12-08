@@ -1,0 +1,311 @@
+# frozen_string_literal: true
+
+require "digest"
+require "fileutils"
+require "json"
+require_relative "community_taxonomy_setup"
+require_relative "crs_report"
+require_relative "crs_twin"
+require_relative "fileman_seeder"
+require_relative "lab_taxonomy_setup"
+require_relative "parity_population"
+require_relative "seed_renderer"
+require "rpms_rpc/api/ddr_fileman"
+
+module ParityHarness
+  # CRS golden master written from the twin (rook#205). Issue #206 reads this
+  # file. schema is SCHEMA. source is system "CRS", the BGP package name and
+  # version read from the twin, and the twin image. population is the
+  # repo-relative path when the file sits inside this repo (otherwise the
+  # absolute path) and "sha256:" plus the hex digest of the population file's
+  # bytes. period is the inclusive start and end as ISO-8601 dates. measures
+  # maps each CRS measure name to numerator (list name to sorted unique parity
+  # ids), denominator (sorted unique parity ids) and exclusion (same shape as
+  # numerator). Report health record numbers become those parity ids; an HRN
+  # that is not a seeded patient is dropped. No HRN, DFN or patient name is
+  # written.
+  class GoldenMasterRecorder
+    class Error < StandardError; end
+
+    PREFIX = "could not determine CRS membership"
+    NO_TWIN = "#{PREFIX}: no twin configured".freeze
+    SCHEMA = "rook-crs-golden-master/1"
+    DEFAULT_DIR = File.expand_path("../golden", __dir__).freeze
+    ROOT = File.expand_path("../../..", __dir__).freeze
+    private_constant :ROOT
+
+    # The stem is the literal "crs-v25" (the CRS v25 measure set CrsReport
+    # encodes), never derived from the period year. The bounds stay in the
+    # name so two periods never share a file. dir defaults to DEFAULT_DIR.
+    def self.path_for(period, dir: DEFAULT_DIR)
+      File.join(dir, "crs-v25-#{period.begin.iso8601}_#{period.end.iso8601}.json")
+    end
+
+    def self.population_hash(path)
+      "sha256:#{Digest::SHA256.file(path).hexdigest}"
+    end
+
+    # A path inside this repo is recorded relative to the root so the file
+    # still names the population after the repo is checked out elsewhere.
+    def self.population_label(path)
+      expanded = File.expand_path(path)
+      prefix = "#{ROOT}/"
+      return expanded.delete_prefix(prefix) if expanded.start_with?(prefix)
+
+      expanded
+    end
+
+    def initialize(population_path:, out_dir:, twin_image:, twin_source: nil,
+      site_setup: nil, seeder_for: nil, report_for: nil, bgp_build_for: nil)
+      @population_path = population_path
+      @out_dir = out_dir
+      @twin_image = twin_image
+      # The default source is the only one that consults the environment.
+      # An injected source is already a twin, or a decision to open one.
+      @check_env = twin_source.nil?
+      @twin_source = twin_source || -> { CrsTwin.from_env }
+      @site_setup = site_setup || ->(twin) { install_site(twin) }
+      @seeder_for = seeder_for || ->(twin) { FilemanSeeder.new(twin) }
+      @report_for = report_for || ->(twin) { CrsReport.new(twin) }
+      @bgp_build_for = bgp_build_for || ->(twin) { read_bgp_build(twin) }
+    end
+
+    def record
+      # missing_variables opens no socket. Sign-on waits until the population
+      # has rendered, so a bad population never touches the twin.
+      check_twin_env! if @check_env
+      image = required_twin_image
+      population = ParityPopulation.load(@population_path)
+      calls = SeedRenderer.new(population).render
+      twin = @twin_source.call
+      begin
+        write_master(twin, population, calls, image)
+      ensure
+        twin.close
+      end
+    rescue Error
+      raise
+    rescue StandardError => error
+      # Seeders, site setup and the brokers raise their own errors. One
+      # error type is what the rake task aborts on, and the original text
+      # stays so the failure still names the patient, measure or RPC.
+      raise Error, "#{PREFIX}: #{error.message}", cause: error
+    end
+
+    private
+
+    def check_twin_env!
+      missing = CrsTwin.missing_variables
+      return if missing.empty?
+      raise Error, NO_TWIN if missing == CrsTwin::LIVE_VARIABLES
+
+      raise Error, "#{NO_TWIN}: #{missing.join(", ")}"
+    end
+
+    def required_twin_image
+      image = @twin_image.to_s.strip
+      raise Error, "#{PREFIX}: set ROOK_CRS_TWIN_IMAGE to the twin image" if image.empty?
+
+      image
+    end
+
+    def install_site(twin)
+      # The report runs against the division's community taxonomy. The A1c
+      # lab taxonomy is filed after it, the same order as the site-file harness.
+      CommunityTaxonomySetup.new(twin).run
+      LabTaxonomySetup.new(twin).run
+    end
+
+    def write_master(twin, population, calls, image)
+      @site_setup.call(twin)
+      seeder = @seeder_for.call(twin)
+      planted = replay(seeder, calls)
+      report = @report_for.call(twin)
+      hrn_to_parity = health_record_numbers(report, planted)
+      result = report.run(period: population.period)
+      measures = read_measures(result, hrn_to_parity)
+      bgp = checked_bgp_build(twin)
+      body = "#{JSON.pretty_generate(document(population, image, bgp, measures))}\n"
+      path = self.class.path_for(population.period, dir: @out_dir)
+      atomic_write(path, body)
+      path
+    end
+
+    # { ref: } is the value an earlier call returned (a DFN or a visit IEN).
+    # Anything else is passed through, including hashes that merely contain
+    # other arguments.
+    def replay(seeder, calls)
+      refs = {}
+      planted = []
+      calls.each do |call|
+        args = resolve_refs(call.fetch(:args), refs)
+        result = seeder.public_send(call.fetch(:method), **args)
+        refs[call.fetch(:ref)] = result
+        next unless call.fetch(:method) == :seed_patient
+
+        planted << [ call.fetch(:parity_id), result ]
+      end
+      planted
+    end
+
+    def resolve_refs(value, refs)
+      case value
+      when Hash
+        return resolved_ref(value, refs) if value.keys == [ :ref ]
+
+        value.to_h { |key, child| [ key, resolve_refs(child, refs) ] }
+      when Array
+        value.map { |child| resolve_refs(child, refs) }
+      else
+        value
+      end
+    end
+
+    def resolved_ref(value, refs)
+      ref = value.fetch(:ref)
+      raise Error, "#{PREFIX}: unknown ref #{ref}" unless refs.key?(ref)
+
+      refs.fetch(ref)
+    end
+
+    def health_record_numbers(report, planted)
+      by_hrn = {}
+      planted.each do |parity_id, dfn|
+        text = report.hrn(dfn).to_s.strip
+        raise Error, "#{PREFIX}: #{parity_id} has no health record number" if text.empty?
+
+        (by_hrn[text] ||= []) << parity_id
+      end
+      refuse_shared_hrns!(by_hrn)
+      by_hrn.transform_values(&:first)
+    end
+
+    def refuse_shared_hrns!(by_hrn)
+      shared = by_hrn.select { |_hrn, ids| ids.uniq.size > 1 }
+      return if shared.empty?
+
+      detail = shared.map { |_hrn, ids| ids.uniq.join(" and ") }.join("; ")
+      raise Error, "#{PREFIX}: #{detail} share a health record number"
+    end
+
+    def read_measures(result, hrn_to_parity)
+      raise Error, "#{PREFIX}: CRS report returned no measure results" unless result.is_a?(Hash)
+
+      CrsReport::MEASURES.to_h do |measure|
+        name = measure.name
+        [ name, read_measure(name, result[name], hrn_to_parity) ]
+      end
+    end
+
+    def read_measure(name, entry, hrn_to_parity)
+      raise Error, "#{PREFIX}: #{name} could not be read back" unless entry.is_a?(Hash)
+
+      numerator = entry["numerator"]
+      denominator = entry["denominator"]
+      exclusion = entry["exclusion"]
+      raise Error, "#{PREFIX}: #{name} numerator could not be read back" unless numerator.is_a?(Hash)
+      raise Error, "#{PREFIX}: #{name} denominator could not be read back" unless denominator.is_a?(Array)
+      raise Error, "#{PREFIX}: #{name} exclusion could not be read back" unless exclusion.is_a?(Hash)
+
+      {
+        "numerator" => translate_lists(name, numerator, hrn_to_parity),
+        "denominator" => translate_ids(denominator, hrn_to_parity),
+        "exclusion" => translate_lists(name, exclusion, hrn_to_parity)
+      }
+    end
+
+    def translate_lists(name, lists, hrn_to_parity)
+      lists.to_h do |list_name, hrns|
+        raise Error, "#{PREFIX}: #{name} could not be read back" unless hrns.is_a?(Array)
+
+        [ list_name, translate_ids(hrns, hrn_to_parity) ]
+      end
+    end
+
+    # CRS counts every chart on the twin. An HRN we did not seed has no
+    # parity id and is left out; the ids that remain are sorted and unique.
+    def translate_ids(hrns, hrn_to_parity)
+      hrns.filter_map { |hrn| hrn_to_parity[hrn.to_s.strip] }.uniq.sort
+    end
+
+    def checked_bgp_build(twin)
+      text = @bgp_build_for.call(twin).to_s.strip
+      raise Error, "#{PREFIX}: bgp_build is blank" if text.empty?
+
+      text
+    end
+
+    # The string is the PACKAGE row this twin is running. A constant would
+    # name the wrong CRS once the image moves.
+    def read_bgp_build(twin)
+      twin.as_operator do
+        rows = RpmsRpc::DdrFileman.list_all(file: "9.4", fields: "@;.01;1;13", part: "BGP", xref: "C")
+        bgp_label(rows)
+      end
+    end
+
+    def bgp_label(rows)
+      raise Error, "#{PREFIX}: PACKAGE file 9.4 returned no reply" unless rows.is_a?(Array)
+
+      chosen = rows.select { |row| bgp_package?(row) }
+      unless chosen.size == 1
+        raise Error, "#{PREFIX}: PACKAGE file 9.4 has #{chosen.size} BGP packages with a name and version"
+      end
+
+      name, version = bgp_name_and_version(chosen.first)
+      "#{name} #{version}"
+    end
+
+    def bgp_package?(row)
+      pieces = row[:pieces] if row.is_a?(Hash)
+      return false unless pieces.is_a?(Array)
+
+      name, prefix, version = pieces
+      prefix.to_s.strip == "BGP" && piece_present?(name) && piece_present?(version)
+    end
+
+    def bgp_name_and_version(row)
+      name, _prefix, version = row.fetch(:pieces)
+      [ name.to_s.strip, version.to_s.strip ]
+    end
+
+    def piece_present?(value)
+      !value.nil? && !value.to_s.strip.empty?
+    end
+
+    def document(population, image, bgp_build, measures)
+      {
+        "schema" => SCHEMA,
+        "source" => {
+          "system" => "CRS",
+          "bgp_build" => bgp_build,
+          "twin_image" => image
+        },
+        "population" => {
+          "path" => self.class.population_label(@population_path),
+          "sha256" => self.class.population_hash(@population_path)
+        },
+        "period" => {
+          "start" => population.period.begin.iso8601,
+          "end" => population.period.end.iso8601
+        },
+        "measures" => measures
+      }
+    end
+
+    # The temp file lives beside the destination and replaces it only once
+    # the body is complete. A failure removes the temp file and leaves an
+    # existing golden file byte-identical.
+    def atomic_write(path, body)
+      temp = nil
+      renamed = false
+      FileUtils.mkdir_p(@out_dir)
+      temp = File.join(@out_dir, ".#{File.basename(path)}.#{Process.pid}.tmp")
+      File.binwrite(temp, body)
+      File.rename(temp, path)
+      renamed = true
+    ensure
+      FileUtils.rm_f(temp) if temp && !renamed
+    end
+  end
+end

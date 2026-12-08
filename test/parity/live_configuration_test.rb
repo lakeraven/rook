@@ -114,7 +114,7 @@ class LiveConfigurationTest < Minitest::Test
   def test_claude_twin_section_names_only_allowed_rook_variables
     section = claude_twin_section
     rook_names = section.scan(/\b(ROOK_[A-Z0-9_]+)\b/).flatten.uniq
-    allowed = LIVE_VARIABLES + %w[ROOK_CRS_TWIN_CMD ROOK_RPMS_CIA_PORT ROOK_RPMS_BMX_PORT]
+    allowed = LIVE_VARIABLES + %w[ROOK_CRS_TWIN_CMD ROOK_CRS_TWIN_IMAGE ROOK_RPMS_CIA_PORT ROOK_RPMS_BMX_PORT]
     extra = rook_names - allowed
     assert_empty extra, "unexpected ROOK_ names in twin section: #{extra.join(', ')}"
   end
