@@ -495,6 +495,7 @@ class GoldenMasterRecorderTest < Minitest::Test
     error = assert_raises(ERROR) { recorder.record }
     assert_includes error.message, "RP801"
     assert_includes error.message, "RP802"
+    assert_includes error.message, "share a printed name"
     refute twin_opened
     refute_file_changed
   end
@@ -787,9 +788,8 @@ class GoldenMasterRecorderTest < Minitest::Test
   def duplicate_printed_names_population_path
     path = File.join(@out_dir, "duplicate-printed.yml")
     data = YAML.safe_load_file(SEEDABLE_PATH, permitted_classes: [ Date ], aliases: false)
-    shared = "ABCDEFGHIJKLMNOPQRSTUVW"
-    data.fetch("patients")[0]["name"] = "#{shared},ONE"
-    data.fetch("patients")[1]["name"] = "#{shared},TWO"
+    data.fetch("patients")[0]["name"] = "ZZROOKPARITY,ABCDEFGHIJKLONE"
+    data.fetch("patients")[1]["name"] = "ZZROOKPARITY,ABCDEFGHIJKLTWO"
     File.write(path, YAML.dump(data))
     path
   end
