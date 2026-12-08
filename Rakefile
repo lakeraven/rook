@@ -30,7 +30,7 @@ module ParityTasks
     {
       population: population,
       renderings_root: ParityHarness::PopulationRenderer::DEFAULT_ROOT,
-      golden_master_path: golden_master_path,
+      golden_master_path: golden_master_path(population),
       causes_path: File.join(ROOT, "features/parity/mismatch_causes.yml")
     }
   end
@@ -42,11 +42,11 @@ module ParityTasks
     end
   end
 
-  def golden_master_path
+  def golden_master_path(population)
     override = ENV.fetch("GOLDEN_MASTER", "")
     return override unless override.empty?
 
-    File.join(ROOT, "features/parity/golden_master/fixture.yml")
+    ParityHarness::ParityTable.crs_golden_path(population)
   end
 
   def run

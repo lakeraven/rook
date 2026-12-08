@@ -14,18 +14,20 @@ class ParityTableCommittedTest < Minitest::Test
   REPORT_DIR = File.expand_path("../../features/parity/report", __dir__).freeze
   FIXTURE_GOLDEN = File.expand_path("../../features/parity/golden_master/fixture.yml", __dir__).freeze
   COMMITTED_CAUSES = File.expand_path("../../features/parity/mismatch_causes.yml", __dir__).freeze
+  CRS_GOLDEN_BASENAME = "crs-v25-2025-01-01_2025-12-31.json"
 
   def test_committed_report_matches_regeneration
     assert_path_exists COMMITTED_CAUSES, "committed mismatch_causes.yml missing"
     population = ParityHarness::ParityPopulation.load
     renderer = ParityHarness::PopulationRenderer.new(population)
+    golden_master_path = TABLE.crs_golden_path(population)
 
     Dir.mktmpdir do |root|
       ParityHarness::PopulationRenderer::PLATFORMS.each { |platform| renderer.render(platform, root: root) }
       table = TABLE.generate(
         population: population,
         renderings_root: root,
-        golden_master_path: FIXTURE_GOLDEN,
+        golden_master_path: golden_master_path,
         causes_path: COMMITTED_CAUSES
       )
 
@@ -39,15 +41,26 @@ class ParityTableCommittedTest < Minitest::Test
     end
   end
 
-  def test_committed_json_is_fixture_incomplete
+  def test_committed_json_awaits_crs_golden_recording
     json_path = File.join(REPORT_DIR, "parity_table.json")
+    md_path = File.join(REPORT_DIR, "parity_table.md")
     assert_path_exists json_path, "committed parity_table.json missing"
+    assert_path_exists md_path, "committed parity_table.md missing"
+
     json = JSON.parse(File.read(json_path, encoding: "UTF-8"))
-    refute json.fetch("complete"), "committed table should not be marked complete"
-    assert_equal "fixture", json.dig("golden_master", "source")
+    refute json.fetch("complete"), "committed table should not be marked complete without CRS golden master"
+    TABLE::MEASURES.each do |label|
+      row = json.fetch("measures").find { |entry| entry.fetch("measure") == label }
+      assert row, "committed JSON missing measure row #{label.inspect}"
+      assert_equal "not yet shown to match CRS", row.fetch("crs_parity"), label
+    end
     reasons = json.fetch("incomplete_reasons")
-    assert reasons.any? { |line| line.match?(/hand-written fixture|not CRS output/i) },
-      "expected incomplete_reasons to mention the hand-written fixture"
+    assert reasons.any? { |line| line.include?(CRS_GOLDEN_BASENAME) },
+      "expected incomplete_reasons to name the missing CRS golden master file"
+
+    md = File.read(md_path, encoding: "UTF-8")
+    assert_includes md, "not yet shown to match CRS"
+    refute_includes md, "| matches CRS |"
   end
 
   def test_regenerated_table_json_uses_golden_keys_not_crs

@@ -294,7 +294,7 @@ class ParityTableTest < Minitest::Test
   end
 
   def test_causes_unknown_population_raises_argument_error
-    yaml = { "causes" => [ valid_cause_entry.merge("population" => "exclusion") ] }
+    yaml = { "causes" => [ valid_cause_entry.merge("population" => "not-a-population") ] }
     assert_causes_loader_error(yaml, /population/i)
   end
 

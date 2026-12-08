@@ -37,12 +37,46 @@ module CrsGpraReportSteps
     end
   end
 
+  # The committed table awaits a CRS recording, so its cells are not determined.
+  # These scenarios need a complete crs-sourced table whose rpms counts match
+  # the report being rendered.
   def verified_table(base)
     table = JSON.parse(JSON.generate(base))
     table["complete"] = true
     table["incomplete_reasons"] = []
-    table["golden_master"] = table.fetch("golden_master").merge("source" => "crs")
+    table["golden_master"] = (table["golden_master"] || {}).merge("source" => "crs")
+    table["measures"] = verified_measure_rows(table.fetch("platforms"))
     table
+  end
+
+  def verified_measure_rows(platforms)
+    require "rook/crs/national_gpra_report"
+    report = Rook::Crs::NationalGpraReport.new(resources: @resources, period: @period)
+    report.results.map { |result| verified_measure_row(report, result, platforms) }
+  end
+
+  def verified_measure_row(report, result, platforms)
+    counts = {
+      "numerator" => result.numerator,
+      "denominator" => result.denominator,
+      "exclusion" => nil
+    }
+    {
+      "measure" => report.parity_label(result),
+      "golden" => counts,
+      "cells" => platforms.to_h { |platform| [ platform, verified_cell(counts) ] }
+    }
+  end
+
+  def verified_cell(counts)
+    {
+      "status" => "determined",
+      "numerator" => counts.fetch("numerator"),
+      "denominator" => counts.fetch("denominator"),
+      "exclusion" => nil,
+      "mismatch_count" => 0,
+      "mismatches" => []
+    }
   end
 
   def load_parity_fixture(platform)
