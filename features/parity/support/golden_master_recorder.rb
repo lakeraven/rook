@@ -14,16 +14,22 @@ require "rpms_rpc/api/ddr_fileman"
 
 module ParityHarness
   # CRS golden master written from the twin (rook#205). Issue #206 reads this
-  # file. schema is SCHEMA. source is system "CRS", the BGP package name and
-  # version read from the twin, and the twin image. population is the
-  # repo-relative path when the file sits inside this repo (otherwise the
-  # absolute path) and "sha256:" plus the hex digest of the population file's
-  # bytes. period is the inclusive start and end as ISO-8601 dates. measures
-  # maps each CRS measure name to numerator (list name to sorted unique parity
-  # ids), denominator (sorted unique parity ids) and exclusion (same shape as
-  # numerator). Report health record numbers become those parity ids; an HRN
-  # that is not a seeded patient is dropped. No HRN, DFN or patient name is
-  # written.
+  # file. Keys, in order: schema, source, population, period, seeded, measures.
+  # schema is SCHEMA. source is system "CRS", the BGP package name and version
+  # read from the twin, and the twin image. population is the repo-relative
+  # path when the file sits inside this repo (otherwise the absolute path) and
+  # "sha256:" plus the hex digest of the population file's bytes at the start
+  # of recording. period is the inclusive start and end as ISO-8601 dates.
+  # seeded is the sorted parity ids of every seed_patient call. measures maps
+  # each CRS measure name to numerator (list name to sorted unique parity ids),
+  # denominator (sorted unique parity ids) and exclusion (same shape as
+  # numerator). Numerator keys are that measure's numerator list names and
+  # exclusion keys are its exclusion list names. Report health record numbers
+  # become those parity ids; an HRN that is not a seeded patient is dropped.
+  # A patients row whose stripped name equals a seeded patient's CRS name
+  # (the population name truncated to 23 characters and stripped) and whose
+  # HRN is not one of the HRNs the recorder mapped for that patient cannot
+  # be read back. No HRN, DFN or patient name is written.
   class GoldenMasterRecorder
     class Error < StandardError; end
 
@@ -31,8 +37,10 @@ module ParityHarness
     NO_TWIN = "#{PREFIX}: no twin configured".freeze
     SCHEMA = "rook-crs-golden-master/1"
     DEFAULT_DIR = File.expand_path("../golden", __dir__).freeze
+    # Width of the CRS patient-list name column (CrsReport patient line).
+    CRS_NAME_WIDTH = 23
     ROOT = File.expand_path("../../..", __dir__).freeze
-    private_constant :ROOT
+    private_constant :CRS_NAME_WIDTH, :ROOT
 
     # The stem is the literal "crs-v25" (the CRS v25 measure set CrsReport
     # encodes), never derived from the period year. The bounds stay in the
@@ -75,11 +83,17 @@ module ParityHarness
       # has rendered, so a bad population never touches the twin.
       check_twin_env! if @check_env
       image = required_twin_image
+      # The digest written into the file. Taken before render or the twin,
+      # and checked again immediately before the rename.
+      population_sha = self.class.population_hash(@population_path)
       population = ParityPopulation.load(@population_path)
       calls = SeedRenderer.new(population).render
+      seeded = seeded_parity_ids(calls)
+      raise Error, "#{PREFIX}: no seed_patient call" if seeded.empty?
+
       twin = @twin_source.call
       begin
-        write_master(twin, population, calls, image)
+        write_master(twin, population, calls, image, population_sha, seeded)
       ensure
         twin.close
       end
@@ -116,19 +130,31 @@ module ParityHarness
       LabTaxonomySetup.new(twin).run
     end
 
-    def write_master(twin, population, calls, image)
+    def write_master(twin, population, calls, image, population_sha, seeded)
       @site_setup.call(twin)
       seeder = @seeder_for.call(twin)
       planted = replay(seeder, calls)
       report = @report_for.call(twin)
-      hrn_to_parity = health_record_numbers(report, planted)
+      hrn_to_parity, hrns_by_parity = health_record_numbers(report, planted)
       result = report.run(period: population.period)
-      measures = read_measures(result, hrn_to_parity)
+      printed = printed_names(population, seeded)
+      measures = read_measures(result, hrn_to_parity, hrns_by_parity, printed, seeded)
       bgp = checked_bgp_build(twin)
-      body = "#{JSON.pretty_generate(document(population, image, bgp, measures))}\n"
+      require_population_unchanged!(population_sha)
+      body = "#{JSON.pretty_generate(document(population, image, bgp, measures, population_sha, seeded))}\n"
       path = self.class.path_for(population.period, dir: @out_dir)
       atomic_write(path, body)
       path
+    end
+
+    # Sorted parity ids of every seed_patient call. An empty render is not a
+    # recording: nothing seeded cannot be checked against a denominator.
+    def seeded_parity_ids(calls)
+      calls.filter_map { |call|
+        next unless call.fetch(:method) == :seed_patient
+
+        call.fetch(:parity_id)
+      }.uniq.sort
     end
 
     # { ref: } is the value an earlier call returned (a DFN or a visit IEN).
@@ -170,14 +196,26 @@ module ParityHarness
 
     def health_record_numbers(report, planted)
       by_hrn = {}
+      by_parity = {}
       planted.each do |parity_id, dfn|
-        text = report.hrn(dfn).to_s.strip
+        text = read_hrn(report, parity_id, dfn)
         raise Error, "#{PREFIX}: #{parity_id} has no health record number" if text.empty?
 
         (by_hrn[text] ||= []) << parity_id
+        list = (by_parity[parity_id] ||= [])
+        list << text unless list.include?(text)
       end
       refuse_shared_hrns!(by_hrn)
-      by_hrn.transform_values(&:first)
+      [ by_hrn.transform_values(&:first), by_parity ]
+    end
+
+    # A failure from the report names the parity id whose chart was looked up.
+    def read_hrn(report, parity_id, dfn)
+      report.hrn(dfn).to_s.strip
+    rescue Error
+      raise
+    rescue StandardError => error
+      raise Error, "#{PREFIX}: #{parity_id}: #{error.message}", cause: error
     end
 
     def refuse_shared_hrns!(by_hrn)
@@ -188,16 +226,20 @@ module ParityHarness
       raise Error, "#{PREFIX}: #{detail} share a health record number"
     end
 
-    def read_measures(result, hrn_to_parity)
+    def read_measures(result, hrn_to_parity, hrns_by_parity, printed_by_parity, seeded)
       raise Error, "#{PREFIX}: CRS report returned no measure results" unless result.is_a?(Hash)
 
-      CrsReport::MEASURES.to_h do |measure|
+      measures = CrsReport::MEASURES.to_h do |measure|
         name = measure.name
-        [ name, read_measure(name, result[name], hrn_to_parity) ]
+        entry = read_measure(measure, result[name], hrn_to_parity, hrns_by_parity, printed_by_parity)
+        [ name, entry ]
       end
+      require_seeded_denominator!(measures, seeded)
+      measures
     end
 
-    def read_measure(name, entry, hrn_to_parity)
+    def read_measure(measure, entry, hrn_to_parity, hrns_by_parity, printed_by_parity)
+      name = measure.name
       raise Error, "#{PREFIX}: #{name} could not be read back" unless entry.is_a?(Hash)
 
       numerator = entry["numerator"]
@@ -207,19 +249,91 @@ module ParityHarness
       raise Error, "#{PREFIX}: #{name} denominator could not be read back" unless denominator.is_a?(Array)
       raise Error, "#{PREFIX}: #{name} exclusion could not be read back" unless exclusion.is_a?(Hash)
 
+      patients = require_patients(name, entry["patients"])
+      verify_printed_names!(patients, hrns_by_parity, printed_by_parity)
       {
-        "numerator" => translate_lists(name, numerator, hrn_to_parity),
+        "numerator" => translate_role(measure, :numerator, numerator, hrn_to_parity),
         "denominator" => translate_ids(denominator, hrn_to_parity),
-        "exclusion" => translate_lists(name, exclusion, hrn_to_parity)
+        "exclusion" => translate_role(measure, :exclusion, exclusion, hrn_to_parity)
       }
     end
 
-    def translate_lists(name, lists, hrn_to_parity)
-      lists.to_h do |list_name, hrns|
-        raise Error, "#{PREFIX}: #{name} could not be read back" unless hrns.is_a?(Array)
-
-        [ list_name, translate_ids(hrns, hrn_to_parity) ]
+    def require_patients(measure_name, patients)
+      unless patients.is_a?(Hash) && patients.each_value.all? { |row| patient_row?(row) }
+        raise Error, "#{PREFIX}: #{measure_name} patients could not be read back"
       end
+
+      patients
+    end
+
+    def patient_row?(row)
+      row.is_a?(Hash) && row["name"].is_a?(String) && row["denominators"].is_a?(Array)
+    end
+
+    # A patients row that prints a seeded patient's CRS name under an HRN the
+    # recorder did not map for that patient cannot be read back.
+    def verify_printed_names!(patients, hrns_by_parity, printed_by_parity)
+      patients.each do |hrn, row|
+        printed_by_parity.each do |parity_id, printed|
+          next unless row["name"].strip == printed
+
+          expected = hrns_for(hrns_by_parity, parity_id)
+          next if expected.include?(hrn.to_s.strip)
+
+          raise Error, "#{PREFIX}: #{parity_id} HRN does not match"
+        end
+      end
+    end
+
+    def hrns_for(hrns_by_parity, parity_id)
+      hrns = hrns_by_parity[parity_id]
+      raise Error, "#{PREFIX}: #{parity_id} has no health record number" if hrns.nil? || hrns.empty?
+
+      hrns
+    end
+
+    def printed_names(population, seeded)
+      by_id = population.patients.to_h { |patient| [ patient.parity_id, patient.name ] }
+      seeded.to_h do |parity_id|
+        name = by_id[parity_id]
+        raise Error, "#{PREFIX}: #{parity_id} is not in the population" if name.nil?
+
+        printed = name[0, CRS_NAME_WIDTH].strip
+        raise Error, "#{PREFIX}: #{parity_id} has no CRS name" if printed.empty?
+
+        [ parity_id, printed ]
+      end
+    end
+
+    def require_seeded_denominator!(measures, seeded)
+      return if measures.any? { |_name, entry| (entry.fetch("denominator") & seeded).any? }
+
+      raise Error, "#{PREFIX}: no seeded patient is in any denominator"
+    end
+
+    def translate_role(measure, role, lists, hrn_to_parity)
+      expected = measure.lists.fetch(role).values
+      require_role_keys!(measure, expected, lists)
+      expected.to_h do |list_name|
+        hrns = lists.fetch(list_name)
+        [ list_name, translate_member_list(measure.name, list_name, hrns, hrn_to_parity) ]
+      end
+    end
+
+    def require_role_keys!(measure, expected, lists)
+      missing = expected - lists.keys
+      extra = lists.keys - expected
+      return if missing.empty? && extra.empty?
+
+      raise Error, "#{PREFIX}: #{measure.name} list #{(missing + extra).join(", ")} could not be read back"
+    end
+
+    def translate_member_list(measure_name, list_name, hrns, hrn_to_parity)
+      unless hrns.is_a?(Array)
+        raise Error, "#{PREFIX}: #{measure_name} list #{list_name} could not be read back"
+      end
+
+      translate_ids(hrns, hrn_to_parity)
     end
 
     # CRS counts every chart on the twin. An HRN we did not seed has no
@@ -273,7 +387,15 @@ module ParityHarness
       !value.nil? && !value.to_s.strip.empty?
     end
 
-    def document(population, image, bgp_build, measures)
+    # Re-read the population bytes and refuse to write when they are no longer
+    # the digest captured at the start of record. The file stores that digest.
+    def require_population_unchanged!(population_sha)
+      return if self.class.population_hash(@population_path) == population_sha
+
+      raise Error, "#{PREFIX}: population changed during recording"
+    end
+
+    def document(population, image, bgp_build, measures, population_sha, seeded)
       {
         "schema" => SCHEMA,
         "source" => {
@@ -283,19 +405,21 @@ module ParityHarness
         },
         "population" => {
           "path" => self.class.population_label(@population_path),
-          "sha256" => self.class.population_hash(@population_path)
+          "sha256" => population_sha
         },
         "period" => {
           "start" => population.period.begin.iso8601,
           "end" => population.period.end.iso8601
         },
+        "seeded" => seeded,
         "measures" => measures
       }
     end
 
     # The temp file lives beside the destination and replaces it only once
-    # the body is complete. A failure removes the temp file and leaves an
-    # existing golden file byte-identical.
+    # the body is complete. A rename failure removes the temp file and leaves
+    # an existing golden file byte-identical. Cleanup unlinks the temp; it
+    # does not rename, so a broken rename cannot touch the destination.
     def atomic_write(path, body)
       temp = nil
       renamed = false
@@ -305,7 +429,13 @@ module ParityHarness
       File.rename(temp, path)
       renamed = true
     ensure
-      FileUtils.rm_f(temp) if temp && !renamed
+      discard_temp(temp) if temp && !renamed
+    end
+
+    def discard_temp(temp)
+      File.unlink(temp)
+    rescue Errno::ENOENT
+      nil
     end
   end
 end

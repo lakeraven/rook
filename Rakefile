@@ -80,7 +80,7 @@ namespace :parity do
     require_relative "features/parity/support/golden_master_recorder"
 
     recorder = ParityHarness::GoldenMasterRecorder
-    population = ENV.fetch("GOLDEN_POPULATION", "features/parity/population/population.yml")
+    population = ENV.fetch("GOLDEN_POPULATION", ParityHarness::ParityPopulation::DEFAULT_PATH)
     out_dir = ENV.fetch("GOLDEN_DIR", recorder::DEFAULT_DIR)
     begin
       path = recorder.new(
