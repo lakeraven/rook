@@ -17,11 +17,13 @@ module ParityHarness
   # direction; anything else fails. A cause on a not-determined cell is
   # ignored. A rendered platform must list every parity id, and a platform
   # with supplemental facts must include a non-empty supplemental feed. A
-  # fixture is never reported as CRS output: its description says so,
-  # mismatch lines say golden in/out, and a crs-bug cause is rejected. A CRS
-  # recording is compared on denominator, numerator, and exclusion. None of
-  # the measures defines an exclusion population, so Rook's exclusion set is
-  # empty.
+  # rendered platform whose population-hash marker is missing or different
+  # must be regenerated. Recording text uses the same character rule as a
+  # cause note. A fixture is never reported as CRS output: its description
+  # says so, mismatch lines say golden in/out, and a crs-bug cause is
+  # rejected. A CRS recording is compared on denominator, numerator, and
+  # exclusion. None of the measures defines an exclusion population, so
+  # Rook's exclusion set is empty.
   class ParityTable
     MEASURES = [
       "Poor Glycemic Control",
@@ -42,6 +44,8 @@ module ParityHarness
     CRS_SOURCE = "crs"
     CRS_TOP_KEYS = %w[source bgp_build twin_image population_hash period measures].freeze
     POPULATION_HASH = /\Asha256:[0-9a-f]{64}\z/
+    # Shared with cause notes: a newline or a table/HTML marker can forge a row.
+    MARKDOWN_UNSAFE = /[\n\r|<>]/
     MATCHES_CRS = "matches CRS"
     DOES_NOT_MATCH_CRS = "does not match CRS"
     NOT_YET_CRS = "not yet shown to match CRS"
@@ -175,9 +179,9 @@ module ParityHarness
         bgp_build = required_text(data, "bgp_build", path)
         twin_image = required_text(data, "twin_image", path)
         recorded_hash = population_hash_of(data, path)
+        ensure_fresh_recording!(path, recorded_hash, population)
         period = period_of(data, path, population)
         measures = crs_measures_of(data, path, population)
-        ensure_fresh_recording!(path, recorded_hash, population)
         GoldenMaster.new(
           source: source, description: nil, period: period, measures: measures.freeze,
           bgp_build: bgp_build, twin_image: twin_image, population_hash: recorded_hash
@@ -204,9 +208,15 @@ module ParityHarness
 
       def required_text(data, key, path)
         value = data[key]
-        return value if value.is_a?(String) && !value.strip.empty?
+        problem!(path, "#{key} is missing or blank") unless value.is_a?(String) && !value.strip.empty?
+        reject_markdown_unsafe!(value, path, key)
+        value
+      end
 
-        problem!(path, "#{key} is missing or blank")
+      def reject_markdown_unsafe!(value, path, label)
+        return unless MARKDOWN_UNSAFE.match?(value)
+
+        problem!(path, "#{label} contains a newline, carriage return, |, <, or >")
       end
 
       def population_hash_of(data, path)
@@ -334,8 +344,9 @@ module ParityHarness
       end
 
       def measure_rows(data, path)
+        problem!(path, "measures is missing") unless data.key?("measures")
         raw = data["measures"]
-        problem!(path, "measures is missing") unless raw.is_a?(Hash)
+        problem!(path, "measures is not an object") unless raw.is_a?(Hash)
 
         raw.to_h { |label, row| [ label, yield(label, row) ] }
       end
@@ -490,10 +501,7 @@ module ParityHarness
         note = raw["note"]
         problem!(path, "cause for #{measure} on #{platform} is missing a note") unless raw.key?("note")
         problem!(path, "cause for #{measure} on #{platform} has an empty note") unless note.is_a?(String) && !note.strip.empty?
-        if /[\n\r|<>]/.match?(note)
-          problem!(path, "cause note for #{measure} on #{platform} contains a newline, carriage return, |, <, or >")
-        end
-
+        reject_markdown_unsafe!(note, path, "cause note for #{measure} on #{platform}")
         note
       end
 
@@ -510,10 +518,19 @@ module ParityHarness
         PLATFORMS.each_with_object({}) do |platform, out|
           next unless File.directory?(File.join(root, platform, "primary_fhir"))
 
+          require_population_hash!(platform, root, population)
           require_supplemental_feed!(platform, root)
           resources = Rook::Ingest.load(*renderer.feeds_for(platform, root: root))
           out[platform] = rook_by_measure(resources, population, platform)
         end
+      end
+
+      def require_population_hash!(platform, root, population)
+        marker = File.join(root, platform, PopulationRenderer::POPULATION_HASH_NAME)
+        recorded = File.file?(marker) ? File.read(marker, encoding: "UTF-8").strip : nil
+        return if recorded == population.content_hash
+
+        raise ArgumentError, "#{platform} rendering must be regenerated"
       end
 
       def require_supplemental_feed!(platform, root)
