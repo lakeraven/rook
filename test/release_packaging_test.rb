@@ -383,17 +383,18 @@ class ReleasePackagingTest < Minitest::Test
   end
 
   def test_package_holds_only_lib_license_and_readme
-    allowed_root_files = %w[MIT-LICENSE README.md].freeze
+    allowed_root_files = %w[LICENSE NOTICE README.md].freeze
     contents = package_contents
 
     contents.each do |path|
       next if path.start_with?("lib/")
 
       assert_includes allowed_root_files, path,
-                      "unexpected packaged file #{path.inspect} (only lib/, MIT-LICENSE, README.md allowed)"
+                      "unexpected packaged file #{path.inspect} (only lib/, LICENSE, NOTICE, README.md allowed)"
     end
 
-    assert_includes contents, "MIT-LICENSE"
+    assert_includes contents, "LICENSE"
+    assert_includes contents, "NOTICE"
     assert_includes contents, "README.md"
     refute_includes contents, "Rakefile"
     contents.each do |path|
@@ -421,7 +422,7 @@ class ReleasePackagingTest < Minitest::Test
     end
 
     files = Gem::Specification.load(GEMSPEC_PATH).files
-    %w[lib/rook.rb MIT-LICENSE README.md].each do |path|
+    %w[lib/rook.rb LICENSE NOTICE README.md].each do |path|
       assert_includes files, path, "gemspec files must include #{path.inspect}"
     end
   end
@@ -472,7 +473,7 @@ class ReleasePackagingTest < Minitest::Test
     refute_nil line, 'README must contain a "packages only" sentence'
     packages_clause = line[/packages only .+?`README\.md`/] || line
     ticked = packages_clause.scan(/`([^`]+)`/).flatten
-    expected = %w[lib/ MIT-LICENSE README.md]
+    expected = %w[lib/ LICENSE NOTICE README.md]
     assert_equal expected, ticked,
                  "README packages-only sentence must name exactly #{expected.inspect}, got #{ticked.inspect}"
 
