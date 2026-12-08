@@ -629,7 +629,11 @@ class GoldenMasterRecorderTest < Minitest::Test
       end,
       report_for: lambda do |_t|
         seen << :report
-        FakeReport.new(hrns: seeder.dfn_hrns, run_result: success_report)
+        run_result = success_report(
+          depression_denominator: %w[000201],
+          name_by_hrn: { "000201" => printed_name_for_parity("RP801") }
+        )
+        FakeReport.new(hrns: seeder.dfn_hrns, run_result: run_result)
       end
     )
     recorder.record
