@@ -23,8 +23,11 @@ module ParityHarness
   # seeded is the sorted parity ids of every seed_patient call. measures maps
   # each CRS measure name to numerator (list name to sorted unique parity ids),
   # denominator (sorted unique parity ids) and exclusion (same shape as
-  # numerator). Numerator keys are that measure's numerator list names and
-  # exclusion keys are its exclusion list names. Report health record numbers
+  # numerator). Numerator and exclusion keys are exactly the measure's
+  # declared CRS lists, so "exclusion": {} means CrsReport declares no
+  # exclusion list for that measure (CRS's own exclusions show only as
+  # absence from the denominator). The denominator holds the rows CRS lists
+  # with the measure's denominator code. Report health record numbers
   # become those parity ids; an HRN that is not a seeded patient is dropped.
   # Per measure, a patients row is read back only when its name and HRN agree.
   # An HRN that maps to a seeded parity id must print that patient's CRS name
@@ -266,7 +269,7 @@ module ParityHarness
       raise Error, "#{PREFIX}: #{name} exclusion could not be read back" unless exclusion.is_a?(Hash)
 
       patients = require_patients(name, entry["patients"])
-      verify_printed_names!(patients, hrn_to_parity, hrns_by_parity, printed_by_parity)
+      verify_printed_names!(name, patients, hrn_to_parity, hrns_by_parity, printed_by_parity)
       require_listed_patient_rows!(name, denominator, numerator, exclusion, patients)
       require_members_in_denominator!(name, numerator, exclusion, denominator)
       {
@@ -291,28 +294,28 @@ module ParityHarness
     # Two-way, per measure. A row whose HRN maps to a seeded parity id must
     # print that patient's CRS name. A row that prints a seeded patient's CRS
     # name must use an HRN mapped for that patient.
-    def verify_printed_names!(patients, hrn_to_parity, hrns_by_parity, printed_by_parity)
+    def verify_printed_names!(measure, patients, hrn_to_parity, hrns_by_parity, printed_by_parity)
       patients.each do |hrn, row|
         text = hrn.to_s.strip
         printed_name = row["name"].strip
         parity_id = hrn_to_parity[text]
-        verify_mapped_printed_name!(parity_id, printed_name, printed_by_parity) if parity_id
-        verify_printed_name_hrn!(text, printed_name, hrns_by_parity, printed_by_parity)
+        verify_mapped_printed_name!(measure, parity_id, printed_name, printed_by_parity) if parity_id
+        verify_printed_name_hrn!(measure, text, printed_name, hrns_by_parity, printed_by_parity)
       end
     end
 
-    def verify_mapped_printed_name!(parity_id, printed_name, printed_by_parity)
+    def verify_mapped_printed_name!(measure, parity_id, printed_name, printed_by_parity)
       return if printed_by_parity[parity_id] == printed_name
 
-      raise Error, "#{PREFIX}: #{parity_id} CRS name does not match"
+      raise Error, "#{PREFIX}: #{measure} #{parity_id} CRS name does not match"
     end
 
-    def verify_printed_name_hrn!(hrn, printed_name, hrns_by_parity, printed_by_parity)
+    def verify_printed_name_hrn!(measure, hrn, printed_name, hrns_by_parity, printed_by_parity)
       printed_by_parity.each do |parity_id, printed|
         next unless printed_name == printed
         next if hrns_for(hrns_by_parity, parity_id).include?(hrn)
 
-        raise Error, "#{PREFIX}: #{parity_id} HRN does not match"
+        raise Error, "#{PREFIX}: #{measure} #{parity_id} HRN does not match"
       end
     end
 
