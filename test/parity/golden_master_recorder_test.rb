@@ -84,11 +84,10 @@ class GoldenMasterRecorderTest < Minitest::Test
     twin = ClosableTwin.new
     seeder = ReplaySeeder.new(hrn_map.transform_values(&:to_i))
     name_by_hrn = hrn_map.to_h { |parity_id, hrn| [ hrn.to_s, printed_name_for_parity(parity_id) ] }
-      .merge("999999" => "DEMO,OTHERPATIENT")
     report = FakeReport.new(
       hrns: seeder.dfn_hrns,
       run_result: success_report(
-        glycemic_numerator: { "Poor Glycemic Control (GPRA)" => [ "880801", "999999" ] },
+        glycemic_numerator: { "Poor Glycemic Control (GPRA)" => [ "880801" ] },
         glycemic_denominator: %w[880803 880801 880804 880802],
         bp_numerator: { "Controlled BP (GPRA)" => [ "880802" ] },
         bp_denominator: %w[880802 880804],
@@ -407,6 +406,111 @@ class GoldenMasterRecorderTest < Minitest::Test
     refute_file_changed
   end
 
+  def test_mapped_patient_row_name_must_match_printed_name
+    twin = ClosableTwin.new
+    dfn = 101
+    seeder = ReplaySeeder.new("RP801" => dfn, "RP802" => 102, "RP803" => 103, "RP804" => 104)
+    hrns = { 101 => "101", 102 => "000102", 103 => "000103", 104 => "000104" }
+    result = success_report(
+      depression_denominator: %w[101],
+      name_by_hrn: { "101" => "DEMO,OTHERPATIENT" }
+    )
+    recorder = build_recorder(
+      twin: twin,
+      seeder_for: ->(_twin) { seeder },
+      report_for: ->(_twin) { FakeReport.new(hrns: hrns, run_result: result) }
+    )
+    error = assert_raises(ERROR) { recorder.record }
+    assert_includes error.message, "RP801"
+    refute_file_changed
+  end
+
+  def test_mapped_patient_row_name_one_character_off_names_parity_id
+    twin = ClosableTwin.new
+    dfn = 101
+    seeder = ReplaySeeder.new("RP801" => dfn, "RP802" => 102, "RP803" => 103, "RP804" => 104)
+    hrns = { 101 => "101", 102 => "000102", 103 => "000103", 104 => "000104" }
+    almost = printed_name_for_parity("RP801")
+    wrong = almost.sub(almost[-1], almost[-1] == "O" ? "P" : "O")
+    result = success_report(
+      depression_denominator: %w[101],
+      name_by_hrn: { "101" => wrong }
+    )
+    recorder = build_recorder(
+      twin: twin,
+      seeder_for: ->(_twin) { seeder },
+      report_for: ->(_twin) { FakeReport.new(hrns: hrns, run_result: result) }
+    )
+    error = assert_raises(ERROR) { recorder.record }
+    assert_includes error.message, "RP801"
+    refute_file_changed
+  end
+
+  def test_listed_denominator_hrn_missing_from_patients_names_measure
+    twin = ClosableTwin.new
+    result = success_report
+    depression = result.fetch("Depression Screening")
+    depression["denominator"] = %w[011801]
+    depression["patients"] = {}
+    recorder = build_recorder(
+      twin: twin,
+      report_for: ->(_twin) { FakeReport.new(hrns: default_hrns, run_result: result) }
+    )
+    error = assert_raises(ERROR) { recorder.record }
+    assert_includes error.message, "Depression Screening"
+    refute_file_changed
+  end
+
+  def test_numerator_hrn_not_in_denominator_names_measure_and_list
+    twin = ClosableTwin.new
+    result = success_report
+    glycemic = result.fetch("Diabetes: Glycemic Control")
+    hrn_rp801 = default_hrns.fetch(default_dfn_map.fetch("RP801"))
+    hrn_rp803 = default_hrns.fetch(default_dfn_map.fetch("RP803"))
+    glycemic["denominator"] = [ hrn_rp803 ]
+    glycemic["numerator"] = { "Poor Glycemic Control (GPRA)" => [ hrn_rp801 ] }
+    attach_patients!(result, name_by_hrn: default_name_by_hrn)
+    recorder = build_recorder(
+      twin: twin,
+      report_for: ->(_twin) { FakeReport.new(hrns: default_hrns, run_result: result) }
+    )
+    error = assert_raises(ERROR) { recorder.record }
+    assert_includes error.message, "Diabetes: Glycemic Control"
+    assert_includes error.message, "Poor Glycemic Control (GPRA)"
+    refute_file_changed
+  end
+
+  def test_duplicate_printed_crs_names_raises_before_opening_twin
+    path = duplicate_printed_names_population_path
+    twin_opened = false
+    recorder = RECORDER.new(
+      population_path: path,
+      out_dir: @out_dir,
+      twin_image: TWIN_IMAGE,
+      twin_source: lambda {
+        twin_opened = true
+        ClosableTwin.new
+      }
+    )
+    error = assert_raises(ERROR) { recorder.record }
+    assert_includes error.message, "RP801"
+    assert_includes error.message, "RP802"
+    refute twin_opened
+    refute_file_changed
+  end
+
+  def test_seed_patient_nil_names_parity_id_and_closes_twin
+    assert_seed_patient_failure(broken_result: nil, expected_id: "RP801", fragment: "no DFN")
+  end
+
+  def test_seed_patient_non_integer_names_parity_id_and_closes_twin
+    assert_seed_patient_failure(broken_result: "not-a-dfn", expected_id: "RP801", fragment: "no DFN")
+  end
+
+  def test_seed_patient_non_positive_integer_names_parity_id_and_closes_twin
+    assert_seed_patient_failure(broken_result: 0, expected_id: "RP801", fragment: "no DFN")
+  end
+
   def test_patient_name_with_mismatched_hrn_names_the_parity_id
     twin = ClosableTwin.new
     dfn = 101
@@ -472,7 +576,7 @@ class GoldenMasterRecorderTest < Minitest::Test
       }
     )
     error = assert_raises(ERROR) { recorder.record }
-    refute_empty error.message
+    assert_includes error.message, "no seed_patient call"
     refute twin_opened
     refute_file_changed
   end
@@ -567,20 +671,36 @@ class GoldenMasterRecorderTest < Minitest::Test
     row = { pieces: [ "IHS CLINICAL REPORTING", "BGP", "26.0" ] }
     twin = OperatorTwin.new
     recorder = build_recorder(twin: twin, default_bgp: false)
-    RpmsRpc::DdrFileman.stub(:list_all, [ row ]) do
+    list_args = {}
+    list_all = lambda do |**kwargs|
+      list_args.replace(kwargs)
+      [ row ]
+    end
+    RpmsRpc::DdrFileman.stub(:list_all, list_all) do
       path = recorder.record
       bgp = JSON.parse(File.read(path)).dig("source", "bgp_build")
       assert_equal BGP_BUILD, bgp
     end
+    assert_equal "9.4", list_args.fetch(:file)
+    assert_equal "C", list_args.fetch(:xref)
+    assert_equal "BGP", list_args.fetch(:part)
   end
 
   def test_read_bgp_build_rejects_zero_bgp_rows
     twin = OperatorTwin.new
     recorder = build_recorder(twin: twin, default_bgp: false)
-    RpmsRpc::DdrFileman.stub(:list_all, []) do
+    list_args = {}
+    list_all = lambda do |**kwargs|
+      list_args.replace(kwargs)
+      []
+    end
+    RpmsRpc::DdrFileman.stub(:list_all, list_all) do
       error = assert_raises(ERROR) { recorder.record }
       assert_includes error.message, "0 BGP packages"
     end
+    assert_equal "9.4", list_args.fetch(:file)
+    assert_equal "C", list_args.fetch(:xref)
+    assert_equal "BGP", list_args.fetch(:part)
     refute_file_changed
   end
 
@@ -591,10 +711,18 @@ class GoldenMasterRecorderTest < Minitest::Test
     ]
     twin = OperatorTwin.new
     recorder = build_recorder(twin: twin, default_bgp: false)
-    RpmsRpc::DdrFileman.stub(:list_all, rows) do
+    list_args = {}
+    list_all = lambda do |**kwargs|
+      list_args.replace(kwargs)
+      rows
+    end
+    RpmsRpc::DdrFileman.stub(:list_all, list_all) do
       error = assert_raises(ERROR) { recorder.record }
       assert_includes error.message, "2 BGP packages"
     end
+    assert_equal "9.4", list_args.fetch(:file)
+    assert_equal "C", list_args.fetch(:xref)
+    assert_equal "BGP", list_args.fetch(:part)
     refute_file_changed
   end
 
@@ -602,10 +730,18 @@ class GoldenMasterRecorderTest < Minitest::Test
     row = { pieces: [ "IHS CLINICAL REPORTING", "BGP", "  " ] }
     twin = OperatorTwin.new
     recorder = build_recorder(twin: twin, default_bgp: false)
-    RpmsRpc::DdrFileman.stub(:list_all, [ row ]) do
+    list_args = {}
+    list_all = lambda do |**kwargs|
+      list_args.replace(kwargs)
+      [ row ]
+    end
+    RpmsRpc::DdrFileman.stub(:list_all, list_all) do
       error = assert_raises(ERROR) { recorder.record }
       assert_includes error.message, "BGP"
     end
+    assert_equal "9.4", list_args.fetch(:file)
+    assert_equal "C", list_args.fetch(:xref)
+    assert_equal "BGP", list_args.fetch(:part)
     refute_file_changed
   end
 
@@ -647,6 +783,31 @@ class GoldenMasterRecorderTest < Minitest::Test
   end
 
   private
+
+  def duplicate_printed_names_population_path
+    path = File.join(@out_dir, "duplicate-printed.yml")
+    data = YAML.safe_load_file(SEEDABLE_PATH, permitted_classes: [ Date ], aliases: false)
+    shared = "ABCDEFGHIJKLMNOPQRSTUVW"
+    data.fetch("patients")[0]["name"] = "#{shared},ONE"
+    data.fetch("patients")[1]["name"] = "#{shared},TWO"
+    File.write(path, YAML.dump(data))
+    path
+  end
+
+  def assert_seed_patient_failure(broken_result:, expected_id:, fragment:)
+    twin = ClosableTwin.new
+    seeder = BrokenReplaySeeder.new(default_dfn_map, broken_parity: expected_id, broken_result: broken_result)
+    recorder = build_recorder(
+      twin: twin,
+      seeder_for: ->(_twin) { seeder },
+      report_for: ->(_twin) { FakeReport.new(hrns: default_hrns, run_result: success_report) }
+    )
+    error = assert_raises(ERROR) { recorder.record }
+    assert_includes error.message, expected_id
+    assert_includes error.message, fragment
+    assert_equal 1, twin.close_count
+    refute_file_changed
+  end
 
   def build_recorder(twin: nil, twin_source: nil, twin_image: TWIN_IMAGE, twin_opened: nil,
     default_bgp: true, **hooks)
@@ -885,6 +1046,25 @@ class GoldenMasterRecorderTest < Minitest::Test
     def seed_visit(**args)
       @calls << [ :seed_visit, args ]
       @visit_ien += 1
+    end
+  end
+
+  # Replays rendered calls but returns a broken DFN for one parity id (gate-2 seed_patient checks).
+  class BrokenReplaySeeder < ReplaySeeder
+    def initialize(dfn_by_parity, broken_parity:, broken_result:)
+      super(dfn_by_parity)
+      @broken_parity = broken_parity
+      @broken_result = broken_result
+    end
+
+    def seed_patient(**args)
+      parity_id = @parity_by_id.fetch(args.fetch(:id))
+      if parity_id == @broken_parity
+        @calls << [ :seed_patient, args ]
+        return @broken_result
+      end
+
+      super
     end
   end
 end
