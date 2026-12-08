@@ -27,6 +27,13 @@ module Rook
         }
       }.freeze
 
+      # Alias keys name a measure that already has a parity-table label.
+      # "Diabetes: Glycemic Control" is the poor-control measure; the label
+      # for that result is "Poor Glycemic Control".
+      PARITY_LABEL_ALIASES = {
+        "Diabetes: Glycemic Control" => "Poor Glycemic Control"
+      }.freeze
+
       def initialize(resources:, period:)
         @population = Population.new(resources)
         @period = ReportingPeriod.wrap(period)
@@ -42,6 +49,14 @@ module Rook
         end
       end
 
+      # Parity-table label for a result: the MEASURES key, by measure id.
+      # Alias keys collapse onto the canonical label. Titles are not consulted.
+      def parity_label(result)
+        parity_labels_by_measure_id.fetch(result.measure.id) do
+          raise ArgumentError, "no parity label for measure #{result.measure.id.inspect}"
+        end
+      end
+
       def in_denominator?(patient_id, label)
         membership(label, :denominator).include?(patient_id.to_s)
       end
@@ -51,20 +66,31 @@ module Rook
       end
 
       # CRS patient lists (§2.1.2.7). Trio scope: the no-documented-A1c list;
-      # the remaining lists arrive with their measures.
-      def on_patient_list?(patient_id, list)
-        case list
+      # the remaining lists arrive with their measures. PatientRecord objects,
+      # derived once — on_patient_list? reads this list.
+      def patient_list(name)
+        case name
         when "diabetic patients without a documented A1c"
-          measure = @measures.fetch("Diabetes: Glycemic Control")
+          measure = @measures.fetch("Poor Glycemic Control")
           measure.denominator(@population.patients, @period)
-                 .reject { |p| p.a1c_documented?(@period) }
-                 .map(&:id).include?(patient_id.to_s)
+                 .reject { |patient| patient.a1c_documented?(@period) }
         else
-          raise ArgumentError, "unknown patient list: #{list.inspect}"
+          raise ArgumentError, "unknown patient list: #{name.inspect}"
         end
       end
 
+      def on_patient_list?(patient_id, list)
+        patient_list(list).any? { |patient| patient.id == patient_id.to_s }
+      end
+
       private
+
+      def parity_labels_by_measure_id
+        @parity_labels_by_measure_id ||= MEASURES.each_key.with_object({}) do |key, labels|
+          canonical = PARITY_LABEL_ALIASES.fetch(key, key)
+          labels[@measures.fetch(canonical).id] = canonical
+        end
+      end
 
       def membership(label, population_kind)
         measure = @measures.fetch(label) do

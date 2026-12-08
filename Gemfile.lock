@@ -11,6 +11,8 @@ PATH
   remote: .
   specs:
     rook (0.1.0)
+      bigdecimal (>= 3.1, < 5)
+      csv (~> 3.3)
       fhir_models (~> 4.3)
 
 GEM
@@ -37,6 +39,7 @@ GEM
     builder (3.3.0)
     concurrent-ruby (1.3.8)
     connection_pool (3.0.2)
+    csv (3.3.5)
     cucumber (9.2.1)
       builder (~> 3.2)
       cucumber-ci-environment (> 9, < 11)
