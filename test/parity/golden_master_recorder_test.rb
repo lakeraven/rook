@@ -60,11 +60,11 @@ class GoldenMasterRecorderTest < Minitest::Test
     dir = @out_dir
     expected = File.join(dir, "crs-v26-2025-01-01_2025-12-31.json")
     assert_equal expected, RECORDER.path_for(@period, dir: dir)
-    refute_includes RECORDER.path_for(@period, dir: dir), "crs-v25"
+    refute_includes RECORDER.path_for(@period, dir: dir), "crs-v25" # v25 stem is superseded
     pop = @population
     table_path = TABLE.crs_golden_path(pop)
     assert_equal RECORDER.path_for(pop.period, dir: TABLE::GOLDEN_DIR), table_path
-    refute_includes table_path, "crs-v25"
+    refute_includes table_path, "crs-v25" # v25 stem is superseded
   end
 
   def test_path_for_uses_crs_v26_stem_and_default_dir
@@ -72,10 +72,10 @@ class GoldenMasterRecorderTest < Minitest::Test
     period = Date.new(2026, 1, 1)..Date.new(2026, 12, 31)
     expected = File.join(dir, "crs-v26-2026-01-01_2026-12-31.json")
     assert_equal expected, RECORDER.path_for(period, dir: dir)
-    refute_includes RECORDER.path_for(period, dir: dir), "crs-v25"
+    refute_includes RECORDER.path_for(period, dir: dir), "crs-v25" # v25 stem is superseded
     assert_equal File.join(RECORDER::DEFAULT_DIR, "crs-v26-2026-01-01_2026-12-31.json"),
       RECORDER.path_for(period)
-    refute_includes RECORDER.path_for(period), "crs-v25"
+    refute_includes RECORDER.path_for(period), "crs-v25" # v25 stem is superseded
   end
 
   def test_population_hash_is_sha256_of_exact_file_bytes

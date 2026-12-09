@@ -1,11 +1,11 @@
 # CRS-faithful executable spec (rook#2 translation, rook#99 parity).
 # Evidence: docs/measures/depression-screening.md
 #   spec: docs/measures/evidence/crs-v25/spec/depression-screening.txt (§2.5.4)
-#   M:    BGPXD25.m, BGPXD27.m, BGPXPC11.m @ BGP v25.1 Build 98 — evidence.lock.json
+#   M:    BGPXD25.m, BGPXD27.m, BGPXPC11.m @ BGP v25.1 Build 98 — evidence.lock.json (v25 evidence, superseded by CRS 26.0)
 #   populations: docs/measures/evidence/crs-v25/spec/populations.txt (User Population)
 #   vocabulary: features/parity/VOCABULARY.md (canonical seed facts)
-@crs-v25
-Feature: Depression Screening (CRS v25 §2.5.4)
+@crs-v26
+Feature: Depression Screening (CRS 26.0; §2.5.4 in the v25 documents)
 
   GPRA denominators are User Population split 12–17 and 18+ (by sex). The
   numerator is screened for depression OR diagnosed with a mood disorder during

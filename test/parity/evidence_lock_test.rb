@@ -15,9 +15,11 @@ require "digest"
 # their checksums are recorded in the lockfile at extraction time and
 # re-verified by the parity rig, which runs in the workspace checkout.
 class EvidenceLockTest < Minitest::Test
-  EVIDENCE_DIR = File.expand_path("../../docs/measures/evidence/crs-v25", __dir__)
+  EVIDENCE_DIR = File.expand_path("../../docs/measures/evidence/crs-v25", __dir__) # v25 evidence; superseded by CRS 26.0 harness naming
   DOSSIER_DIR = File.expand_path("../../docs/measures", __dir__)
   FEATURES_DIR = File.expand_path("../../features/parity", __dir__)
+  DRIVER_SELECTION_PATH = File.join(FEATURES_DIR, "support", "driver_selection.rb")
+  CRS_PARITY_VERSION_TAG = "@crs-v26".freeze
 
   def lock
     @lock ||= JSON.parse(File.read(File.join(EVIDENCE_DIR, "evidence.lock.json")))
@@ -107,17 +109,27 @@ class EvidenceLockTest < Minitest::Test
                    "#{name} must cite the seed vocabulary")
 
       # The rook driver exists (Rook::Crs) — parity features run in CI, so
-      # the tag line carries @crs-v25 (version pin) and must NOT reintroduce
+      # the tag line carries @crs-v26 (version pin) and must NOT reintroduce
       # @wip, which would silently exclude them from the CI cucumber run.
       lines = body.lines.map(&:strip)
       feature_index = lines.index { |l| l.start_with?("Feature:") }
       refute_nil feature_index, "#{name} has no Feature: line"
       tag_line = lines[0...feature_index].reverse.find { |l| !l.empty? && !l.start_with?("#") }
-      assert_includes tag_line.to_s.split, "@crs-v25",
-                      "#{name}: @crs-v25 version tag must be on the Feature's tag line"
+      assert_includes tag_line.to_s.split, CRS_PARITY_VERSION_TAG,
+                      "#{name}: #{CRS_PARITY_VERSION_TAG} version tag must be on the Feature's tag line"
       refute_includes tag_line.to_s.split, "@wip",
                       "#{name}: parity features must not be excluded from CI via @wip"
     end
+  end
+
+  def test_parity_driver_hook_pins_same_crs_version_tag_as_features
+    body = File.read(DRIVER_SELECTION_PATH)
+    before_tags = body.scan(/Before\(["']([^"']+)["']\)/).flatten
+    refute_empty before_tags,
+                 "driver_selection.rb must declare at least one Before(...) hook"
+    assert_includes before_tags, CRS_PARITY_VERSION_TAG,
+                    "driver_selection.rb Before hook must use #{CRS_PARITY_VERSION_TAG}, " \
+                    "matching parity feature tag lines (found: #{before_tags.inspect})"
   end
 
   def test_steps_are_a_live_typed_driver

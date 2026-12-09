@@ -5,7 +5,8 @@ require "rook/crs/terminology"
 
 module Rook
   module Crs
-    # CRS v25 GPRA measure implementations over Crs::PatientRecord objects.
+    # Targets CRS 26.0. GPRA measure logic over Crs::PatientRecord objects is
+    # encoded from the v25 evidence (superseded). The 26.0 delta is not applied.
     # Each class encodes its dossier (docs/measures/) — spec §-references and
     # M-verified rules — and is exercised by the parity features
     # (features/parity/) that the #99 harness also runs against real CRS.
@@ -29,7 +30,7 @@ module Rook
       class PoorGlycemicControl < MeasureDefinition
         include UserPopDiabetic
 
-        def id = "crs-v25-diabetes-poor-glycemic-control"
+        def id = "crs-v26-diabetes-poor-glycemic-control"
         def title = "Diabetes: Glycemic Control — Poor Control (A1c > 9)"
         def interpretation = "Lower is better. Numerator = most recent resulted A1c greater than 9."
         def improvement_notation = :decrease
@@ -57,7 +58,7 @@ module Rook
       class GoodGlycemicControl < MeasureDefinition
         include UserPopDiabetic
 
-        def id = "crs-v25-diabetes-good-glycemic-control"
+        def id = "crs-v26-diabetes-good-glycemic-control"
         def title = "Diabetes: Glycemic Control — Good Control (A1c < 8)"
         def interpretation = "Higher is better. Numerator = most recent resulted A1c below 8."
 
@@ -85,7 +86,7 @@ module Rook
       # of the period < 140/90, same-day tie-break preferring the controlled
       # reading.
       class ControllingHighBloodPressure < MeasureDefinition
-        def id = "crs-v25-controlling-high-blood-pressure"
+        def id = "crs-v26-controlling-high-blood-pressure"
         def title = "Controlling High Blood Pressure — Million Hearts"
         def interpretation = "Higher is better. Numerator = last BP of the period below 140/90."
 
@@ -128,7 +129,7 @@ module Rook
 
         attr_reader :stratum_label
 
-        def id = "crs-v25-depression-screening-#{@stratum_label.downcase.tr(' +', '-')}"
+        def id = "crs-v26-depression-screening-#{@stratum_label.downcase.tr(' +', '-')}"
         def title = "Depression Screening (#{@stratum_label})"
         def interpretation = "Higher is better. Numerator = screened for depression or diagnosed with a mood disorder."
 

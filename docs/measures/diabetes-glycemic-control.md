@@ -1,7 +1,7 @@
-# Diabetes: Glycemic Control (CRS v25, §2.1.2)
+# Diabetes: Glycemic Control (CRS 26.0; §2.1.2 in the v25 documents)
 
 - Spec: `evidence/crs-v25/spec/diabetes-glycemic-control.txt`
-- M: `BGPXD2.m` (labels `DMGC`, `HGBA1C`), helpers `BGPXDU.m`; BGP v25.1 Build 98
+- M: `BGPXD2.m` (labels `DMGC`, `HGBA1C`), helpers `BGPXDU.m`; BGP v25.1 Build 98 (v25 evidence, superseded by CRS 26.0)
 - Taxonomies: `[SURVEILLANCE DIABETES]`, `PXRM DIABETES` (SNOMED, Problem List
   only), `[BGP HGBA1C CPTS]`, `[BGP HGBA1C LOINC CODES]`, site-populated
   `DM AUDIT HGB A1C TAX` (→ #83–#85)

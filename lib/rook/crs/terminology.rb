@@ -2,13 +2,13 @@
 
 module Rook
   module Crs
-    # Code sets the CRS v25 trio measures reference, keyed by the BGP taxonomy
-    # name each encodes (the join key to the published spec and the M source —
-    # see docs/measures/). INTERIM: hand-seeded from the evidence extracts,
-    # limited to what the trio needs; the taxonomy extraction pipeline
-    # (#83–#85) replaces these with full ValueSets resolved through
-    # Rook::ValueSetResolver. Wildcard families (ICD-10 "E10.*") match by
-    # prefix, mirroring the spec's range notation.
+    # Code sets the trio measures reference. Targets CRS 26.0; hand-seeded from
+    # the v25 evidence. 26.0 code-list updates are not applied. Keyed by the BGP
+    # taxonomy name each encodes (the join key to the published spec and the M
+    # source — see docs/measures/). INTERIM, limited to what the trio needs; the
+    # taxonomy extraction pipeline (#83–#85) replaces these with full ValueSets
+    # resolved through Rook::ValueSetResolver. Wildcard families (ICD-10
+    # "E10.*") match by prefix, mirroring the spec's range notation.
     module Terminology
       ICD10 = "http://hl7.org/fhir/sid/icd-10-cm"
       SNOMED = "http://snomed.info/sct"

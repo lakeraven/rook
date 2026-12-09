@@ -35,9 +35,9 @@ end
 
 def crs_driver? = ENV["DRIVER"].to_s.strip.downcase == "crs"
 
-# Scoped by the @crs-v25 tag — the same predicate the evidence lint locks on
+# Scoped by the @crs-v26 tag — the same predicate the evidence lint locks on
 # every parity feature — not by a path substring.
-Before("@crs-v25") do |_scenario|
+Before("@crs-v26") do |_scenario|
   next unless crs_driver?
 
   # DRIVER=crs asked for a live run, so a missing variable is a failure that

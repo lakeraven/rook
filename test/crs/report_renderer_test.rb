@@ -34,6 +34,18 @@ class CrsReportRendererTest < Minitest::Test
     assert_equal banner, Rook::Crs::ReportRenderer::BANNER
   end
 
+  def test_banner_constant_names_crs_26_not_v25
+    constant = Rook::Crs::ReportRenderer::BANNER
+    assert_includes constant, "CRS 26.0"
+    refute_includes constant, "v25"
+  end
+
+  def test_rendered_text_banner_line_names_crs_26
+    first_line = @renderer.to_text.lines.first.chomp
+    assert_includes first_line, "CRS 26.0"
+    refute_includes first_line, "v25"
+  end
+
   def test_crs_sources_allowlist_is_crs_only
     assert_equal [ "crs" ], Rook::Crs::ReportRenderer::CRS_SOURCES
   end

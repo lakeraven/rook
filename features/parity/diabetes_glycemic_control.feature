@@ -1,14 +1,14 @@
 # CRS-faithful executable spec (rook#2 translation, rook#99 parity).
 # Evidence: docs/measures/diabetes-glycemic-control.md
 #   spec: docs/measures/evidence/crs-v25/spec/diabetes-glycemic-control.txt (§2.1.2)
-#   M:    BGPXD2.m (DMGC, HGBA1C) @ BGP v25.1 Build 98 — see evidence.lock.json
+#   M:    BGPXD2.m (DMGC, HGBA1C) @ BGP v25.1 Build 98 — see evidence.lock.json (v25 evidence, superseded by CRS 26.0)
 #   populations: docs/measures/evidence/crs-v25/spec/populations.txt (User Pop Diabetic)
 #   vocabulary: features/parity/VOCABULARY.md (canonical seed facts)
-# These scenarios encode CRS v25 semantics — deliberately NOT the UDS/eCQM shape
+# These scenarios encode CRS semantics — deliberately NOT the UDS/eCQM shape
 # the Rook::Demo measures approximate. The rook driver runs them against
 # Rook::Crs; the #99 CRS driver runs the same scenarios against real CRS.
-@crs-v25
-Feature: Diabetes: Glycemic Control (CRS v25 §2.1.2)
+@crs-v26
+Feature: Diabetes: Glycemic Control (CRS 26.0; §2.1.2 in the v25 documents)
 
   The GPRA denominator is User Population diabetics — diabetes diagnosed prior
   to the Report Period, at least two visits during the period, and two DM

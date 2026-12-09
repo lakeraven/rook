@@ -39,7 +39,7 @@ class GemHygieneTest < Minitest::Test
       assert measure.id.start_with?("demo-"),
              "#{measure.id}: demo GPRA measures must carry the demo- id prefix so " \
              "UDS-shaped logic under GPRA labels cannot be mistaken for Rook::Crs " \
-             "(crs-v25-* ids)"
+             "(crs-v26-* ids)"
     end
   end
 

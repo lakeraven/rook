@@ -48,7 +48,7 @@ module Rook
       # SALES DEMO ONLY — NOT CRS-faithful GPRA. This packages the demo's
       # UDS/eCQM-shaped measure logic (18-75 age bands, missing A1c counted
       # as poor control, no User Population base) under GPRA labels for a
-      # sales narrative. Real CRS v25 semantics differ on all of those
+      # sales narrative. Real CRS 26.0 semantics differ on all of those
       # points (see the divergence flags in docs/measures/): production and
       # onboarding GPRA is Rook::Crs::NationalGpraReport, never this. The
       # demo-gpra-* measure ids and the gem-hygiene test enforce the fence.
