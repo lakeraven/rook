@@ -16,7 +16,7 @@ module CrsGoldenMasterHarnessWorld
   POP = ParityHarness::ParityPopulation
   RENDERER = ParityHarness::PopulationRenderer
   REPO_FIXTURE = File.expand_path("../../parity/golden_master/fixture.yml", __dir__).freeze
-  CRS_FIXTURE = File.expand_path("../../../test/fixtures/parity/crs-v25-2025-01-01_2025-12-31.json", __dir__).freeze
+  CRS_FIXTURE = File.expand_path("../../../test/fixtures/parity/crs-v26-2025-01-01_2025-12-31.json", __dir__).freeze
 
   def crs_assert(condition, message)
     raise "CRS golden master assertion failed: #{message}" unless condition

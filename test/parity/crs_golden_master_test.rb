@@ -20,7 +20,8 @@ class CrsGoldenMasterTest < Minitest::Test
 
   REPO_FIXTURE = File.expand_path("../../features/parity/golden_master/fixture.yml", __dir__).freeze
   COMMITTED_POP = File.expand_path("../../features/parity/population/population.yml", __dir__).freeze
-  CRS_FIXTURE = File.expand_path("../fixtures/parity/crs-v25-2025-01-01_2025-12-31.json", __dir__).freeze
+  CRS_FIXTURE = File.expand_path("../fixtures/parity/crs-v26-2025-01-01_2025-12-31.json", __dir__).freeze
+  CRS_V25_FIXTURE = File.expand_path("../fixtures/parity/crs-v25-2025-01-01_2025-12-31.json", __dir__).freeze
   GOLDEN_DIR = File.expand_path("../../features/parity/golden", __dir__).freeze
   EMPTY_CAUSES = { "causes" => [] }.freeze
 
@@ -67,8 +68,13 @@ class CrsGoldenMasterTest < Minitest::Test
   # -- CRS golden path ---------------------------------------------------------
 
   def test_crs_golden_path_for_committed_population
-    expected = File.join(GOLDEN_DIR, "crs-v25-2025-01-01_2025-12-31.json")
+    expected = File.join(GOLDEN_DIR, "crs-v26-2025-01-01_2025-12-31.json")
     assert_equal expected, TABLE.crs_golden_path(@population)
+    refute_includes TABLE.crs_golden_path(@population), "crs-v25"
+  end
+
+  def test_crs_v25_golden_fixture_file_is_gone
+    refute File.file?(CRS_V25_FIXTURE), "CRS golden fixture must use crs-v26 stem, not crs-v25"
   end
 
   def test_committed_crs_fixture_population_hash_matches_population
@@ -280,7 +286,7 @@ class CrsGoldenMasterTest < Minitest::Test
   end
 
   def test_missing_crs_golden_file_marks_every_measure_not_yet_shown
-    missing = File.join(GOLDEN_DIR, "crs-v25-2025-01-01_2025-12-31.json")
+    missing = File.join(GOLDEN_DIR, "crs-v26-2025-01-01_2025-12-31.json")
     refute_path_exists missing
     Dir.mktmpdir do |root|
       @renderer.render("rpms", root: root)
@@ -355,7 +361,7 @@ class CrsGoldenMasterTest < Minitest::Test
   end
 
   def write_crs_json(document, dir:)
-    path = File.join(dir, "crs-v25-2025-01-01_2025-12-31.json")
+    path = File.join(dir, "crs-v26-2025-01-01_2025-12-31.json")
     File.write(path, "#{JSON.pretty_generate(document)}\n")
     path
   end

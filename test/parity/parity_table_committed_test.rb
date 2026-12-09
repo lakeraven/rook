@@ -14,7 +14,7 @@ class ParityTableCommittedTest < Minitest::Test
   REPORT_DIR = File.expand_path("../../features/parity/report", __dir__).freeze
   FIXTURE_GOLDEN = File.expand_path("../../features/parity/golden_master/fixture.yml", __dir__).freeze
   COMMITTED_CAUSES = File.expand_path("../../features/parity/mismatch_causes.yml", __dir__).freeze
-  CRS_GOLDEN_BASENAME = "crs-v25-2025-01-01_2025-12-31.json"
+  CRS_GOLDEN_BASENAME = "crs-v26-2025-01-01_2025-12-31.json"
 
   def test_committed_report_matches_regeneration
     assert_path_exists COMMITTED_CAUSES, "committed mismatch_causes.yml missing"
