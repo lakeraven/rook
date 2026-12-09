@@ -19,7 +19,16 @@ Feature: Parity population as RPMS seed calls
 
   Scenario: Every POV and problem renders
     When the shipped parity population is rendered as RPMS seeds
-    Then the only UnseedableFact naming a pov or problem is "RP004" "povs"
+    Then no UnseedableFact names a pov or problem for the shipped population
+
+  Scenario: Only the labs seed_lab cannot file are refused
+    When the shipped parity population is rendered as RPMS seeds
+    Then the only UnseedableFact naming labs is "RP008", "RP014", and "RP015"
+
+  Scenario: A lab renders as a V LAB on its visit
+    Given a parity population with one seedable lab on visit v1
+    When the parity population is rendered as RPMS seeds
+    Then the seed_lab call visit_ien ref is that lab's visit
 
   Scenario: Status maps by the fixed table
     Given a problem with status "active"

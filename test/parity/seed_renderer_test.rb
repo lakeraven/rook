@@ -230,11 +230,11 @@ class SeedRendererTest < Minitest::Test
     assert_match(/9999999999/, error.message)
   end
 
-  def test_shipped_population_only_rp004_povs_unseedable_among_povs_and_problems
+  def test_shipped_population_povs_and_problems_all_seedable
     population = POP.load(SHIPPED_PATH)
     error = assert_raises(RENDERER::UnseedableFact) { render(population) }
     clinical = error.facts.select { |_, fact| %w[povs problems].include?(fact) }
-    assert_equal [ [ "RP004", "povs" ] ], clinical
+    assert_empty clinical, "no pov or problem refusal expected on the shipped population"
   end
 
   def test_patient_and_visit_args_tables_are_pinned
@@ -256,6 +256,8 @@ class SeedRendererTest < Minitest::Test
         assert_equal visit_keys, arg_keys
       when :seed_measurement
         assert_equal measurement_keys, arg_keys
+      when :seed_lab
+        assert_equal keyword_names(SEEDER.instance_method(:seed_lab).parameters).sort, arg_keys
       when :seed_death
         assert_equal %i[date dfn].sort, arg_keys
       end
@@ -304,8 +306,106 @@ class SeedRendererTest < Minitest::Test
     end
   end
 
-  def test_unseedable_labs_names_parity_id_and_fact
+  def test_labs_seeding_entry_pins_seed_lab
+    row = RENDERER::SEEDING.fetch("labs")
+    assert_equal :seed_lab, row.fetch(:method)
+    refute_nil row.fetch(:reason)
+    assert_match(/4548-4/, row.fetch(:reason))
+  end
+
+  def test_seedable_lab_renders_one_seed_lab_call_with_expected_args
+    data = Marshal.load(Marshal.dump(seedable_document))
+    patient = data.fetch("patients").find { |row| row["parity_id"] == "RP801" }
+    patient["visits"] = [
+      { "key" => "v1", "date" => Date.new(2025, 5, 1), "service_category" => "A", "clinic" => "28" }
+    ]
+    patient["labs"] = [
+      {
+        "loinc" => "4548-4", "value" => 9.5, "unit" => "%",
+        "resulted" => "2025-05-01T09:00:00Z", "visit" => "v1"
+      }
+    ]
+    population = POP.new(data)
+    calls = render(population)
+    lab_call = calls.find { |row| row.fetch(:method) == :seed_lab }
+    refute_nil lab_call
+    assert_equal "RP801/labs/1", lab_call.fetch(:ref)
+    args = lab_call.fetch(:args)
+    assert_equal({ ref: "RP801/v1" }, args.fetch(:visit_ien))
+    assert_equal({ ref: "RP801" }, args.fetch(:dfn))
+    assert_equal "4548-4", args.fetch(:loinc)
+    assert_equal 9.5, args.fetch(:value)
+    assert_equal DateTime.iso8601("2025-05-01T09:00:00Z"), args.fetch(:resulted)
+  end
+
+  def test_seed_lab_call_args_match_seeder_keyword_parameters
     population = with_patient_fact("RP801", "labs", sample_lab)
+    calls = render(population)
+    lab_call = calls.find { |row| row.fetch(:method) == :seed_lab }
+    refute_nil lab_call
+    allowed = keyword_names(SEEDER.instance_method(:seed_lab).parameters)
+    assert_equal allowed.sort, lab_call.fetch(:args).keys.sort
+  end
+
+  def test_labs_render_after_vitals_and_before_problems_in_population_order
+    data = Marshal.load(Marshal.dump(seedable_document))
+    patient = data.fetch("patients").find { |row| row["parity_id"] == "RP801" }
+    patient["visits"] = [
+      { "key" => "v1", "date" => Date.new(2025, 5, 1), "service_category" => "A", "clinic" => "28" },
+      { "key" => "v2", "date" => Date.new(2025, 6, 1), "service_category" => "A", "clinic" => "28" }
+    ]
+    patient["vitals"] = [ { "type" => "BP", "systolic" => 128, "diastolic" => 78, "visit" => "v1" } ]
+    patient["labs"] = [
+      { "loinc" => "4548-4", "value" => 9.0, "unit" => "%", "resulted" => "2025-05-01T09:00:00Z", "visit" => "v1" },
+      { "loinc" => "4548-4", "value" => 9.5, "unit" => "%", "resulted" => "2025-06-01T09:00:00Z", "visit" => "v2" }
+    ]
+    patient["problems"] = [
+      { "code" => "E11.9", "status" => "active", "entered" => Date.new(2018, 6, 15), "snomed_ct" => "44054006" }
+    ]
+    patient["povs"] = [ { "code" => "E11.9", "visit" => "v1", "snomed_ct" => "44054006" } ]
+    population = POP.new(data)
+    calls = render(population)
+    pid_calls = calls.select { |c| c.fetch(:parity_id) == "RP801" }
+    refs = pid_calls.map { |c| c.fetch(:ref) }
+    methods = pid_calls.map { |c| c.fetch(:method) }
+    assert_equal %i[seed_patient seed_visit seed_visit seed_measurement seed_lab seed_lab seed_problem seed_pov],
+                 methods
+    assert_equal [ "RP801/labs/1", "RP801/labs/2" ], refs.select { |r| r.start_with?("RP801/labs/") }
+    vitals_index = refs.index("RP801/vitals/1")
+    labs1_index = refs.index("RP801/labs/1")
+    labs2_index = refs.index("RP801/labs/2")
+    problem_index = refs.index("RP801/problem/1")
+    assert_operator labs1_index, :>, vitals_index
+    assert_operator problem_index, :>, labs2_index
+  end
+
+  def test_lab_with_unsupported_loinc_refuses_entire_labs_fact
+    lab = sample_lab.merge("loinc" => "17856-6")
+    population = with_patient_fact("RP801", "labs", lab)
+    error = assert_raises(RENDERER::UnseedableFact) { render(population) }
+    assert_includes error.facts, [ "RP801", "labs" ]
+    assert_match(/RP801/, error.message)
+    assert_match(/labs/, error.message)
+    assert_match(/4548-4/, error.message)
+  end
+
+  def test_lab_without_value_refuses_entire_labs_fact
+    lab = sample_lab.except("value")
+    population = with_patient_fact("RP801", "labs", lab)
+    error = assert_raises(RENDERER::UnseedableFact) { render(population) }
+    assert_includes error.facts, [ "RP801", "labs" ]
+    assert_match(/4548-4/, error.message)
+  end
+
+  def test_patient_whose_labs_are_all_seedable_is_not_refused_for_labs
+    population = with_patient_fact("RP801", "labs", sample_lab)
+    calls = render(population)
+    refute_nil calls
+    assert calls.any? { |c| c.fetch(:method) == :seed_lab }
+  end
+
+  def test_unseedable_labs_names_parity_id_and_fact
+    population = with_patient_fact("RP801", "labs", sample_lab.merge("loinc" => "17856-6"))
     error = assert_raises(RENDERER::UnseedableFact) { render(population) }
     assert_includes error.facts, [ "RP801", "labs" ]
     assert_match(/RP801/, error.message)
@@ -369,7 +469,7 @@ class SeedRendererTest < Minitest::Test
   def test_collects_every_unseedable_fact_not_only_the_first
     data = seedable_document
     lab_patient = data.fetch("patients").find { |row| row["parity_id"] == "RP801" }
-    lab_patient["labs"] = [ sample_lab ]
+    lab_patient["labs"] = [ sample_lab.merge("loinc" => "17856-6") ]
     population = POP.new(data)
     error = assert_raises(RENDERER::UnseedableFact) { render(population) }
     assert_includes error.facts, [ "RP801", "labs" ]
@@ -668,15 +768,15 @@ class SeedRendererTest < Minitest::Test
     assert_equal({ ref: "RP801" }, death_call.fetch(:args).fetch(:dfn))
   end
 
-  def test_patient_with_vitals_and_labs_raises_unseedable_for_labs_only
+  def test_patient_with_vitals_and_seedable_labs_renders_both_without_labs_refusal
     data = Marshal.load(Marshal.dump(seedable_document))
     patient = data.fetch("patients").find { |row| row["parity_id"] == "RP801" }
     patient["vitals"] = [ sample_bp_vital ]
     patient["labs"] = [ sample_lab ]
     population = POP.new(data)
-    error = assert_raises(RENDERER::UnseedableFact) { render(population) }
-    assert_includes error.facts, [ "RP801", "labs" ]
-    refute error.facts.include?([ "RP801", "vitals" ])
+    calls = render(population)
+    assert calls.any? { |c| c.fetch(:method) == :seed_measurement }
+    assert calls.any? { |c| c.fetch(:method) == :seed_lab }
   end
 
   def test_every_string_in_call_args_and_ref_links_is_frozen
@@ -716,7 +816,9 @@ class SeedRendererTest < Minitest::Test
       !list.nil? && list.is_a?(Array) && list.any? { |row| row.is_a?(Hash) && !row.fetch("snomed_ct", nil).is_a?(String) }
     when "labs"
       list = raw[fact]
-      !list.nil? && list.is_a?(Array) && !list.empty?
+      !list.nil? && list.is_a?(Array) && list.any? { |row|
+        row.is_a?(Hash) && unseedable_lab_row?(row)
+      }
     when "vitals", "deceased"
       false
     when "gpra_taxonomy"
@@ -806,7 +908,16 @@ class SeedRendererTest < Minitest::Test
   end
 
   def sample_lab
-    { "loinc" => "4548-4", "value" => 9.5, "unit" => "%", "resulted" => "2025-05-01T09:00:00Z" }
+    {
+      "loinc" => "4548-4", "value" => 9.5, "unit" => "%",
+      "resulted" => "2025-03-01T09:00:00Z", "visit" => "v1"
+    }
+  end
+
+  def unseedable_lab_row?(row)
+    loinc = row.fetch("loinc", nil).to_s
+    value = row["value"]
+    loinc != "4548-4" || value.nil?
   end
 
   def sample_bp_vital

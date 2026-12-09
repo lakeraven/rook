@@ -88,8 +88,12 @@ spelling, `I10`.
 | `105401000119101` | E08.9 |
 | `8801005` | E13.9 |
 
-Z13.31 has no concept on that build, so RP004's depression-screening POV is
-refused.
+No probed concept files as Z13.31 on that build (171207006 files as Z13.89),
+so the shipped population's RP004 is screened by a PHQ-9 measurement instead.
+
+The shipped population seeds its visits at clinic 28 because the twin has no
+hospital location carrying stop 01. The BDD vocabulary's clinic 01 is
+unchanged for the rook driver.
 
 RPMS files a problem-list entry for a POV whose concept has no problem on
 file (BEHOENPC SAVE; status Episodic, date entered the seeding day). The

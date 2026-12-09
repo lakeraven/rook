@@ -2,7 +2,7 @@
   "source": "crs",
   "bgp_build": "SYNTHETIC CLINICAL REPORTING 26.0",
   "twin_image": "synthetic-twin-image",
-  "population_hash": "sha256:69e045aaf62c42fc78eb5a2f383a9431172d5ca5de8ad3dc4a77d8fdd6689893",
+  "population_hash": "sha256:645b0d764d0068a3c8f950ac95d39fe56c15b7ea186752c0771ef04f2a99e710",
   "period": {
     "start": "2025-01-01",
     "end": "2025-12-31"
@@ -13,10 +13,12 @@
         "RP001",
         "RP008",
         "RP014",
-        "RP015"
+        "RP015",
+        "RP018"
       ],
       "numerator": [
-        "RP001"
+        "RP001",
+        "RP018"
       ],
       "exclusion": [
 
@@ -27,7 +29,8 @@
         "RP001",
         "RP008",
         "RP014",
-        "RP015"
+        "RP015",
+        "RP018"
       ],
       "numerator": [
         "RP008"
@@ -40,11 +43,13 @@
       "denominator": [
         "RP002",
         "RP006",
-        "RP011"
+        "RP011",
+        "RP019"
       ],
       "numerator": [
         "RP002",
-        "RP011"
+        "RP011",
+        "RP019"
       ],
       "exclusion": [
 
@@ -76,7 +81,9 @@
         "RP014",
         "RP015",
         "RP016",
-        "RP017"
+        "RP017",
+        "RP018",
+        "RP019"
       ],
       "numerator": [
         "RP004"
