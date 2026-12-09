@@ -8,8 +8,8 @@ module Rook
     # row per measure, and the list of diabetic patients without a documented
     # A1c. Verification status is read from the parity table and fails closed.
     class ReportRenderer
-      BANNER = "Synthetic data. CRS v25 logic for 5 measures, tested against scenarios written from the " \
-               "CRS v25 specification. Not yet compared with an actual CRS run."
+      BANNER = "Synthetic data. CRS 26.0 logic for 5 measures, tested against scenarios " \
+               "written from the CRS specification. Not yet compared with an actual CRS run."
       MATCHES = "matches CRS on the synthetic parity population"
       NOT_VERIFIED = "not verified"
       # The parity generator only emits "fixture" today, which is hand-written

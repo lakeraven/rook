@@ -1,8 +1,8 @@
-# Controlling High Blood Pressure — Million Hearts (CRS v25, §2.6.2)
+# Controlling High Blood Pressure — Million Hearts (CRS 26.0, §2.6.2)
 
 - Spec: `evidence/crs-v25/spec/controlling-high-blood-pressure.txt`
 - M: `BGPXD22.m` (`BPCPT`), `BGPXD21A.m` (`BPCPTD`), mean-BP logic reached from
-  `BGPXD2.m` (`DMBP`, `MEANBP`) for the diabetic-BP variant; BGP v25.1 Build 98
+  `BGPXD2.m` (`DMBP`, `MEANBP`) for the diabetic-BP variant; BGP v25.1 Build 98 (v25 evidence, superseded by CRS 26.0)
 - Taxonomies: `[BGP HYPERTENSION DXS]`, `[BGP ESRD CPTS]`, `[BGP ESRD PMS DXS]`,
   `[BGP ESRD PROCS]`, pregnancy ICD-10 set (→ #83–#85)
 

@@ -7,7 +7,7 @@ require "rook/crs/measures"
 module Rook
   module Crs
     # The CRS-faithful National GPRA report over an ingest-seam resource set:
-    # evaluates the encoded v25 measures, keeps MeasureReport-backed results
+    # evaluates the encoded CRS 26.0 measures, keeps MeasureReport-backed results
     # (the native output every projection — #98 flat file included — reads
     # from), and exposes per-patient population membership, which is what the
     # parity harness (#99) diffs patient-by-patient against real CRS.

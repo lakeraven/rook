@@ -8,7 +8,7 @@ module Rook
   module Crs
     # Builds CRS-faithful patient records from ingest-seam FHIR resources
     # (hashes, per docs/measures/fhir-mapping.md) and answers the population
-    # questions the CRS v25 measures ask. Semantics carry dossier citations
+    # questions the CRS 26.0 measures ask. Semantics carry dossier citations
     # (docs/measures/); anything spec-silent is flagged there, not decided
     # silently here.
     class Population

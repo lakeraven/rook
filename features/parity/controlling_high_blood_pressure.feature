@@ -1,11 +1,11 @@
 # CRS-faithful executable spec (rook#2 translation, rook#99 parity).
 # Evidence: docs/measures/controlling-high-blood-pressure.md
 #   spec: docs/measures/evidence/crs-v25/spec/controlling-high-blood-pressure.txt (§2.6.2)
-#   M:    BGPXD22.m (BPCPT), BGPXD21A.m (BPCPTD) @ BGP v25.1 Build 98 — evidence.lock.json
+#   M:    BGPXD22.m (BPCPT), BGPXD21A.m (BPCPTD) @ BGP v25.1 Build 98 — evidence.lock.json (v25 evidence, superseded by CRS 26.0)
 #   populations: docs/measures/evidence/crs-v25/spec/populations.txt (User Population)
 #   vocabulary: features/parity/VOCABULARY.md (canonical seed facts)
-@crs-v25
-Feature: Controlling High Blood Pressure — Million Hearts (CRS v25 §2.6.2)
+@crs-v26
+Feature: Controlling High Blood Pressure — Million Hearts (CRS 26.0 §2.6.2)
 
   GPRA denominator (NQF 0018): User Population ages 18–85 with hypertension
   diagnosed during the period or the year prior, excluding ESRD-ever and current

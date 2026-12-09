@@ -2,7 +2,7 @@
 
 module Rook
   module Crs
-    # Code sets the CRS v25 trio measures reference, keyed by the BGP taxonomy
+    # Code sets the CRS 26.0 trio measures reference, keyed by the BGP taxonomy
     # name each encodes (the join key to the published spec and the M source —
     # see docs/measures/). INTERIM: hand-seeded from the evidence extracts,
     # limited to what the trio needs; the taxonomy extraction pipeline

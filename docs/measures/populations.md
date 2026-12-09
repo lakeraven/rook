@@ -1,4 +1,4 @@
-# Denominator populations (CRS v25)
+# Denominator populations (CRS 26.0)
 
 Spec: `evidence/crs-v25/spec/populations.txt` (§1.2.2–1.2.3). These definitions are
 shared by every measure dossier — reverse-engineered once, referenced everywhere.
