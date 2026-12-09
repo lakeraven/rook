@@ -187,7 +187,7 @@ class GoldenMasterRecorderTest < Minitest::Test
     assert path.end_with?(".json")
     assert File.read(path).end_with?("\n")
     assert_operator File.read(path), :include?, "\n  "
-    assert_equal %i[open site_setup seeder report bgp], order.take(5)
+    assert_equal %i[open bgp site_setup seeder report], order.take(5)
 
     dfn_by_parity = hrn_map.transform_values(&:to_i)
     assert_equal expected_replay_calls(dfn_by_parity), seeder.calls
