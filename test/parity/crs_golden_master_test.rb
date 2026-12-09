@@ -21,7 +21,7 @@ class CrsGoldenMasterTest < Minitest::Test
   REPO_FIXTURE = File.expand_path("../../features/parity/golden_master/fixture.yml", __dir__).freeze
   COMMITTED_POP = File.expand_path("../../features/parity/population/population.yml", __dir__).freeze
   CRS_FIXTURE = File.expand_path("../fixtures/parity/crs-v26-2025-01-01_2025-12-31.json", __dir__).freeze
-  CRS_V25_FIXTURE = File.expand_path("../fixtures/parity/crs-v25-2025-01-01_2025-12-31.json", __dir__).freeze
+  CRS_V25_FIXTURE = File.expand_path("../fixtures/parity/crs-v25-2025-01-01_2025-12-31.json", __dir__).freeze # v25 stem is superseded
   GOLDEN_DIR = File.expand_path("../../features/parity/golden", __dir__).freeze
   EMPTY_CAUSES = { "causes" => [] }.freeze
 
@@ -70,11 +70,11 @@ class CrsGoldenMasterTest < Minitest::Test
   def test_crs_golden_path_for_committed_population
     expected = File.join(GOLDEN_DIR, "crs-v26-2025-01-01_2025-12-31.json")
     assert_equal expected, TABLE.crs_golden_path(@population)
-    refute_includes TABLE.crs_golden_path(@population), "crs-v25"
+    refute_includes TABLE.crs_golden_path(@population), "crs-v25" # v25 stem is superseded
   end
 
   def test_crs_v25_golden_fixture_file_is_gone
-    refute File.file?(CRS_V25_FIXTURE), "CRS golden fixture must use crs-v26 stem, not crs-v25"
+    refute File.file?(CRS_V25_FIXTURE), "CRS golden fixture must use crs-v26 stem, not crs-v25" # v25 stem is superseded
   end
 
   def test_committed_crs_fixture_population_hash_matches_population

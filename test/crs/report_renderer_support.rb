@@ -25,7 +25,8 @@ module CrsReportRendererTestSupport
   end
 
   def banner
-    renderer_constants::BANNER
+    "Synthetic data. CRS 26.0 logic for 5 measures, tested against scenarios " \
+      "written from the CRS specification. Not yet compared with an actual CRS run."
   end
 
   def matches_status

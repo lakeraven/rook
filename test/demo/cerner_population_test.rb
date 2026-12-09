@@ -134,7 +134,7 @@ class Rook::Demo::CernerPopulationTest < Minitest::Test
 
   def test_crs_poor_glycemic_control_mixes_controlled_and_uncontrolled_diabetics
     report = cerner_crs_report
-    poor = result_for(report, "crs-v25-diabetes-poor-glycemic-control")
+    poor = result_for(report, "crs-v26-diabetes-poor-glycemic-control")
 
     assert_operator poor.numerator, :>, 0
     assert_operator poor.numerator, :<, poor.denominator

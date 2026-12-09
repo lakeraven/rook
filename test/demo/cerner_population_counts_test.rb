@@ -80,32 +80,32 @@ class Rook::Demo::CernerPopulationCountsTest < Minitest::Test
   def test_crs_national_gpra_counts
     report = cerner_crs_report
 
-    poor = result_for(report, "crs-v25-diabetes-poor-glycemic-control")
+    poor = result_for(report, "crs-v26-diabetes-poor-glycemic-control")
     # C01-C06: user population, diabetes before the period, two visits in 2025.
     # C07's A1c 12 and PHQ-9 sit on its only visit (2025-03-10), so it stays out.
     assert_equal 6, poor.denominator
     # C01 A1c 11 and C04 A1c 10. C03 has no resulted A1c, so is not poor control.
     assert_equal 2, poor.numerator
 
-    good = result_for(report, "crs-v25-diabetes-good-glycemic-control")
+    good = result_for(report, "crs-v26-diabetes-good-glycemic-control")
     # Same user-pop diabetic denominator as poor control: C01-C06.
     assert_equal 6, good.denominator
     # C02 A1c 7 and C06 A1c 6.
     assert_equal 2, good.numerator
 
-    bp = result_for(report, "crs-v25-controlling-high-blood-pressure")
+    bp = result_for(report, "crs-v26-controlling-high-blood-pressure")
     # C01, C05, C09-C12: user population, hypertension in the lookback, not ESRD or pregnant.
     assert_equal 6, bp.denominator
     # C01, C09, C11: a last-day reading below 140/90.
     assert_equal 3, bp.numerator
 
-    adolescents = result_for(report, "crs-v25-depression-screening-12-17")
+    adolescents = result_for(report, "crs-v26-depression-screening-12-17")
     # C18, C19, C20: user population, ages 16, 14, and 12.
     assert_equal 3, adolescents.denominator
     # C18 and C20 have a PHQ-9 in the period. C19 does not.
     assert_equal 2, adolescents.numerator
 
-    adults = result_for(report, "crs-v25-depression-screening-18-")
+    adults = result_for(report, "crs-v26-depression-screening-18-")
     # C01-C15 and C22-C24: user population, age 18 or older.
     assert_equal 18, adults.denominator
     # Screened members of that denominator: C01, C02, C04, C06, C07, C09, C11, C13, C15, C22, C24.
