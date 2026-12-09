@@ -7,6 +7,7 @@ module CrsReleaseNamesScan
   REPO_ROOT = File.expand_path("../..", __dir__).freeze
   DEFAULT_EXCLUDE_RELATIVE = %w[
     test/crs_release_names_test.rb
+    test/support/crs_release_names_scan.rb
     features/harness/crs_release_names.feature
     features/harness/step_definitions/crs_release_names_steps.rb
   ].freeze
