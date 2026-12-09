@@ -1,4 +1,4 @@
-# Denominator populations (CRS 26.0)
+# Denominator populations (targets CRS 26.0; §1.2.2–1.2.3 in the v25 documents; 26.0 delta not applied)
 
 Spec: `evidence/crs-v25/spec/populations.txt` (§1.2.2–1.2.3). These definitions are
 shared by every measure dossier — reverse-engineered once, referenced everywhere.
