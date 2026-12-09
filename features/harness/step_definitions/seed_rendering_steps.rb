@@ -61,7 +61,10 @@ Given("a population fact that no FilemanSeeder method writes") do
   patient = data.fetch("patients").find { |row| row["parity_id"] == "RP801" }
   seed_assert(patient, "fixture must include RP801")
   patient["labs"] = [
-    { "loinc" => "4548-4", "value" => 9.5, "unit" => "%", "resulted" => "2025-05-01T09:00:00Z" }
+    {
+      "loinc" => "17856-6", "value" => 7.2, "unit" => "%",
+      "resulted" => "2025-03-01T09:00:00Z", "visit" => "v1"
+    }
   ]
   @expected_unseedable_parity_id = patient.fetch("parity_id")
   @expected_unseedable_fact = "labs"
@@ -178,13 +181,49 @@ When("the shipped parity population is rendered as RPMS seeds") do
   @ms_render_error = @seed_render_error
 end
 
-Then("the only UnseedableFact naming a pov or problem is {string} {string}") do |parity_id, fact|
+Then("no UnseedableFact names a pov or problem for the shipped population") do
   error = @seed_render_error
   seed_assert(error.is_a?(SeedRenderingHarnessWorld::RENDERER::UnseedableFact),
     "expected UnseedableFact, got #{error.inspect}")
   clinical = error.facts.select { |_, name| %w[povs problems].include?(name) }
-  seed_assert clinical == [ [ parity_id, fact ] ],
-    "expected only [#{parity_id.inspect}, #{fact.inspect}] among pov/problem refusals, got #{clinical.inspect}"
+  seed_assert clinical.empty?,
+    "expected no pov or problem refusals on the shipped population, got #{clinical.inspect}"
+end
+
+Then('the only UnseedableFact naming labs is "RP008", "RP014", and "RP015"') do
+  error = @seed_render_error
+  seed_assert(error.is_a?(SeedRenderingHarnessWorld::RENDERER::UnseedableFact),
+    "expected UnseedableFact, got #{error.inspect}")
+  lab_facts = error.facts.select { |_, name| name == "labs" }
+  expected = [ [ "RP008", "labs" ], [ "RP014", "labs" ], [ "RP015", "labs" ] ]
+  seed_assert_equal expected, lab_facts, "labs refusals"
+end
+
+Given("a parity population with one seedable lab on visit v1") do
+  data = Marshal.load(Marshal.dump(seedable_document))
+  patient = data.fetch("patients").find { |row| row["parity_id"] == "RP801" }
+  seed_assert(patient, "fixture must include RP801")
+  patient["visits"] = [
+    { "key" => "v1", "date" => Date.new(2025, 5, 1), "service_category" => "A", "clinic" => "28" }
+  ]
+  patient["labs"] = [
+    {
+      "loinc" => "4548-4", "value" => 9.5, "unit" => "%",
+      "resulted" => "2025-05-01T09:00:00Z", "visit" => "v1"
+    }
+  ]
+  @expected_lab_visit_ref = "RP801/v1"
+  @seed_population = ParityHarness::ParityPopulation.new(data)
+  @seed_calls = nil
+  @seed_render_error = nil
+end
+
+Then("the seed_lab call visit_ien ref is that lab's visit") do
+  seed_assert(@seed_render_error.nil?, "render raised #{@seed_render_error.inspect}")
+  calls = seed_calls
+  lab_call = calls.find { |call| call.fetch(:method) == :seed_lab }
+  seed_assert(lab_call, "expected a seed_lab call among #{calls.map { |c| c.fetch(:ref) }.inspect}")
+  seed_assert_equal({ ref: @expected_lab_visit_ref }, lab_call.fetch(:args).fetch(:visit_ien), "seed_lab visit_ien")
 end
 
 Given("a problem whose status is absent in the population") do

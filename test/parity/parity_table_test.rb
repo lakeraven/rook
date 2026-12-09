@@ -18,11 +18,11 @@ class ParityTableTest < Minitest::Test
   COMMITTED_CAUSES = File.expand_path("../../features/parity/mismatch_causes.yml", __dir__).freeze
 
   RPMS_COUNTS = {
-    "Poor Glycemic Control" => { denominator: 4, numerator: 1 },
-    "Good Glycemic Control" => { denominator: 4, numerator: 1 },
-    "Controlling High Blood Pressure" => { denominator: 3, numerator: 2 },
+    "Poor Glycemic Control" => { denominator: 5, numerator: 2 },
+    "Good Glycemic Control" => { denominator: 5, numerator: 1 },
+    "Controlling High Blood Pressure" => { denominator: 4, numerator: 3 },
     "Depression Screening 12-17" => { denominator: 2, numerator: 2 },
-    "Depression Screening 18+" => { denominator: 12, numerator: 1 }
+    "Depression Screening 18+" => { denominator: 14, numerator: 1 }
   }.freeze
 
   COMMERCIAL = (RENDERER::PLATFORMS - %w[rpms]).freeze
@@ -540,7 +540,7 @@ class ParityTableTest < Minitest::Test
     Dir.mktmpdir do |root|
       render_all_platforms(root)
       golden = fixture_golden_master
-      golden["measures"]["Poor Glycemic Control"]["denominator"] = %w[RP001 RP008 RP015]
+      golden["measures"]["Poor Glycemic Control"]["denominator"] = %w[RP001 RP008 RP015 RP018]
       golden_path = write_yaml(root, "golden.yml", golden)
       yaml = commercial_causes_yaml_for_golden(golden)
       yaml["causes"] << {

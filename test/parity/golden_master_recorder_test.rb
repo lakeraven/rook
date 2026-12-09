@@ -280,7 +280,7 @@ class GoldenMasterRecorderTest < Minitest::Test
       }
     )
     error = assert_raises(ERROR) { recorder.record }
-    assert_includes error.message, "RP001"
+    assert_includes error.message, "RP008"
     assert_includes error.message, "labs"
     refute twin_opened
   end

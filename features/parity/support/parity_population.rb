@@ -9,6 +9,10 @@ module ParityHarness
   # Synthetic parity population (rook#144). A missing fact stays missing:
   # nothing here fills one in, and a bad row names the patient. Unknown keys
   # are rejected. A value is never defaulted into place.
+  # A lab names the visit it belongs to. That key must be one of the
+  # patient's visits, and the YYYY-MM-DD written in resulted (the stored
+  # string, offset kept) must equal that visit's date. The comparison uses
+  # those written digits and does not convert the timestamp to UTC.
   class ParityPopulation
     DEFAULT_PATH = File.expand_path("../population/population.yml", __dir__).freeze
     NAME_PREFIX = "ZZROOKPARITY,"
@@ -34,7 +38,7 @@ module ParityHarness
     VISIT_KEYS = %w[key date service_category clinic].freeze
     POV_KEYS = %w[code visit snomed_ct].freeze
     PROBLEM_KEYS = %w[code status entered onset snomed_ct].freeze
-    LAB_KEYS = %w[loinc value unit resulted].freeze
+    LAB_KEYS = %w[loinc value unit resulted visit].freeze
     LIST_KEYS = %w[povs problems labs vitals cohorts].freeze
     SEXES = %w[F M].freeze
     SERVICE_CATEGORIES = %w[A H].freeze
@@ -154,7 +158,6 @@ module ParityHarness
         raise ArgumentError, "#{id} community #{community.inspect} is not in communities"
       end
       visits = build_visits(raw["visits"], id)
-      keys = visits.map { |visit| visit["key"] }
       dob = date_of(raw["dob"], id, "dob")
       deceased = (date_of(raw["deceased"], id, "deceased") if raw.key?("deceased") && !raw["deceased"].nil?)
       check_dates(id, dob, deceased, visits)
@@ -162,8 +165,8 @@ module ParityHarness
         parity_id: parity_id, name: name, sex: sex,
         dob: dob, beneficiary: beneficiary,
         community: community, cohorts: string_list(raw["cohorts"], id), visits: visits,
-        povs: facts(raw, "povs", id, keys), problems: facts(raw, "problems", id, keys),
-        labs: facts(raw, "labs", id, keys), vitals: facts(raw, "vitals", id, keys),
+        povs: facts(raw, "povs", id, visits), problems: facts(raw, "problems", id, visits),
+        labs: facts(raw, "labs", id, visits), vitals: facts(raw, "vitals", id, visits),
         deceased: deceased
       )
     end
@@ -213,16 +216,17 @@ module ParityHarness
     end
 
     # Absent key or nil stays absent. Present rows are copied, checked, and frozen.
-    def facts(raw, key, id, visit_keys)
+    def facts(raw, key, id, visits)
       return nil if !raw.key?(key) || raw[key].nil?
 
       copy_rows(raw[key], id, key).map { |row|
-        check_fact(key, row, id, visit_keys)
+        check_fact(key, row, id, visits)
         row.freeze
       }.freeze
     end
 
-    def check_fact(key, row, id, visit_keys)
+    def check_fact(key, row, id, visits)
+      visit_keys = visits.map { |visit| visit["key"] }
       case key
       when "povs"
         reject_unknown_keys(row, POV_KEYS, "#{id} POV")
@@ -242,7 +246,7 @@ module ParityHarness
         row["onset"] = date_of(row["onset"], id, "problem onset") if row.key?("onset")
       when "labs"
         reject_unknown_keys(row, LAB_KEYS, "#{id} lab")
-        check_lab(row, id)
+        check_lab(row, id, visits)
       else
         check_vital(row, id, visit_keys)
       end
@@ -266,7 +270,9 @@ module ParityHarness
       raise ArgumentError, "#{id} #{kind} code #{code.inspect} is not a diagnosis code"
     end
 
-    def check_lab(row, id)
+    # Resulted stays the written string. The visit check compares that
+    # string's YYYY-MM-DD to the visit date and does not shift it to UTC.
+    def check_lab(row, id, visits)
       loinc = row["loinc"]
       raise ArgumentError, "#{id} lab is missing a LOINC" if loinc.nil? || loinc.to_s.strip.empty?
       unless loinc.is_a?(String) && loinc.match?(LOINC)
@@ -290,6 +296,28 @@ module ParityHarness
       end
 
       row["resulted"] = time_of(row["resulted"], id, "lab resulted")
+      check_lab_visit(row, id, visits)
+    end
+
+    # Absent visit is "lab has no visit". A key that is not one of the
+    # patient's visits is "references missing visit". The resulted calendar
+    # day is the YYYY-MM-DD prefix of the stored string.
+    def check_lab_visit(row, id, visits)
+      visit_key = row["visit"]
+      if !row.key?("visit") || visit_key.nil? || visit_key.to_s.empty?
+        raise ArgumentError, "#{id} lab has no visit"
+      end
+
+      visit = visits.find { |item| item["key"] == visit_key }
+      if visit.nil?
+        raise ArgumentError, "#{id} lab references missing visit #{visit_key.inspect}"
+      end
+
+      written = row["resulted"].to_s[/\A\d{4}-\d{2}-\d{2}/]
+      visit_date = visit["date"].iso8601
+      return if written == visit_date
+
+      raise ArgumentError, "#{id} lab visit #{visit_key} resulted #{written} is not visit date #{visit_date}"
     end
 
     def check_vital(row, id, visit_keys)

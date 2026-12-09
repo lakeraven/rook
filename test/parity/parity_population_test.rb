@@ -243,6 +243,50 @@ class ParityPopulationTest < Minitest::Test
     assert_invalid_population(data, /unit/i)
   end
 
+  def test_lab_with_visit_loads_and_keeps_visit_key
+    data = dup_population(parity_id: "RP227")
+    data["patients"][0]["labs"] = [ valid_lab("visit" => "v1") ]
+    Dir.mktmpdir do |dir|
+      path = File.join(dir, "population.yml")
+      File.write(path, YAML.dump(data))
+      population = POP.load(path)
+      lab = population.patients.first.labs.first
+      assert_equal "v1", lab.fetch("visit")
+    end
+  end
+
+  def test_lab_without_visit_raises_argument_error
+    data = dup_population(parity_id: "RP228")
+    lab = valid_lab
+    lab.delete("visit")
+    data["patients"][0]["labs"] = [ lab ]
+    assert_invalid_population(data, /RP228.*lab.*no visit/i)
+  end
+
+  def test_lab_referencing_missing_visit_raises_argument_error
+    data = dup_population(parity_id: "RP229")
+    data["patients"][0]["labs"] = [ valid_lab("visit" => "missing") ]
+    assert_invalid_population(data, /RP229.*references missing visit.*missing/i)
+  end
+
+  def test_lab_resulted_calendar_date_must_match_visit_date
+    data = dup_population(parity_id: "RP230")
+    data["patients"][0]["visits"] = [ valid_visit(key: "v2", date: Date.new(2025, 5, 1)) ]
+    data["patients"][0]["labs"] = [
+      valid_lab("visit" => "v2", "resulted" => "2025-05-01T23:30:00-07:00")
+    ]
+    Dir.mktmpdir do |dir|
+      path = File.join(dir, "population.yml")
+      File.write(path, YAML.dump(data))
+      assert POP.load(path)
+    end
+
+    data["patients"][0]["labs"] = [
+      valid_lab("visit" => "v2", "resulted" => "2025-05-02T00:30:00Z")
+    ]
+    assert_invalid_population(data, /RP230.*v2.*2025-05-0[12]/i)
+  end
+
   def test_lab_resulted_without_utc_offset_raises_argument_error
     data = dup_population(parity_id: "RP113")
     data["patients"][0]["labs"] = [ valid_lab("resulted" => "2025-05-01T09:00:00") ]
@@ -528,7 +572,7 @@ class ParityPopulationTest < Minitest::Test
       "visits" => [ valid_visit ],
       "povs" => [],
       "problems" => [],
-      "labs" => [ valid_lab ],
+      "labs" => [],
       "vitals" => []
     }
     overrides.each { |key, value| patient[key.to_s] = value }
@@ -549,7 +593,8 @@ class ParityPopulationTest < Minitest::Test
       "loinc" => "4548-4",
       "value" => 9.5,
       "unit" => "%",
-      "resulted" => "2025-05-01T09:00:00Z"
+      "resulted" => "2025-03-01T09:00:00Z",
+      "visit" => "v1"
     }.merge(overrides.transform_keys(&:to_s))
   end
 

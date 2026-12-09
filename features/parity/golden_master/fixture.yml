@@ -7,14 +7,14 @@ period:
   end: 2025-12-31
 measures:
   "Poor Glycemic Control":
-    denominator: [RP001, RP008, RP014, RP015]
-    numerator: [RP001]
+    denominator: [RP001, RP008, RP014, RP015, RP018]
+    numerator: [RP001, RP018]
   "Good Glycemic Control":
-    denominator: [RP001, RP008, RP014, RP015]
+    denominator: [RP001, RP008, RP014, RP015, RP018]
     numerator: [RP008]
   "Controlling High Blood Pressure":
-    denominator: [RP002, RP006, RP011]
-    numerator: [RP002, RP011]
+    denominator: [RP002, RP006, RP011, RP019]
+    numerator: [RP002, RP011, RP019]
   "Depression Screening 12-17":
     denominator: [RP003, RP005]
     numerator: [RP003, RP005]
@@ -32,4 +32,6 @@ measures:
       - RP015
       - RP016
       - RP017
+      - RP018
+      - RP019
     numerator: [RP004]
