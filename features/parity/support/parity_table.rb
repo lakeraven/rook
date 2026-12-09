@@ -23,9 +23,7 @@ module ParityHarness
   # says so, mismatch lines say golden in/out, and a crs-bug cause is
   # rejected. A CRS recording is compared on denominator, numerator, and
   # exclusion. None of the measures defines an exclusion population, so
-  # Rook's exclusion set is empty. A golden master the loader rejects is
-  # unusable: the table shows no CRS parity, and the loader message is an
-  # incomplete reason.
+  # Rook's exclusion set is empty.
   class ParityTable
     MEASURES = [
       "Poor Glycemic Control",
@@ -137,7 +135,7 @@ module ParityHarness
       def generate(population:, renderings_root:, golden_master_path:, causes_path:)
         causes = load_causes(causes_path, population: population)
         golden_missing = !File.file?(golden_master_path)
-        golden, loader_rejection = golden_for_table(golden_master_path, population, golden_missing)
+        golden = golden_missing ? nil : load_golden_master(golden_master_path, population: population)
         rendered = load_rendered(population, renderings_root)
         reject_crs_bug_on_fixture!(causes, golden, causes_path)
         cells, golden_counts = build_rows(golden, golden_missing, golden_master_path, rendered)
@@ -149,9 +147,7 @@ module ParityHarness
           period_start: population.period.begin, period_end: population.period.end,
           golden_basename: File.basename(golden_master_path),
           cells: cells, golden: golden_counts,
-          incomplete_reasons: incomplete_reasons_for(
-            golden, golden_missing, golden_master_path, rendered, loader_rejection
-          )
+          incomplete_reasons: incomplete_reasons_for(golden, golden_missing, golden_master_path, rendered)
         )
       end
 
@@ -232,16 +228,6 @@ module ParityHarness
         return source if source == CRS_SOURCE
 
         problem!(path, "source #{source.inspect} is not crs")
-      end
-
-      # A loader ArgumentError means the file is present but unusable. The
-      # table then shows no CRS parity. StaleGoldenMaster still propagates.
-      def golden_for_table(path, population, missing)
-        return [ nil, nil ] if missing
-
-        [ load_golden_master(path, population: population), nil ]
-      rescue ArgumentError => error
-        [ nil, error.message ]
       end
 
       def accepted_crs_bgp_build(data, path)
@@ -827,9 +813,8 @@ module ParityHarness
         raise klass, "#{label}:\n#{body.join("\n")}"
       end
 
-      def incomplete_reasons_for(golden, golden_missing, golden_path, rendered, loader_rejection = nil)
+      def incomplete_reasons_for(golden, golden_missing, golden_path, rendered)
         reasons = []
-        reasons << loader_rejection if loader_rejection
         reasons << FIXTURE_REASON if golden&.source == "fixture"
         reasons << "golden master missing: #{File.basename(golden_path)}" if golden_missing
         (PLATFORMS - rendered.keys).each { |platform| reasons << "no rendering for #{platform}" }
