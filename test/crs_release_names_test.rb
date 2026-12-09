@@ -24,7 +24,20 @@ class CrsReleaseNamesTest < Minitest::Test
     assert SCAN.evidence_dir_exists?, "v25 evidence directory must exist under docs/measures/evidence/crs-v25/"
   end
 
+  def test_line_allowed_rejects_live_v25_tags_and_ids_even_when_superseded
+    refute SCAN.line_allowed?('Before("@crs-v25") do # superseded')
+    refute SCAN.line_allowed?('def id = "crs-v25-x" # superseded')
+    assert SCAN.line_allowed?("# BGP v25.1 Build 98 (v25 evidence, superseded by CRS 26.0)")
+    assert SCAN.line_allowed?('refute_includes path, "crs-v25" # v25 stem is superseded')
+    assert SCAN.line_allowed?("`evidence/crs-v25/spec/populations.txt`")
+    refute SCAN.line_allowed?("crs-v25-foo")
+  end
+
   def test_no_current_reference_names_v25_outside_history
+    files = SCAN.tracked_files
+    assert_operator files.size, :>, 0, "git ls-files must list tracked paths"
+    assert SCAN.evidence_dir_exists?, "v25 evidence directory must exist under docs/measures/evidence/crs-v25/"
+
     offenses = SCAN.offenses
     return if offenses.empty?
 

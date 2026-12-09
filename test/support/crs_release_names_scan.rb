@@ -34,9 +34,18 @@ module CrsReleaseNamesScan
     end
   end
 
+  def forbidden_v25_reference?(stripped)
+    return true if stripped.include?("@crs-v25")
+    return true if stripped.match?(/crs-v25-[a-z]/i)
+
+    false
+  end
+
   def line_allowed?(line)
     stripped = line.gsub(%r{evidence/crs-v25/}, "")
     return true unless NEEDLES.any? { |needle| stripped.include?(needle) }
+
+    return false if forbidden_v25_reference?(stripped)
 
     stripped.include?("superseded")
   end

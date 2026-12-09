@@ -29,6 +29,10 @@ After do
 end
 
 When(/\Athe repo is searched for "crs-v25", "@crs-v25" and "v25\.1" outside docs\/measures\/evidence\/crs-v25\/\z/) do
+  files = CrsReleaseNamesScan.tracked_files
+  harness_assert files.any?, "git ls-files must list tracked paths"
+  harness_assert CrsReleaseNamesScan.evidence_dir_exists?,
+                  "v25 evidence directory must exist under docs/measures/evidence/crs-v25/"
   @crs_release_scan_offenses = CrsReleaseNamesScan.offenses
 end
 
