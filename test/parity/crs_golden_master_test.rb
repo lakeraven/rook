@@ -100,8 +100,8 @@ class CrsGoldenMasterTest < Minitest::Test
     assert_equal "synthetic-twin-image", golden.twin_image
     assert_equal @expected_committed_hash, golden.population_hash
     membership = golden.measures.fetch("Poor Glycemic Control")
-    assert_equal %w[RP001 RP008 RP014 RP015], membership.denominator
-    assert_equal [ "RP001" ], membership.numerator
+    assert_equal %w[RP001 RP008 RP014 RP015 RP018], membership.denominator
+    assert_equal %w[RP001 RP018], membership.numerator
     assert_empty membership.exclusion
   end
 
