@@ -5,7 +5,7 @@
 #   populations: docs/measures/evidence/crs-v25/spec/populations.txt (User Population)
 #   vocabulary: features/parity/VOCABULARY.md (canonical seed facts)
 @crs-v26
-Feature: Depression Screening (CRS 26.0 §2.5.4)
+Feature: Depression Screening (CRS 26.0; §2.5.4 in the v25 documents)
 
   GPRA denominators are User Population split 12–17 and 18+ (by sex). The
   numerator is screened for depression OR diagnosed with a mood disorder during

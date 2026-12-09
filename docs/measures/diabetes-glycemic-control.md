@@ -1,4 +1,4 @@
-# Diabetes: Glycemic Control (CRS 26.0, §2.1.2)
+# Diabetes: Glycemic Control (CRS 26.0; §2.1.2 in the v25 documents)
 
 - Spec: `evidence/crs-v25/spec/diabetes-glycemic-control.txt`
 - M: `BGPXD2.m` (labels `DMGC`, `HGBA1C`), helpers `BGPXDU.m`; BGP v25.1 Build 98 (v25 evidence, superseded by CRS 26.0)

@@ -1,4 +1,4 @@
-# Controlling High Blood Pressure — Million Hearts (CRS 26.0, §2.6.2)
+# Controlling High Blood Pressure — Million Hearts (CRS 26.0; §2.6.2 in the v25 documents)
 
 - Spec: `evidence/crs-v25/spec/controlling-high-blood-pressure.txt`
 - M: `BGPXD22.m` (`BPCPT`), `BGPXD21A.m` (`BPCPTD`), mean-BP logic reached from

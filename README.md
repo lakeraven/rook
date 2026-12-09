@@ -6,7 +6,7 @@ Ruby 4.0 or newer is required (`rook.gemspec` sets `required_ruby_version` to `>
 
 This README ships inside the gem, which packages only `lib/`, `LICENSE`, `NOTICE`, and `README.md`. Paths such as `features/`, `docs/`, `CLAUDE.md`, and `SECURITY.md` refer to the repository at https://github.com/lakeraven/rook, not the installed gem.
 
-`Rook::Demo` is a UDS-shaped preview over synthetic FHIR. It is not the CRS engine. `Rook::Crs` re-encodes the CRS 26.0 GPRA measure logic.
+`Rook::Demo` is a UDS-shaped preview over synthetic FHIR. It is not the CRS engine. `Rook::Crs` targets CRS 26.0 and its GPRA measure logic is encoded from the previous release's evidence, with the 26.0 changes not yet applied.
 
 A measure evaluation returns a summary FHIR MeasureReport (`Rook::MeasureResult`). CSV report extracts load through `Rook::Ingest::TabularFeed` (see `features/ingest/epic_report_extract.feature`).
 
@@ -109,7 +109,7 @@ These measures are implemented in `Rook::Crs`. Their current per-platform result
 
 - #148 Record CRS golden-master output from the twin. The committed golden master is still the hand-written fixture.
 - #121 and #150 Dental measures. `Rook::Crs::Measures` has none.
-- #139 The rest of the CRS 26.0 national GPRA measure set. The engine today implements the five measures listed above.
+- #139 The rest of the CRS national GPRA measure set. The engine today implements the five measures listed above.
 - #98 Area and National export flat file.
 - #140 NDW GPRA export.
 - #92 MeasureReport as the engine's native output: the subject-list form. The summary form exists as `Rook::MeasureResult`.

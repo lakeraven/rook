@@ -5,7 +5,7 @@
 #   populations: docs/measures/evidence/crs-v25/spec/populations.txt (User Population)
 #   vocabulary: features/parity/VOCABULARY.md (canonical seed facts)
 @crs-v26
-Feature: Controlling High Blood Pressure — Million Hearts (CRS 26.0 §2.6.2)
+Feature: Controlling High Blood Pressure — Million Hearts (CRS 26.0; §2.6.2 in the v25 documents)
 
   GPRA denominator (NQF 0018): User Population ages 18–85 with hypertension
   diagnosed during the period or the year prior, excluding ESRD-ever and current

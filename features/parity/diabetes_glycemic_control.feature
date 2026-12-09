@@ -8,7 +8,7 @@
 # the Rook::Demo measures approximate. The rook driver runs them against
 # Rook::Crs; the #99 CRS driver runs the same scenarios against real CRS.
 @crs-v26
-Feature: Diabetes: Glycemic Control (CRS 26.0 §2.1.2)
+Feature: Diabetes: Glycemic Control (CRS 26.0; §2.1.2 in the v25 documents)
 
   The GPRA denominator is User Population diabetics — diabetes diagnosed prior
   to the Report Period, at least two visits during the period, and two DM

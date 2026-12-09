@@ -28,9 +28,10 @@ extract checksums match the lockfile, and every dossier/feature citation resolve
 External pins (source PDF, M routines) are recorded at extraction time and
 re-verified by the parity rig, which has the workspace checkout.
 
-Version note: the encoding targets **CRS 26.0** because that is the release the
-CRS twin runs (the golden master and recorder already target 26.0). The pinned
-evidence under `evidence/crs-v25/` was extracted from the v25 documents and the
-BGP v25.1 Build 98 M source and stays as history, superseded by 26.0. The v25→v26
-document diff (no measures added/retired; annual targets, code-list updates, a few
-wording refinements) has not yet been applied to the measure logic.
+Version note: the encoding targets **CRS 26.0**, the release the CRS twin is meant
+to run. The golden-master recorder refuses any twin that does not report 26.0, and
+no live read of the twin's release is committed yet. The pinned evidence under
+`evidence/crs-v25/` stays as history, superseded by 26.0. It was extracted from the
+v25 documents and the BGP v25.1 Build 98 M source (superseded by CRS 26.0). The
+v25→v26 document diff (no measures added/retired; annual targets, code-list updates,
+a few wording refinements) has not yet been applied to the measure logic.

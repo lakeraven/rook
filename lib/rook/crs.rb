@@ -2,8 +2,9 @@
 
 # Rook::Crs — the CRS-faithful measure engine (rook#2).
 #
-# Encodes IHS CRS 26.0 GPRA measure logic from pinned evidence (the published
-# measure definitions + the BGP v25.1 M source, v25 evidence superseded by 26.0 — docs/measures/) over FHIR
+# Targets IHS CRS 26.0. GPRA measure logic is encoded from the v25 evidence
+# (the published measure definitions and the BGP v25.1 M source, superseded by
+# 26.0 — docs/measures/). The 26.0 delta is not applied. Evaluated over FHIR
 # resources shaped per docs/measures/fhir-mapping.md. Verified by the parity
 # features (features/parity/), which the #99 harness also runs against real
 # CRS. Deliberately DISTINCT from the UDS/eCQM-shaped Rook::Demo measures:
