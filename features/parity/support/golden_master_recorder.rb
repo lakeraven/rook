@@ -21,11 +21,13 @@ module ParityHarness
   # source, bgp_build, twin_image, population_hash, period, measures.
   # source is the string "crs". bgp_build is the BGP package label, read
   # once as soon as the twin is open and before site setup, seeding or the
-  # report. The label is accepted only when it is non-blank, a single line
-  # with no control characters, and has a package name before its last
-  # token, which must be CRS_VERSION ("26.0"). A blank label, a label that
-  # names no version, or any other version raises; the accepted label is
-  # written unchanged. twin_image is the image the recording ran against.
+  # report. The stored label is the stripped label. It is accepted only
+  # when it is entirely printable ASCII (0x20..0x7E) and
+  # "<package name> <version>", where the version is the text after the
+  # last ASCII space, the package name before it is non-blank, and the
+  # version is CRS_VERSION ("26.0"). A blank label, a label that names no
+  # version, or any other version raises. twin_image is the image the
+  # recording ran against.
   # population_hash is the loaded population's content_hash. The
   # sha256 of the population file's bytes is only the guard that those
   # bytes did not change during the run; it is not written. period is the
@@ -56,8 +58,8 @@ module ParityHarness
 
     PREFIX = "could not determine CRS membership"
     NO_TWIN = "#{PREFIX}: no twin configured".freeze
-    # CRS release this harness records. The BGP label's last token must match.
-    CRS_VERSION = "26.0"
+    # Same text as ParityTable::CRS_VERSION. The BGP label's version must match.
+    CRS_VERSION = ParityTable::CRS_VERSION
     # Same directory and file name as ParityTable.crs_golden_path.
     DEFAULT_DIR = ParityTable::GOLDEN_DIR
     # Width of the CRS patient-list name column (CrsReport patient line).
@@ -524,28 +526,14 @@ module ParityHarness
     end
 
     # Read once. A refused label raises here, before site setup, seeding or
-    # the report. The string returned is the label written as bgp_build.
+    # the report. The string returned is the stripped label written as bgp_build.
     def accepted_bgp_build(twin)
-      label = @bgp_build_for.call(twin).to_s.strip
+      label, version = ParityTable.crs_bgp_label(@bgp_build_for.call(twin))
       raise Error, "#{PREFIX}: bgp_build is blank" if label.empty?
-
-      version = crs_release_token(label)
       raise Error, "#{PREFIX}: bgp_build names no CRS version" if version.nil?
       return label if version == CRS_VERSION
 
       raise Error, "#{PREFIX}: twin runs CRS #{version}, harness targets #{CRS_VERSION}"
-    end
-
-    # Last whitespace-separated token when the label is one line, has no
-    # control characters, and has a non-blank token before that token.
-    # split drops blank tokens, so two or more tokens is that package name.
-    def crs_release_token(label)
-      return if label.match?(/[[:cntrl:]]/) || label.match?(/\R/)
-
-      tokens = label.split(/[[:space:]]+/)
-      return if tokens.size < 2
-
-      tokens.last
     end
 
     # The string is the PACKAGE row this twin is running. A constant would

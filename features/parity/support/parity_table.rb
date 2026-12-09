@@ -23,7 +23,9 @@ module ParityHarness
   # says so, mismatch lines say golden in/out, and a crs-bug cause is
   # rejected. A CRS recording is compared on denominator, numerator, and
   # exclusion. None of the measures defines an exclusion population, so
-  # Rook's exclusion set is empty.
+  # Rook's exclusion set is empty. A golden master the loader rejects is
+  # unusable: the table shows no CRS parity, and the loader message is an
+  # incomplete reason.
   class ParityTable
     MEASURES = [
       "Poor Glycemic Control",
@@ -45,6 +47,9 @@ module ParityHarness
     # GoldenMasterRecorder.path_for builds the same name from this constant.
     CRS_GOLDEN_STEM = "crs-v26-"
     CRS_SOURCE = "crs"
+    # Only BGP package version a CRS golden master may name.
+    # GoldenMasterRecorder::CRS_VERSION is this constant.
+    CRS_VERSION = "26.0"
     CRS_TOP_KEYS = %w[source bgp_build twin_image population_hash period measures].freeze
     POPULATION_HASH = /\Asha256:[0-9a-f]{64}\z/
     # Shared with cause notes: a newline or a table/HTML marker can forge a row.
@@ -104,6 +109,20 @@ module ParityHarness
         end
       end
 
+      # Stripped BGP package label, and the version after its last ASCII
+      # space. The version is nil unless the stripped label is entirely
+      # printable ASCII (0x20..0x7E) and "<package name> <version>" with a
+      # non-blank package name. CRS_VERSION is the only version a recording
+      # may name. GoldenMasterRecorder uses this same pair.
+      def crs_bgp_label(value)
+        label = value.to_s.strip
+        space = label.rindex(" ")
+        package = space.nil? ? "" : label[0...space]
+        version = space.nil? ? nil : label[(space + 1)..]
+        readable = printable_ascii?(label) && !package.empty? && !version.to_s.empty?
+        [ label, readable ? version : nil ]
+      end
+
       def load_causes(path, population:)
         data = read_yaml(path)
         unknown_keys!(data, CAUSE_KEYS, path, "causes file")
@@ -118,7 +137,7 @@ module ParityHarness
       def generate(population:, renderings_root:, golden_master_path:, causes_path:)
         causes = load_causes(causes_path, population: population)
         golden_missing = !File.file?(golden_master_path)
-        golden = golden_missing ? nil : load_golden_master(golden_master_path, population: population)
+        golden, loader_rejection = golden_for_table(golden_master_path, population, golden_missing)
         rendered = load_rendered(population, renderings_root)
         reject_crs_bug_on_fixture!(causes, golden, causes_path)
         cells, golden_counts = build_rows(golden, golden_missing, golden_master_path, rendered)
@@ -130,7 +149,9 @@ module ParityHarness
           period_start: population.period.begin, period_end: population.period.end,
           golden_basename: File.basename(golden_master_path),
           cells: cells, golden: golden_counts,
-          incomplete_reasons: incomplete_reasons_for(golden, golden_missing, golden_master_path, rendered)
+          incomplete_reasons: incomplete_reasons_for(
+            golden, golden_missing, golden_master_path, rendered, loader_rejection
+          )
         )
       end
 
@@ -183,7 +204,7 @@ module ParityHarness
         data = read_json(path)
         unknown_keys!(data, CRS_TOP_KEYS, path, "golden master")
         source = crs_source_of(data, path)
-        bgp_build = required_text(data, "bgp_build", path)
+        bgp_build = accepted_crs_bgp_build(data, path)
         twin_image = required_text(data, "twin_image", path)
         recorded_hash = population_hash_of(data, path)
         ensure_fresh_recording!(path, recorded_hash, population)
@@ -211,6 +232,32 @@ module ParityHarness
         return source if source == CRS_SOURCE
 
         problem!(path, "source #{source.inspect} is not crs")
+      end
+
+      # A loader ArgumentError means the file is present but unusable. The
+      # table then shows no CRS parity. StaleGoldenMaster still propagates.
+      def golden_for_table(path, population, missing)
+        return [ nil, nil ] if missing
+
+        [ load_golden_master(path, population: population), nil ]
+      rescue ArgumentError => error
+        [ nil, error.message ]
+      end
+
+      def accepted_crs_bgp_build(data, path)
+        label, version = crs_bgp_label(required_text(data, "bgp_build", path))
+        return label if version == CRS_VERSION
+
+        detail = if version
+          "bgp_build names CRS #{version}, harness targets #{CRS_VERSION}"
+        else
+          "bgp_build names no CRS version"
+        end
+        problem!(path, detail)
+      end
+
+      def printable_ascii?(text)
+        !text.empty? && text.bytes.all? { |byte| byte.between?(0x20, 0x7E) }
       end
 
       def required_text(data, key, path)
@@ -780,8 +827,9 @@ module ParityHarness
         raise klass, "#{label}:\n#{body.join("\n")}"
       end
 
-      def incomplete_reasons_for(golden, golden_missing, golden_path, rendered)
+      def incomplete_reasons_for(golden, golden_missing, golden_path, rendered, loader_rejection = nil)
         reasons = []
+        reasons << loader_rejection if loader_rejection
         reasons << FIXTURE_REASON if golden&.source == "fixture"
         reasons << "golden master missing: #{File.basename(golden_path)}" if golden_missing
         (PLATFORMS - rendered.keys).each { |platform| reasons << "no rendering for #{platform}" }

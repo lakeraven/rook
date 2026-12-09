@@ -5,8 +5,8 @@ require "rpms_rpc/cia_client"
 require "rpms_rpc/bmx_client"
 
 # Handle on the CRS parity oracle (#99, rook#142): a live RPMS twin carrying
-# the BGP v25.1 Build 98 routine set, reached through rpms-rpc's brokers and
-# nothing else. It cannot run or install M: the harness authors none, and
+# CRS 26.0 (IHS CLINICAL REPORTING 26.0), reached through rpms-rpc's brokers
+# and nothing else. It cannot run or install M: the harness authors none, and
 # every write is an RPC the seeder sends through rpms-rpc.
 #
 # Three personas, each a signed-on session. Configuration is by environment —

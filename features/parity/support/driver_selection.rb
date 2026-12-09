@@ -9,10 +9,11 @@ require_relative "crs_twin"
 #                          against Rook::Crs::NationalGpraReport — the live
 #                          driver in parity_steps.rb.
 #   DRIVER=crs             will seed the SAME scenario facts into a real
-#                          RPMS twin through rpms-rpc and run actual BGP
-#                          v25.1. The twin is verified reachable and the
-#                          seeder exists (FilemanSeeder), but wiring the
-#                          scenarios to it and CRS report invocation are NOT
+#                          RPMS twin through rpms-rpc and run actual CRS
+#                          26.0 (IHS CLINICAL REPORTING 26.0). The twin is
+#                          verified reachable and the seeder exists
+#                          (FilemanSeeder), but wiring the scenarios to it
+#                          and CRS report invocation are NOT
 #                          built yet (rook#146) — every scenario is reported PENDING with
 #                          that reason. Never faked: a green DRIVER=crs run
 #                          exists only when real CRS computed it.
