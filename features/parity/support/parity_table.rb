@@ -41,6 +41,9 @@ module ParityHarness
     PARITY_ID_SYSTEM = PopulationRenderer::PARITY_ID_SYSTEM
     FIXTURE_REASON = "Golden master is a hand-written fixture, not CRS output."
     GOLDEN_DIR = File.expand_path("../golden", __dir__).freeze
+    # Literal stem of the CRS golden master file, crs-v26-<start>_<end>.json.
+    # GoldenMasterRecorder.path_for builds the same name from this constant.
+    CRS_GOLDEN_STEM = "crs-v26-"
     CRS_SOURCE = "crs"
     CRS_TOP_KEYS = %w[source bgp_build twin_image population_hash period measures].freeze
     POPULATION_HASH = /\Asha256:[0-9a-f]{64}\z/
@@ -84,9 +87,13 @@ module ParityHarness
 
     class << self
       def crs_golden_path(population)
-        period = population.period
-        name = "crs-v25-#{period.begin.iso8601}_#{period.end.iso8601}.json"
-        File.join(GOLDEN_DIR, name)
+        File.join(GOLDEN_DIR, crs_golden_filename(population.period))
+      end
+
+      # crs-v26-<start>_<end>.json. GoldenMasterRecorder.path_for uses this
+      # so a recording and the path the table reads cannot drift.
+      def crs_golden_filename(period)
+        "#{CRS_GOLDEN_STEM}#{period.begin.iso8601}_#{period.end.iso8601}.json"
       end
 
       def load_golden_master(path, population:)

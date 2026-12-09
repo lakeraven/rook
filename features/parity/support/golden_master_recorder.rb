@@ -19,9 +19,14 @@ module ParityHarness
   # and a file the reader rejects is removed instead of installed.
   # ParityTable.load_crs_golden_master reads this file. Keys, in order:
   # source, bgp_build, twin_image, population_hash, period, measures.
-  # source is the string "crs". bgp_build is the BGP package name and
-  # version read from the twin. twin_image is the image the recording ran
-  # against. population_hash is the loaded population's content_hash. The
+  # source is the string "crs". bgp_build is the BGP package label, read
+  # once as soon as the twin is open and before site setup, seeding or the
+  # report. The label is accepted only when it is non-blank, a single line
+  # with no control characters, and has a package name before its last
+  # token, which must be CRS_VERSION ("26.0"). A blank label, a label that
+  # names no version, or any other version raises; the accepted label is
+  # written unchanged. twin_image is the image the recording ran against.
+  # population_hash is the loaded population's content_hash. The
   # sha256 of the population file's bytes is only the guard that those
   # bytes did not change during the run; it is not written. period is the
   # inclusive start and end as ISO-8601 dates. measures maps each
@@ -51,6 +56,8 @@ module ParityHarness
 
     PREFIX = "could not determine CRS membership"
     NO_TWIN = "#{PREFIX}: no twin configured".freeze
+    # CRS release this harness records. The BGP label's last token must match.
+    CRS_VERSION = "26.0"
     # Same directory and file name as ParityTable.crs_golden_path.
     DEFAULT_DIR = ParityTable::GOLDEN_DIR
     # Width of the CRS patient-list name column (CrsReport patient line).
@@ -89,13 +96,14 @@ module ParityHarness
     end
     assert_measure_labels!
 
-    # File name is the literal stem "crs-v25" plus the inclusive bounds, never
-    # a name derived from the period year. The same name
-    # ParityTable.crs_golden_path writes for that period. dir defaults to
-    # ParityTable's golden directory. The directory argument stays so a
-    # recording can be written somewhere else.
+    # File name is the literal stem "crs-v26-" plus the inclusive bounds,
+    # never a name derived from the period year. The stem is
+    # ParityTable::CRS_GOLDEN_STEM, and the file name is
+    # ParityTable.crs_golden_filename, the same name crs_golden_path uses.
+    # dir defaults to ParityTable's golden directory. The directory argument
+    # stays so a recording can be written somewhere else.
     def self.path_for(period, dir: DEFAULT_DIR)
-      File.join(dir, "crs-v25-#{period.begin.iso8601}_#{period.end.iso8601}.json")
+      File.join(dir, ParityTable.crs_golden_filename(period))
     end
 
     # Byte digest of the population file. The written population_hash is
@@ -180,6 +188,7 @@ module ParityHarness
     end
 
     def write_master(twin, population, calls, image, population_sha, printed)
+      bgp = accepted_bgp_build(twin)
       @site_setup.call(twin)
       seeder = @seeder_for.call(twin)
       planted = replay(seeder, calls)
@@ -188,7 +197,6 @@ module ParityHarness
       result = report.run(period: population.period)
       crs_measures = read_measures(result, hrn_to_parity, hrns_by_parity, printed)
       measures, omitted = parity_measures(crs_measures)
-      bgp = checked_bgp_build(twin)
       require_population_unchanged!(population_sha)
       body = "#{JSON.pretty_generate(document(population, image, bgp, measures))}\n"
       path = self.class.path_for(population.period, dir: @out_dir)
@@ -515,11 +523,29 @@ module ParityHarness
       hrns.filter_map { |hrn| hrn_to_parity[hrn.to_s.strip] }.uniq.sort
     end
 
-    def checked_bgp_build(twin)
-      text = @bgp_build_for.call(twin).to_s.strip
-      raise Error, "#{PREFIX}: bgp_build is blank" if text.empty?
+    # Read once. A refused label raises here, before site setup, seeding or
+    # the report. The string returned is the label written as bgp_build.
+    def accepted_bgp_build(twin)
+      label = @bgp_build_for.call(twin).to_s.strip
+      raise Error, "#{PREFIX}: bgp_build is blank" if label.empty?
 
-      text
+      version = crs_release_token(label)
+      raise Error, "#{PREFIX}: bgp_build names no CRS version" if version.nil?
+      return label if version == CRS_VERSION
+
+      raise Error, "#{PREFIX}: twin runs CRS #{version}, harness targets #{CRS_VERSION}"
+    end
+
+    # Last whitespace-separated token when the label is one line, has no
+    # control characters, and has a non-blank token before that token.
+    # split drops blank tokens, so two or more tokens is that package name.
+    def crs_release_token(label)
+      return if label.match?(/[[:cntrl:]]/) || label.match?(/\R/)
+
+      tokens = label.split(/[[:space:]]+/)
+      return if tokens.size < 2
+
+      tokens.last
     end
 
     # The string is the PACKAGE row this twin is running. A constant would
