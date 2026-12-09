@@ -219,7 +219,7 @@ class CrsGoldenMasterHardeningTest < Minitest::Test
     }
     {
       "source" => "crs",
-      "bgp_build" => "synthetic-bgp-build",
+      "bgp_build" => "SYNTHETIC CLINICAL REPORTING 26.0",
       "twin_image" => "synthetic-twin-image",
       "population_hash" => population.content_hash,
       "period" => { "start" => "2025-01-01", "end" => "2025-12-31" },

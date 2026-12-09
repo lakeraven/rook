@@ -455,6 +455,26 @@ class GoldenMasterRecorderTest < Minitest::Test
     refute_file_changed
   end
 
+  def test_bgp_build_nbsp_before_version_refuses_with_bgp_build_complaint
+    assert_non_ascii_bgp_label_refused("\u00A026.0")
+  end
+
+  def test_bgp_build_ideographic_space_before_version_refuses_with_bgp_build_complaint
+    assert_non_ascii_bgp_label_refused("\u300026.0")
+  end
+
+  def test_bgp_build_bom_before_version_refuses_with_bgp_build_complaint
+    assert_non_ascii_bgp_label_refused("\uFEFF 26.0")
+  end
+
+  def test_bgp_build_nbsp_in_package_name_refuses_with_bgp_build_complaint
+    assert_non_ascii_bgp_label_refused("IHS\u00A0CLINICAL REPORTING 26.0")
+  end
+
+  def test_bgp_build_zero_width_space_after_version_refuses_with_bgp_build_complaint
+    assert_non_ascii_bgp_label_refused("IHS CLINICAL REPORTING 26.0\u200B")
+  end
+
   def test_read_bgp_build_rejects_25_1_package_row_with_exact_crs_membership_message
     row = { pieces: [ "IHS CLINICAL REPORTING", "BGP", "25.1" ] }
     twin = OperatorTwin.new
@@ -1078,6 +1098,29 @@ class GoldenMasterRecorderTest < Minitest::Test
   def refute_file_changed
     assert_empty Dir.glob(File.join(@out_dir, "*.json"))
     assert_empty Dir.glob(File.join(@out_dir, "*.tmp.json"))
+  end
+
+  def assert_non_ascii_bgp_label_refused(label)
+    twin = ClosableTwin.new
+    order = []
+    recorder = build_recorder(
+      twin: twin,
+      site_setup: ->(_twin) { order << :site_setup },
+      seeder_for: lambda do |_twin|
+        order << :seeder
+        ReplaySeeder.new(default_dfn_map)
+      end,
+      report_for: lambda do |_twin|
+        order << :report
+        FakeReport.new(hrns: default_hrns, run_result: success_report)
+      end,
+      bgp_build_for: ->(_twin) { label }
+    )
+    error = assert_raises(ERROR) { recorder.record }
+    assert_includes error.message, "bgp_build"
+    assert_empty order
+    assert_equal 1, twin.close_count
+    refute_file_changed
   end
 
   def assert_wrong_bgp_version_refused(label, version_token)

@@ -96,7 +96,7 @@ class CrsGoldenMasterTest < Minitest::Test
 
   def assert_crs_golden_fields(golden)
     assert_equal "crs", golden.source
-    assert_equal "synthetic-bgp-build", golden.bgp_build
+    assert_equal "SYNTHETIC CLINICAL REPORTING 26.0", golden.bgp_build
     assert_equal "synthetic-twin-image", golden.twin_image
     assert_equal @expected_committed_hash, golden.population_hash
     membership = golden.measures.fetch("Poor Glycemic Control")
@@ -127,6 +127,51 @@ class CrsGoldenMasterTest < Minitest::Test
   def test_crs_golden_master_blank_bgp_build_raises_argument_error
     document = crs_golden_document(@population).merge("bgp_build" => "  ")
     assert_crs_loader_error(document, /bgp_build/i)
+  end
+
+  def test_crs_golden_master_bgp_build_25_1_raises_with_crs_membership_detail
+    document = crs_golden_document(@population).merge("bgp_build" => "IHS CLINICAL REPORTING 25.1")
+    Dir.mktmpdir do |dir|
+      path = write_crs_json(document, dir: dir)
+      error = assert_raises(ArgumentError) { TABLE.load_golden_master(path, population: @population) }
+      assert_includes error.message, "bgp_build"
+      assert_includes error.message, "25.1"
+      assert_includes error.message, "26.0"
+      assert_includes error.message, File.basename(path)
+    end
+  end
+
+  def test_crs_golden_master_bgp_build_nbsp_version_raises_with_bgp_build_detail
+    document = crs_golden_document(@population).merge("bgp_build" => "\u00A026.0")
+    assert_crs_bgp_build_rejected(document)
+  end
+
+  def test_crs_golden_master_bgp_build_without_crs_version_raises_with_bgp_build_detail
+    document = crs_golden_document(@population).merge("bgp_build" => "synthetic-bgp-build")
+    assert_crs_bgp_build_rejected(document)
+  end
+
+  def test_crs_golden_master_wrong_bgp_build_marks_golden_unusable_in_parity_table
+    document = crs_golden_document(@population).merge("bgp_build" => "IHS CLINICAL REPORTING 25.1")
+    Dir.mktmpdir do |root|
+      @renderer.render("rpms", root: root)
+      path = write_crs_json(document, dir: root)
+      causes_path = write_yaml(root, "causes.yml", EMPTY_CAUSES)
+      table = TABLE.generate(
+        population: @population,
+        renderings_root: root,
+        golden_master_path: path,
+        causes_path: causes_path
+      )
+      refute table.complete?
+      assert_includes table.incomplete_reasons.join("\n"), "bgp_build"
+      TABLE::MEASURES.each do |label|
+        row = measure_row(table, label)
+        assert_equal "not yet shown to match CRS", row.fetch("crs_parity"), label
+        assert_nil row.fetch("golden"), label
+      end
+      refute_includes table.to_markdown, "| matches CRS |"
+    end
   end
 
   def test_crs_golden_master_bad_population_hash_raises_argument_error
@@ -313,7 +358,7 @@ class CrsGoldenMasterTest < Minitest::Test
       md = table.to_markdown
       assert_includes md, "CRS parity"
       assert_includes md, "matches CRS"
-      assert_includes md, "synthetic-bgp-build"
+      assert_includes md, "SYNTHETIC CLINICAL REPORTING 26.0"
       assert_includes md, "synthetic-twin-image"
       assert_includes md, @expected_committed_hash
     end
@@ -352,7 +397,7 @@ class CrsGoldenMasterTest < Minitest::Test
     }
     {
       "source" => "crs",
-      "bgp_build" => "synthetic-bgp-build",
+      "bgp_build" => "SYNTHETIC CLINICAL REPORTING 26.0",
       "twin_image" => "synthetic-twin-image",
       "population_hash" => population.content_hash,
       "period" => { "start" => "2025-01-01", "end" => "2025-12-31" },
@@ -386,6 +431,15 @@ class CrsGoldenMasterTest < Minitest::Test
       path = write_crs_json(document, dir: dir)
       error = assert_raises(ArgumentError) { TABLE.load_golden_master(path, population: @population) }
       assert_match pattern, error.message
+      assert_includes error.message, File.basename(path)
+    end
+  end
+
+  def assert_crs_bgp_build_rejected(document)
+    Dir.mktmpdir do |dir|
+      path = write_crs_json(document, dir: dir)
+      error = assert_raises(ArgumentError) { TABLE.load_golden_master(path, population: @population) }
+      assert_includes error.message, "bgp_build"
       assert_includes error.message, File.basename(path)
     end
   end
