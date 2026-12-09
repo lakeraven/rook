@@ -151,26 +151,43 @@ class CrsGoldenMasterTest < Minitest::Test
     assert_crs_bgp_build_rejected(document)
   end
 
-  def test_crs_golden_master_wrong_bgp_build_marks_golden_unusable_in_parity_table
+  def test_generate_with_wrong_bgp_build_raises_argument_error
     document = crs_golden_document(@population).merge("bgp_build" => "IHS CLINICAL REPORTING 25.1")
     Dir.mktmpdir do |root|
       @renderer.render("rpms", root: root)
       path = write_crs_json(document, dir: root)
       causes_path = write_yaml(root, "causes.yml", EMPTY_CAUSES)
-      table = TABLE.generate(
-        population: @population,
-        renderings_root: root,
-        golden_master_path: path,
-        causes_path: causes_path
-      )
-      refute table.complete?
-      assert_includes table.incomplete_reasons.join("\n"), "bgp_build"
-      TABLE::MEASURES.each do |label|
-        row = measure_row(table, label)
-        assert_equal "not yet shown to match CRS", row.fetch("crs_parity"), label
-        assert_nil row.fetch("golden"), label
-      end
-      refute_includes table.to_markdown, "| matches CRS |"
+      error = assert_raises(ArgumentError) {
+        TABLE.generate(
+          population: @population,
+          renderings_root: root,
+          golden_master_path: path,
+          causes_path: causes_path
+        )
+      }
+      assert_includes error.message, "bgp_build"
+      assert_includes error.message, "25.1"
+      assert_includes error.message, "26.0"
+    end
+  end
+
+  def test_generate_with_malformed_golden_json_raises_same_error_class_as_loader
+    Dir.mktmpdir do |root|
+      path = File.join(root, "crs-v26-2025-01-01_2025-12-31.json")
+      File.write(path, "{not json")
+      loader_error_class = assert_raises(ArgumentError) {
+        TABLE.load_golden_master(path, population: @population)
+      }.class
+      @renderer.render("rpms", root: root)
+      causes_path = write_yaml(root, "causes.yml", EMPTY_CAUSES)
+      assert_raises(loader_error_class) {
+        TABLE.generate(
+          population: @population,
+          renderings_root: root,
+          golden_master_path: path,
+          causes_path: causes_path
+        )
+      }
     end
   end
 
