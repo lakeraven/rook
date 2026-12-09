@@ -89,12 +89,12 @@ class CrsGoldenMasterMarkdownTest < Minitest::Test
     {
       source: exclusion.nil? ? "fixture" : "crs",
       description: exclusion.nil? ? "Hand-written fixture, not CRS output." : nil,
-      bgp_build: exclusion.nil? ? nil : "synthetic-bgp-build",
+      bgp_build: exclusion.nil? ? nil : "SYNTHETIC CLINICAL REPORTING 26.0",
       twin_image: exclusion.nil? ? nil : "synthetic-twin-image",
       population_hash: exclusion.nil? ? nil : "sha256:#{"ab" * 32}",
       period_start: Date.new(2025, 1, 1),
       period_end: Date.new(2025, 12, 31),
-      golden_basename: "crs-v25-2025-01-01_2025-12-31.json",
+      golden_basename: "crs-v26-2025-01-01_2025-12-31.json",
       cells: cell_grid(determined_record(exclusion)),
       golden: TABLE::MEASURES.to_h { |label| [ label, exclusion.nil? ? nil : { "exclusion" => exclusion } ] },
       incomplete_reasons: []
@@ -128,14 +128,14 @@ class CrsGoldenMasterMarkdownTest < Minitest::Test
   end
 
   def write_crs(dir)
-    write_json(dir, "crs-v25-2025-01-01_2025-12-31.json", crs_document)
+    write_json(dir, "crs-v26-2025-01-01_2025-12-31.json", crs_document)
   end
 
   def crs_document
     fixture = YAML.safe_load_file(REPO_FIXTURE, permitted_classes: [ Date ], aliases: false)
     {
       "source" => "crs",
-      "bgp_build" => "synthetic-bgp-build",
+      "bgp_build" => "SYNTHETIC CLINICAL REPORTING 26.0",
       "twin_image" => "synthetic-twin-image",
       "population_hash" => @population.content_hash,
       "period" => { "start" => "2025-01-01", "end" => "2025-12-31" },

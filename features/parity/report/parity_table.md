@@ -1,6 +1,6 @@
 # Cross-EHR parity table
 
-Golden master missing: crs-v25-2025-01-01_2025-12-31.json.
+Golden master missing: crs-v26-2025-01-01_2025-12-31.json.
 
 Period: 2025-01-01 to 2025-12-31.
 
@@ -20,4 +20,4 @@ None.
 
 ## Incomplete
 
-- golden master missing: crs-v25-2025-01-01_2025-12-31.json
+- golden master missing: crs-v26-2025-01-01_2025-12-31.json

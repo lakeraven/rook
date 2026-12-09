@@ -30,7 +30,9 @@ class GoldenMasterRecorderTest < Minitest::Test
   TWIN_IMAGE_PIPE = "registry.example.test/rook|parity:pin"
   TWIN_IMAGE_NONE = "<none>:<none>"
   BGP_BUILD = "IHS CLINICAL REPORTING 26.0"
+  BGP_BUILD_25_1 = "IHS CLINICAL REPORTING 25.1"
   BGP_BUILD_WITH_NEWLINE = "IHS CLINICAL REPORTING 26.0\nx"
+  WRONG_CRS_MSG = ->(version) { "#{PREFIX}: twin runs CRS #{version}, harness targets 26.0" }
   CRS_TOP_KEYS = TABLE::CRS_TOP_KEYS
   MAPPED_MEASURES = [
     "Poor Glycemic Control",
@@ -56,20 +58,24 @@ class GoldenMasterRecorderTest < Minitest::Test
 
   def test_path_for_includes_period_bounds_in_the_filename
     dir = @out_dir
-    expected = File.join(dir, "crs-v25-2025-01-01_2025-12-31.json")
+    expected = File.join(dir, "crs-v26-2025-01-01_2025-12-31.json")
     assert_equal expected, RECORDER.path_for(@period, dir: dir)
+    refute_includes RECORDER.path_for(@period, dir: dir), "crs-v25"
     pop = @population
-    assert_equal TABLE.crs_golden_path(pop),
-      RECORDER.path_for(pop.period, dir: TABLE::GOLDEN_DIR)
+    table_path = TABLE.crs_golden_path(pop)
+    assert_equal RECORDER.path_for(pop.period, dir: TABLE::GOLDEN_DIR), table_path
+    refute_includes table_path, "crs-v25"
   end
 
-  def test_path_for_uses_crs_v25_stem_and_default_dir
+  def test_path_for_uses_crs_v26_stem_and_default_dir
     dir = @out_dir
     period = Date.new(2026, 1, 1)..Date.new(2026, 12, 31)
-    expected = File.join(dir, "crs-v25-2026-01-01_2026-12-31.json")
+    expected = File.join(dir, "crs-v26-2026-01-01_2026-12-31.json")
     assert_equal expected, RECORDER.path_for(period, dir: dir)
-    assert_equal File.join(RECORDER::DEFAULT_DIR, "crs-v25-2026-01-01_2026-12-31.json"),
+    refute_includes RECORDER.path_for(period, dir: dir), "crs-v25"
+    assert_equal File.join(RECORDER::DEFAULT_DIR, "crs-v26-2026-01-01_2026-12-31.json"),
       RECORDER.path_for(period)
+    refute_includes RECORDER.path_for(period), "crs-v25"
   end
 
   def test_population_hash_is_sha256_of_exact_file_bytes
@@ -181,7 +187,7 @@ class GoldenMasterRecorderTest < Minitest::Test
     assert path.end_with?(".json")
     assert File.read(path).end_with?("\n")
     assert_operator File.read(path), :include?, "\n  "
-    assert_equal %i[open site_setup seeder report bgp], order.take(5)
+    assert_equal %i[open bgp site_setup seeder report], order.take(5)
 
     dfn_by_parity = hrn_map.transform_values(&:to_i)
     assert_equal expected_replay_calls(dfn_by_parity), seeder.calls
@@ -416,6 +422,84 @@ class GoldenMasterRecorderTest < Minitest::Test
     assert_includes error.message, "bgp_build"
     refute_file_changed
     assert_equal 1, twin.close_count
+  end
+
+  def test_bgp_build_25_1_refuses_with_exact_crs_membership_message
+    assert_wrong_bgp_version_refused(BGP_BUILD_25_1, "25.1")
+  end
+
+  def test_bgp_build_26_1_refuses_with_exact_crs_membership_message
+    assert_wrong_bgp_version_refused("IHS CLINICAL REPORTING 26.1", "26.1")
+  end
+
+  def test_bgp_build_26_without_patch_refuses_with_exact_crs_membership_message
+    assert_wrong_bgp_version_refused("IHS CLINICAL REPORTING 26", "26")
+  end
+
+  def test_bgp_build_26_0_trailing_token_refuses_with_exact_crs_membership_message
+    assert_wrong_bgp_version_refused("IHS CLINICAL REPORTING 26.0T1", "26.0T1")
+  end
+
+  def test_bgp_build_label_without_package_name_refuses_with_bgp_build_complaint
+    twin = ClosableTwin.new
+    order = []
+    recorder = build_recorder(
+      twin: twin,
+      site_setup: ->(_twin) { order << :site_setup },
+      bgp_build_for: ->(_twin) { "26.0" }
+    )
+    error = assert_raises(ERROR) { recorder.record }
+    assert_includes error.message, "bgp_build"
+    assert_empty order
+    assert_equal 1, twin.close_count
+    refute_file_changed
+  end
+
+  def test_bgp_build_nbsp_before_version_refuses_with_bgp_build_complaint
+    assert_non_ascii_bgp_label_refused("\u00A026.0")
+  end
+
+  def test_bgp_build_ideographic_space_before_version_refuses_with_bgp_build_complaint
+    assert_non_ascii_bgp_label_refused("\u300026.0")
+  end
+
+  def test_bgp_build_bom_before_version_refuses_with_bgp_build_complaint
+    assert_non_ascii_bgp_label_refused("\uFEFF 26.0")
+  end
+
+  def test_bgp_build_nbsp_in_package_name_refuses_with_bgp_build_complaint
+    assert_non_ascii_bgp_label_refused("IHS\u00A0CLINICAL REPORTING 26.0")
+  end
+
+  def test_bgp_build_zero_width_space_after_version_refuses_with_bgp_build_complaint
+    assert_non_ascii_bgp_label_refused("IHS CLINICAL REPORTING 26.0\u200B")
+  end
+
+  def test_read_bgp_build_rejects_25_1_package_row_with_exact_crs_membership_message
+    row = { pieces: [ "IHS CLINICAL REPORTING", "BGP", "25.1" ] }
+    twin = OperatorTwin.new
+    order = []
+    recorder = build_recorder(
+      twin: twin,
+      default_bgp: false,
+      site_setup: ->(_twin) { order << :site_setup },
+      seeder_for: lambda do |_twin|
+        order << :seeder
+        ReplaySeeder.new(default_dfn_map)
+      end,
+      report_for: lambda do |_twin|
+        order << :report
+        FakeReport.new(hrns: default_hrns, run_result: success_report)
+      end
+    )
+    list_all = ->(**_kwargs) { [ row ] }
+    RpmsRpc::DdrFileman.stub(:list_all, list_all) do
+      error = assert_raises(ERROR) { recorder.record }
+      assert_equal WRONG_CRS_MSG.call("25.1"), error.message
+    end
+    assert_empty order
+    assert_equal 1, twin.close_count
+    refute_file_changed
   end
 
   def test_twin_image_none_leaves_existing_golden_file_byte_identical
@@ -1013,6 +1097,60 @@ class GoldenMasterRecorderTest < Minitest::Test
 
   def refute_file_changed
     assert_empty Dir.glob(File.join(@out_dir, "*.json"))
+    assert_empty Dir.glob(File.join(@out_dir, "*.tmp.json"))
+  end
+
+  def assert_non_ascii_bgp_label_refused(label)
+    twin = ClosableTwin.new
+    order = []
+    recorder = build_recorder(
+      twin: twin,
+      site_setup: ->(_twin) { order << :site_setup },
+      seeder_for: lambda do |_twin|
+        order << :seeder
+        ReplaySeeder.new(default_dfn_map)
+      end,
+      report_for: lambda do |_twin|
+        order << :report
+        FakeReport.new(hrns: default_hrns, run_result: success_report)
+      end,
+      bgp_build_for: ->(_twin) { label }
+    )
+    error = assert_raises(ERROR) { recorder.record }
+    assert_includes error.message, "bgp_build"
+    assert_empty order
+    assert_equal 1, twin.close_count
+    refute_file_changed
+  end
+
+  def assert_wrong_bgp_version_refused(label, version_token)
+    twin = ClosableTwin.new
+    order = []
+    path = RECORDER.path_for(@period, dir: @out_dir)
+    original = "{ \"schema\": \"do not change\" }\n"
+    File.write(path, original)
+    before_entries = Dir.children(@out_dir).sort
+
+    recorder = build_recorder(
+      twin: twin,
+      site_setup: ->(_twin) { order << :site_setup },
+      seeder_for: lambda do |_twin|
+        order << :seeder
+        ReplaySeeder.new(default_dfn_map)
+      end,
+      report_for: lambda do |_twin|
+        order << :report
+        FakeReport.new(hrns: default_hrns, run_result: success_report)
+      end,
+      bgp_build_for: ->(_twin) { label }
+    )
+    error = assert_raises(ERROR) { recorder.record }
+    assert_equal WRONG_CRS_MSG.call(version_token), error.message
+    assert_empty order
+    assert_equal 1, twin.close_count
+    assert_equal original, File.read(path)
+    assert_equal before_entries, Dir.children(@out_dir).sort
+    assert_empty Dir.glob(File.join(@out_dir, "*.tmp.json"))
   end
 
   def assert_sorted_unique(ids)

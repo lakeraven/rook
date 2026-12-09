@@ -45,6 +45,38 @@ module HarnessGoldenMasterWorld
   def golden_target_path(dir)
     RECORDER.path_for(golden_period, dir: dir)
   end
+
+  def prepare_offline_golden_recorder(full_measures: false)
+    @golden_dir = Dir.mktmpdir("rook-golden-harness-")
+    @golden_file_path = golden_target_path(@golden_dir)
+    @golden_bytes_before = "{ \"schema\": \"pinned before refuse\" }\n"
+    File.write(@golden_file_path, @golden_bytes_before)
+    @golden_entries_before = Dir.children(@golden_dir).sort
+
+    population_path = File.join(Dir.mktmpdir("rook-golden-population-"), "seedable.yml")
+    FileUtils.cp(SEEDABLE_TEMPLATE, population_path)
+
+    twin = ClosableHarnessTwin.new
+    @golden_live_twin = twin
+    seeder = HarnessGoldenSeeder.new
+    report = HarnessGoldenReport.new(
+      hrns: seeder.hrns,
+      printed_name_by_hrn: seeder.printed_name_by_hrn,
+      omit_measure: nil,
+      full_measures: full_measures
+    )
+
+    @golden_recorder = RECORDER.new(
+      population_path: population_path,
+      out_dir: @golden_dir,
+      twin_image: "example.test/rook-parity:offline",
+      twin_source: -> { twin },
+      site_setup: ->(_opened) { },
+      seeder_for: ->(_opened) { seeder },
+      report_for: ->(_opened) { report },
+      bgp_build_for: ->(_opened) { @golden_bgp_build }
+    )
+  end
 end
 World(HarnessGoldenMasterWorld)
 
@@ -201,6 +233,38 @@ Then("the file names a non-blank BGP build, the twin image and the population ha
     "(expected #{@golden_population.content_hash.inspect}, got #{sha.inspect})"
 end
 
+Given("a twin whose BGP build is 26.0") do
+  @golden_rake_mode = false
+  @golden_bgp_build = "IHS CLINICAL REPORTING 26.0"
+  prepare_offline_golden_recorder(full_measures: true)
+end
+
+Given("a twin whose BGP build is not 26.0") do
+  @golden_rake_mode = false
+  @golden_bgp_build = "IHS CLINICAL REPORTING 25.1"
+  @golden_expected_wrong_crs_message =
+    "#{HarnessGoldenMasterWorld::RECORDER::PREFIX}: twin runs CRS 25.1, harness targets 26.0"
+  prepare_offline_golden_recorder(full_measures: false)
+end
+
+When("the golden master is recorded") do
+  harness_assert @golden_recorder, "offline recorder must be configured"
+  @golden_written_path = @golden_recorder.record
+end
+
+Then("the file is named crs-v26-2025-01-01_2025-12-31.json") do
+  harness_assert @golden_written_path, "expected a recorded golden master path"
+  harness_assert File.basename(@golden_written_path) == "crs-v26-2025-01-01_2025-12-31.json",
+    "expected basename crs-v26-2025-01-01_2025-12-31.json, got #{File.basename(@golden_written_path).inspect}"
+end
+
+Then("it exits non-zero naming the twin's release and 26.0") do
+  harness_assert @golden_recorder_error, "expected GoldenMasterRecorder::Error, got success"
+  harness_assert @golden_recorder_error.message == @golden_expected_wrong_crs_message,
+    "expected exact message #{@golden_expected_wrong_crs_message.inspect}, " \
+    "got #{@golden_recorder_error.message.inspect}"
+end
+
 Then("every mapped measure is either recorded or named as left out") do
   golden = ParityHarness::ParityTable.load_golden_master(@golden_written_path, population: @golden_population)
   harness_assert golden.measures.any?, "ParityTable.load_golden_master must return at least one measure"
@@ -270,10 +334,11 @@ class HarnessGoldenSeeder
 end
 
 class HarnessGoldenReport
-  def initialize(hrns:, printed_name_by_hrn:, omit_measure:)
+  def initialize(hrns:, printed_name_by_hrn:, omit_measure:, full_measures: false)
     @hrns = hrns
     @printed_name_by_hrn = printed_name_by_hrn
     @omit_measure = omit_measure
+    @full_measures = full_measures
   end
 
   def hrn(dfn)
@@ -287,10 +352,13 @@ class HarnessGoldenReport
       numerator = measure.lists.fetch(:numerator).values.to_h { |name| [ name, [] ] }
       exclusion = measure.lists.fetch(:exclusion)
       exclusion_lists = exclusion.empty? ? {} : exclusion.values.to_h { |name| [ name, [] ] }
-      denominator = []
-      if measure.name == "Depression Screening"
+      denominator = if @full_measures
+        @hrns.values.dup
+      elsif measure.name == "Depression Screening"
         first_hrn = @hrns.values.first
-        denominator << first_hrn if first_hrn
+        first_hrn ? [ first_hrn ] : []
+      else
+        []
       end
       acc[measure.name] = {
         "numerator" => numerator,

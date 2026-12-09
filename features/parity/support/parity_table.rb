@@ -41,7 +41,13 @@ module ParityHarness
     PARITY_ID_SYSTEM = PopulationRenderer::PARITY_ID_SYSTEM
     FIXTURE_REASON = "Golden master is a hand-written fixture, not CRS output."
     GOLDEN_DIR = File.expand_path("../golden", __dir__).freeze
+    # Literal stem of the CRS golden master file, crs-v26-<start>_<end>.json.
+    # GoldenMasterRecorder.path_for builds the same name from this constant.
+    CRS_GOLDEN_STEM = "crs-v26-"
     CRS_SOURCE = "crs"
+    # Only BGP package version a CRS golden master may name.
+    # GoldenMasterRecorder::CRS_VERSION is this constant.
+    CRS_VERSION = "26.0"
     CRS_TOP_KEYS = %w[source bgp_build twin_image population_hash period measures].freeze
     POPULATION_HASH = /\Asha256:[0-9a-f]{64}\z/
     # Shared with cause notes: a newline or a table/HTML marker can forge a row.
@@ -84,9 +90,13 @@ module ParityHarness
 
     class << self
       def crs_golden_path(population)
-        period = population.period
-        name = "crs-v25-#{period.begin.iso8601}_#{period.end.iso8601}.json"
-        File.join(GOLDEN_DIR, name)
+        File.join(GOLDEN_DIR, crs_golden_filename(population.period))
+      end
+
+      # crs-v26-<start>_<end>.json. GoldenMasterRecorder.path_for uses this
+      # so a recording and the path the table reads cannot drift.
+      def crs_golden_filename(period)
+        "#{CRS_GOLDEN_STEM}#{period.begin.iso8601}_#{period.end.iso8601}.json"
       end
 
       def load_golden_master(path, population:)
@@ -95,6 +105,20 @@ module ParityHarness
         else
           load_fixture_golden_master(path, population)
         end
+      end
+
+      # Stripped BGP package label, and the version after its last ASCII
+      # space. The version is nil unless the stripped label is entirely
+      # printable ASCII (0x20..0x7E) and "<package name> <version>" with a
+      # non-blank package name. CRS_VERSION is the only version a recording
+      # may name. GoldenMasterRecorder uses this same pair.
+      def crs_bgp_label(value)
+        label = value.to_s.strip
+        space = label.rindex(" ")
+        package = space.nil? ? "" : label[0...space]
+        version = space.nil? ? nil : label[(space + 1)..]
+        readable = printable_ascii?(label) && !package.empty? && !version.to_s.empty?
+        [ label, readable ? version : nil ]
       end
 
       def load_causes(path, population:)
@@ -176,7 +200,7 @@ module ParityHarness
         data = read_json(path)
         unknown_keys!(data, CRS_TOP_KEYS, path, "golden master")
         source = crs_source_of(data, path)
-        bgp_build = required_text(data, "bgp_build", path)
+        bgp_build = accepted_crs_bgp_build(data, path)
         twin_image = required_text(data, "twin_image", path)
         recorded_hash = population_hash_of(data, path)
         ensure_fresh_recording!(path, recorded_hash, population)
@@ -204,6 +228,22 @@ module ParityHarness
         return source if source == CRS_SOURCE
 
         problem!(path, "source #{source.inspect} is not crs")
+      end
+
+      def accepted_crs_bgp_build(data, path)
+        label, version = crs_bgp_label(required_text(data, "bgp_build", path))
+        return label if version == CRS_VERSION
+
+        detail = if version
+          "bgp_build names CRS #{version}, harness targets #{CRS_VERSION}"
+        else
+          "bgp_build names no CRS version"
+        end
+        problem!(path, detail)
+      end
+
+      def printable_ascii?(text)
+        !text.empty? && text.bytes.all? { |byte| byte.between?(0x20, 0x7E) }
       end
 
       def required_text(data, key, path)

@@ -219,7 +219,7 @@ class CrsGoldenMasterHardeningTest < Minitest::Test
     }
     {
       "source" => "crs",
-      "bgp_build" => "synthetic-bgp-build",
+      "bgp_build" => "SYNTHETIC CLINICAL REPORTING 26.0",
       "twin_image" => "synthetic-twin-image",
       "population_hash" => population.content_hash,
       "period" => { "start" => "2025-01-01", "end" => "2025-12-31" },
@@ -253,7 +253,7 @@ class CrsGoldenMasterHardeningTest < Minitest::Test
   end
 
   def write_crs(document, dir)
-    path = File.join(dir, "crs-v25-2025-01-01_2025-12-31.json")
+    path = File.join(dir, "crs-v26-2025-01-01_2025-12-31.json")
     File.write(path, "#{JSON.pretty_generate(document)}\n")
     path
   end
