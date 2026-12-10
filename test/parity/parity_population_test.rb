@@ -14,6 +14,7 @@ class ParityPopulationTest < Minitest::Test
   T = Rook::Crs::Terminology
   ALLOWED_COHORT_TAGS = %w[
     baseline age-boundary taxonomy-edge mid-period-change visit-window-boundary beneficiary-fence
+    community-fence
   ].freeze
 
   def test_committed_population_loads_with_valid_identity_and_communities
@@ -25,7 +26,8 @@ class ParityPopulationTest < Minitest::Test
       assert patient.name.start_with?("ZZROOKPARITY,"), patient.name
       assert patient.community.start_with?("ZZROOKPARITY "), patient.community
       assert_includes population.communities, patient.community
-      assert_includes TAXONOMY_COMMUNITIES, patient.community
+      filed = TAXONOMY_COMMUNITIES + ParityHarness::CommunityTaxonomySetup::OUTSIDE_COMMUNITIES
+      assert_includes filed, patient.community
     end
     population.communities.each do |name|
       assert name.start_with?("ZZROOKPARITY "), name

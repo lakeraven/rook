@@ -287,7 +287,7 @@ class LabTaxonomySetupTest < Minitest::Test
     end
   end
 
-  def test_when_the_harness_test_is_on_file_but_not_a_member_only_the_member_is_filed
+  def test_when_the_4548_test_is_on_file_the_other_tests_and_the_member_are_filed
     stubbed do |state|
       fm = state[:fileman]
       test_ien = "50"
@@ -295,10 +295,11 @@ class LabTaxonomySetupTest < Minitest::Test
       refute_nil fm[MEMBER_FILE][stock_taxonomy_member_key], "stock taxonomy member must remain on file"
       report = setup_obj.run
 
-      assert_equal 1, filer_calls.size
-      rows = filer_rows
-      assert rows.all? { |r| r[:file].to_s == MEMBER_FILE }
-      assert_equal 1, rows.size
+      lab_names = filer_rows.select { |r| r[:file].to_s == LAB_FILE && r[:field].to_s == ".01" }.map { |r| r[:value].to_s }
+      assert_equal [ "ZZROOKPARITY HGB A1C 17856", "ZZROOKPARITY HGB A1C MMOL" ], lab_names
+      member_rows = filer_rows.select { |r| r[:file].to_s == MEMBER_FILE }
+      assert_equal 1, member_rows.size
+      assert_equal test_ien, member_rows.first[:value].to_s
       refute report[:created][:test]
       assert report[:created][:member]
       assert_equal test_ien.to_i, report[:test_ien]
@@ -396,6 +397,117 @@ class LabTaxonomySetupTest < Minitest::Test
       assert_equal 1, members.size
       stock_key = stock_taxonomy_member_key
       refute members.key?(stock_key), "member lister fallback must resolve the harness member, not the stock one"
+    end
+  end
+
+  # -- multi-LOINC table (rook#215 slice 2) -------------------------------------
+
+  EXPECTED_LOINC_TESTS = {
+    "4548-4" => {
+      test_name: "ZZROOKPARITY HGB A1C",
+      print_name: "ZZROOKPARITY A1C",
+      loinc_ien: LOINC_4548_IEN,
+      taxonomy_member: true
+    },
+    "17856-6" => {
+      test_name: "ZZROOKPARITY HGB A1C 17856",
+      print_name: "ZZROOK A1C 17856",
+      loinc_ien: LOINC_17856_IEN,
+      taxonomy_member: false
+    },
+    "59261-8" => {
+      test_name: "ZZROOKPARITY HGB A1C MMOL",
+      print_name: "ZZROOK A1C MMOL",
+      loinc_ien: LOINC_59261_IEN,
+      taxonomy_member: false
+    }
+  }.freeze
+
+  def loinc_tests_table
+    assert SETUP.const_defined?(:TESTS), "LabTaxonomySetup must define TESTS keyed by LOINC"
+    SETUP.const_get(:TESTS)
+  end
+
+  def test_loinc_tests_table_pins_three_harness_laboratory_tests
+    table = loinc_tests_table
+    assert table.frozen?
+    assert_equal EXPECTED_LOINC_TESTS.keys.sort, table.keys.map(&:to_s).sort
+    EXPECTED_LOINC_TESTS.each do |loinc, expected|
+      row = table.fetch(loinc)
+      assert_equal expected.fetch(:test_name), row.fetch(:test_name)
+      assert_equal expected.fetch(:print_name), row.fetch(:print_name)
+      assert_operator row.fetch(:print_name).length, :<=, 16
+      assert_equal expected.fetch(:loinc_ien), row.fetch(:loinc_ien)
+      assert_equal expected.fetch(:taxonomy_member), row.fetch(:taxonomy_member)
+    end
+  end
+
+  def test_first_run_files_each_loinc_test_and_only_4548_4_is_a_taxonomy_member
+    report = stubbed { @report = setup_obj.run }
+
+    test_rows = filer_rows.select { |r| r[:file].to_s == LAB_FILE && r[:field].to_s == ".01" }
+    assert_equal EXPECTED_LOINC_TESTS.size, test_rows.map { |r| r[:value].to_s }.uniq.size
+    EXPECTED_LOINC_TESTS.each_value do |expected|
+      assert test_rows.any? { |r| r[:value].to_s == expected.fetch(:test_name) },
+             "expected a laboratory test named #{expected.fetch(:test_name)}"
+    end
+
+    member_rows = filer_rows.select { |r| r[:file].to_s == MEMBER_FILE && r[:field].to_s == ".01" }
+    assert_equal 1, member_rows.size, "exactly one DM AUDIT HGB A1C TAX member"
+    assert_equal report[:test_ien].to_s, member_rows.first[:value].to_s
+  end
+
+  def test_missing_loinc_17856_in_file_95_3_raises_before_any_write
+    stubbed do |state|
+      state[:fileman][LOINC_FILE].delete(LOINC_17856_IEN)
+      error = assert_raises(FAILED) { setup_obj.run }
+      assert_match(/17856|loinc|95\.3/i, error.message)
+      assert_empty filer_calls
+    end
+  end
+
+  def test_loinc_17856_b_index_at_wrong_ien_raises_before_any_write
+    stubbed do |state|
+      fm = state[:fileman]
+      row = fm[LOINC_FILE].delete(LOINC_17856_IEN)
+      fm[LOINC_FILE]["917856"] = row
+      error = assert_raises(FAILED) { setup_obj.run }
+      assert_match(/17856-6|LOINC 17856/i, error.message)
+      assert_empty filer_calls
+    end
+  end
+
+  def test_missing_loinc_59261_in_file_95_3_raises_before_any_write
+    stubbed do |state|
+      state[:fileman][LOINC_FILE].delete(LOINC_59261_IEN)
+      error = assert_raises(FAILED) { setup_obj.run }
+      assert_match(/59261|loinc|95\.3/i, error.message)
+      assert_empty filer_calls
+    end
+  end
+
+  def test_a_non_member_harness_test_on_dm_audit_hgb_a1c_tax_raises_before_any_write
+    stubbed do |state|
+      fm = state[:fileman]
+      test_name = EXPECTED_LOINC_TESTS.fetch("17856-6").fetch(:test_name)
+      test_ien = "52"
+      fm[LAB_FILE][test_ien] = harness_test_field_bundle(LOINC_17856_IEN).merge(".01" => test_name, "51" => "ZZROOK A1C 17856")
+      parent = ",#{LAB_TAXONOMY_IEN},"
+      fm[MEMBER_FILE]["9#{parent}"] = { ".01" => test_ien }
+      error = assert_raises(FAILED) { setup_obj.run }
+      assert_match(/#{Regexp.escape(test_name)}|taxonomy|member|DM AUDIT HGB A1C TAX/i, error.message)
+      assert_empty filer_calls
+    end
+  end
+
+  def test_second_run_with_three_loinc_tests_files_nothing
+    stubbed do
+      setup_obj.run
+      twin.calls.clear
+      second = setup_obj.run
+      assert_empty filer_calls
+      refute second[:created][:test]
+      refute second[:created][:member]
     end
   end
 end

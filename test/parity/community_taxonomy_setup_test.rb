@@ -18,6 +18,7 @@ class CommunityTaxonomySetupTest < Minitest::Test
   FAILED = SETUP::SetupFailed
   PREFIX = SETUP::PREFIX
   COMMUNITIES = SETUP::COMMUNITIES
+  CHARLIE = "ZZROOKPARITY CHARLIE"
   TAXONOMY_NAME = SETUP::TAXONOMY_NAME
   M_SIGNS = [ /yottadb/i, /\^DIE\b/, /\^DIC\b/, /\^DIQ\b/, /\^XLFDT/, /\^BGPXDU/, /IO\.popen/, /\bHALT\b/, /ydb_gbldir/ ].freeze
   UNKNOWN = ParityHarness::RpcDoubles::UNKNOWN_COMMUNITY_IEN
@@ -64,6 +65,11 @@ class CommunityTaxonomySetupTest < Minitest::Test
     end
     assert_includes COMMUNITIES, "ZZROOKPARITY ALPHA"
     assert_includes COMMUNITIES, "ZZROOKPARITY BRAVO"
+    assert SETUP.const_defined?(:OUTSIDE_COMMUNITIES), "CommunityTaxonomySetup must define OUTSIDE_COMMUNITIES"
+    outside = SETUP.const_get(:OUTSIDE_COMMUNITIES)
+    assert outside.frozen?
+    assert_includes outside, CHARLIE
+    refute_includes COMMUNITIES, CHARLIE
   end
 
   def test_community_taxonomy_setup_carries_no_direct_mode_m
@@ -173,10 +179,11 @@ class CommunityTaxonomySetupTest < Minitest::Test
     assert_equal tax_ien.to_s, site_tax[:value].to_s, "site .05 must be the taxonomy ien from the report"
 
     assert_kind_of Hash, report
-    assert_equal COMMUNITIES.size, report[:community_iens].size
+    filed_communities = COMMUNITIES + SETUP::OUTSIDE_COMMUNITIES
+    assert_equal filed_communities.size, report[:community_iens].size
     assert report[:taxonomy_ien].to_i.positive?
     assert_equal DIVISION[:ien], report[:site_ien]
-    assert_equal COMMUNITIES, report[:created][:communities]
+    assert_equal COMMUNITIES + SETUP::OUTSIDE_COMMUNITIES, report[:created][:communities]
     assert report[:created][:taxonomy]
     assert_equal COMMUNITIES, report[:created][:members]
     assert report[:created][:site]
@@ -215,7 +222,7 @@ class CommunityTaxonomySetupTest < Minitest::Test
 
       setup_obj.run
       names_filed = filer_rows.select { |r| r[:file].to_s == "9999999.05" && r[:field].to_s == ".01" }.map { |r| r[:value] }
-      assert_equal [ "ZZROOKPARITY BRAVO" ], names_filed
+      assert_equal [ "ZZROOKPARITY BRAVO", CHARLIE ], names_filed
       assert filer_rows.any? { |r| r[:file].to_s == "9002226.02101" && r[:value] == "ZZROOKPARITY BRAVO" }
       refute filer_rows.any? { |r| r[:file].to_s == "9002226" && r[:field].to_s == ".01" },
         "the taxonomy already on file must not be filed again"
@@ -688,6 +695,56 @@ class CommunityTaxonomySetupTest < Minitest::Test
       assert_equal "ADD", site_calls.first.kwargs[:mode]
       assert_equal "Y", site_entry(fm)[".04"], "a refused DINUM ADD must leave the existing site row intact"
       assert_equal "8", site_entry(fm)[".05"]
+    end
+  end
+
+  def test_first_run_files_charlie_as_a_community_not_a_taxonomy_member
+    stubbed { setup_obj.run }
+
+    charlie_call = filer_calls.find do |call|
+      call.kwargs[:rows].any? do |row|
+        row[:file].to_s == "9999999.05" && row[:field].to_s == ".01" && row[:value].to_s == CHARLIE
+      end
+    end
+    refute_nil charlie_call, "expected an ADD filer call for #{CHARLIE}"
+    charlie_rows = charlie_call.kwargs[:rows].select { |row| row[:file].to_s == "9999999.05" }
+    assert_equal 5, charlie_rows.size, "CHARLIE files the five community fields"
+    code_row = charlie_rows.find { |r| r[:field].to_s == ".07" }
+    refute_nil code_row
+    assert_equal "903", code_row[:value].to_s
+    stcty_row = charlie_rows.find { |r| r[:field].to_s == ".08" }
+    refute_nil stcty_row
+    assert_equal "9999903", stcty_row[:value].to_s
+
+    member_names = filer_rows.select { |r| r[:file].to_s == "9002226.02101" && r[:field].to_s == ".01" }
+      .map { |r| r[:value].to_s }
+    assert_equal COMMUNITIES.sort, member_names.sort, "taxonomy members stay ALPHA and BRAVO only"
+    refute_includes member_names, CHARLIE
+  end
+
+  def test_charlie_already_a_gpra_taxonomy_member_raises_before_any_write
+    stubbed do |state|
+      fm = state[:fileman]
+      tax_ien = "7"
+      fm["9002226"][tax_ien] = { ".01" => TAXONOMY_NAME, ".15" => "9999999.05" }
+      fm["9002226.02101"]["1,#{tax_ien},"] = { ".01" => COMMUNITIES.first, ".02" => COMMUNITIES.first }
+      fm["9002226.02101"]["2,#{tax_ien},"] = { ".01" => COMMUNITIES.last, ".02" => COMMUNITIES.last }
+      fm["9002226.02101"]["3,#{tax_ien},"] = { ".01" => CHARLIE, ".02" => CHARLIE }
+
+      error = assert_raises(FAILED) { setup_obj.run }
+      assert_match(/#{Regexp.escape(CHARLIE)}|member|taxonomy/i, error.message)
+      assert_empty filer_calls
+    end
+  end
+
+  def test_second_run_with_charlie_on_file_files_nothing
+    stubbed do
+      first = setup_obj.run
+      assert_includes first[:created][:communities], CHARLIE, "first run must file CHARLIE"
+      twin.calls.clear
+      second = setup_obj.run
+      assert_empty filer_calls
+      assert_empty second[:created][:communities]
     end
   end
 end

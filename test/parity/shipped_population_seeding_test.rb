@@ -1,15 +1,24 @@
 # frozen_string_literal: true
 
+require "fileutils"
 require "test_helper"
 require "date"
 require "yaml"
 require_relative "../../features/parity/support/parity_population"
 require_relative "../../features/parity/support/seed_renderer"
+require_relative "../../features/parity/support/community_taxonomy_setup"
+require_relative "../../features/parity/support/population_renderer"
 
 class ShippedPopulationSeedingTest < Minitest::Test
   POP = ParityHarness::ParityPopulation
   RENDERER = ParityHarness::SeedRenderer
+  COMMUNITY_SETUP = ParityHarness::CommunityTaxonomySetup
+  POPULATION_RENDERER = ParityHarness::PopulationRenderer
   SHIPPED_PATH = POP::DEFAULT_PATH
+  CHARLIE = "ZZROOKPARITY CHARLIE"
+  DM = "Diabetes: Glycemic Control"
+  CBP = "Controlling High Blood Pressure"
+  DEP18 = "Depression Screening 18+"
   # Stops 28 and 30 are TYPE C hospital locations on the twin (live probe, openrpms bcer-9.0-20261203-78e84d9-ydb).
   def test_shipped_visits_use_twin_clinic_stops_only
     population = POP.load
@@ -34,11 +43,95 @@ class ShippedPopulationSeedingTest < Minitest::Test
     end
   end
 
-  def test_shipped_population_lab_refusals_are_rp008_rp014_rp015_only
+  def test_shipped_population_renders_with_no_unseedable_fact
     population = POP.load
-    error = assert_raises(RENDERER::UnseedableFact) { RENDERER.new(population).render }
-    lab_facts = error.facts.select { |_, fact| fact == "labs" }
-    assert_equal [ [ "RP008", "labs" ], [ "RP014", "labs" ], [ "RP015", "labs" ] ], lab_facts
+    calls = RENDERER.new(population).render
+    refute_empty calls
+  end
+
+  def test_shipped_rp008_renders_seed_lab_17856_on_v2
+    calls = render_shipped
+    lab = calls.find { |c| c.fetch(:ref) == "RP008/labs/1" && c.fetch(:method) == :seed_lab }
+    refute_nil lab
+    assert_equal "17856-6", lab.fetch(:args).fetch(:loinc)
+    assert_equal 7.2, lab.fetch(:args).fetch(:value)
+    assert_equal({ ref: "RP008/v2" }, lab.fetch(:args).fetch(:visit_ien))
+  end
+
+  def test_shipped_rp015_renders_seed_lab_59261_on_v2
+    calls = render_shipped
+    lab = calls.find { |c| c.fetch(:ref) == "RP015/labs/1" && c.fetch(:method) == :seed_lab }
+    refute_nil lab
+    assert_equal "59261-8", lab.fetch(:args).fetch(:loinc)
+    assert_equal 64, lab.fetch(:args).fetch(:value)
+    assert_equal({ ref: "RP015/v2" }, lab.fetch(:args).fetch(:visit_ien))
+  end
+
+  def test_shipped_rp014_renders_seed_lab_with_nil_value_on_v2
+    calls = render_shipped
+    lab = calls.find { |c| c.fetch(:ref) == "RP014/labs/1" && c.fetch(:method) == :seed_lab }
+    refute_nil lab
+    assert_equal "4548-4", lab.fetch(:args).fetch(:loinc)
+    assert_nil lab.fetch(:args).fetch(:value)
+    assert_equal({ ref: "RP014/v2" }, lab.fetch(:args).fetch(:visit_ien))
+  end
+
+  def test_shipped_rp020_patient_community_and_seed_patient
+    population = POP.load
+    patient = population.patients.find { |p| p.parity_id == "RP020" }
+    refute_nil patient, "shipped population must include RP020"
+    assert_equal "ZZROOKPARITY,TANSY", patient.name
+    assert_equal CHARLIE, patient.community
+    refute population.gpra_communities.include?(CHARLIE)
+    calls = RENDERER.new(population).render
+    seed = calls.find { |c| c.fetch(:parity_id) == "RP020" && c.fetch(:method) == :seed_patient }
+    refute_nil seed
+    assert_equal CHARLIE, seed.fetch(:args).fetch(:community)
+  end
+
+  def test_shipped_population_communities_match_taxonomy_setup
+    assert COMMUNITY_SETUP.const_defined?(:OUTSIDE_COMMUNITIES),
+           "CommunityTaxonomySetup must define OUTSIDE_COMMUNITIES"
+    outside = COMMUNITY_SETUP.const_get(:OUTSIDE_COMMUNITIES)
+    data = YAML.safe_load_file(SHIPPED_PATH, permitted_classes: [ Date ], aliases: false)
+    names = data.fetch("communities").map { |row| row.fetch("name") }
+    filed = COMMUNITY_SETUP::COMMUNITIES + outside
+    assert_equal filed.sort, names.sort
+    data.fetch("communities").each do |row|
+      name = row.fetch("name")
+      in_taxonomy = row.fetch("gpra_taxonomy")
+      if COMMUNITY_SETUP::COMMUNITIES.include?(name)
+        assert in_taxonomy, "#{name} must be in the GPRA taxonomy"
+      elsif outside.include?(name)
+        refute in_taxonomy, "#{name} must be outside the GPRA taxonomy"
+      else
+        flunk "unknown community #{name}"
+      end
+    end
+  end
+
+  def test_rp020_is_in_no_rook_measure_denominator
+    population = POP.load
+    refute_nil population.patients.find { |p| p.parity_id == "RP020" }, "shipped population must include RP020"
+    refute_nil population.patients.find { |p| p.parity_id == "RP018" }, "shipped population must include RP018"
+
+    root = Dir.mktmpdir
+    feeds = POPULATION_RENDERER.new(population).render("rpms", root: root)
+    resources = Rook::Ingest.load(*feeds)
+    rp020_patient = resources.find { |r| r["resourceType"] == "Patient" && r["id"] == "rpms-rp020" }
+    refute_nil rp020_patient, "loaded resources must include Patient rpms-rp020"
+
+    report = Rook::Crs::NationalGpraReport.new(resources: resources, period: population.period)
+    id_rp018 = "rpms-rp018"
+    assert report.in_denominator?(id_rp018, DM), "RP018 must be in #{DM} denominator"
+    assert report.in_denominator?(id_rp018, DEP18), "RP018 must be in #{DEP18} denominator"
+
+    id_rp020 = "rpms-rp020"
+    [ DM, CBP, DEP18 ].each do |label|
+      refute report.in_denominator?(id_rp020, label), "RP020 must be outside #{label} denominator"
+    end
+  ensure
+    FileUtils.rm_rf(root) if root
   end
 
   def test_rp004_has_phq9_vital_and_no_povs
@@ -94,5 +187,11 @@ class ShippedPopulationSeedingTest < Minitest::Test
     refute_nil rp019_bp
     assert_equal "BP", rp019_bp.fetch(:args).fetch(:type)
     assert_equal "128/78", rp019_bp.fetch(:args).fetch(:value)
+  end
+
+  private
+
+  def render_shipped
+    RENDERER.new(POP.load).render
   end
 end

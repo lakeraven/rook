@@ -62,7 +62,7 @@ Given("a population fact that no FilemanSeeder method writes") do
   seed_assert(patient, "fixture must include RP801")
   patient["labs"] = [
     {
-      "loinc" => "17856-6", "value" => 7.2, "unit" => "%",
+      "loinc" => "99999-9", "value" => 7.2, "unit" => "%",
       "resulted" => "2025-03-01T09:00:00Z", "visit" => "v1"
     }
   ]
@@ -183,20 +183,31 @@ end
 
 Then("no UnseedableFact names a pov or problem for the shipped population") do
   error = @seed_render_error
-  seed_assert(error.is_a?(SeedRenderingHarnessWorld::RENDERER::UnseedableFact),
-    "expected UnseedableFact, got #{error.inspect}")
-  clinical = error.facts.select { |_, name| %w[povs problems].include?(name) }
-  seed_assert clinical.empty?,
-    "expected no pov or problem refusals on the shipped population, got #{clinical.inspect}"
+  if error.nil?
+    seed_assert(@seed_calls.is_a?(Array), "expected render to return calls")
+  else
+    seed_assert(error.is_a?(SeedRenderingHarnessWorld::RENDERER::UnseedableFact),
+      "expected UnseedableFact, got #{error.inspect}")
+    clinical = error.facts.select { |_, name| %w[povs problems].include?(name) }
+    seed_assert clinical.empty?,
+      "expected no pov or problem refusals on the shipped population, got #{clinical.inspect}"
+  end
 end
 
-Then('the only UnseedableFact naming labs is "RP008", "RP014", and "RP015"') do
+Then("no UnseedableFact names labs for the shipped population") do
   error = @seed_render_error
-  seed_assert(error.is_a?(SeedRenderingHarnessWorld::RENDERER::UnseedableFact),
-    "expected UnseedableFact, got #{error.inspect}")
-  lab_facts = error.facts.select { |_, name| name == "labs" }
-  expected = [ [ "RP008", "labs" ], [ "RP014", "labs" ], [ "RP015", "labs" ] ]
-  seed_assert_equal expected, lab_facts, "labs refusals"
+  if error.nil?
+    seed_assert(@seed_calls.is_a?(Array), "expected render to return calls")
+    lab_calls = @seed_calls.select { |call| call.fetch(:method) == :seed_lab }
+    shipped = ParityHarness::ParityPopulation.load(ParityHarness::ParityPopulation::DEFAULT_PATH)
+    expected = shipped.patients.sum { |patient| Array(patient.labs).size }
+    seed_assert_equal expected, lab_calls.size, "one seed_lab per shipped lab"
+  else
+    seed_assert(error.is_a?(SeedRenderingHarnessWorld::RENDERER::UnseedableFact),
+      "expected UnseedableFact, got #{error.inspect}")
+    lab_facts = error.facts.select { |_, name| name == "labs" }
+    seed_assert lab_facts.empty?, "expected no lab refusals, got #{lab_facts.inspect}"
+  end
 end
 
 Given("a parity population with one seedable lab on visit v1") do

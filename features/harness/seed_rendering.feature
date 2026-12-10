@@ -1,6 +1,6 @@
 # rook#170: parity population rendered as replayable FilemanSeeder calls.
-# Scenarios below use test/parity/fixtures/seedable_population.yml because the
-# shipped population.yml is not yet fully seedable (labs, vitals, POVs, …).
+# The shipped population's labs, vitals, POVs and problems all render.
+# Scenarios that need a smaller document use test/parity/fixtures/seedable_population.yml.
 @harness
 Feature: Parity population as RPMS seed calls
 
@@ -21,9 +21,9 @@ Feature: Parity population as RPMS seed calls
     When the shipped parity population is rendered as RPMS seeds
     Then no UnseedableFact names a pov or problem for the shipped population
 
-  Scenario: Only the labs seed_lab cannot file are refused
+  Scenario: Every shipped lab renders
     When the shipped parity population is rendered as RPMS seeds
-    Then the only UnseedableFact naming labs is "RP008", "RP014", and "RP015"
+    Then no UnseedableFact names labs for the shipped population
 
   Scenario: A lab renders as a V LAB on its visit
     Given a parity population with one seedable lab on visit v1

@@ -12,9 +12,10 @@ module ParityHarness
   # UnseedableFact, naming every such fact, before any call is returned.
   # povs are refused, for the existing reason, when any POV lacks snomed_ct.
   # problems are refused when any problem lacks snomed_ct. labs are refused
-  # when any lab's LOINC is not LabTaxonomySetup::LOINC or its value is nil;
-  # seed_lab files only that LOINC, and only with a value. Otherwise each
-  # POV, problem, and lab is its own call. Per patient the order is
+  # when any lab's LOINC is not a key of LabTaxonomySetup::TESTS. A row
+  # without a value renders value: nil. seed_lab files each of those LOINCs,
+  # including a blank result. Each POV, problem, and lab that can be written
+  # is its own call. Per patient the order is
   # seed_patient, visits, vitals, labs, problems, POVs, then a deceased date.
   # Problems precede POVs because
   # BEHOENPC SAVE reuses the patient's undeleted problem for the concept,
@@ -64,9 +65,9 @@ module ParityHarness
     # no writer for it. reason nil: the fact is rendered from the population's
     # own values. povs and problems keep a reason and are refused only when a
     # row lacks snomed_ct; otherwise each row is its own call. labs keep a
-    # reason and are refused only when a row cannot be written (LOINC other
-    # than LabTaxonomySetup::LOINC, or a nil value); otherwise each lab is
-    # its own seed_lab call. visits, vitals and deceased are calls of their
+    # reason and are refused only when a row's LOINC is not in
+    # LabTaxonomySetup::TESTS; a row without a value renders value: nil.
+    # Otherwise each lab is its own seed_lab call. visits, vitals and deceased are calls of their
     # own (seed_visit, seed_measurement, seed_death), not patient keywords.
     # "patient" is the demographic record.
     # Cohorts are harness labels and stay out of this table. gpra_taxonomy is
@@ -86,7 +87,7 @@ module ParityHarness
       }.freeze,
       "labs" => {
         method: :seed_lab,
-        reason: "seed_lab files only a LOINC #{LabTaxonomySetup::LOINC} result with a value".freeze
+        reason: "seed_lab files only LOINC #{LabTaxonomySetup::TESTS.keys.join(', ')}".freeze
       }.freeze,
       "vitals" => { method: :seed_measurement, reason: nil }.freeze,
       "deceased" => { method: :seed_death, reason: nil }.freeze,
@@ -114,8 +115,9 @@ module ParityHarness
     # harness identity. povs and problems stay :refused: a row without
     # snomed_ct refuses the fact, which is why the reason stays on SEEDING
     # and the fields stay out of PATIENT_ARGS. labs stay :refused for the
-    # same shape: a row seed_lab cannot file refuses the fact; when every
-    # lab can be written, each is a seed_lab call. When every POV and
+    # same shape: a row whose LOINC is not in LabTaxonomySetup::TESTS refuses
+    # the fact; when every lab's LOINC is in that table, each is a seed_lab
+    # call, and a missing value is passed as nil. When every POV and
     # problem row carries snomed_ct they are emitted as seed_problem calls,
     # then seed_pov calls.
     # check_fields rejects a member this table omits, an unknown disposition,
@@ -261,7 +263,7 @@ module ParityHarness
     # nil reason is rendered, not refused (patient, visits, vitals, deceased).
     # nil and empty lists are absent. povs and problems are present when any
     # row lacks a String snomed_ct. labs are present when any row's LOINC is
-    # not LabTaxonomySetup::LOINC or its value is nil. gpra_taxonomy is
+    # not a key of LabTaxonomySetup::TESTS. gpra_taxonomy is
     # present when gpra_communities and CommunityTaxonomySetup::COMMUNITIES
     # disagree about the patient's community.
     def unseedable_facts
@@ -297,9 +299,9 @@ module ParityHarness
 
     def list_carried?(list) = !list.nil? && !list.empty?
 
-    # seed_lab files only LabTaxonomySetup::LOINC, and only with a value.
-    # Any other row refuses the whole labs fact. An empty or absent list
-    # is not refused and renders no calls.
+    # seed_lab files a LOINC in LabTaxonomySetup::TESTS, with or without a
+    # value. Any other LOINC refuses the whole labs fact. An empty or absent
+    # list is not refused and renders no calls.
     def unseedable_labs?(list)
       list_carried?(list) && list.any? { |row| unseedable_lab_row?(row) }
     end
@@ -307,7 +309,7 @@ module ParityHarness
     def unseedable_lab_row?(row)
       return false unless row.is_a?(Hash)
 
-      row.fetch("loinc", nil).to_s != LabTaxonomySetup::LOINC || row["value"].nil?
+      !LabTaxonomySetup::TESTS.key?(row.fetch("loinc", nil).to_s)
     end
 
     # A refused pov or problem list: any row without a String concept. An
@@ -391,7 +393,8 @@ module ParityHarness
 
     # Population order, 1-based. A refused list renders no calls; render has
     # already raised UnseedableFact for it. value is the population's own
-    # number. resulted is DateTime.iso8601 of the stored string.
+    # number, or nil when the row carries no value. resulted is
+    # DateTime.iso8601 of the stored string.
     def lab_calls(patient)
       return [] if unseedable_labs?(patient.labs)
 
@@ -406,7 +409,7 @@ module ParityHarness
         visit_ien: { ref: "#{parity_id}/#{lab.fetch("visit")}" },
         dfn: { ref: parity_id },
         loinc: lab.fetch("loinc"),
-        value: lab.fetch("value"),
+        value: lab.fetch("value", nil),
         resulted: DateTime.iso8601(lab.fetch("resulted"))
       }
     end

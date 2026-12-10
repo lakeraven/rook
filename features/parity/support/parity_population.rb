@@ -28,6 +28,7 @@ module ParityHarness
     LAB_UNITS = [ "%", "mmol/mol" ].freeze
     COHORTS = %w[
       baseline age-boundary taxonomy-edge mid-period-change visit-window-boundary beneficiary-fence
+      community-fence
     ].freeze
     REQUIRED_KEYS = %w[parity_id name sex dob beneficiary community visits].freeze
     OPTIONAL_KEYS = %w[cohorts povs problems labs vitals deceased].freeze
