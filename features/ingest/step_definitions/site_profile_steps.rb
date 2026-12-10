@@ -90,10 +90,19 @@ Given(%(an Encounter at department {string})) do |department|
 end
 
 Given(%(2 Encounters at department {string})) do |department|
-  @resources = [
-    encounter_with_department(department, id: "enc-1"),
-    encounter_with_department(department, id: "enc-2")
+  pre_existing_class = {
+    "system" => SiteProfileWorld::ACT_SYSTEM,
+    "code" => "AMB"
+  }
+  pre_existing_type = [
+    { "coding" => [ { "system" => SiteProfileWorld::CLINIC_SYSTEM, "code" => "01" } ] }
   ]
+  @resources = %w[enc-1 enc-2].map do |id|
+    encounter_with_department(department, id: id).merge(
+      "class" => pre_existing_class,
+      "type" => pre_existing_type
+    )
+  end
 end
 
 Given("a site profile with no version") do
