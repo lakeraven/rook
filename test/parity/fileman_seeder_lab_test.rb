@@ -392,6 +392,17 @@ class FilemanSeederLabTest < Minitest::Test
     end
   end
 
+  def test_seed_lab_with_nil_value_rejects_read_back_with_nonempty_result
+    with_lab_patient_and_visit do |state, dfn, visit, _report|
+      ParityHarness::RpcDoubles.spoof_vlab_results!(state, "9")
+      twin.calls.clear
+      error = assert_raises(REJECTED) do
+        seeder.seed_lab(visit_ien: visit, dfn: dfn, loinc: LOINC, value: nil, resulted: RESULTED)
+      end
+      assert_match(/#{Regexp.escape(TEST_NAME)}|#{Regexp.escape(LOINC)}/i, error.message)
+    end
+  end
+
   def test_seed_lab_17856_6_uses_its_harness_test_and_loinc_ien
     with_lab_patient_and_visit do |_state, dfn, visit, report|
       twin.calls.clear

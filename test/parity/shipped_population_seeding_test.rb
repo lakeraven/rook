@@ -113,14 +113,22 @@ class ShippedPopulationSeedingTest < Minitest::Test
   def test_rp020_is_in_no_rook_measure_denominator
     population = POP.load
     refute_nil population.patients.find { |p| p.parity_id == "RP020" }, "shipped population must include RP020"
+    refute_nil population.patients.find { |p| p.parity_id == "RP018" }, "shipped population must include RP018"
 
     root = Dir.mktmpdir
     feeds = POPULATION_RENDERER.new(population).render("rpms", root: root)
     resources = Rook::Ingest.load(*feeds)
+    rp020_patient = resources.find { |r| r["resourceType"] == "Patient" && r["id"] == "rpms-rp020" }
+    refute_nil rp020_patient, "loaded resources must include Patient rpms-rp020"
+
     report = Rook::Crs::NationalGpraReport.new(resources: resources, period: population.period)
-    id = "rpms-rp020"
+    id_rp018 = "rpms-rp018"
+    assert report.in_denominator?(id_rp018, DM), "RP018 must be in #{DM} denominator"
+    assert report.in_denominator?(id_rp018, DEP18), "RP018 must be in #{DEP18} denominator"
+
+    id_rp020 = "rpms-rp020"
     [ DM, CBP, DEP18 ].each do |label|
-      refute report.in_denominator?(id, label), "RP020 must be outside #{label} denominator"
+      refute report.in_denominator?(id_rp020, label), "RP020 must be outside #{label} denominator"
     end
   ensure
     FileUtils.rm_rf(root) if root
