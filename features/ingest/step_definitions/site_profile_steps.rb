@@ -27,6 +27,7 @@ module SiteProfileWorld
   end
 
   def write_profile_yaml(hash)
+    @profile_dir ||= Dir.mktmpdir("site_profile")
     path = File.join(@profile_dir, "profile.yml")
     File.write(path, YAML.dump(hash))
     @profile_path = path
@@ -74,15 +75,6 @@ end
 
 World(SiteProfileWorld)
 
-Before do
-  @profile_dir = Dir.mktmpdir("site_profile")
-  @profile_path = nil
-  @profile = nil
-  @resources = nil
-  @application = nil
-  @load_error = nil
-end
-
 After do
   FileUtils.remove_entry(@profile_dir) if @profile_dir && Dir.exist?(@profile_dir)
 end
@@ -108,7 +100,7 @@ Given("a site profile with no version") do
   write_profile_yaml(
     "clinic_map" => {
       "source" => "department",
-      "system" => DEPARTMENT_SYSTEM,
+      "system" => SiteProfileWorld::DEPARTMENT_SYSTEM,
       "entries" => [
         { "code" => "DEPT-FM", "ihs_clinic" => "01", "service_category" => "ambulatory" }
       ]
@@ -140,7 +132,7 @@ Then(%(the Encounter has IHS clinic code {string} and service category {string})
   site_assert codings.first["code"] == ihs_code,
                "expected IHS clinic #{ihs_code.inspect}, got #{codings.first["code"].inspect}"
 
-  expected_class = SERVICE_TO_CLASS.fetch(category)
+  expected_class = SiteProfileWorld::SERVICE_TO_CLASS.fetch(category)
   site_assert encounter.dig("class", "code") == expected_class,
                "expected class #{expected_class}, got #{encounter.dig("class", "code").inspect}"
 end
@@ -151,12 +143,12 @@ Then(%(the code records site profile version {string} as its source)) do |versio
   site_assert encounter, "expected an Encounter"
 
   clinic_ext = clinic_codings(encounter).flat_map { |c| c["extension"] || [] }
-    .find { |ext| ext["url"] == PROV_EXT }
+    .find { |ext| ext["url"] == SiteProfileWorld::PROV_EXT }
   site_assert clinic_ext, "expected site-profile-version extension on clinic coding"
   site_assert clinic_ext["valueString"] == version,
                "expected profile version #{version.inspect} on clinic coding"
 
-  class_ext = (encounter.dig("class", "extension") || []).find { |ext| ext["url"] == PROV_EXT }
+  class_ext = (encounter.dig("class", "extension") || []).find { |ext| ext["url"] == SiteProfileWorld::PROV_EXT }
   site_assert class_ext, "expected site-profile-version extension on class"
   site_assert class_ext["valueString"] == version,
                "expected profile version #{version.inspect} on class"
