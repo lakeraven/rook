@@ -1,5 +1,9 @@
 # frozen_string_literal: true
 
+require "fileutils"
+require "open3"
+require "rbconfig"
+require "timeout"
 require "test_helper"
 require "rook/provenance"
 
@@ -129,5 +133,179 @@ class Rook::ProvenanceTest < Minitest::Test
     assert provenance.git_sha.frozen?
     assert provenance.version.frozen?
     assert provenance.to_s.frozen?
+  end
+
+  def test_frozen_clock_time_is_not_mutated
+    t = Time.new(2025, 6, 30, 8, 0, 0, "-04:00").freeze
+    provenance = build(clock: -> { t })
+
+    assert_equal "2025-06-30T12:00:00Z", provenance.generated_at
+    assert_equal(-14_400, t.utc_offset)
+  end
+
+  def test_require_provenance_alone_is_self_contained
+    lib = File.expand_path("../../lib", __dir__)
+    script = "require \"rook/provenance\"; " \
+             "puts Rook::Provenance.new(source_ids: [], data_set: nil, " \
+             'env: {"ROOK_GIT_SHA" => "abcd"}).to_s'
+    stdout, stderr, status = Open3.capture3(RbConfig.ruby, "-I#{lib}", "-e", script)
+
+    assert_predicate status, :success?, -> { "stderr: #{stderr}" }
+    assert_match(/\AProvenance:/, stdout.lines.first.chomp)
+  end
+
+  def test_semicolon_in_field_does_not_forge_extra_fields
+    line = build(
+      data_set: "x; Rook 9.9; commit feedface",
+      env: { "ROOK_GIT_SHA" => "abc1234" }
+    ).to_s
+
+    refute_includes line, "; Rook 9.9;"
+    refute_includes line, "; commit feedface"
+    assert_equal 4, line.scan("; ").length
+    assert_equal 5, line.split("; ").length
+    assert_includes line, "data set x, Rook 9.9, commit feedface;"
+  end
+
+  def test_format_and_separator_characters_replaced_with_space
+    exotic = "\u2028\u2029\u0085\u200E\u202Ea"
+    line = build(source_ids: [ "demo#{exotic}tail" ], data_set: "rpms").to_s
+
+    assert_predicate line, :valid_encoding?
+    refute_match(/[\u2028\u2029\u0085\u200E\u202E]/, line)
+    assert_includes line, "demo"
+    assert_includes line, "tail"
+  end
+
+  def test_invalid_utf8_in_source_id_does_not_raise
+    bad = "demo\xFFx".dup.force_encoding("UTF-8")
+    line = build(source_ids: [ bad ]).to_s
+
+    assert_predicate line, :valid_encoding?
+    assert_includes line, "demo"
+  end
+
+  def test_git_sha_at_returns_short_head_at_repository_root
+    Dir.mktmpdir do |dir|
+      init_git_repo(dir)
+      expected = git_short_head(dir)
+
+      sha = Rook::Provenance.git_sha_at(dir)
+
+      assert_equal expected, sha
+    end
+  end
+
+  def test_git_sha_at_nil_for_subdirectory_of_another_repository
+    Dir.mktmpdir do |outer|
+      init_git_repo(outer)
+      nested = File.join(outer, "vendor", "rook")
+      FileUtils.mkdir_p(nested)
+
+      sha = Rook::Provenance.git_sha_at(nested)
+
+      assert_nil sha
+    end
+  end
+
+  def test_git_sha_at_nil_when_not_in_repository
+    Dir.mktmpdir do |dir|
+      sha = Rook::Provenance.git_sha_at(dir)
+
+      assert_nil sha
+    end
+  end
+
+  def test_git_sha_at_ignores_process_git_environment
+    Dir.mktmpdir do |repo_root|
+      init_git_repo(repo_root)
+      expected = git_short_head(repo_root)
+
+      Dir.mktmpdir do |other_root|
+        init_git_repo(other_root)
+        other_git_dir = File.join(other_root, ".git")
+        saved = {
+          "GIT_DIR" => ENV["GIT_DIR"],
+          "GIT_WORK_TREE" => ENV["GIT_WORK_TREE"],
+          "GIT_INDEX_FILE" => ENV["GIT_INDEX_FILE"],
+          "GIT_CEILING_DIRECTORIES" => ENV["GIT_CEILING_DIRECTORIES"]
+        }
+        begin
+          ENV["GIT_DIR"] = other_git_dir
+          ENV["GIT_WORK_TREE"] = other_root
+          ENV["GIT_INDEX_FILE"] = File.join(other_git_dir, "index")
+          ENV["GIT_CEILING_DIRECTORIES"] = File.dirname(other_root)
+
+          sha = Rook::Provenance.git_sha_at(repo_root)
+
+          assert_equal expected, sha
+        ensure
+          saved.each { |key, value| value.nil? ? ENV.delete(key) : ENV[key] = value }
+        end
+      end
+    end
+  end
+
+  def test_git_sha_at_returns_nil_quickly_when_git_hangs
+    Dir.mktmpdir do |bin_dir|
+      fake_git = File.join(bin_dir, "git")
+      File.write(fake_git, <<~SHELL)
+        #!/bin/sh
+        sleep 30
+        exit 0
+      SHELL
+      File.chmod(0o755, fake_git)
+
+      saved_path = ENV.fetch("PATH", nil)
+      begin
+        ENV["PATH"] = "#{bin_dir}:#{saved_path}"
+
+        start = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+        Timeout.timeout(10) do
+          Dir.mktmpdir do |dir|
+            assert_nil Rook::Provenance.git_sha_at(dir)
+          end
+        end
+        elapsed = Process.clock_gettime(Process::CLOCK_MONOTONIC) - start
+
+        assert_operator elapsed, :<, 10
+      ensure
+        ENV["PATH"] = saved_path
+      end
+    end
+  end
+
+  def test_default_git_runner_uses_git_sha_at_gem_root
+    gem_root = File.realpath(File.expand_path("../..", __dir__))
+    expected = Rook::Provenance.git_sha_at(gem_root)
+    skip "gem root is not a git checkout" if expected.nil?
+
+    provenance = Rook::Provenance.new(
+      source_ids: [],
+      data_set: nil,
+      clock: -> { FIXED_UTC },
+      env: {}
+    )
+
+    assert_equal expected, provenance.git_sha
+  end
+
+  private
+
+  def init_git_repo(dir)
+    unless system("git", "init", "-q", chdir: dir)
+      flunk("git init failed (sandbox may block git)")
+    end
+    system(
+      "git", "-c", "user.email=a@example.test", "-c", "user.name=a",
+      "-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false",
+      "commit", "-q", "--allow-empty", "-m", "x",
+      chdir: dir
+    ) || flunk("git commit failed")
+  end
+
+  def git_short_head(dir)
+    stdout, status = Open3.capture2("git", "rev-parse", "--short", "HEAD", chdir: dir)
+    status.success? ? stdout.strip : nil
   end
 end

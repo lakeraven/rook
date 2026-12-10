@@ -14,6 +14,18 @@ module ReportProvenanceSteps
     raise "BDD assertion failed: #{message}" unless condition
   end
 
+  def provenance_line_from_text(text)
+    line = text.lines.map(&:chomp).reverse.find { |l| l.start_with?("Provenance: ") }
+    provenance_assert(line, "text output missing provenance line")
+    line
+  end
+
+  def provenance_text_from_html(html)
+    match = html.match(%r{<p class="provenance">(.*?)</p>}m)
+    provenance_assert(match, "HTML missing provenance paragraph")
+    CGI.unescapeHTML(match[1])
+  end
+
   def build_provenance(env: ENV.to_hash)
     require "rook/provenance"
 
@@ -66,6 +78,7 @@ module ReportProvenanceSteps
   end
 
   def render_consortium_dashboard(provenance)
+    # Provenance on this row is the caller's claim; the renderer only prints what it is given.
     require "rook/demo/consortium_dashboard_renderer"
 
     consortium = Rook::Demo::Consortium.build
@@ -131,9 +144,12 @@ end
 Then("both outputs contain the source descriptor id") do
   primary_id = @fixture_feeds.first.source.id
   provenance_assert(@text_output && @html_output, "render a report first")
-  [ @text_output, @html_output ].each do |output|
-    provenance_assert(output.include?(primary_id),
-      "output missing primary source id #{primary_id.inspect}")
+  text_line = provenance_line_from_text(@text_output)
+  html_line = provenance_text_from_html(@html_output)
+  fragment = "source #{primary_id}"
+  [ text_line, html_line ].each do |line|
+    provenance_assert(line.include?(fragment),
+      "provenance line missing #{fragment.inspect}: #{line.inspect}")
   end
 end
 
@@ -141,16 +157,23 @@ Then("both outputs contain the fixture set name") do
   name = @fixture_set_name
   provenance_assert(name, "fixture set name not recorded")
   provenance_assert(@text_output && @html_output, "render a report first")
-  [ @text_output, @html_output ].each do |output|
-    provenance_assert(output.include?(name), "output missing fixture set name #{name.inspect}")
+  text_line = provenance_line_from_text(@text_output)
+  html_line = provenance_text_from_html(@html_output)
+  fragment = "data set #{name};"
+  [ text_line, html_line ].each do |line|
+    provenance_assert(line.include?(fragment),
+      "provenance line missing #{fragment.inspect}: #{line.inspect}")
   end
 end
 
 Then("both outputs contain {string}") do |fragment|
   needle = fragment.gsub("<version>", Rook::VERSION)
   provenance_assert(@text_output && @html_output, "render a report first")
-  [ @text_output, @html_output ].each do |output|
-    provenance_assert(output.include?(needle), "output missing #{needle.inspect}")
+  text_line = provenance_line_from_text(@text_output)
+  html_line = provenance_text_from_html(@html_output)
+  [ text_line, html_line ].each do |line|
+    provenance_assert(line.include?(needle),
+      "provenance line missing #{needle.inspect}: #{line.inspect}")
   end
 end
 
