@@ -102,6 +102,10 @@ class ParityPopulationTest < Minitest::Test
     assert_includes ages_at_end, 18, "expected a patient who is exactly 18 on period end"
     assert_includes ages_at_end, 17, "expected a patient who is 17 on period end (day-after boundary)"
 
+    period_start = population.period.first
+    assert population.patients.any? { |p| p.dob.next_year(18) == period_start },
+           "expected a patient whose 18th birthday is the report period start"
+
     assert population.patients.any? { |p| p.deceased && population.period.cover?(p.deceased) },
       "expected a patient deceased inside the report period"
 

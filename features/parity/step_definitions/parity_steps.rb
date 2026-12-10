@@ -46,6 +46,19 @@ module ParityDriver
     add_visit(name, period_start << 6)
   end
 
+  def build_patient_with_dob(name, dob, sex, beneficiary: "01", community: true)
+    resources << {
+      "resourceType" => "Patient", "id" => name,
+      "gender" => sex,
+      "birthDate" => dob.iso8601,
+      "extension" => [
+        { "url" => T::IHS_BENEFICIARY_EXT, "valueCode" => beneficiary },
+        { "url" => T::GPRA_COMMUNITY_EXT, "valueBoolean" => community }
+      ]
+    }
+    add_visit(name, period_start + 151)
+  end
+
   def add_visit(patient, date, encounter_id: "enc-#{next_id}", encounter_class: "AMB", clinic: "01")
     resources << {
       "resourceType" => "Encounter", "id" => encounter_id, "status" => "finished",
@@ -137,6 +150,10 @@ end
 
 Given(/^a (?:(female|male) )?User Population patient "([^"]*)" aged (\d+) at period end$/) do |sex, patient, age|
   build_patient(patient, age.to_i, sex || "female")
+end
+
+Given(/^a (?:(female|male) )?User Population patient "([^"]*)" born (#{DATE})$/) do |sex, patient, dob|
+  build_patient_with_dob(patient, Date.parse(dob), sex || "female")
 end
 
 Given(/^a qualifying GPRA (diabetic|hypertensive) patient "([^"]*)"$/) do |kind, patient|
