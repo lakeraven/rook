@@ -37,7 +37,7 @@ module ReportExtractKindsWorld
       "lab_code" => "4548-4",
       "lab_system" => "LOINC",
       "result_value" => "7.2",
-      "result_unit" => "mg/dL"
+      "result_unit" => "%"
     }.merge(overrides.transform_keys(&:to_s))
     LAB_HEADERS.map { |col| values[col] }
   end
@@ -95,12 +95,23 @@ Given(%(a {string} mapping and a matching extract with {int} rows)) do |kind, co
   @kinds_active_kind = kind
   rows = count.times.map do |index|
     if kind == "labs"
-      lab_row(
-        "patient_id" => format("pt-%04d", index + 1),
-        "result_date" => format("2025-%02d-01", index + 1),
-        "lab_code" => format("CODE-%d", index + 1),
-        "result_value" => (index.even? ? "140" : "7.2")
-      )
+      if index.even?
+        lab_row(
+          "patient_id" => format("pt-%04d", index + 1),
+          "result_date" => format("2025-%02d-01", index + 1),
+          "lab_code" => "2093-3",
+          "result_value" => "140",
+          "result_unit" => "mg/dL"
+        )
+      else
+        lab_row(
+          "patient_id" => format("pt-%04d", index + 1),
+          "result_date" => format("2025-%02d-01", index + 1),
+          "lab_code" => "4548-4",
+          "result_value" => "7.2",
+          "result_unit" => "%"
+        )
+      end
     else
       procedure_row(
         "patient_id" => format("pt-%04d", index + 1),
@@ -119,7 +130,7 @@ Given(%(a {string} extract whose row {int} has code system {string})) do |kind, 
   write_kind_extract(kind, [ lab_row("lab_system" => bad_system) ])
 end
 
-When("the kind extract is loaded through its reference mapping") do
+When("the extract is loaded") do
   kinds_assert @kinds_active_kind, "no active kind for this scenario"
   load_kind_scenario_extract(@kinds_active_kind)
 end

@@ -5,7 +5,7 @@ Feature: More resource kinds from report extracts
 
   Scenario Outline: A matching extract loads its resource kind with provenance
     Given a "<kind>" mapping and a matching extract with 2 rows
-    When the kind extract is loaded through its reference mapping
+    When the extract is loaded
     Then Rook holds 2 <resource> resources, each recording its extract and row
     Examples:
       | kind       | resource    |
@@ -14,5 +14,5 @@ Feature: More resource kinds from report extracts
 
   Scenario: A lab row with an unexpected code system is rejected
     Given a "labs" extract whose row 1 has code system "LOCAL-LAB"
-    When the kind extract is loaded through its reference mapping
+    When the extract is loaded
     Then the load is rejected naming the code system column and row 1

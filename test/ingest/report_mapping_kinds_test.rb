@@ -56,14 +56,14 @@ class Rook::Ingest::ReportMappingKindsTest < Minitest::Test
     hash = lab_hash
     column = hash["columns"].find { |entry| entry["name"] == "result_value" }
     column["format"] = "%Y-%m-%d"
-    assert_invalid_mapping(hash)
+    assert_invalid_mapping(hash, [ /result_value/, /format/ ])
   end
 
   def test_rejects_decimal_column_with_codes
     hash = lab_hash
     column = hash["columns"].find { |entry| entry["name"] == "result_value" }
     column["codes"] = { "X" => "http://example.invalid/x" }
-    assert_invalid_mapping(hash)
+    assert_invalid_mapping(hash, [ /result_value/, /codes/ ])
   end
 
   def test_lab_mapping_loads_with_expected_resource_shape
@@ -85,14 +85,14 @@ class Rook::Ingest::ReportMappingKindsTest < Minitest::Test
   def test_lab_rejects_unknown_resource_key
     hash = lab_hash
     hash["resources"][0]["bogus"] = 1
-    assert_invalid_mapping(hash)
+    assert_invalid_mapping(hash, /unknown resource key/)
   end
 
   %w[patient date code system value unit].each do |key|
     define_method(:"test_lab_rejects_missing_#{key}") do
       hash = lab_hash
       hash["resources"][0].delete(key)
-      assert_invalid_mapping(hash)
+      assert_invalid_mapping(hash, /\b#{key}\b/)
     end
   end
 
@@ -100,36 +100,42 @@ class Rook::Ingest::ReportMappingKindsTest < Minitest::Test
     hash = lab_hash
     column = hash["columns"].find { |entry| entry["name"] == "lab_system" }
     column["codes"] = { "LOINC" => LOINC, "LOCAL" => "http://example.invalid/local" }
-    assert_invalid_mapping(hash)
+    assert_invalid_mapping(hash, [ /lab_system/, /loinc\.org/ ])
   end
 
   def test_lab_rejects_value_column_not_decimal
     hash = lab_hash
     column = hash["columns"].find { |entry| entry["name"] == "result_value" }
     column["type"] = "text"
-    assert_invalid_mapping(hash)
+    assert_invalid_mapping(hash, [ /result_value/, /decimal/ ])
   end
 
   def test_lab_rejects_unit_column_not_text
     hash = lab_hash
     column = hash["columns"].find { |entry| entry["name"] == "result_unit" }
     column["type"] = "decimal"
-    assert_invalid_mapping(hash)
+    assert_invalid_mapping(hash, [ /result_unit/, /text/ ])
   end
 
   def test_lab_rejects_unit_column_declaring_codes
     hash = lab_hash
     column = hash["columns"].find { |entry| entry["name"] == "result_unit" }
     column["codes"] = { "U" => "http://example.invalid/u" }
-    assert_invalid_mapping(hash)
+    assert_invalid_mapping(hash, [ /result_unit/, /codes/ ])
   end
 
   %w[patient_id result_date lab_system result_value result_unit].each do |column_name|
     define_method(:"test_lab_rejects_code_column_named_#{column_name}") do
       hash = lab_hash
       hash["resources"][0]["code"] = column_name
-      assert_invalid_mapping(hash)
+      assert_invalid_mapping(hash, [ /code/, /differ/ ])
     end
+  end
+
+  def test_lab_rejects_value_referencing_undeclared_column
+    hash = lab_hash
+    hash["resources"][0]["value"] = "undeclared_value_col"
+    assert_invalid_mapping(hash, /undeclared column/)
   end
 
   def test_procedure_mapping_loads
@@ -144,14 +150,14 @@ class Rook::Ingest::ReportMappingKindsTest < Minitest::Test
   def test_procedure_rejects_unknown_resource_key
     hash = procedure_hash
     hash["resources"][0]["extra"] = true
-    assert_invalid_mapping(hash)
+    assert_invalid_mapping(hash, /unknown resource key/)
   end
 
   %w[patient date code system].each do |key|
     define_method(:"test_procedure_rejects_missing_#{key}") do
       hash = procedure_hash
       hash["resources"][0].delete(key)
-      assert_invalid_mapping(hash)
+      assert_invalid_mapping(hash, /\b#{key}\b/)
     end
   end
 
@@ -159,15 +165,35 @@ class Rook::Ingest::ReportMappingKindsTest < Minitest::Test
     hash = procedure_hash
     column = hash["columns"].find { |entry| entry["name"] == "procedure_system" }
     column["codes"] = { "CPT" => CPT, "SNOMED" => "http://snomed.info/sct" }
-    assert_invalid_mapping(hash)
+    assert_invalid_mapping(hash, [ /procedure_system/, /ama-assn\.org\/go\/cpt/ ])
   end
 
   %w[patient_id procedure_date procedure_system].each do |column_name|
     define_method(:"test_procedure_rejects_code_column_named_#{column_name}") do
       hash = procedure_hash
       hash["resources"][0]["code"] = column_name
-      assert_invalid_mapping(hash)
+      assert_invalid_mapping(hash, [ /code/, /differ/ ])
     end
+  end
+
+  def test_encounters_mapping_rejects_decimal_patient_column
+    yaml = <<~YAML
+      name: encounters-decimal-patient
+      version: "1"
+      columns:
+        - { name: patient_id, type: decimal }
+        - { name: visit_date, type: date, format: "%Y-%m-%d" }
+        - { name: department_code, type: text }
+      resources:
+        - kind: encounter
+          patient: patient_id
+          date: visit_date
+          key: [patient_id, visit_date, department_code]
+          status: finished
+          class: AMB
+    YAML
+    hash = YAML.safe_load(yaml, permitted_classes: [], aliases: false)
+    assert_invalid_mapping(hash, /patient column .* must be type text/)
   end
 
   def test_mixed_encounter_and_lab_mapping_loads_both_kinds
@@ -242,8 +268,10 @@ class Rook::Ingest::ReportMappingKindsTest < Minitest::Test
     Rook::Ingest::ReportMapping.new(procedure_hash)
   end
 
-  def assert_invalid_mapping(hash)
+  def assert_invalid_mapping(hash, pattern)
     error = assert_raises(Rook::Ingest::InvalidMappingError) { Rook::Ingest::ReportMapping.new(hash) }
-    refute_empty error.message
+    Array(pattern).each do |expected|
+      assert_match expected, error.message
+    end
   end
 end

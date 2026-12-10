@@ -54,7 +54,7 @@ class Rook::Ingest::TabularFeedKindsTest < Minitest::Test
     assert_equal "2025-01-15", observation["effectiveDateTime"]
     quantity = observation["valueQuantity"]
     assert_equal 7.2, quantity["value"]
-    assert_equal "mg/dL", quantity["unit"]
+    assert_equal "%", quantity["unit"]
     refute quantity.key?("system")
     refute quantity.key?("code")
     refute observation.key?("issued")
@@ -167,6 +167,7 @@ class Rook::Ingest::TabularFeedKindsTest < Minitest::Test
     end
     assert_equal "result_unit", error.column
     assert_equal 1, error.row
+    refute_includes error.message, "mg dL"
   end
 
   def test_block_never_called_when_row_three_decimal_invalid
@@ -202,12 +203,14 @@ class Rook::Ingest::TabularFeedKindsTest < Minitest::Test
 
   def test_mixed_encounter_and_lab_extract_produces_both_resource_types
     rows = [
-      "pt-0001,2025-01-05,SITE-01,2025-01-05,4548-4,LOINC,7.2,mg/dL"
+      "pt-0001,2025-01-05,SITE-01,2025-01-05,4548-4,LOINC,7.2,%"
     ]
     resources = with_mixed_extract(rows) { |feed| feed.each_resource.to_a }
-    types = resources.map { |r| r["resourceType"] }.sort
-    assert_includes types, "Encounter"
-    assert_includes types, "Observation"
+    encounters = resources.select { |r| r["resourceType"] == "Encounter" }
+    observations = resources.select { |r| r["resourceType"] == "Observation" }
+    assert_equal 1, encounters.size
+    assert_equal 1, observations.size
+    refute observations.first.key?("encounter")
   end
 
   private
@@ -330,7 +333,7 @@ class Rook::Ingest::TabularFeedKindsTest < Minitest::Test
       "lab_code" => "4548-4",
       "lab_system" => "LOINC",
       "result_value" => "7.2",
-      "result_unit" => "mg/dL"
+      "result_unit" => "%"
     }.merge(overrides.transform_keys(&:to_s))
     lab_header.split(",").map { |name| values[name] }.join(",")
   end
