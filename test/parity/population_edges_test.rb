@@ -19,7 +19,7 @@ class PopulationEdgesTest < Minitest::Test
     "RP001" => { denom: %w[DM DEP18], numer: %w[DM], no_a1c: false },
     "RP002" => { denom: %w[CBP DEP18], numer: %w[CBP], no_a1c: false },
     "RP003" => { denom: %w[DEP12], numer: %w[DEP12], no_a1c: false },
-    "RP004" => { denom: %w[DEP18], numer: %w[DEP18], no_a1c: false },
+    "RP004" => { denom: %w[DEP12], numer: %w[DEP12], no_a1c: false },
     "RP005" => { denom: %w[DEP12], numer: %w[DEP12], no_a1c: false },
     "RP006" => { denom: %w[CBP DEP18], numer: [], no_a1c: false },
     "RP007" => { denom: [], numer: [], no_a1c: false },
@@ -35,7 +35,8 @@ class PopulationEdgesTest < Minitest::Test
     "RP017" => { denom: %w[DEP18], numer: [], no_a1c: false },
     "RP018" => { denom: %w[DM DEP18], numer: %w[DM], no_a1c: false },
     "RP019" => { denom: %w[CBP DEP18], numer: %w[CBP], no_a1c: false },
-    "RP020" => { denom: [], numer: [], no_a1c: false }
+    "RP020" => { denom: [], numer: [], no_a1c: false },
+    "RP021" => { denom: %w[DEP18], numer: %w[DEP18], no_a1c: false }
   }.freeze
   DENOM_LABEL = {
     "DM" => DM, "CBP" => CBP, "DEP12" => DEP12, "DEP18" => DEP18
@@ -63,22 +64,40 @@ class PopulationEdgesTest < Minitest::Test
   end
 
   def test_age_boundaries_for_depression_screening_strata
+    period_start = @period.first
     period_end = @period.end
     rp004 = record("RP004")
     rp005 = record("RP005")
     rp006 = record("RP006")
+    rp021 = record("RP021")
 
-    assert_equal 18, rp004.age_on(period_end)
+    assert_equal 17, rp004.crs_age_on(period_start)
     id004 = rpms_id("RP004")
-    assert @report.in_denominator?(id004, DEP18)
-    refute @report.in_denominator?(id004, DEP12)
+    assert @report.in_denominator?(id004, DEP12)
+    refute @report.in_denominator?(id004, DEP18)
 
-    assert_equal 17, rp005.age_on(period_end)
-    id005 = rpms_id("RP005")
-    assert @report.in_denominator?(id005, DEP12)
-    refute @report.in_denominator?(id005, DEP18)
+    assert_equal 17, rp005.crs_age_on(period_start)
+    assert @report.in_denominator?(rpms_id("RP005"), DEP12)
+    refute @report.in_denominator?(rpms_id("RP005"), DEP18)
+
+    assert_equal 18, rp021.crs_age_on(period_start)
+    id021 = rpms_id("RP021")
+    assert @report.in_denominator?(id021, DEP18)
+    refute @report.in_denominator?(id021, DEP12)
 
     assert_equal 85, rp006.age_on(period_end)
+  end
+
+  def test_shipped_population_pins_depression_eighteen_boundary_at_period_start
+    period_start = @population.period.first
+    day_before = period_start - 1
+    boundary_patient = @population.patients.find do |p|
+      crs_age_on(period_start, p.dob) == 18 && crs_age_on(day_before, p.dob) == 17
+    end
+    refute_nil boundary_patient,
+               "expected a parity patient at CRS depression-screening age 18 on the report period start"
+    assert_includes Array(boundary_patient.cohorts), "age-boundary"
+    assert_equal "RP021", boundary_patient.parity_id
   end
 
   def test_mid_period_deceased_excluded_from_user_population
@@ -213,5 +232,9 @@ class PopulationEdgesTest < Minitest::Test
 
   def record(parity_id)
     @crs_population.record(rpms_id(parity_id))
+  end
+
+  def crs_age_on(date, dob)
+    ((date - dob).to_i * 4) / 1461
   end
 end
