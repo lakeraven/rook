@@ -414,6 +414,8 @@ module ParityHarness
         fields_out =
           if file.to_s == "2"
             patient_gets_fields(wanted, entry, file)
+          elsif file.to_s == "9000010.09"
+            vlab_gets_fields(wanted, entry, file)
           else
             got = entry.select { |field, _| wanted.include?(field) }
             got.to_h { |field, v| [ field, { internal: v, external: external(file, field, v) } ] }
@@ -432,6 +434,20 @@ module ParityHarness
           end
         end
         { fields: fields_out, error: false, malformed: false }
+      end
+    end
+
+    # Live DDR GETS on V LAB (#9000010.09) returns every requested field,
+    # including one the filer never stored as present with internal "" and
+    # external "" (e.g. a blank RESULTS read-back for .04).
+    def self.vlab_gets_fields(wanted, entry, file)
+      wanted.to_h do |field|
+        v = entry[field]
+        if v.nil?
+          [ field, { internal: "", external: "" } ]
+        else
+          [ field, { internal: v, external: external(file, field, v) } ]
+        end
       end
     end
 
