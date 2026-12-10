@@ -1,0 +1,23 @@
+version: "1"
+clinic_map:
+  source: department
+  system: https://example.org/synthetic-site/department
+  entries:
+    - code: DEPT-FM
+      ihs_clinic: "01"
+      service_category: ambulatory
+    - code: DEPT-SDS
+      ihs_clinic: "02"
+      service_category: day surgery
+    - code: DEPT-OBS
+      ihs_clinic: "03"
+      service_category: observation
+    - code: DEPT-INP
+      ihs_clinic: "04"
+      service_category: hospitalization
+    - code: DEPT-IH
+      ihs_clinic: "05"
+      service_category: in-hospital
+    - code: DEPT-TELE
+      ihs_clinic: "06"
+      service_category: telemedicine

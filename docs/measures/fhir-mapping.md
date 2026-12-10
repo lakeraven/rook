@@ -55,3 +55,61 @@ CRS-relevant information shows up as a parity break. Entries marked
 Engine-side code sets live in `Rook::Crs::Terminology` with their BGP taxonomy
 names cited; they are interim hand-seeded sets until the taxonomy extraction
 pipeline (#83–#85) supplies them as ValueSets.
+
+## Site profile (non-RPMS sites)
+
+A site that does not run RPMS has no IHS clinic code on the visit.
+`Rook::SiteProfile` applies a versioned YAML profile at the ingest seam
+(rook#138) so measure logic still reads the canonical encounter above.
+
+The file has a non-empty string `version` and a `clinic_map`:
+
+- `source` — `department`, `location`, or `encounter_type`
+- `system` — an absolute `http://`, `https://`, or `urn:` URI for the site's codes
+- `entries` — each `code` maps to an IHS clinic (`[0-9A-Z]{2}`) and a service
+  category: `ambulatory`, `day surgery`, `observation`, `hospitalization`,
+  `in-hospital`, or `telemedicine`. Duplicate codes are rejected.
+
+Site codes are read only from that system:
+
+- `department` — `Encounter.serviceType.coding[]` (`system` and `code`)
+- `encounter_type` — `Encounter.type[].coding[]` (`system` and `code`)
+- `location` — `Encounter.location[].location.identifier` (`system` and `value`)
+
+Exactly one readable site code in that system, mapped to a category that has
+a v3-ActCode, sets an IHS clinic coding (system
+`https://terminology.lakeraven.com/CodeSystem/ihs-clinic-code`, replacing any
+prior coding in that system and keeping other systems) as the first `type`
+concept (`type[0]`) and sets `class` to `AMB`, `SS`, `OBSENC`, `IMP`, or
+`VR`. The clinic coding and `class` each carry extension
+`https://terminology.lakeraven.com/StructureDefinition/site-profile-version`
+with `valueString` set to the profile version.
+
+A coding in the profile system whose `code` is absent or not a string, or a
+location identifier in that system whose `value` is absent or not a string,
+makes the encounter undetermined with reason `unreadable site code`, even
+when another code in that system is present. Codings and identifiers in
+other systems, and location entries with no identifier, are ignored.
+
+Anything else fails closed. The encounter loses its IHS clinic coding and
+`class`, and gains extension
+`https://terminology.lakeraven.com/StructureDefinition/site-profile-undetermined`
+whose `valueString` is `no site code`, `multiple site codes`, `unmapped`,
+`unreadable site code`, or `no canonical service category`. Those encounters
+are counted. An unknown or absent value is never defaulted to a clinic or a
+class.
+
+**In Hospital** (`in-hospital`) stays undetermined (`no canonical service
+category`) until the contract gap above closes. It does not become `IMP`.
+
+Before `YAML.safe_load` (no permitted classes, aliases off), `load` walks
+`Psych.parse_stream`. A stream with more than one document is rejected. A
+mapping that repeats a key at any depth is `InvalidProfileError` naming that
+key. A mapping key whose scalar value is `<<` is `InvalidProfileError`
+(`merge key << is not allowed`). Psych merges that key — and the merged map
+overrides earlier keys such as `version`, `ihs_clinic`, and
+`service_category` — when it is a plain `<<`, a quoted `"<<"` or `'<<'`, or
+a literal `<<`. Those forms carry no string tag, so each one is refused. An
+explicit tag on any node (`!!float`, `!!str`, `!foo`, or any other tag) is
+`InvalidProfileError` (`tags are not allowed`). `ArgumentError` and
+`TypeError` from `YAML.safe_load` are `InvalidProfileError` too.
