@@ -96,6 +96,19 @@ class Rook::ReportProvenanceTest < Minitest::Test
     assert_includes last, "data set unknown"
   end
 
+  def test_demo_uds_default_provenance_survives_invalid_utf8_rook_git_sha_env
+    saved = ENV["ROOK_GIT_SHA"]
+    ENV["ROOK_GIT_SHA"] = "\xFF".dup.force_encoding("UTF-8")
+    begin
+      text = Rook::Demo::ReportRenderer.new(@uds_report).to_text
+      last = text.lines.last.chomp
+
+      assert_includes last, "commit unknown"
+    ensure
+      saved.nil? ? ENV.delete("ROOK_GIT_SHA") : ENV["ROOK_GIT_SHA"] = saved
+    end
+  end
+
   def test_demo_uds_body_unchanged_except_footer
     p1 = fixed_provenance(source_ids: [], data_set: "a")
     p2 = fixed_provenance(source_ids: [], data_set: "b")

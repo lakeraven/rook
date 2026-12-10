@@ -67,6 +67,24 @@ class Rook::ProvenanceTest < Minitest::Test
     assert_includes provenance.to_s, "commit unknown"
   end
 
+  def test_invalid_utf8_rook_git_sha_yields_unknown_without_calling_git
+    bad = "\xFF".dup.force_encoding("UTF-8")
+    provenance = build(env: { "ROOK_GIT_SHA" => bad }, git: -> { flunk("git runner must not run") })
+
+    assert_equal "unknown", provenance.git_sha
+    assert_predicate provenance.to_s, :valid_encoding?
+    assert_includes provenance.to_s, "commit unknown"
+  end
+
+  def test_invalid_utf8_embedded_in_rook_git_sha_yields_unknown_without_calling_git
+    bad = "abc\xFF1234".dup.force_encoding("UTF-8")
+    provenance = build(env: { "ROOK_GIT_SHA" => bad }, git: -> { flunk("git runner must not run") })
+
+    assert_equal "unknown", provenance.git_sha
+    assert_predicate provenance.to_s, :valid_encoding?
+    assert_includes provenance.to_s, "commit unknown"
+  end
+
   def test_git_runner_used_when_env_unset
     provenance = build(env: {}, git: -> { "1a2b3c4" })
 

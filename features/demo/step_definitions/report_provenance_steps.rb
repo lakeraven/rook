@@ -179,8 +179,10 @@ end
 
 Then('the provenance line shows "unknown" for the commit') do
   provenance_assert(@text_output && @html_output, "render a report first")
-  [ @text_output, @html_output ].each do |output|
-    provenance_assert(output.include?("commit unknown"),
-      "output missing commit unknown: #{output.lines.last&.chomp.inspect}")
+  text_line = provenance_line_from_text(@text_output)
+  html_line = provenance_text_from_html(@html_output)
+  [ text_line, html_line ].each do |line|
+    provenance_assert(line.include?("commit unknown"),
+      "provenance line missing commit unknown: #{line.inspect}")
   end
 end
