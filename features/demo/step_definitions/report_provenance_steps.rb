@@ -146,18 +146,11 @@ Then("both outputs contain the fixture set name") do
   end
 end
 
-Then('both outputs contain "Rook <version>"') do
-  needle = "Rook #{Rook::VERSION}"
+Then("both outputs contain {string}") do |fragment|
+  needle = fragment.gsub("<version>", Rook::VERSION)
   provenance_assert(@text_output && @html_output, "render a report first")
   [ @text_output, @html_output ].each do |output|
     provenance_assert(output.include?(needle), "output missing #{needle.inspect}")
-  end
-end
-
-Then("both outputs contain {string}") do |fragment|
-  provenance_assert(@text_output && @html_output, "render a report first")
-  [ @text_output, @html_output ].each do |output|
-    provenance_assert(output.include?(fragment), "output missing #{fragment.inspect}")
   end
 end
 
