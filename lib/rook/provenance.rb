@@ -163,8 +163,10 @@ module Rook
     def resolve_git_sha(env, git)
       raw = env["ROOK_GIT_SHA"]
       return runner_sha(git) if raw.nil? || raw == ""
-      return raw.dup.freeze if raw.is_a?(String) && raw.match?(SHA_PATTERN)
+      return raw.dup.freeze if raw.is_a?(String) && raw.valid_encoding? && raw.match?(SHA_PATTERN)
 
+      UNKNOWN
+    rescue StandardError
       UNKNOWN
     end
 
