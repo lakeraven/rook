@@ -24,10 +24,30 @@ class Rook::Ingest::TabularFeedKindsTest < Minitest::Test
     assert_decimal_value("0", 0)
   end
 
-  %w[07 7. .5 1e3 +7 7,2].each do |bad_cell|
+  %w[07 7. .5 1e3 +7].each do |bad_cell|
     define_method(:"test_decimal_rejects_#{bad_cell.gsub(/[^a-z0-9]/i, "_")}") do
       assert_decimal_rejected(bad_cell)
     end
+  end
+
+  def test_decimal_rejects_quoted_comma_cell
+    row = 'pt-0001,2025-01-15,4548-4,LOINC,"7,2",%'
+    error = assert_raises(Rook::Ingest::ExtractRejectedError) do
+      with_lab_extract([ row ]) { |feed| feed.each_resource.to_a }
+    end
+    assert_equal "result_value", error.column
+    assert_equal 1, error.row
+    refute_includes error.message, "7,2"
+  end
+
+  def test_unquoted_comma_in_value_is_a_row_width_rejection
+    row = "pt-0001,2025-01-15,4548-4,LOINC,7,2,%"
+    error = assert_raises(Rook::Ingest::ExtractRejectedError) do
+      with_lab_extract([ row ]) { |feed| feed.each_resource.to_a }
+    end
+    assert_equal 1, error.row
+    assert_nil error.column
+    assert_includes error.message, "wrong number of cells"
   end
 
   def test_decimal_rejects_sixteen_digit_value
