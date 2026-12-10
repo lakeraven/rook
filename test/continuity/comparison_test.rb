@@ -161,6 +161,15 @@ class Rook::Continuity::ComparisonTest < Minitest::Test
     refute_empty measure["reason"]
     exclusion = measure["populations"]["exclusion"]
     assert_equal "not_determined", exclusion["status"]
+    assert_nil exclusion["before"]
+    assert_nil exclusion["after"]
+    assert_nil exclusion["difference"]
+    assert_nil measure["populations"]["denominator"]["before"]
+    assert_nil measure["populations"]["denominator"]["after"]
+    assert_nil measure["populations"]["denominator"]["difference"]
+    assert_nil measure["populations"]["numerator"]["before"]
+    assert_nil measure["populations"]["numerator"]["after"]
+    assert_nil measure["populations"]["numerator"]["difference"]
     assert_nil measure["match"]
     assert_nil measure["unexplained_count"]
     assert_empty measure["differences"]
@@ -275,6 +284,110 @@ class Rook::Continuity::ComparisonTest < Minitest::Test
     assert_nil other["match"]
     assert_empty other["differences"]
     assert_nil other["unexplained_count"]
+  end
+
+  def test_inverse_visit_change_does_not_explain_denominator_leave
+    before_patients = {
+      "pt-001" => fact_hash,
+      "pt-002" => fact_hash.merge("visit" => false)
+    }
+    after_patients = {
+      "pt-001" => fact_hash,
+      "pt-002" => fact_hash.merge("visit" => true)
+    }
+    before = readable_run("rpms-before", denominator: %w[pt-001 pt-002], numerator: [], patients: before_patients)
+    after = readable_run("epic-after", denominator: [ "pt-001" ], numerator: [], patients: after_patients)
+    row = difference_for(before, after, "pt-002", "denominator")
+    hash = comparison_for(before, after)
+
+    refute row["explained"]
+    assert_empty row["reasons"]
+    assert_empty(row["differing_facts"])
+    assert_equal 1, hash["unexplained_count"]
+  end
+
+  def test_inverse_clinic_mapped_change_does_not_explain_denominator_enter
+    before_patients = {
+      "pt-001" => fact_hash,
+      "pt-002" => fact_hash.merge("clinic_mapped" => true)
+    }
+    after_patients = {
+      "pt-001" => fact_hash,
+      "pt-002" => fact_hash.merge("clinic_mapped" => false)
+    }
+    before = readable_run("rpms-before", denominator: [ "pt-001" ], numerator: [], patients: before_patients)
+    after = readable_run("epic-after", denominator: %w[pt-001 pt-002], numerator: [], patients: after_patients)
+    row = difference_for(before, after, "pt-002", "denominator")
+
+    assert_equal "entered", row["change"]
+    refute row["explained"]
+    assert_empty row["reasons"]
+    assert_empty(row["differing_facts"])
+  end
+
+  def test_neither_readable_run_has_measures_makes_top_level_not_determined
+    before = readable_run("rpms-before", denominator: [], numerator: [], patients: {}, measures: {})
+    after = readable_run("epic-after", denominator: [], numerator: [], patients: {}, measures: {})
+    hash = comparison_for(before, after)
+
+    assert_equal "not_determined", hash["status"]
+    refute_empty hash["reason"]
+    assert_equal [], hash["measures"]
+    assert_nil hash["difference_count"]
+    assert_nil hash["unexplained_count"]
+  end
+
+  def test_comparison_of_blank_unreadable_runs_has_nonempty_trimmed_reason
+    before = Rook::Continuity::Run.unreadable(nil)
+    after = Rook::Continuity::Run.unreadable("")
+    hash = comparison_for(before, after)
+
+    assert_equal "not_determined", hash["status"]
+    refute_empty hash["reason"]
+    refute hash["reason"].start_with?(";")
+    refute hash["reason"].end_with?(";")
+  end
+
+  def test_compare_to_json_never_raises_for_any_pair_run_load_returned
+    Dir.mktmpdir do |dir|
+      valid_path = File.join(dir, "valid.json")
+      File.write(valid_path, JSON.generate(run_hash(denominator: %w[pt-001], numerator: [ "pt-001" ])))
+      invalid_utf8_path = File.join(dir, "invalid-utf8.json")
+      prefix = '{"source":"rpms-before","period":{"start":"2025-07-01","end":"2026-06-30"},' \
+               '"measures":{"Depression Screening 18+":{"denominator":["pt-x"],"numerator":[],' \
+               '"exclusion":[]}},"patients":{"'
+      File.binwrite(invalid_utf8_path, prefix)
+      File.open(invalid_utf8_path, "ab") { |io| io.write([ 0xFF ].pack("C")) }
+      File.open(invalid_utf8_path, "ab") do |io|
+        io.write('":{"visit":true,"clinic_mapped":true,"lab_in_taxonomy":true,"beneficiary_status":true}}}')
+      end
+      duplicate_key_path = File.join(dir, "duplicate.json")
+      File.write(duplicate_key_path, <<~JSON)
+        {"source":"rpms-before","period":{"start":"2025-07-01","end":"2026-06-30"},
+        "measures":{"Depression Screening 18+":{"denominator":["pt-001"],"denominator":[],
+        "numerator":[],"exclusion":[]}},
+        "patients":{"pt-001":{"visit":true,"clinic_mapped":true,"lab_in_taxonomy":true,"beneficiary_status":true}}}
+      JSON
+      broken_json_path = File.join(dir, "broken.json")
+      File.write(broken_json_path, "{")
+      missing_path = File.join(dir, "missing-#{Process.pid}.json")
+
+      loaded = [
+        Rook::Continuity::Run.load(valid_path),
+        Rook::Continuity::Run.load(invalid_utf8_path),
+        Rook::Continuity::Run.load(duplicate_key_path),
+        Rook::Continuity::Run.load(broken_json_path),
+        Rook::Continuity::Run.load(missing_path),
+        Rook::Continuity::Run.load(nil),
+        Rook::Continuity::Run.unreadable(nil),
+        Rook::Continuity::Run.unreadable("")
+      ]
+
+      loaded.combination(2).each do |before, after|
+        comparison = Rook::Continuity.compare(before, after)
+        assert comparison.to_json.is_a?(String)
+      end
+    end
   end
 
   def test_visit_becoming_true_explains_entering_denominator_as_missing_visit

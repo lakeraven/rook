@@ -114,12 +114,17 @@ Then("those {int} patients are listed as leaving the denominator") do |count|
 end
 
 Then("each difference is explained as {string}") do |reason|
-  differences = primary_measure["differences"].select { |row| row["population"] == "denominator" && row["change"] == "left" }
+  measure = primary_measure
+  differences = measure["differences"].select { |row| row["population"] == "denominator" && row["change"] == "left" }
+  continuity_assert !differences.empty?, "expected at least one selected denominator leave difference"
   differences.each do |row|
     continuity_assert row["explained"], "expected explained difference for #{row['patient_key']}"
     continuity_assert row["reasons"] == [ reason ],
       "expected reasons [#{reason}], got #{row['reasons'].inspect} for #{row['patient_key']}"
   end
+  unexplained = measure["differences"].reject { |row| row["explained"] }
+  continuity_assert unexplained.empty?,
+    "expected no unexplained differences in the measure, got #{unexplained.inspect}"
 end
 
 Then("the numerator counts are equal") do

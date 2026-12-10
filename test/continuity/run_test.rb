@@ -164,6 +164,167 @@ class Rook::Continuity::RunTest < Minitest::Test
     assert_unreadable_from_h(hash)
   end
 
+  def test_empty_measure_label_is_malformed
+    hash = valid_run_hash
+    hash["measures"] = {
+      "" => { "denominator" => [ "pt-001" ], "numerator" => [], "exclusion" => [] }
+    }
+    assert_unreadable_from_h(hash)
+  end
+
+  def test_symbol_measure_label_is_malformed
+    hash = valid_run_hash
+    hash["measures"] = {
+      depression: { "denominator" => [ "pt-001" ], "numerator" => [], "exclusion" => [] }
+    }
+    assert_unreadable_from_h(hash)
+  end
+
+  def test_empty_patient_key_in_patients_is_malformed
+    facts = { "visit" => true, "clinic_mapped" => true, "lab_in_taxonomy" => true, "beneficiary_status" => true }
+    hash = valid_run_hash
+    hash["measures"][MEASURE]["denominator"] = [ "" ]
+    hash["measures"][MEASURE]["numerator"] = []
+    hash["patients"] = { "" => facts }
+    assert_unreadable_from_h(hash)
+  end
+
+  def test_symbol_patient_key_in_patients_is_malformed
+    facts = { "visit" => true, "clinic_mapped" => true, "lab_in_taxonomy" => true, "beneficiary_status" => true }
+    hash = valid_run_hash
+    hash["measures"][MEASURE]["denominator"] = [ :pt001 ]
+    hash["measures"][MEASURE]["numerator"] = []
+    hash["patients"] = { pt001: facts }
+    assert_unreadable_from_h(hash)
+  end
+
+  def test_integer_patient_key_in_patients_is_malformed
+    facts = { "visit" => true, "clinic_mapped" => true, "lab_in_taxonomy" => true, "beneficiary_status" => true }
+    hash = valid_run_hash
+    hash["measures"][MEASURE]["denominator"] = [ 1 ]
+    hash["measures"][MEASURE]["numerator"] = []
+    hash["patients"] = { 1 => facts }
+    assert_unreadable_from_h(hash)
+  end
+
+  def test_non_string_patient_key_only_in_patients_is_malformed
+    facts = { "visit" => true, "clinic_mapped" => true, "lab_in_taxonomy" => true, "beneficiary_status" => true }
+    hash = valid_run_hash
+    hash["patients"] = {
+      "pt-001" => facts,
+      2 => facts
+    }
+    assert_unreadable_from_h(hash)
+  end
+
+  def test_non_string_measure_label_only_in_measures_is_malformed
+    facts = { "visit" => true, "clinic_mapped" => true, "lab_in_taxonomy" => true, "beneficiary_status" => true }
+    hash = valid_run_hash
+    hash["measures"] = {
+      MEASURE => hash["measures"][MEASURE],
+      99 => { "denominator" => [ "pt-001" ], "numerator" => [], "exclusion" => [] }
+    }
+    hash["patients"] = { "pt-001" => facts }
+    assert_unreadable_from_h(hash)
+  end
+
+  def test_load_nil_returns_unreadable_without_raising
+    run = Rook::Continuity::Run.load(nil)
+    refute run.readable?
+    refute_empty run.reason
+  end
+
+  def test_load_integer_returns_unreadable_without_raising
+    run = Rook::Continuity::Run.load(123)
+    refute run.readable?
+    refute_empty run.reason
+  end
+
+  def test_load_path_with_embedded_null_returns_unreadable_without_raising
+    run = Rook::Continuity::Run.load("a\0b.json")
+    refute run.readable?
+    refute_empty run.reason
+  end
+
+  def test_unreadable_nil_reason_is_non_empty
+    run = Rook::Continuity::Run.unreadable(nil)
+    refute run.readable?
+    refute_empty run.reason
+  end
+
+  def test_unreadable_empty_string_reason_is_non_empty
+    run = Rook::Continuity::Run.unreadable("")
+    refute run.readable?
+    refute_empty run.reason
+  end
+
+  def test_run_new_is_not_public
+    assert_raises(NoMethodError) { Rook::Continuity::Run.new(nil, nil) }
+  end
+
+  def test_from_h_invalid_utf8_in_patient_key_returns_unreadable
+    invalid_key = [ 0xFF ].pack("C").force_encoding(Encoding::UTF_8)
+    facts = {
+      "visit" => true, "clinic_mapped" => true, "lab_in_taxonomy" => true, "beneficiary_status" => true
+    }
+    hash = valid_run_hash
+    hash["measures"][MEASURE]["denominator"] = [ invalid_key ]
+    hash["measures"][MEASURE]["numerator"] = []
+    hash["patients"] = { invalid_key => facts }
+    assert_unreadable_from_h(hash)
+  end
+
+  def test_load_invalid_utf8_in_patient_key_returns_unreadable
+    Dir.mktmpdir do |dir|
+      path = File.join(dir, "run.json")
+      prefix = '{"source":"rpms-before","period":{"start":"2025-07-01","end":"2026-06-30"},' \
+               '"measures":{"Depression Screening 18+":{"denominator":["'
+      suffix = '"],"numerator":[],"exclusion":[]}},"patients":{"'
+      facts = '{"visit":true,"clinic_mapped":true,"lab_in_taxonomy":true,"beneficiary_status":true}}}'
+      invalid_key = [ 0xFF ].pack("C")
+      File.binwrite(path, prefix)
+      File.open(path, "ab") { |io| io.write(invalid_key) }
+      File.open(path, "ab") { |io| io.write(suffix) }
+      File.open(path, "ab") { |io| io.write(invalid_key) }
+      File.open(path, "ab") { |io| io.write('":') }
+      File.open(path, "ab") { |io| io.write(facts) }
+      run = Rook::Continuity::Run.load(path)
+      refute run.readable?
+      refute_empty run.reason
+    end
+  end
+
+  def test_load_duplicate_json_object_keys_returns_unreadable
+    Dir.mktmpdir do |dir|
+      path = File.join(dir, "run.json")
+      File.write(path, <<~JSON)
+        {
+          "source": "rpms-before",
+          "period": { "start": "2025-07-01", "end": "2026-06-30" },
+          "measures": {
+            "Depression Screening 18+": {
+              "denominator": ["pt-001"],
+              "denominator": [],
+              "numerator": [],
+              "exclusion": []
+            }
+          },
+          "patients": {
+            "pt-001": {
+              "visit": true,
+              "clinic_mapped": true,
+              "lab_in_taxonomy": true,
+              "beneficiary_status": true
+            }
+          }
+        }
+      JSON
+      run = Rook::Continuity::Run.load(path)
+      refute run.readable?
+      refute_empty run.reason
+    end
+  end
+
   private
 
   def valid_run_hash
