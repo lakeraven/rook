@@ -204,6 +204,13 @@ module ParityHarness
       state[:vlab_gets_spoofs][field.to_s] = internal
     end
 
+    # On DDR GETS ENTRY for V LAB (#9000010.09), drop +field+ from the reply
+    # even when it was requested (malformed twin: missing key, not empty value).
+    def self.spoof_vlab_missing_gets_field!(state, field)
+      state[:vlab_missing_gets_fields] ||= []
+      state[:vlab_missing_gets_fields] << field.to_s
+    end
+
     # When set on +state+ passed to +with_rpc_stubs+, the next POV-bearing
     # Encounter.save answers this problem-list IEN on the filed diagnosis
     # instead of allocating the next counter.
@@ -233,7 +240,7 @@ module ParityHarness
       fm = fileman
       state = { dfn: FIRST_DFN, visit: FIRST_VISIT, pov: FIRST_POV, problem: FIRST_PROBLEM,
                 measurement: FIRST_MEASUREMENT, fileman: fm,
-                vlab: FIRST_VLAB, vlab_spoofs: {}, vlab_gets_spoofs: {} }
+                vlab: FIRST_VLAB, vlab_spoofs: {}, vlab_gets_spoofs: {}, vlab_missing_gets_fields: [] }
 
       stubs = {
         [ RpmsRpc::Registration, :register ] => answers.fetch(:register) { default_register(state) },
@@ -419,6 +426,9 @@ module ParityHarness
           end
           state.fetch(:vlab_gets_spoofs, {}).each do |field, internal|
             fields_out[field] = { internal: internal, external: internal.to_s } if wanted.include?(field)
+          end
+          state.fetch(:vlab_missing_gets_fields, []).each do |field|
+            fields_out.delete(field)
           end
         end
         { fields: fields_out, error: false, malformed: false }

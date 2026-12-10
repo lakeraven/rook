@@ -298,6 +298,17 @@ class FilemanSeederLabTest < Minitest::Test
     end
   end
 
+  def test_seed_lab_with_nil_value_raises_when_v_lab_read_back_omits_results_field_key
+    with_lab_patient_and_visit do |state, dfn, visit, _report|
+      ParityHarness::RpcDoubles.spoof_vlab_missing_gets_field!(state, ".04")
+      twin.calls.clear
+      error = assert_raises(REJECTED) do
+        seeder.seed_lab(visit_ien: visit, dfn: dfn, loinc: LOINC, value: nil, resulted: RESULTED)
+      end
+      assert_match(/#{Regexp.escape(TEST_NAME)}|#{Regexp.escape(LOINC)}/i, error.message)
+    end
+  end
+
   def test_v_lab_read_back_with_empty_results_field_raises_seed_rejected_naming_the_lab_and_field
     with_lab_patient_and_visit do |state, dfn, visit, _report|
       ParityHarness::RpcDoubles.spoof_vlab_gets!(state, ".04", "")
