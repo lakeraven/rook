@@ -13,10 +13,14 @@ module OracleHealthSteps
   module_function
 
   def synthetic_sources_for(fixture_name)
+    population = Rook::Demo::SyntheticPopulation
+    if fixture_name == "rpms"
+      return [ population::PRIMARY_SOURCE, population::SUPPLEMENTAL_SOURCE ]
+    end
+
     prefix = fixture_name.upcase
     primary_name = :"#{prefix}_PRIMARY_SOURCE"
     supplemental_name = :"#{prefix}_SUPPLEMENTAL_SOURCE"
-    population = Rook::Demo::SyntheticPopulation
 
     unless population.const_defined?(primary_name, false)
       raise "missing Rook::Demo::SyntheticPopulation::#{primary_name} " \
@@ -41,12 +45,18 @@ end
 Given("the {string} synthetic fixture set") do |fixture_name|
   primary, supplemental = OracleHealthSteps.synthetic_sources_for(fixture_name)
   fixtures_dir = Rook::Demo::SyntheticPopulation::FIXTURES_DIR
+  primary_dir, supplemental_dir =
+    if fixture_name == "rpms"
+      [ File.join(fixtures_dir, "primary_fhir"), File.join(fixtures_dir, "supplemental") ]
+    else
+      [ File.join(fixtures_dir, fixture_name, "primary_fhir"),
+        File.join(fixtures_dir, fixture_name, "supplemental") ]
+    end
   @fixture_feeds = [
-    Rook::Ingest::NdjsonFeed.directory(File.join(fixtures_dir, fixture_name, "primary_fhir"),
-      source: primary),
-    Rook::Ingest::NdjsonFeed.directory(File.join(fixtures_dir, fixture_name, "supplemental"),
-      source: supplemental)
+    Rook::Ingest::NdjsonFeed.directory(primary_dir, source: primary),
+    Rook::Ingest::NdjsonFeed.directory(supplemental_dir, source: supplemental)
   ]
+  @fixture_set_name = fixture_name
 end
 
 Then("Rook::SourceDescriptor::KNOWN_PLATFORMS includes {string}") do |platform|
