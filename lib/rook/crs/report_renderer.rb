@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "cgi/escape"
+require "rook/provenance"
 
 module Rook
   module Crs
@@ -20,10 +21,11 @@ module Rook
       NO_A1C_HEADING = "Diabetic patients without a documented A1c"
       NO_NAME = "(no name recorded)"
 
-      def initialize(report, sources:, parity_table:)
+      def initialize(report, sources:, parity_table:, provenance: nil)
         @report = report
         @sources = sources
         @parity = ParityTableCheck.new(parity_table, report: report, sources: sources)
+        @provenance = provenance || default_provenance
       end
 
       def to_text
@@ -35,7 +37,7 @@ module Rook
         @report.results.each { |result| lines << measure_line(result) }
         lines << ""
         lines.concat(patient_list_lines)
-        lines.join("\n")
+        finish_text(lines.join("\n"))
       end
 
       def to_html
@@ -54,6 +56,9 @@ module Rook
           "<p>#{h "Period: #{period_start} to #{period_end}"}</p>",
           measures_table_html,
           patient_list_html,
+          "<footer>",
+          "<p class=\"provenance\">#{h @provenance}</p>",
+          "</footer>",
           "</body>",
           "</html>"
         ].join("\n")
@@ -143,6 +148,24 @@ module Rook
       private_constant :ParityTableCheck
 
       private
+
+      def default_provenance
+        Rook::Provenance.new(source_ids: provenance_source_ids, data_set: nil)
+      end
+
+      # Only real source objects contribute an id. A non-array, or an entry
+      # with no id, is skipped so a bad sources list cannot raise here.
+      def provenance_source_ids
+        return [] unless @sources.is_a?(Array)
+
+        @sources.filter_map { |entry| entry.id if entry.respond_to?(:id) }
+      end
+
+      def finish_text(text)
+        return "#{text}#{@provenance}" if text.end_with?("\n")
+
+        "#{text}\n#{@provenance}"
+      end
 
       def measure_line(result)
         "#{plain(result.measure.title)} #{result.numerator} #{result.denominator} " \

@@ -43,7 +43,10 @@ begin
   report = Rook::Crs::NationalGpraReport.new(resources: resources, period: population.period)
   table = JSON.parse(File.read(TABLE_PATH, encoding: "UTF-8"))
   sources = feeds.map(&:source)
-  renderer = Rook::Crs::ReportRenderer.new(report, sources: sources, parity_table: table)
+  provenance = Rook::Provenance.new(source_ids: sources.map(&:id), data_set: fixture_set)
+  renderer = Rook::Crs::ReportRenderer.new(
+    report, sources: sources, parity_table: table, provenance: provenance
+  )
 
   puts renderer.to_text
   puts

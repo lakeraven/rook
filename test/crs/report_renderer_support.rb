@@ -24,6 +24,17 @@ module CrsReportRendererTestSupport
     Rook::Crs::ReportRenderer
   end
 
+  def report_renderer_available?
+    return @report_renderer_available if defined?(@report_renderer_available)
+
+    @report_renderer_available = begin
+      require "rook/crs/report_renderer"
+      true
+    rescue LoadError
+      false
+    end
+  end
+
   def banner
     "Synthetic data. Targets CRS 26.0. Logic for 5 measures is encoded from the previous " \
       "CRS release's specification and not yet updated for 26.0. Not yet compared with an actual CRS run."
