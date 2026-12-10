@@ -1,0 +1,3 @@
+patient_id,result_date,lab_code,lab_system,result_value,result_unit
+pt-0001,2025-01-15,4548-4,LOINC,7.2,%
+pt-0002,2025-02-01,2093-3,LOINC,140,mg/dL

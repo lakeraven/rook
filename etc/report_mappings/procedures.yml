@@ -1,0 +1,13 @@
+name: procedures
+version: "1"
+columns:
+  - { name: patient_id, type: text }
+  - { name: procedure_date, type: date, format: "%Y-%m-%d" }
+  - { name: procedure_code, type: text }
+  - { name: procedure_system, type: text, codes: { "CPT": "http://www.ama-assn.org/go/cpt" } }
+resources:
+  - kind: procedure
+    patient: patient_id
+    date: procedure_date
+    code: procedure_code
+    system: procedure_system
