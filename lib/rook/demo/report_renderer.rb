@@ -2,6 +2,7 @@
 
 require "cgi/escape"
 require "rook/demo/report"
+require "rook/provenance"
 
 module Rook
   module Demo
@@ -11,8 +12,9 @@ module Rook
     # self-contained HTML page (for the sales demo). Deliberately dependency-free
     # string building — no Rails views, no template engine.
     class ReportRenderer
-      def initialize(report)
+      def initialize(report, provenance: nil)
         @report = report
+        @provenance = provenance || Rook::Provenance.new(source_ids: [], data_set: nil)
       end
 
       def to_text
@@ -39,7 +41,7 @@ module Rook
           end
           lines << ""
         end
-        lines.join("\n")
+        finish_text(lines.join("\n"))
       end
 
       def to_html
@@ -68,6 +70,7 @@ module Rook
             <footer>
               <p>Rook demo asset. The production measure engine is the Pathling-based
               work in rook#65. This page contains no real PHI.</p>
+              <p class="provenance">#{h @provenance}</p>
             </footer>
           </body>
           </html>
@@ -75,6 +78,12 @@ module Rook
       end
 
       private
+
+      def finish_text(text)
+        return "#{text}#{@provenance}" if text.end_with?("\n")
+
+        "#{text}\n#{@provenance}"
+      end
 
       def measure_section(result)
         <<~HTML

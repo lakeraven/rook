@@ -2,6 +2,7 @@
 
 require "cgi/escape"
 require "rook/demo/consortium"
+require "rook/provenance"
 
 module Rook
   module Demo
@@ -19,8 +20,9 @@ module Rook
     class ConsortiumDashboardRenderer
       CARE_GAP_ROW_LIMIT = 8
 
-      def initialize(consortium)
+      def initialize(consortium, provenance: nil)
         @consortium = consortium
+        @provenance = provenance || Rook::Provenance.new(source_ids: [], data_set: nil)
       end
 
       def to_text
@@ -58,7 +60,7 @@ module Rook
         lines << "Rook demo/reference asset — synthetic data, no real PHI or partner names. " \
           "One engine computes both legacy GPRA and modern eCQM/UDS measures from stock " \
           "FHIR, EHR-agnostic. Production measure engine: rook#65."
-        lines.join("\n")
+        finish_text(lines.join("\n"))
       end
 
       def to_html
@@ -92,6 +94,12 @@ module Rook
       end
 
       private
+
+      def finish_text(text)
+        return "#{text}#{@provenance}" if text.end_with?("\n")
+
+        "#{text}\n#{@provenance}"
+      end
 
       def header
         <<~HTML
@@ -237,6 +245,7 @@ module Rook
             <p>Rook demo/reference asset &mdash; synthetic data, no real PHI or partner names. One
             engine computes both legacy GPRA and modern eCQM/UDS measures from stock FHIR,
             EHR-agnostic. Production measure engine: rook#65.</p>
+            <p class="provenance">#{h @provenance}</p>
           </footer>
         HTML
       end

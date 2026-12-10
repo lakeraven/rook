@@ -2,6 +2,7 @@
 
 require "cgi/escape"
 require "rook/demo/report"
+require "rook/provenance"
 
 module Rook
   module Demo
@@ -14,8 +15,9 @@ module Rook
     #
     # Deliberately dependency-free string building; no Rails views.
     class GPRAReportRenderer
-      def initialize(report)
+      def initialize(report, provenance: nil)
         @report = report
+        @provenance = provenance || Rook::Provenance.new(source_ids: [], data_set: nil)
       end
 
       def to_text
@@ -43,7 +45,7 @@ module Rook
           end
           lines << ""
         end
-        lines.join("\n")
+        finish_text(lines.join("\n"))
       end
 
       def to_html
@@ -77,6 +79,7 @@ module Rook
               <p>Rook demo asset. This GPRA view (IHS/tribal-638 segment) and the UDS
               view (HRSA/UIO segment) render the same measure computations. The
               production measure engine is the Pathling-based work in rook#65. No real PHI.</p>
+              <p class="provenance">#{h @provenance}</p>
             </footer>
           </body>
           </html>
@@ -84,6 +87,12 @@ module Rook
       end
 
       private
+
+      def finish_text(text)
+        return "#{text}#{@provenance}" if text.end_with?("\n")
+
+        "#{text}\n#{@provenance}"
+      end
 
       def summary_table
         rows = @report.results.map do |result|
