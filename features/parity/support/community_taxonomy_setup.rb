@@ -5,16 +5,23 @@ require_relative "crs_twin"
 
 module ParityHarness
   # Files the parity population's communities, a GPRA community taxonomy that
-  # holds them, and the signed-on division's CRS site entry (rook#147). Every
-  # write is a FileMan filing. The reads that decide what to file, including
-  # the refusals, all happen before the first write, and each write is read
-  # back through the same field comparison. A refused filing or a read that
-  # does not show what was filed raises SetupFailed and nothing further is sent.
+  # holds COMMUNITIES, and the signed-on division's CRS site entry (rook#147,
+  # rook#215). OUTSIDE_COMMUNITIES are filed in the community file and are
+  # never taxonomy members. Finding one of them already a member is
+  # SetupFailed before any write. Every write is a FileMan filing. The reads
+  # that decide what to file, including the refusals, all happen before the
+  # first write, and each write is read back through the same field comparison.
+  # A refused filing or a read that does not show what was filed raises
+  # SetupFailed and nothing further is sent.
   class CommunityTaxonomySetup
     class SetupFailed < StandardError; end
 
     PREFIX = "ZZROOKPARITY "
     COMMUNITIES = [ "ZZROOKPARITY ALPHA", "ZZROOKPARITY BRAVO" ].freeze
+    # Filed in #9999999.05 and kept off the GPRA taxonomy. Codes continue
+    # after COMMUNITIES: CHARLIE is 903, index 9999903.
+    OUTSIDE_COMMUNITIES = [ "ZZROOKPARITY CHARLIE" ].freeze
+    OUTSIDE_CODE_BASE = 903
     TAXONOMY_NAME = "ZZROOKPARITY GPRA COMMUNITIES"
 
     COMMUNITY_FILE = "9999999.05"
@@ -51,9 +58,10 @@ module ParityHarness
     # taxonomy of this name that does not point at the community file, more
     # than one exact match for a name this run looks up, a member whose high
     # value is not its low value, a member that is not one of the parity
-    # communities, the same member twice, a site entry that points at a
-    # different taxonomy, and a parity community whose county, state, code or
-    # index is not the one this run would file are all refused here.
+    # communities (including an outside community), the same member twice, a
+    # site entry that points at a different taxonomy, and a community whose
+    # county, state, code or index is not the one this run would file are all
+    # refused here.
     def survey(division)
       county, place_state = unknown_county_and_state
       communities = surveyed_communities
@@ -89,13 +97,22 @@ module ParityHarness
       [ county, place_state ]
     end
 
-    # Codes run 901, 902, ... by position. The index is "9999" plus that code.
+    # Taxonomy communities are coded 901, 902, ... by position. Outside
+    # communities are coded from OUTSIDE_CODE_BASE (903 for CHARLIE). The
+    # index is "9999" plus that code. County and state are copied later from
+    # UNKNOWN. Outside communities are filed and are not taxonomy members.
     def surveyed_communities
-      COMMUNITIES.each_with_index.map do |name, offset|
-        code = (901 + offset).to_s
-        found = exact_entry(COMMUNITY_FILE, "B", name)
-        { name: name, code: code, index: "9999#{code}", ien: (Integer(found[:ien]) if found) }
-      end
+      taxonomy = COMMUNITIES.each_with_index.map { |name, offset| community_slot(name, 901 + offset) }
+      outside = OUTSIDE_COMMUNITIES.each_with_index.map { |name, offset|
+        community_slot(name, OUTSIDE_CODE_BASE + offset)
+      }
+      taxonomy + outside
+    end
+
+    def community_slot(name, code_number)
+      code = code_number.to_s
+      found = exact_entry(COMMUNITY_FILE, "B", name)
+      { name: name, code: code, index: "9999#{code}", ien: (Integer(found[:ien]) if found) }
     end
 
     # The community index is unique. A value the C index already holds for an

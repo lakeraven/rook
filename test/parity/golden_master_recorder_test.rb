@@ -267,8 +267,13 @@ class GoldenMasterRecorderTest < Minitest::Test
   end
 
   def test_unrenderable_population_fails_before_twin_source_runs
+    # The shipped labs all seed. This copy gives RP008 a LOINC outside
+    # LabTaxonomySetup::TESTS so render refuses before the twin opens.
     shipped_copy = File.join(@out_dir, "shipped.yml")
     FileUtils.cp(POP::DEFAULT_PATH, shipped_copy)
+    text = File.read(shipped_copy)
+    needle = '{ loinc: "17856-6", value: 7.2, unit: "%", resulted: "2025-07-10T09:00:00Z", visit: v2 }'
+    File.write(shipped_copy, text.sub(needle, needle.sub("17856-6", "99999-9")))
     twin_opened = false
     recorder = RECORDER.new(
       population_path: shipped_copy,

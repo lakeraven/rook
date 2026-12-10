@@ -95,6 +95,16 @@ The shipped population seeds its visits at clinic 28 because the twin has no
 hospital location carrying stop 01. The BDD vocabulary's clinic 01 is
 unchanged for the rook driver.
 
+The harness files three A1c laboratory tests. LOINC 4548-4 (`ZZROOKPARITY HGB A1C`)
+is a member of `DM AUDIT HGB A1C TAX`, and that LOINC is also in
+`BGP HGBA1C LOINC CODES`. LOINC 17856-6 (`ZZROOKPARITY HGB A1C 17856`) is in
+that LOINC list and is not a taxonomy member, so CRS counts a result filed
+with it through the LOINC. LOINC 59261-8 (`ZZROOKPARITY HGB A1C MMOL`) is in
+neither, so CRS does not count it as an A1c. A lab row with no value files a
+V LAB whose result (.04) is empty. `ZZROOKPARITY CHARLIE` is a community
+outside the GPRA community taxonomy; a patient who lives there is in no GPRA
+denominator.
+
 RPMS files a problem-list entry for a POV whose concept has no problem on
 file (BEHOENPC SAVE; status Episodic, date entered the seeding day). The
 renderer seeds a patient's problems before its POVs so a POV reuses the

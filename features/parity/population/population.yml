@@ -4,6 +4,9 @@
 # Visits are seeded at clinic 28. The twin has no active TYPE C hospital
 # location carrying stop 01; DEMO IHS CLINIC carries 28 (FAMILY PRACTICE).
 # RP002's clinic 30 visit stays: that stop is a TYPE C location on the twin.
+# Every lab in this file seeds: LOINC 4548-4, 17856-6, and 59261-8, including
+# a row with no value. ZZROOKPARITY CHARLIE is filed as a community and is
+# outside the GPRA community taxonomy.
 period:
   start: 2025-01-01
   end: 2025-12-31
@@ -13,6 +16,8 @@ communities:
     gpra_taxonomy: true
   - name: ZZROOKPARITY BRAVO
     gpra_taxonomy: true
+  - name: ZZROOKPARITY CHARLIE
+    gpra_taxonomy: false
 
 patients:
   - parity_id: RP001
@@ -339,3 +344,22 @@ patients:
     labs: []
     vitals:
       - { type: BP, systolic: 128, diastolic: 78, visit: v2 }
+
+  - parity_id: RP020
+    name: "ZZROOKPARITY,TANSY"
+    sex: F
+    dob: 1972-04-04
+    beneficiary: "01"
+    community: ZZROOKPARITY CHARLIE
+    cohorts: [community-fence]
+    visits:
+      - { key: v1, date: 2025-03-20, service_category: A, clinic: "28" }
+      - { key: v2, date: 2025-06-20, service_category: A, clinic: "28" }
+    povs:
+      - { code: E11.9, visit: v1, snomed_ct: "44054006" }
+      - { code: E11.9, visit: v2, snomed_ct: "44054006" }
+    problems:
+      - { code: E11.9, status: active, onset: 2019-01-15, entered: 2019-01-15, snomed_ct: "44054006" }
+    labs:
+      - { loinc: "4548-4", value: 10, unit: "%", resulted: "2025-06-20T09:00:00Z", visit: v2 }
+    vitals: []
