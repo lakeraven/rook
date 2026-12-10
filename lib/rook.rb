@@ -19,6 +19,10 @@ require "rook/in_memory_value_set_resolver"
 require "rook/measure_result"
 require "rook/measure_definition"
 
+# Migration continuity (rook#141): compare two runs of the same measures.
+# The report page is a later issue; this only computes the comparison.
+require "rook/continuity"
+
 # Demo / reference asset (synthetic UDS quality report) — NOT the production
 # measure engine. It uses the neutral interfaces above; see lib/rook/demo.rb.
 require "rook/demo"

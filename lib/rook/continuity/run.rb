@@ -1,0 +1,227 @@
+# frozen_string_literal: true
+
+require "json"
+
+module Rook
+  module Continuity
+    # One recorded run of measure populations, loaded from JSON.
+    #
+    # Validation never raises. A missing file, invalid JSON, or a malformed
+    # document becomes an unreadable run so a comparison can say the result
+    # was not determined, instead of treating the gap as zero patients.
+    class Run
+      POPULATIONS = %w[denominator numerator exclusion].freeze
+      REQUIRED_POPULATIONS = %w[denominator numerator].freeze
+      # Fact key to the reason code a differing recorded value explains.
+      # A fact that is missing or null on either side never explains a move.
+      REASON_CODES = {
+        "visit" => "missing visit",
+        "clinic_mapped" => "unmapped clinic",
+        "lab_in_taxonomy" => "lab code not in the taxonomy",
+        "beneficiary_status" => "absent beneficiary status"
+      }.freeze
+
+      attr_reader :reason, :source, :period
+
+      def self.load(path)
+        from_h(JSON.parse(File.read(path)))
+      rescue JSON::ParserError => error
+        unreadable("invalid json: #{error.message}")
+      rescue SystemCallError, EncodingError => error
+        unreadable("could not read run: #{error.message}")
+      end
+
+      def self.from_h(hash)
+        failure = validation_failure(hash)
+        return unreadable(failure) if failure
+
+        new(freeze_document(hash), nil)
+      end
+
+      def self.unreadable(reason)
+        message = reason.is_a?(String) ? reason.dup : reason.to_s.dup
+        new(nil, message.freeze)
+      end
+
+      def initialize(document, reason)
+        @reason = reason
+        @document = document
+        @source = document&.[]("source")
+        @period = document&.[]("period")
+        @measures = document&.[]("measures")
+        @patients = document&.[]("patients")
+        freeze
+      end
+
+      def readable?
+        @reason.nil?
+      end
+
+      def measure_labels
+        return [] unless readable?
+
+        @measures.keys
+      end
+
+      def measure?(label)
+        readable? && @measures.key?(label)
+      end
+
+      def reports?(label, population)
+        body = measure_body(label)
+        !body.nil? && body.key?(population)
+      end
+
+      def population(label, population_name)
+        body = measure_body(label)
+        return nil unless body&.key?(population_name)
+
+        body[population_name]
+      end
+
+      def patient_facts(patient_key)
+        return nil unless readable?
+
+        @patients[patient_key]
+      end
+
+      class << self
+        private
+
+        def validation_failure(hash)
+          return "top level is not an object" unless hash.is_a?(Hash)
+          return "source is not a non-empty string" unless hash["source"].is_a?(String) && !hash["source"].empty?
+
+          period_failure(hash["period"]) ||
+            measures_failure(hash["measures"]) ||
+            patients_failure(hash["patients"], population_keys(hash["measures"]))
+        end
+
+        def period_failure(period)
+          return "period requires string start and end" unless period.is_a?(Hash)
+          return "period requires string start and end" unless period["start"].is_a?(String) && period["end"].is_a?(String)
+
+          nil
+        end
+
+        def measures_failure(measures)
+          return "measures is not an object" unless measures.is_a?(Hash)
+
+          measures.each_value do |measure|
+            failure = measure_failure(measure)
+            return failure if failure
+          end
+          nil
+        end
+
+        def measure_failure(measure)
+          return "measure value is not an object" unless measure.is_a?(Hash)
+
+          unknown = measure.keys - POPULATIONS
+          return "unknown population key" unless unknown.empty?
+
+          REQUIRED_POPULATIONS.each do |name|
+            return "measure is missing #{name}" unless measure.key?(name)
+          end
+
+          POPULATIONS.each do |name|
+            next unless measure.key?(name)
+
+            failure = population_failure(measure[name])
+            return failure if failure
+          end
+          nil
+        end
+
+        def population_failure(members)
+          return "population is not an array of non-empty strings" unless members.is_a?(Array)
+
+          members.each do |member|
+            unless member.is_a?(String) && !member.empty?
+              return "population is not an array of non-empty strings"
+            end
+          end
+          return "duplicate patient key in a population" if members.uniq.size != members.size
+
+          nil
+        end
+
+        def population_keys(measures)
+          measures.each_value.flat_map do |measure|
+            POPULATIONS.filter_map { |name| measure[name] if measure.key?(name) }
+          end.flatten
+        end
+
+        def patients_failure(patients, keys)
+          return "patients is not an object" unless patients.is_a?(Hash)
+
+          missing = keys.uniq.reject { |key| patients.key?(key) }
+          unless missing.empty?
+            return "patient listed in a population is absent from patients"
+          end
+
+          patients.each_value do |facts|
+            failure = facts_failure(facts)
+            return failure if failure
+          end
+          nil
+        end
+
+        def facts_failure(facts)
+          return "patient facts are not an object" unless facts.is_a?(Hash)
+
+          facts.each do |fact, value|
+            return "unknown fact key" unless REASON_CODES.key?(fact)
+            return "fact value must be true, false, or null" unless value == true || value == false || value.nil?
+          end
+          nil
+        end
+
+        def freeze_document(hash)
+          {
+            "source" => hash["source"].dup.freeze,
+            "period" => {
+              "start" => hash["period"]["start"].dup.freeze,
+              "end" => hash["period"]["end"].dup.freeze
+            }.freeze,
+            "measures" => freeze_measures(hash["measures"]),
+            "patients" => freeze_patients(hash["patients"])
+          }.freeze
+        end
+
+        def freeze_measures(measures)
+          measures.each_with_object({}) do |(label, measure), copy|
+            populations = {}
+            POPULATIONS.each do |name|
+              next unless measure.key?(name)
+
+              populations[name] = measure[name].map { |key| key.dup.freeze }.freeze
+            end
+            copy[copied_key(label)] = populations.freeze
+          end.freeze
+        end
+
+        def freeze_patients(patients)
+          patients.each_with_object({}) do |(key, facts), copy|
+            copied_facts = facts.each_with_object({}) do |(fact, value), facts_copy|
+              facts_copy[fact.dup.freeze] = value
+            end
+            copy[copied_key(key)] = copied_facts.freeze
+          end.freeze
+        end
+
+        def copied_key(key)
+          key.is_a?(String) ? key.dup.freeze : key
+        end
+      end
+
+      private
+
+      def measure_body(label)
+        return nil unless readable?
+
+        @measures[label]
+      end
+    end
+  end
+end
