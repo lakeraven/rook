@@ -69,7 +69,10 @@ module Rook
     # lab value column, after that normalization, must be greater than zero
     # ("is not a positive result"). Zero is a common placeholder for an
     # unresulted test, so it is not a result. The check is that column only
-    # and runs before any resource is built. A cell that contains +\p{C}+
+    # and runs before any resource is built. A lab code in +NON_LAB_LOINC+
+    # is rejected during row validation ("is not a lab code"). +column+ is
+    # the code column and the message does not include the cell text. That
+    # check also runs before any resource is built. A cell that contains +\p{C}+
     # (control, format, private use, unassigned, surrogate) is rejected. A
     # column used as a resource code, and a lab unit column, must be visible
     # ASCII (+[\x21-\x7E]+). A cell in an
@@ -87,6 +90,11 @@ module Rook
       ACT_CODE_SYSTEM = "http://terminology.hl7.org/CodeSystem/v3-ActCode"
       CONDITION_CATEGORY_SYSTEM = "http://terminology.hl7.org/CodeSystem/condition-category"
       OBSERVATION_CATEGORY_SYSTEM = "http://terminology.hl7.org/CodeSystem/observation-category"
+      # LOINC codes the engine reads in a non-lab role. lib/rook/crs/population.rb
+      # matches each by code and does not check category: 85354-9 BP panel,
+      # 8480-6 systolic, 8462-4 diastolic, 44261-6 PHQ-9 total, 82810-3
+      # pregnancy status.
+      NON_LAB_LOINC = %w[85354-9 8480-6 8462-4 44261-6 82810-3].freeze
       PATIENT_ID_PATTERN = /\A[A-Za-z0-9\-.]{1,64}\z/
       # Sign optional, no leading zero, optional fractional digits. Digit
       # count (ignoring the sign and the decimal point) is capped separately.
@@ -247,8 +255,26 @@ module Rook
           end
 
           values = validate_row(names, cells, row_number)
+          reject_non_lab_loinc(values, row_number)
           reject_non_positive_lab_values(values, row_number)
           [ row_number, values ]
+        end
+      end
+
+      # population.rb matches these codes by code and ignores category, so the
+      # row is rejected before a laboratory Observation is built.
+      def reject_non_lab_loinc(values, row_number)
+        @mapping.resources.each do |spec|
+          next unless spec.kind == "lab"
+
+          name = spec.code
+          next unless NON_LAB_LOINC.include?(values.fetch(name))
+
+          raise reject(
+            "#{@extract}: column #{name} row #{row_number} is not a lab code",
+            column: name,
+            row: row_number
+          )
         end
       end
 

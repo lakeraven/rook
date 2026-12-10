@@ -92,8 +92,17 @@ Four kinds are supported:
   and still before the column-type checks. The message is `lab unit must
   differ from its patient, date, code, system, and value columns`.
   `system` must name a text column with a codes map, and every codes value
-  must be `http://loinc.org`. `value` must name a `decimal` column. After
-  the cell is normalized, the number must be greater than zero. `0`, `0.0`,
+  must be `http://loinc.org`. A code that is one of the LOINC codes the
+  engine reads in a non-lab role is rejected during row validation, before
+  any resource is built. The codes are `85354-9` (BP panel), `8480-6`
+  (systolic), `8462-4` (diastolic), `44261-6` (PHQ-9 total), and `82810-3`
+  (pregnancy status). `lib/rook/crs/population.rb` matches them by code and
+  does not check category. The message is `column <name> row N is not a lab
+  code`, `column` is the code column, and the message does not include the
+  cell text. These codes belong to the vitals and survey kinds that are
+  follow-ups on #193.
+  `value` must name a `decimal` column. After the cell is normalized, the
+  number must be greater than zero. `0`, `0.0`,
   `-0`, `-0.0`, and any negative are rejected: the message says `is not a
   positive result`, names the column and row, and does not include the cell
   text. `0` and negatives are not lab results because a zero is a common
@@ -189,6 +198,14 @@ Any failure raises and discards the extract.
   results because a zero is a common placeholder for an unresulted test.
   The check applies only to the lab entry's value column, before any
   resource is built. Another decimal column is not subject to it.
+- A lab code the engine reads in a non-lab role: `85354-9` (BP panel),
+  `8480-6` (systolic), `8462-4` (diastolic), `44261-6` (PHQ-9 total), or
+  `82810-3` (pregnancy status). `lib/rook/crs/population.rb` matches them by
+  code without checking category. The message says `column <name> row N is
+  not a lab code`. `column` is the code column. The message does not include
+  the cell text. The check runs during row validation, before any resource
+  is built. These codes belong to the vitals and survey kinds that are
+  follow-ups on #193.
 - A `codes` cell that is not an exact key. `icd-10-cm` is not `ICD-10-CM`.
 - A patient column whose cell is not a FHIR id: `[A-Za-z0-9\-.]{1,64}`.
 - A duplicate condition on a later row: same encounter key, system URI, and
@@ -262,8 +279,10 @@ reordered. A different source id produces a different id.
 
 ## Not yet supported
 
-Excel (`.xlsx`) input remains a follow-up. Patient and vitals Observation
-kinds remain follow-ups on issue #193. Lab Observations from a report
+Excel (`.xlsx`) input remains a follow-up. Patient, vitals, and survey
+Observation kinds remain follow-ups on issue #193. The LOINC codes a lab
+row rejects (`85354-9`, `8480-6`, `8462-4`, `44261-6`, `82810-3`) belong to
+those vitals and survey kinds. Lab Observations from a report
 extract are not that vitals kind: they carry no `issued` (the extract has
 one date, so the engine falls back to `effectiveDateTime`), no `encounter`
 reference, and a unit that is not asserted to be UCUM. A lab row always has
