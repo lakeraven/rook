@@ -159,6 +159,7 @@ module ParityHarness
                   "12" => { ".01" => "ZZROOKPARITY HGB A1C EXTRA", "3" => "I", "17" => "9", "4" => "CH",
                             "51" => "SYNTHETIC EXTRA A1C", "999999902" => "8001" } },
         "95.3" => { "4548" => { ".01" => "4548" }, "45481" => { ".01" => "45481" },
+                    "17856" => { ".01" => "17856" }, "59261" => { ".01" => "59261" },
                     "8001" => { ".01" => "2345" }, "8002" => { ".01" => "5702" } },
         "9002228" => { "5" => { ".01" => "DM AUDIT HGB A1C TAX" },
                        "6" => { ".01" => "OTHER LAB TAXONOMY" },
@@ -174,10 +175,14 @@ module ParityHarness
     LAB_TAXONOMY_IEN = "5"
     STOCK_TAXONOMY_MEMBER_TEST_IEN = "10"
     LOINC_4548_IEN = "4548"
+    LOINC_17856_IEN = "17856"
+    LOINC_59261_IEN = "59261"
     ROUTINE_URGENCY_IEN = "9"
 
     # When set on the +state+ passed to +with_rpc_stubs+, V LAB filer rows for
-    # +field+ store +stored_value+ instead of the one sent (read-back mismatch tests).
+    # +field+ store +stored_value+ instead of the one sent, and a later GETS
+    # ENTRY of that field answers +stored_value+ even when the filer row
+    # omitted the field (a blank result's read-back).
     def self.spoof_vlab_field!(state, field, stored_value)
       state[:vlab_spoofs] ||= {}
       state[:vlab_spoofs][field.to_s] = stored_value.to_s
@@ -197,6 +202,13 @@ module ParityHarness
     def self.spoof_vlab_gets!(state, field, internal)
       state[:vlab_gets_spoofs] ||= {}
       state[:vlab_gets_spoofs][field.to_s] = internal
+    end
+
+    # On DDR GETS ENTRY for V LAB (#9000010.09), drop +field+ from the reply
+    # even when it was requested (malformed twin: missing key, not empty value).
+    def self.spoof_vlab_missing_gets_field!(state, field)
+      state[:vlab_missing_gets_fields] ||= []
+      state[:vlab_missing_gets_fields] << field.to_s
     end
 
     # When set on +state+ passed to +with_rpc_stubs+, the next POV-bearing
@@ -228,7 +240,7 @@ module ParityHarness
       fm = fileman
       state = { dfn: FIRST_DFN, visit: FIRST_VISIT, pov: FIRST_POV, problem: FIRST_PROBLEM,
                 measurement: FIRST_MEASUREMENT, fileman: fm,
-                vlab: FIRST_VLAB, vlab_spoofs: {}, vlab_gets_spoofs: {} }
+                vlab: FIRST_VLAB, vlab_spoofs: {}, vlab_gets_spoofs: {}, vlab_missing_gets_fields: [] }
 
       stubs = {
         [ RpmsRpc::Registration, :register ] => answers.fetch(:register) { default_register(state) },
@@ -402,16 +414,40 @@ module ParityHarness
         fields_out =
           if file.to_s == "2"
             patient_gets_fields(wanted, entry, file)
+          elsif file.to_s == "9000010.09"
+            vlab_gets_fields(wanted, entry, file)
           else
             got = entry.select { |field, _| wanted.include?(field) }
             got.to_h { |field, v| [ field, { internal: v, external: external(file, field, v) } ] }
           end
         if state && file.to_s == "9000010.09"
+          state.fetch(:vlab_spoofs, {}).each do |field, internal|
+            next unless wanted.include?(field)
+
+            fields_out[field] = { internal: internal, external: internal.to_s }
+          end
           state.fetch(:vlab_gets_spoofs, {}).each do |field, internal|
             fields_out[field] = { internal: internal, external: internal.to_s } if wanted.include?(field)
           end
+          state.fetch(:vlab_missing_gets_fields, []).each do |field|
+            fields_out.delete(field)
+          end
         end
         { fields: fields_out, error: false, malformed: false }
+      end
+    end
+
+    # Live DDR GETS on V LAB (#9000010.09) returns every requested field,
+    # including one the filer never stored as present with internal "" and
+    # external "" (e.g. a blank RESULTS read-back for .04).
+    def self.vlab_gets_fields(wanted, entry, file)
+      wanted.to_h do |field|
+        v = entry[field]
+        if v.nil?
+          [ field, { internal: "", external: "" } ]
+        else
+          [ field, { internal: v, external: external(file, field, v) } ]
+        end
       end
     end
 

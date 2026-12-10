@@ -35,6 +35,7 @@ class PopulationEdgesTest < Minitest::Test
     "RP017" => { denom: %w[DEP18], numer: [], no_a1c: false },
     "RP018" => { denom: %w[DM DEP18], numer: %w[DM], no_a1c: false },
     "RP019" => { denom: %w[CBP DEP18], numer: %w[CBP], no_a1c: false },
+    "RP020" => { denom: [], numer: [], no_a1c: false },
     "RP021" => { denom: %w[DEP18], numer: %w[DEP18], no_a1c: false }
   }.freeze
   DENOM_LABEL = {

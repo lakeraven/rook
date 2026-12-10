@@ -277,15 +277,21 @@ module ParityHarness
     # not choose which visit the result is attributed to.
     #
     # Guards raise SeedRejected before any RPC, in this order: the visit must
-    # be one this seeder opened and belong to the patient; only
-    # LabTaxonomySetup::LOINC has a harness laboratory test; a nil, empty, or
-    # whitespace-only +value+, one with leading or trailing whitespace, or one
-    # containing "^" is rejected naming the lab; +resulted+ that is not a Time
-    # or DateTime (a Date, a String) is rejected naming the lab; a
-    # +resulted+ whose FileMan calendar date differs from the visit date is
-    # rejected naming the lab and both dates. The 95.3 entry and the file-60
-    # test are looked up by exact match; a missing one means lab setup has not
-    # run. A filer that answers success with no resolved V LAB IEN raises
+    # be one this seeder opened and belong to the patient; the LOINC must be
+    # a key of LabTaxonomySetup::TESTS, and the message names that row's
+    # laboratory test and LOINC; a nil +value+ files no .04 and the read-back
+    # requires that .04 key present with internal nil or "" (on the live twin
+    # a requested empty field comes back present with internal ""; a missing
+    # key is a malformed reply and raises SeedRejected naming the lab and the
+    # field); an empty or whitespace-only +value+, one with
+    # leading or trailing whitespace, or one containing "^" is rejected
+    # naming the lab; +resulted+ that is not a Time or DateTime (a Date, a
+    # String) is rejected naming the lab; a +resulted+ whose FileMan calendar
+    # date differs from the visit date is rejected naming the lab and both
+    # dates. A non-nil value keeps the .04 rules: the field is filed and read
+    # back equal to the value. The 95.3 entry and the file-60 test for that
+    # LOINC are looked up by exact match; a missing one means lab setup has
+    # not run. A filer that answers success with no resolved V LAB IEN raises
     # SeedRejected naming the lab. FileMan time is HHMMSS with trailing zeros
     # dropped (2025-05-01 09:00 is "3250501.09").
     # @return [Integer] V LAB IEN
@@ -293,13 +299,12 @@ module ParityHarness
       visit = @visits[Integer(visit_ien)]
       raise SeedRejected, "visit #{visit_ien} was not seeded by this seeder" if visit.nil?
       raise SeedRejected, "visit #{visit_ien} belongs to patient #{visit[:dfn]}, not #{dfn}" unless visit[:dfn] == Integer(dfn)
-      unless loinc.to_s == LabTaxonomySetup::LOINC
-        raise SeedRejected, "no harness laboratory test for LOINC #{loinc}"
-      end
-      raise SeedRejected, "lab #{lab_name} value is blank" if value.to_s.strip.empty?
-      # M reads " 10" numerically as 0, and "^" shifts the pieces of the V LAB node.
-      raise SeedRejected, "lab #{lab_name} value has leading or trailing whitespace" if value.to_s != value.to_s.strip
-      raise SeedRejected, "lab #{lab_name} value contains ^" if value.to_s.include?("^")
+
+      spec = LabTaxonomySetup::TESTS[loinc.to_s]
+      raise SeedRejected, "no harness laboratory test for LOINC #{loinc}" unless spec
+
+      @lab_label = "#{spec[:test_name]} (#{loinc})"
+      refuse_lab_value(value)
       unless resulted.is_a?(Time) || resulted.is_a?(DateTime)
         raise SeedRejected, "lab #{lab_name} resulted is not a Time or DateTime"
       end
@@ -311,7 +316,7 @@ module ParityHarness
       end
 
       @twin.as_provider do
-        test_ien, loinc_ien = harness_lab_pointers
+        test_ien, loinc_ien = harness_lab_pointers(spec.merge(loinc: loinc.to_s))
         file_v_lab(test_ien: test_ien, loinc_ien: loinc_ien, dfn: dfn, visit_ien: visit_ien, value: value, resulted: resulted)
       end
     end
@@ -801,17 +806,34 @@ module ParityHarness
       raise SeedRejected, "DDR FILER reported .351 filed for patient #{dfn} as #{sent}; read back #{internal.inspect}"
     end
 
-    # The 95.3 row for the harness LOINC number (no check digit; DINUM) and the
-    # file-60 row named LabTaxonomySetup::TEST_NAME. Either missing means lab
-    # setup has not run. Two exact matches is not one entry.
-    def harness_lab_pointers
-      number = LabTaxonomySetup::LOINC_NUMBER
+    # nil files no result. Anything else must be a single FileMan piece: no
+    # blank, no surrounding whitespace, no "^".
+    def refuse_lab_value(value)
+      return if value.nil?
+
+      raise SeedRejected, "lab #{lab_name} value is blank" if value.to_s.strip.empty?
+      # M reads " 10" numerically as 0, and "^" shifts the pieces of the V LAB node.
+      if value.to_s != value.to_s.strip
+        raise SeedRejected, "lab #{lab_name} value has leading or trailing whitespace"
+      end
+      raise SeedRejected, "lab #{lab_name} value contains ^" if value.to_s.include?("^")
+    end
+
+    # The 95.3 row for this LOINC number (no check digit; DINUM) and the
+    # file-60 row named on the TESTS table. Either missing means lab setup
+    # has not run. Two exact matches is not one entry. The message names
+    # that LOINC's test and LOINC.
+    def harness_lab_pointers(spec)
+      number = spec[:loinc].split("-", 2).first
       loinc_entry = exact_indexed(LAB_LOINC_FILE, "B", number)
-      test_entry = exact_indexed(LAB_TEST_FILE, "B", LabTaxonomySetup::TEST_NAME)
+      test_entry = exact_indexed(LAB_TEST_FILE, "B", spec[:test_name])
       missing = []
-      missing << "LOINC #{LabTaxonomySetup::LOINC}" if loinc_entry.nil?
-      missing << "laboratory test #{LabTaxonomySetup::TEST_NAME}" if test_entry.nil?
+      missing << "LOINC #{spec[:loinc]}" if loinc_entry.nil?
+      missing << "laboratory test #{spec[:test_name]}" if test_entry.nil?
       raise SeedRejected, "lab setup has not run: no #{missing.join(' or ')} on the twin" unless missing.empty?
+      unless loinc_entry[:ien].to_s == spec[:loinc_ien].to_s
+        raise SeedRejected, "LOINC #{spec[:loinc]} is #{loinc_entry[:ien]}, not #{spec[:loinc_ien]}"
+      end
 
       [ Integer(test_entry[:ien]), Integer(loinc_entry[:ien]) ]
     end
@@ -830,10 +852,10 @@ module ParityHarness
         ".01" => test_ien.to_s,
         ".02" => Integer(dfn).to_s,
         ".03" => Integer(visit_ien).to_s,
-        ".04" => value.to_s,
         "1201" => fm_collected(resulted),
         "1113" => loinc_ien.to_s
       }
+      expected[".04"] = value.to_s unless value.nil?
       rows = expected.map { |field, filed| { file: V_LAB_FILE, field: field, iens: iens, value: filed } }
       result = RpmsRpc::DdrFileman.filer(mode: "ADD", rows: rows)
       unless result && result[:success]
@@ -843,7 +865,9 @@ module ParityHarness
       ien = (result.fetch(:iens, {}).to_h[1] || result.dig(:iens, "1")).to_s.split(",").first
       raise SeedRejected, "lab #{lab_name} could not be read" if ien.to_s.empty?
 
-      require_v_lab(ien, expected)
+      read_back = expected.dup
+      read_back[".04"] = nil if value.nil?
+      require_v_lab(ien, read_back)
       Integer(ien)
     end
 
@@ -861,16 +885,27 @@ module ParityHarness
       )
       raise SeedRejected, "lab #{lab_name} could not be read" if got.nil? || got[:error]
 
+      fields = got[:fields].to_h
       expected.each do |field, wanted|
-        actual = got[:fields].to_h.dig(field, :internal)
-        next if !actual.nil? && actual.to_s == wanted.to_s
+        present = fields.key?(field)
+        actual = fields.dig(field, :internal)
+        raise SeedRejected, "lab #{lab_name} field #{field} is missing" if wanted.nil? && !present
+        next if blank_result?(wanted, actual, present)
+        next if !wanted.nil? && !actual.nil? && actual.to_s == wanted.to_s
 
         raise SeedRejected, "lab #{lab_name} field #{field} is #{actual.inspect}, not #{wanted}"
       end
     end
 
+    # A nil expected result verifies only when the field key is present and
+    # its internal value is nil or "". A missing key is a malformed reply:
+    # the live twin returns a requested empty field with internal "".
+    def blank_result?(wanted, actual, present)
+      wanted.nil? && present && (actual.nil? || actual.to_s.empty?)
+    end
+
     def lab_name
-      "#{LabTaxonomySetup::TEST_NAME} (#{LabTaxonomySetup::LOINC})"
+      @lab_label
     end
 
     def lab_refusal(result)
