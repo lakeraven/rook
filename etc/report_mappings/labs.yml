@@ -1,0 +1,17 @@
+name: labs
+version: "1"
+columns:
+  - { name: patient_id, type: text }
+  - { name: result_date, type: date, format: "%Y-%m-%d" }
+  - { name: lab_code, type: text }
+  - { name: lab_system, type: text, codes: { "LOINC": "http://loinc.org" } }
+  - { name: result_value, type: decimal }
+  - { name: result_unit, type: text }
+resources:
+  - kind: lab
+    patient: patient_id
+    date: result_date
+    code: lab_code
+    system: lab_system
+    value: result_value
+    unit: result_unit

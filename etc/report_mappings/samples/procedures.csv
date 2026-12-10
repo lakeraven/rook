@@ -1,0 +1,3 @@
+patient_id,procedure_date,procedure_code,procedure_system
+pt-0001,2025-01-15,83036,CPT
+pt-0002,2025-02-01,80061,CPT

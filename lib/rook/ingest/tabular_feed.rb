@@ -45,18 +45,39 @@ module Rook
     # Encounter. A repeated Condition (same key, system URI, and code) rejects
     # the extract and names the later row.
     #
+    # A +lab+ row becomes an Observation: status +final+, category
+    # +laboratory+, +effectiveDateTime+, and +valueQuantity+ (value and unit
+    # only). A +procedure+ row becomes a Procedure: status +completed+ and
+    # +performedDateTime+. Neither resource carries +issued+ or an encounter
+    # reference. A repeated lab or procedure (same patient, date, system URI,
+    # and code within that kind) rejects the extract, names the later row, and
+    # sets +column+ to the code column. The message contains +duplicate+.
+    #
     # Resource ids are the SHA-256 hex digest of length-prefixed parts: the
-    # source id, the mapping name, and the key values, plus the system URI and
-    # code for a Condition. The mapping version is not part of the id. The
-    # digest is 64 hex characters, so the id never contains raw cell text.
+    # source id and the mapping name, then the key values for an Encounter,
+    # plus the system URI and code for a Condition. A lab id continues with
+    # +lab+, patient, date, system URI, and code. A procedure id continues
+    # with +procedure+ and those same four values. Value and unit are not part
+    # of the id. The mapping version is not part of the id. The digest is 64
+    # hex characters, so the id never contains raw cell text.
     #
     # A bad column or cell raises ExtractRejectedError naming the extract
     # basename, the column, and "row N" (data rows are 1-based; the header is
-    # not a row). A date rejection also names the expected format. Any cell
-    # that contains +\p{C}+ (control, format, private use, unassigned,
-    # surrogate) is rejected. A column used as a resource code must be
-    # visible ASCII (+[\x21-\x7E]+). A cell in an encounter key column may
-    # contain U+0020 and no other whitespace, and must be NFC. An extra or
+    # not a row). A date rejection also names the expected format. A decimal
+    # cell that is not a canonical decimal of at most 15 digits is rejected
+    # ("is not a decimal") and the message never includes the cell text. A
+    # lab value column, after that normalization, must be greater than zero
+    # ("is not a positive result"). Zero is a common placeholder for an
+    # unresulted test, so it is not a result. The check is that column only
+    # and runs before any resource is built. A lab code in +NON_LAB_LOINC+
+    # is rejected during row validation ("is not a lab code"). +column+ is
+    # the code column and the message does not include the cell text. That
+    # check also runs before any resource is built. A cell that contains +\p{C}+
+    # (control, format, private use, unassigned, surrogate) is rejected. A
+    # column used as a resource code, and a lab unit column, must be visible
+    # ASCII (+[\x21-\x7E]+). A cell in an
+    # encounter key column may contain U+0020 and no other whitespace, and
+    # must be NFC. An extra or
     # duplicated header is echoed only when it is 1..64 characters and has no
     # +\p{C}+; otherwise the message says "an unexpected column" or "a
     # duplicated column" and +column+ is nil. Raw bytes that do not end with
@@ -68,7 +89,17 @@ module Rook
       LINEAGE_URL = "https://terminology.lakeraven.com/StructureDefinition/report-extract-row"
       ACT_CODE_SYSTEM = "http://terminology.hl7.org/CodeSystem/v3-ActCode"
       CONDITION_CATEGORY_SYSTEM = "http://terminology.hl7.org/CodeSystem/condition-category"
+      OBSERVATION_CATEGORY_SYSTEM = "http://terminology.hl7.org/CodeSystem/observation-category"
+      # LOINC codes the engine reads in a non-lab role. lib/rook/crs/population.rb
+      # matches each by code and does not check category: 85354-9 BP panel,
+      # 8480-6 systolic, 8462-4 diastolic, 44261-6 PHQ-9 total, 82810-3
+      # pregnancy status.
+      NON_LAB_LOINC = %w[85354-9 8480-6 8462-4 44261-6 82810-3].freeze
       PATIENT_ID_PATTERN = /\A[A-Za-z0-9\-.]{1,64}\z/
+      # Sign optional, no leading zero, optional fractional digits. Digit
+      # count (ignoring the sign and the decimal point) is capped separately.
+      DECIMAL_CELL = /\A-?(0|[1-9][0-9]*)(\.[0-9]+)?\z/
+      DECIMAL_MAX_DIGITS = 15
       BLANK_CELL = /\A[[:space:]]*\z/
       EDGE_WHITESPACE = /\A[[:space:]]|[[:space:]]\z/
       # Unicode Other: control, format, surrogate, private use, unassigned.
@@ -138,37 +169,76 @@ module Rook
 
       def assemble_resources
         seen_encounters = {}
-        seen_conditions = {}
+        seen_coded = {}
         resources = []
 
         validated_rows.each do |row_number, values|
           @mapping.resources.each do |spec|
-            case spec.kind
-            when "encounter"
-              key = key_values(spec, values)
-              next if seen_encounters[key]
-
-              seen_encounters[key] = row_number
-              resources << build_encounter(spec, row_number, values)
-            when "encounter_diagnosis"
-              identity = condition_identity(spec, values)
-              if seen_conditions[identity]
-                raise reject(
-                  "#{@extract}: row #{row_number} is a duplicate condition",
-                  column: spec.code,
-                  row: row_number
-                )
-              end
-
-              seen_conditions[identity] = row_number
-              resources << build_diagnosis(spec, row_number, values)
-            else
-              raise InvalidMappingError, "unknown resource kind #{spec.kind.inspect}"
-            end
+            append_kind(resources, seen_encounters, seen_coded, spec, row_number, values)
           end
         end
 
         resources
+      end
+
+      def append_kind(resources, seen_encounters, seen_coded, spec, row_number, values)
+        case spec.kind
+        when "encounter"
+          append_encounter(resources, seen_encounters, spec, row_number, values)
+        when "encounter_diagnosis"
+          append_coded(resources, seen_coded, spec, row_number, values, "condition") do
+            build_diagnosis(spec, row_number, values)
+          end
+        when "lab"
+          append_coded(resources, seen_coded, spec, row_number, values, "lab") do
+            build_lab(spec, row_number, values)
+          end
+        when "procedure"
+          append_coded(resources, seen_coded, spec, row_number, values, "procedure") do
+            build_procedure(spec, row_number, values)
+          end
+        else
+          raise InvalidMappingError, "unknown resource kind #{spec.kind.inspect}"
+        end
+      end
+
+      def append_encounter(resources, seen, spec, row_number, values)
+        key = key_values(spec, values)
+        return if seen[key]
+
+        seen[key] = row_number
+        resources << build_encounter(spec, row_number, values)
+      end
+
+      # One duplicate rule for every coded kind. +noun+ keeps the existing
+      # condition message ("duplicate condition") and names lab and procedure
+      # the same way. Identity is per kind, so kinds do not collide.
+      def append_coded(resources, seen, spec, row_number, values, noun)
+        identity = coded_identity(spec, values)
+        bucket = (seen[spec.kind] ||= {})
+        if bucket[identity]
+          raise reject(
+            "#{@extract}: row #{row_number} is a duplicate #{noun}",
+            column: spec.code,
+            row: row_number
+          )
+        end
+
+        bucket[identity] = row_number
+        resources << yield
+      end
+
+      def coded_identity(spec, values)
+        system_uri = system_uri_for(spec, values)
+        code = values.fetch(spec.code)
+        case spec.kind
+        when "encounter_diagnosis"
+          [ key_values(encounter_spec, values), system_uri, code ].freeze
+        when "lab", "procedure"
+          [ values.fetch(spec.patient), values.fetch(spec.date), system_uri, code ].freeze
+        else
+          raise InvalidMappingError, "unknown resource kind #{spec.kind.inspect}"
+        end
       end
 
       def validated_rows
@@ -184,7 +254,44 @@ module Rook
             raise reject("#{@extract}: row #{row_number} is empty", row: row_number)
           end
 
-          [ row_number, validate_row(names, cells, row_number) ]
+          values = validate_row(names, cells, row_number)
+          reject_non_lab_loinc(values, row_number)
+          reject_non_positive_lab_values(values, row_number)
+          [ row_number, values ]
+        end
+      end
+
+      # population.rb matches these codes by code and ignores category, so the
+      # row is rejected before a laboratory Observation is built.
+      def reject_non_lab_loinc(values, row_number)
+        @mapping.resources.each do |spec|
+          next unless spec.kind == "lab"
+
+          name = spec.code
+          next unless NON_LAB_LOINC.include?(values.fetch(name))
+
+          raise reject(
+            "#{@extract}: column #{name} row #{row_number} is not a lab code",
+            column: name,
+            row: row_number
+          )
+        end
+      end
+
+      # The cell is already a decimal. Only the lab entry's value column is
+      # held to this rule, so another decimal column may still be zero.
+      def reject_non_positive_lab_values(values, row_number)
+        @mapping.resources.each do |spec|
+          next unless spec.kind == "lab"
+
+          name = spec.value
+          next unless values.fetch(name) <= 0
+
+          raise reject(
+            "#{@extract}: column #{name} row #{row_number} is not a positive result",
+            column: name,
+            row: row_number
+          )
         end
       end
 
@@ -286,7 +393,9 @@ module Rook
         column = @mapping.column(name)
         case column.type
         when "date" then normalize_date(column, text, row_number)
-        else normalize_text(column, text, row_number)
+        when "decimal" then normalize_decimal(column, text, row_number)
+        when "text" then normalize_text(column, text, row_number)
+        else raise InvalidMappingError, "unknown column type #{column.type.inspect}"
         end
       end
 
@@ -334,13 +443,24 @@ module Rook
         nil
       end
 
-      def normalize_text(column, text, row_number)
-        if @mapping.code_column?(column.name) && !text.match?(CODE_CELL)
-          raise reject(
-            "#{@extract}: column #{column.name} row #{row_number} is not a code",
-            column: column.name, row: row_number
-          )
+      def normalize_decimal(column, text, row_number)
+        digits = text.count("0-9")
+        unless text.match?(DECIMAL_CELL) && digits <= DECIMAL_MAX_DIGITS
+          raise reject_not_decimal(column.name, row_number)
         end
+
+        text.include?(".") ? Float(text) : Integer(text, 10)
+      end
+
+      def reject_not_decimal(name, row_number)
+        reject(
+          "#{@extract}: column #{name} row #{row_number} is not a decimal",
+          column: name, row: row_number
+        )
+      end
+
+      def normalize_text(column, text, row_number)
+        enforce_visible_ascii(column, text, row_number)
 
         if @mapping.patient_column?(column.name) && !text.match?(PATIENT_ID_PATTERN)
           raise reject(
@@ -357,6 +477,25 @@ module Rook
         end
 
         text
+      end
+
+      # Code columns keep the existing "is not a code" message. Unit columns
+      # use the same visible-ASCII pattern and say "is not a unit".
+      def enforce_visible_ascii(column, text, row_number)
+        return if text.match?(CODE_CELL)
+
+        if @mapping.code_column?(column.name)
+          raise reject(
+            "#{@extract}: column #{column.name} row #{row_number} is not a code",
+            column: column.name, row: row_number
+          )
+        end
+        return unless @mapping.unit_column?(column.name)
+
+        raise reject(
+          "#{@extract}: column #{column.name} row #{row_number} is not a unit",
+          column: column.name, row: row_number
+        )
       end
 
       def build_encounter(spec, row_number, values)
@@ -391,8 +530,40 @@ module Rook
         resource
       end
 
-      def condition_identity(spec, values)
-        [ key_values(encounter_spec, values), system_uri_for(spec, values), values.fetch(spec.code) ]
+      def build_lab(spec, row_number, values)
+        patient = values.fetch(spec.patient)
+        date = values.fetch(spec.date)
+        system_uri = system_uri_for(spec, values)
+        code = values.fetch(spec.code)
+        {
+          "resourceType" => "Observation",
+          "id" => content_id([ "lab", patient, date, system_uri, code ]),
+          "status" => "final",
+          "category" => [
+            { "coding" => [ { "system" => OBSERVATION_CATEGORY_SYSTEM, "code" => "laboratory" } ] }
+          ],
+          "code" => { "coding" => [ { "system" => system_uri, "code" => code } ] },
+          "subject" => { "reference" => "Patient/#{patient}" },
+          "effectiveDateTime" => date,
+          "valueQuantity" => { "value" => values.fetch(spec.value), "unit" => values.fetch(spec.unit) },
+          "meta" => meta(row_number)
+        }
+      end
+
+      def build_procedure(spec, row_number, values)
+        patient = values.fetch(spec.patient)
+        date = values.fetch(spec.date)
+        system_uri = system_uri_for(spec, values)
+        code = values.fetch(spec.code)
+        {
+          "resourceType" => "Procedure",
+          "id" => content_id([ "procedure", patient, date, system_uri, code ]),
+          "status" => "completed",
+          "code" => { "coding" => [ { "system" => system_uri, "code" => code } ] },
+          "subject" => { "reference" => "Patient/#{patient}" },
+          "performedDateTime" => date,
+          "meta" => meta(row_number)
+        }
       end
 
       def system_uri_for(spec, values)

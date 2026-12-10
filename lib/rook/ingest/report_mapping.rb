@@ -8,14 +8,25 @@ module Rook
     # unknown column type, undeclared column reference, unsupported resource
     # kind, a system column with no codes map, a visit key that does not
     # cover the encounter's patient and date, an encounter status other than
-    # finished or in-progress, or an encounter_diagnosis that does not share
-    # that encounter's patient and date columns).
+    # finished or in-progress, an encounter_diagnosis that does not share
+    # that encounter's patient and date columns, a decimal column that
+    # declares format or codes (a present key is enough, even when false),
+    # a lab or procedure system whose codes are not all that kind's required
+    # URI, a lab value column that is not decimal, a lab unit column that is
+    # not plain text or that names the patient, date, code, system, or value
+    # column, or an encounter key column that is not text or date).
     class InvalidMappingError < StandardError; end
 
     # A declared, versioned YAML mapping from a tabular report extract to FHIR
     # resources. The file names every column the extract must carry and the
     # resources each data row becomes. Column names are not interpreted here;
-    # resource entries say which columns they read.
+    # resource entries say which columns they read. Column types are +text+,
+    # +date+, and +decimal+. A decimal column has neither a +format+ key nor
+    # a +codes+ key; a present key is rejected even when the value is false.
+    # An encounter key names only +text+ and +date+ columns. Kinds are
+    # +encounter+, +encounter_diagnosis+, +lab+, and
+    # +procedure+. A lab reads +value+ and +unit+; other kinds leave those
+    # nil. A mapping may mix kinds and still has one entry per kind.
     #
     # +load+ reads bytes (+File.binread+), forces UTF-8, and rejects invalid
     # UTF-8 regardless of +Encoding.default_external+. Psych loads that text
@@ -29,12 +40,23 @@ module Rook
     # Resource-entry strings and arrays are dup'd and frozen. The caller's
     # objects are not frozen and are not aliased.
     class ReportMapping
-      KINDS = %w[encounter encounter_diagnosis].freeze
-      COLUMN_TYPES = %w[text date].freeze
+      KINDS = %w[encounter encounter_diagnosis lab procedure].freeze
+      COLUMN_TYPES = %w[text date decimal].freeze
       TOP_LEVEL_KEYS = %w[name version columns resources].freeze
       COLUMN_KEYS = %w[name type format codes].freeze
       ENCOUNTER_KEYS = %w[kind patient date key status class].freeze
       DIAGNOSIS_KEYS = %w[kind patient date code system].freeze
+      LAB_KEYS = %w[kind patient date code system value unit].freeze
+      PROCEDURE_KEYS = %w[kind patient date code system].freeze
+      RESOURCE_KEYS = {
+        "encounter" => ENCOUNTER_KEYS,
+        "encounter_diagnosis" => DIAGNOSIS_KEYS,
+        "lab" => LAB_KEYS,
+        "procedure" => PROCEDURE_KEYS
+      }.freeze
+      # Every codes value on a lab or procedure system column must be this URI.
+      LAB_SYSTEM_URI = "http://loinc.org"
+      PROCEDURE_SYSTEM_URI = "http://www.ama-assn.org/go/cpt"
       DATE_DIRECTIVES = %w[%Y %m %d].freeze
       # Status literals a report mapping may assert for an encounter.
       ENCOUNTER_STATUSES = %w[finished in-progress].freeze
@@ -46,7 +68,9 @@ module Rook
       OTHER_CHAR = /\p{C}/
 
       Column = Data.define(:name, :type, :format, :codes)
-      Resource = Data.define(:kind, :patient, :date, :key, :status, :class_code, :code, :system)
+      Resource = Data.define(
+        :kind, :patient, :date, :key, :status, :class_code, :code, :system, :value, :unit
+      )
 
       attr_reader :name, :version, :resources
 
@@ -78,6 +102,7 @@ module Rook
         @resources = parse_resources(data["resources"]).freeze
         @patient_columns = @resources.map(&:patient).freeze
         @code_columns = @resources.filter_map(&:code).freeze
+        @unit_columns = @resources.filter_map(&:unit).freeze
       end
 
       def columns
@@ -98,6 +123,12 @@ module Rook
 
       def code_column?(name)
         @code_columns.include?(name)
+      end
+
+      # A lab +unit+ column. Its cells follow the same visible-ASCII rule as
+      # a code column.
+      def unit_column?(name)
+        @unit_columns.include?(name)
       end
 
       private
@@ -161,7 +192,8 @@ module Rook
 
         format = entry["format"]
         codes = entry["codes"]
-        if type == "date"
+        case type
+        when "date"
           unless format.is_a?(String) && !format.empty?
             raise InvalidMappingError, "date column #{name} needs a format"
           end
@@ -170,6 +202,10 @@ module Rook
           if codes
             raise InvalidMappingError, "date column #{name} cannot declare codes"
           end
+        when "decimal"
+          reject_decimal_extras(name, entry)
+          format = nil
+          codes = nil
         else
           if format
             raise InvalidMappingError, "text column #{name} cannot declare a format"
@@ -179,6 +215,17 @@ module Rook
         end
 
         Column.new(name: name, type: type.dup.freeze, format: format&.dup&.freeze, codes: codes)
+      end
+
+      # Presence is the declaration. +false+ and +nil+ still count: a decimal
+      # column must not carry the key at all.
+      def reject_decimal_extras(name, entry)
+        if entry.key?("format")
+          raise InvalidMappingError, "decimal column #{name} cannot declare a format"
+        end
+        return unless entry.key?("codes")
+
+        raise InvalidMappingError, "decimal column #{name} cannot declare codes"
       end
 
       # Exactly one +%Y+, one +%m+, and one +%d+. Every other character is a
@@ -277,12 +324,14 @@ module Rook
           raise InvalidMappingError, "unknown resource kind #{kind.inspect}"
         end
 
-        allowed = kind == "encounter" ? ENCOUNTER_KEYS : DIAGNOSIS_KEYS
-        require_known_keys(entry, allowed, "resource")
+        require_known_keys(entry, RESOURCE_KEYS.fetch(kind), "resource")
 
         case kind
         when "encounter" then parse_encounter(entry)
         when "encounter_diagnosis" then parse_diagnosis(entry)
+        when "lab" then parse_lab(entry)
+        when "procedure" then parse_procedure(entry)
+        else raise InvalidMappingError, "unknown resource kind #{kind.inspect}"
         end
       end
 
@@ -297,7 +346,9 @@ module Rook
           status: encounter_status(entry),
           class_code: encounter_class(entry),
           code: nil,
-          system: nil
+          system: nil,
+          value: nil,
+          unit: nil
         )
       end
 
@@ -310,8 +361,78 @@ module Rook
           status: nil,
           class_code: nil,
           code: text_ref(entry, "code"),
-          system: system_ref(entry)
+          system: system_ref(entry),
+          value: nil,
+          unit: nil
         )
+      end
+
+      def parse_lab(entry)
+        names = column_names(entry, %w[patient date code system value unit])
+        # Distinctness before type checks: a code that names the decimal
+        # column must say the code column differs, not that it must be text.
+        require_distinct_code(
+          "lab",
+          names.fetch("code"),
+          names.values_at("patient", "date", "system", "value", "unit"),
+          "patient, date, system, value, and unit"
+        )
+        # Still before the type checks, and after the code check above. A
+        # unit that names the value column must say the columns differ.
+        require_distinct_unit(
+          names.fetch("unit"),
+          names.values_at("patient", "date", "code", "system", "value")
+        )
+        Resource.new(
+          kind: "lab",
+          patient: patient_ref(entry),
+          date: date_ref(entry),
+          key: nil,
+          status: nil,
+          class_code: nil,
+          code: text_ref(entry, "code"),
+          system: system_uri_ref(entry, LAB_SYSTEM_URI),
+          value: decimal_ref(entry),
+          unit: plain_text_ref(entry, "unit")
+        )
+      end
+
+      def parse_procedure(entry)
+        names = column_names(entry, %w[patient date code system])
+        require_distinct_code(
+          "procedure",
+          names.fetch("code"),
+          names.values_at("patient", "date", "system"),
+          "patient, date, and system"
+        )
+        Resource.new(
+          kind: "procedure",
+          patient: patient_ref(entry),
+          date: date_ref(entry),
+          key: nil,
+          status: nil,
+          class_code: nil,
+          code: text_ref(entry, "code"),
+          system: system_uri_ref(entry, PROCEDURE_SYSTEM_URI),
+          value: nil,
+          unit: nil
+        )
+      end
+
+      def column_names(entry, keys)
+        keys.to_h { |key| [ key, column_name(entry, key) ] }
+      end
+
+      def require_distinct_code(kind, code, reserved, detail)
+        return unless reserved.include?(code)
+
+        raise InvalidMappingError, "#{kind} code must differ from its #{detail} columns"
+      end
+
+      def require_distinct_unit(unit, reserved)
+        return unless reserved.include?(unit)
+
+        raise InvalidMappingError, "lab unit must differ from its patient, date, code, system, and value columns"
       end
 
       def parse_key(entry, patient, date)
@@ -326,6 +447,12 @@ module Rook
         key.each { |name| declared_column(name, "key") }
         unless key.include?(patient) && key.include?(date)
           raise InvalidMappingError, "encounter key must include the patient and date columns"
+        end
+        key.each do |name|
+          type = @by_name.fetch(name).type
+          next if type == "text" || type == "date"
+
+          raise InvalidMappingError, "encounter key column #{name} must be text or date, not #{type}"
         end
 
         key.map { |name| name.dup.freeze }.freeze
@@ -387,6 +514,38 @@ module Rook
         column = declared_column(name, "system")
         unless column.type == "text" && column.codes.is_a?(Hash) && !column.codes.empty?
           raise InvalidMappingError, "system column #{name} must be a text column with a codes map"
+        end
+
+        name
+      end
+
+      # +system_ref+, then every codes value must be +uri+.
+      def system_uri_ref(entry, uri)
+        name = system_ref(entry)
+        return name if @by_name.fetch(name).codes.each_value.all? { |value| value == uri }
+
+        raise InvalidMappingError, "system column #{name} codes must all be #{uri}"
+      end
+
+      def decimal_ref(entry)
+        name = column_name(entry, "value")
+        column = declared_column(name, "value")
+        unless column.type == "decimal"
+          raise InvalidMappingError, "value column #{name} must be type decimal"
+        end
+
+        name
+      end
+
+      # Text, and no codes map. Used for a lab unit.
+      def plain_text_ref(entry, key)
+        name = column_name(entry, key)
+        column = declared_column(name, key)
+        unless column.type == "text"
+          raise InvalidMappingError, "#{key} column #{name} must be type text"
+        end
+        if column.codes
+          raise InvalidMappingError, "#{key} column #{name} cannot declare codes"
         end
 
         name
