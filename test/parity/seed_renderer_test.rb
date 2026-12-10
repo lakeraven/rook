@@ -306,11 +306,15 @@ class SeedRendererTest < Minitest::Test
     end
   end
 
+  SEEDABLE_LOINCS = %w[4548-4 17856-6 59261-8].freeze
+
   def test_labs_seeding_entry_pins_seed_lab
     row = RENDERER::SEEDING.fetch("labs")
     assert_equal :seed_lab, row.fetch(:method)
     refute_nil row.fetch(:reason)
-    assert_match(/4548-4/, row.fetch(:reason))
+    SEEDABLE_LOINCS.each do |loinc|
+      assert_match(/#{Regexp.escape(loinc)}/, row.fetch(:reason))
+    end
   end
 
   def test_seedable_lab_renders_one_seed_lab_call_with_expected_args
@@ -380,21 +384,32 @@ class SeedRendererTest < Minitest::Test
   end
 
   def test_lab_with_unsupported_loinc_refuses_entire_labs_fact
-    lab = sample_lab.merge("loinc" => "17856-6")
+    lab = sample_lab.merge("loinc" => "2345-7")
     population = with_patient_fact("RP801", "labs", lab)
     error = assert_raises(RENDERER::UnseedableFact) { render(population) }
     assert_includes error.facts, [ "RP801", "labs" ]
     assert_match(/RP801/, error.message)
     assert_match(/labs/, error.message)
-    assert_match(/4548-4/, error.message)
+    SEEDABLE_LOINCS.each { |loinc| assert_match(/#{Regexp.escape(loinc)}/, error.message) }
   end
 
-  def test_lab_without_value_refuses_entire_labs_fact
+  def test_lab_without_value_renders_seed_lab_with_nil_value
     lab = sample_lab.except("value")
     population = with_patient_fact("RP801", "labs", lab)
-    error = assert_raises(RENDERER::UnseedableFact) { render(population) }
-    assert_includes error.facts, [ "RP801", "labs" ]
-    assert_match(/4548-4/, error.message)
+    calls = render(population)
+    lab_call = calls.find { |row| row.fetch(:method) == :seed_lab }
+    refute_nil lab_call
+    assert_nil lab_call.fetch(:args).fetch(:value)
+  end
+
+  def test_lab_with_17856_6_renders_seed_lab
+    lab = sample_lab.merge("loinc" => "17856-6", "value" => 7.2)
+    population = with_patient_fact("RP801", "labs", lab)
+    calls = render(population)
+    lab_call = calls.find { |row| row.fetch(:method) == :seed_lab }
+    refute_nil lab_call
+    assert_equal "17856-6", lab_call.fetch(:args).fetch(:loinc)
+    assert_equal 7.2, lab_call.fetch(:args).fetch(:value)
   end
 
   def test_patient_whose_labs_are_all_seedable_is_not_refused_for_labs
@@ -405,7 +420,7 @@ class SeedRendererTest < Minitest::Test
   end
 
   def test_unseedable_labs_names_parity_id_and_fact
-    population = with_patient_fact("RP801", "labs", sample_lab.merge("loinc" => "17856-6"))
+    population = with_patient_fact("RP801", "labs", sample_lab.merge("loinc" => "2345-7"))
     error = assert_raises(RENDERER::UnseedableFact) { render(population) }
     assert_includes error.facts, [ "RP801", "labs" ]
     assert_match(/RP801/, error.message)
@@ -469,7 +484,7 @@ class SeedRendererTest < Minitest::Test
   def test_collects_every_unseedable_fact_not_only_the_first
     data = seedable_document
     lab_patient = data.fetch("patients").find { |row| row["parity_id"] == "RP801" }
-    lab_patient["labs"] = [ sample_lab.merge("loinc" => "17856-6") ]
+    lab_patient["labs"] = [ sample_lab.merge("loinc" => "2345-7") ]
     population = POP.new(data)
     error = assert_raises(RENDERER::UnseedableFact) { render(population) }
     assert_includes error.facts, [ "RP801", "labs" ]
@@ -495,12 +510,10 @@ class SeedRendererTest < Minitest::Test
     assert_equal population.parity_ids.sort, patient_calls.map { |call| call.fetch(:parity_id) }.sort
   end
 
-  def test_shipped_population_raises_unseedable_fact_with_expected_pairs
+  def test_shipped_population_renders_without_unseedable_fact
     population = POP.load(SHIPPED_PATH)
-    error = assert_raises(RENDERER::UnseedableFact) { render(population) }
-    expected = unseedable_pairs_from_shipped_yaml(SHIPPED_PATH)
-    assert_equal expected, error.facts
-    refute error.facts.any? { |(_id, fact)| fact == "vitals" }, "vitals seed through seed_measurement and must not appear in facts"
+    calls = render(population)
+    refute_empty calls.select { |c| c.fetch(:method) == :seed_patient }
   end
 
   def test_gpra_taxonomy_false_raises_unseedable_fact_per_bravo_patient
@@ -916,8 +929,7 @@ class SeedRendererTest < Minitest::Test
 
   def unseedable_lab_row?(row)
     loinc = row.fetch("loinc", nil).to_s
-    value = row["value"]
-    loinc != "4548-4" || value.nil?
+    !SEEDABLE_LOINCS.include?(loinc)
   end
 
   def sample_bp_vital

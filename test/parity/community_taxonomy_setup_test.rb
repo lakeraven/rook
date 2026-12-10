@@ -18,6 +18,7 @@ class CommunityTaxonomySetupTest < Minitest::Test
   FAILED = SETUP::SetupFailed
   PREFIX = SETUP::PREFIX
   COMMUNITIES = SETUP::COMMUNITIES
+  CHARLIE = "ZZROOKPARITY CHARLIE"
   TAXONOMY_NAME = SETUP::TAXONOMY_NAME
   M_SIGNS = [ /yottadb/i, /\^DIE\b/, /\^DIC\b/, /\^DIQ\b/, /\^XLFDT/, /\^BGPXDU/, /IO\.popen/, /\bHALT\b/, /ydb_gbldir/ ].freeze
   UNKNOWN = ParityHarness::RpcDoubles::UNKNOWN_COMMUNITY_IEN
@@ -64,6 +65,11 @@ class CommunityTaxonomySetupTest < Minitest::Test
     end
     assert_includes COMMUNITIES, "ZZROOKPARITY ALPHA"
     assert_includes COMMUNITIES, "ZZROOKPARITY BRAVO"
+    assert SETUP.const_defined?(:OUTSIDE_COMMUNITIES), "CommunityTaxonomySetup must define OUTSIDE_COMMUNITIES"
+    outside = SETUP.const_get(:OUTSIDE_COMMUNITIES)
+    assert outside.frozen?
+    assert_includes outside, CHARLIE
+    refute_includes COMMUNITIES, CHARLIE
   end
 
   def test_community_taxonomy_setup_carries_no_direct_mode_m
@@ -688,6 +694,52 @@ class CommunityTaxonomySetupTest < Minitest::Test
       assert_equal "ADD", site_calls.first.kwargs[:mode]
       assert_equal "Y", site_entry(fm)[".04"], "a refused DINUM ADD must leave the existing site row intact"
       assert_equal "8", site_entry(fm)[".05"]
+    end
+  end
+
+  def test_first_run_files_charlie_as_a_community_not_a_taxonomy_member
+    stubbed { setup_obj.run }
+
+    charlie_rows = filer_rows.select do |r|
+      r[:file].to_s == "9999999.05" && r[:value].to_s == CHARLIE
+    end
+    assert_equal 5, charlie_rows.size, "CHARLIE files the five community fields"
+    code_row = charlie_rows.find { |r| r[:field].to_s == ".07" }
+    refute_nil code_row
+    assert_equal "903", code_row[:value].to_s
+    stcty_row = charlie_rows.find { |r| r[:field].to_s == ".08" }
+    refute_nil stcty_row
+    assert_equal "9999903", stcty_row[:value].to_s
+
+    member_names = filer_rows.select { |r| r[:file].to_s == "9002226.02101" && r[:field].to_s == ".01" }
+      .map { |r| r[:value].to_s }
+    assert_equal COMMUNITIES.sort, member_names.sort, "taxonomy members stay ALPHA and BRAVO only"
+    refute_includes member_names, CHARLIE
+  end
+
+  def test_charlie_already_a_gpra_taxonomy_member_raises_before_any_write
+    stubbed do |state|
+      fm = state[:fileman]
+      tax_ien = "7"
+      fm["9002226"][tax_ien] = { ".01" => TAXONOMY_NAME, ".15" => "9999999.05" }
+      fm["9002226.02101"]["1,#{tax_ien},"] = { ".01" => COMMUNITIES.first, ".02" => COMMUNITIES.first }
+      fm["9002226.02101"]["2,#{tax_ien},"] = { ".01" => COMMUNITIES.last, ".02" => COMMUNITIES.last }
+      fm["9002226.02101"]["3,#{tax_ien},"] = { ".01" => CHARLIE, ".02" => CHARLIE }
+
+      error = assert_raises(FAILED) { setup_obj.run }
+      assert_match(/#{Regexp.escape(CHARLIE)}|member|taxonomy/i, error.message)
+      assert_empty filer_calls
+    end
+  end
+
+  def test_second_run_with_charlie_on_file_files_nothing
+    stubbed do
+      first = setup_obj.run
+      assert_includes first[:created][:communities], CHARLIE, "first run must file CHARLIE"
+      twin.calls.clear
+      second = setup_obj.run
+      assert_empty filer_calls
+      assert_empty second[:created][:communities]
     end
   end
 end

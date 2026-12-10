@@ -18,6 +18,8 @@ class FilemanSeederLabTest < Minitest::Test
   SETUP = ParityHarness::LabTaxonomySetup
   TEST_NAME = SETUP::TEST_NAME
   LOINC = SETUP::LOINC
+  LOINC_17856 = "17856-6"
+  LOINC_59261 = "59261-8"
   V_LAB_FILE = "9000010.09"
 
   RESULTED = Time.new(2025, 5, 1, 9, 0, 0)
@@ -252,7 +254,6 @@ class FilemanSeederLabTest < Minitest::Test
   end
 
   [
-    [ nil, "nil" ],
     [ "", "empty" ],
     [ "   \t  ", "whitespace_only" ],
     [ "  10", "leading_whitespace_in_value" ],
@@ -373,6 +374,63 @@ class FilemanSeederLabTest < Minitest::Test
       end
     end
     assert_match(/#{Regexp.escape(TEST_NAME)}|#{Regexp.escape(LOINC)}/i, error.message)
+  end
+
+  def test_seed_lab_with_nil_value_files_v_lab_without_result_field
+    with_lab_patient_and_visit do |_state, dfn, visit, report|
+      twin.calls.clear
+      ien = seeder.seed_lab(visit_ien: visit, dfn: dfn, loinc: LOINC, value: nil, resulted: RESULTED)
+
+      assert ien.to_i.positive?
+      rows = filer_rows
+      refute rows.any? { |r| r[:field].to_s == ".04" }, "a blank result must not file V LAB .04"
+      by_field = rows.to_h { |r| [ r[:field].to_s, r[:value].to_s ] }
+      assert_equal report[:test_ien].to_s, by_field[".01"]
+      assert_equal LOINC_4548_IEN, by_field["1113"]
+      gets = twin.calls_to(:gets_entry).select { |c| c.kwargs[:file].to_s == V_LAB_FILE }
+      refute_empty gets
+    end
+  end
+
+  def test_seed_lab_17856_6_uses_its_harness_test_and_loinc_ien
+    with_lab_patient_and_visit do |_state, dfn, visit, report|
+      twin.calls.clear
+      ien = seeder.seed_lab(
+        visit_ien: visit, dfn: dfn, loinc: LOINC_17856, value: "7.2", resulted: RESULTED
+      )
+      assert ien.to_i.positive?
+      by_field = filer_rows.to_h { |r| [ r[:field].to_s, r[:value].to_s ] }
+      assert_equal LOINC_17856_IEN, by_field["1113"]
+      assert_equal "7.2", by_field[".04"]
+      refute_equal report[:test_ien].to_s, by_field[".01"],
+                   "17856-6 must use its own laboratory test, not the 4548-4 harness test"
+    end
+  end
+
+  def test_seed_lab_59261_8_uses_its_harness_test_and_loinc_ien
+    with_lab_patient_and_visit do |_state, dfn, visit, _report|
+      twin.calls.clear
+      ien = seeder.seed_lab(
+        visit_ien: visit, dfn: dfn, loinc: LOINC_59261, value: "64", resulted: RESULTED
+      )
+      assert ien.to_i.positive?
+      by_field = filer_rows.to_h { |r| [ r[:field].to_s, r[:value].to_s ] }
+      assert_equal LOINC_59261_IEN, by_field["1113"]
+      assert_equal "64", by_field[".04"]
+    end
+  end
+
+  def test_seed_lab_17856_6_error_names_that_loinc_test
+    with_lab_patient_and_visit do |state, dfn, visit, _report|
+      name = "ZZROOKPARITY HGB A1C 17856"
+      state[:fileman]["60"].delete_if { |_, row| row[".01"] == name }
+      twin.calls.clear
+      error = assert_raises(REJECTED) do
+        seeder.seed_lab(visit_ien: visit, dfn: dfn, loinc: LOINC_17856, value: "7.2", resulted: RESULTED)
+      end
+      assert_match(/#{Regexp.escape(name)}|#{Regexp.escape(LOINC_17856)}/i, error.message)
+      assert_empty filer_calls
+    end
   end
 
   def test_a_filer_refusal_raises_seed_rejected

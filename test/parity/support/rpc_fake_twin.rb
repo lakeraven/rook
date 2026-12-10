@@ -159,6 +159,7 @@ module ParityHarness
                   "12" => { ".01" => "ZZROOKPARITY HGB A1C EXTRA", "3" => "I", "17" => "9", "4" => "CH",
                             "51" => "SYNTHETIC EXTRA A1C", "999999902" => "8001" } },
         "95.3" => { "4548" => { ".01" => "4548" }, "45481" => { ".01" => "45481" },
+                    "17856" => { ".01" => "17856" }, "59261" => { ".01" => "59261" },
                     "8001" => { ".01" => "2345" }, "8002" => { ".01" => "5702" } },
         "9002228" => { "5" => { ".01" => "DM AUDIT HGB A1C TAX" },
                        "6" => { ".01" => "OTHER LAB TAXONOMY" },
@@ -174,6 +175,8 @@ module ParityHarness
     LAB_TAXONOMY_IEN = "5"
     STOCK_TAXONOMY_MEMBER_TEST_IEN = "10"
     LOINC_4548_IEN = "4548"
+    LOINC_17856_IEN = "17856"
+    LOINC_59261_IEN = "59261"
     ROUTINE_URGENCY_IEN = "9"
 
     # When set on the +state+ passed to +with_rpc_stubs+, V LAB filer rows for
