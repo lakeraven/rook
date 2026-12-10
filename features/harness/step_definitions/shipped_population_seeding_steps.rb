@@ -48,6 +48,9 @@ module ShippedPopulationSeedingWorld
   IHS_PATIENT_FILE = "9000001"
   COMMUNITY_FILE = "9999999.05"
   POOR_GLYCEMIC_NUMERATOR_IN = [ RP001, RP018 ].freeze
+  # RP008 (17856-6, 7.2) is outside the > 9 numerator whether or not CRS
+  # recognises 17856-6; it pins membership, not the LOINC path. RP015 and
+  # RP014 are the real controls for which test files the A1c result.
   POOR_GLYCEMIC_NUMERATOR_OUT = [ RP015, RP014, RP008 ].freeze
   POOR_GLYCEMIC = "Poor Glycemic Control"
   MAPPED_MEASURES = [

@@ -415,7 +415,7 @@ class FilemanSeederLabTest < Minitest::Test
   end
 
   def test_seed_lab_17856_6_uses_its_harness_test_and_loinc_ien
-    with_lab_patient_and_visit do |_state, dfn, visit, report|
+    with_lab_patient_and_visit do |state, dfn, visit, report|
       twin.calls.clear
       ien = seeder.seed_lab(
         visit_ien: visit, dfn: dfn, loinc: LOINC_17856, value: "7.2", resulted: RESULTED
@@ -424,13 +424,16 @@ class FilemanSeederLabTest < Minitest::Test
       by_field = filer_rows.to_h { |r| [ r[:field].to_s, r[:value].to_s ] }
       assert_equal LOINC_17856_IEN, by_field["1113"]
       assert_equal "7.2", by_field[".04"]
+      test_name = SETUP::TESTS.fetch(LOINC_17856).fetch(:test_name)
+      loinc_test_ien, = state[:fileman]["60"].find { |_, row| row[".01"] == test_name }
+      assert_equal loinc_test_ien.to_s, by_field[".01"]
       refute_equal report[:test_ien].to_s, by_field[".01"],
                    "17856-6 must use its own laboratory test, not the 4548-4 harness test"
     end
   end
 
   def test_seed_lab_59261_8_uses_its_harness_test_and_loinc_ien
-    with_lab_patient_and_visit do |_state, dfn, visit, _report|
+    with_lab_patient_and_visit do |state, dfn, visit, report|
       twin.calls.clear
       ien = seeder.seed_lab(
         visit_ien: visit, dfn: dfn, loinc: LOINC_59261, value: "64", resulted: RESULTED
@@ -439,6 +442,11 @@ class FilemanSeederLabTest < Minitest::Test
       by_field = filer_rows.to_h { |r| [ r[:field].to_s, r[:value].to_s ] }
       assert_equal LOINC_59261_IEN, by_field["1113"]
       assert_equal "64", by_field[".04"]
+      test_name = SETUP::TESTS.fetch(LOINC_59261).fetch(:test_name)
+      loinc_test_ien, = state[:fileman]["60"].find { |_, row| row[".01"] == test_name }
+      assert_equal loinc_test_ien.to_s, by_field[".01"]
+      refute_equal report[:test_ien].to_s, by_field[".01"],
+                   "59261-8 must use its own laboratory test, not the 4548-4 harness test"
     end
   end
 
