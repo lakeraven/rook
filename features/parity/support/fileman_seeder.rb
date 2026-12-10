@@ -280,7 +280,10 @@ module ParityHarness
     # be one this seeder opened and belong to the patient; the LOINC must be
     # a key of LabTaxonomySetup::TESTS, and the message names that row's
     # laboratory test and LOINC; a nil +value+ files no .04 and the read-back
-    # requires .04 empty; an empty or whitespace-only +value+, one with
+    # requires that .04 key present with internal nil or "" (on the live twin
+    # a requested empty field comes back present with internal ""; a missing
+    # key is a malformed reply and raises SeedRejected naming the lab and the
+    # field); an empty or whitespace-only +value+, one with
     # leading or trailing whitespace, or one containing "^" is rejected
     # naming the lab; +resulted+ that is not a Time or DateTime (a Date, a
     # String) is rejected naming the lab; a +resulted+ whose FileMan calendar
@@ -882,18 +885,23 @@ module ParityHarness
       )
       raise SeedRejected, "lab #{lab_name} could not be read" if got.nil? || got[:error]
 
+      fields = got[:fields].to_h
       expected.each do |field, wanted|
-        actual = got[:fields].to_h.dig(field, :internal)
-        next if blank_result?(wanted, actual)
+        present = fields.key?(field)
+        actual = fields.dig(field, :internal)
+        raise SeedRejected, "lab #{lab_name} field #{field} is missing" if wanted.nil? && !present
+        next if blank_result?(wanted, actual, present)
         next if !wanted.nil? && !actual.nil? && actual.to_s == wanted.to_s
 
         raise SeedRejected, "lab #{lab_name} field #{field} is #{actual.inspect}, not #{wanted}"
       end
     end
 
-    # A nil expected result is an unfiled .04: absent or empty on the read-back.
-    def blank_result?(wanted, actual)
-      wanted.nil? && (actual.nil? || actual.to_s.empty?)
+    # A nil expected result verifies only when the field key is present and
+    # its internal value is nil or "". A missing key is a malformed reply:
+    # the live twin returns a requested empty field with internal "".
+    def blank_result?(wanted, actual, present)
+      wanted.nil? && present && (actual.nil? || actual.to_s.empty?)
     end
 
     def lab_name

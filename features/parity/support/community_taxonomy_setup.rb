@@ -19,9 +19,9 @@ module ParityHarness
     PREFIX = "ZZROOKPARITY "
     COMMUNITIES = [ "ZZROOKPARITY ALPHA", "ZZROOKPARITY BRAVO" ].freeze
     # Filed in #9999999.05 and kept off the GPRA taxonomy. Codes continue
-    # after COMMUNITIES: CHARLIE is 903, index 9999903.
+    # after COMMUNITIES: 901 + COMMUNITIES.size + offset. CHARLIE is 903
+    # today (index 9999903); a third taxonomy community would not take that code.
     OUTSIDE_COMMUNITIES = [ "ZZROOKPARITY CHARLIE" ].freeze
-    OUTSIDE_CODE_BASE = 903
     TAXONOMY_NAME = "ZZROOKPARITY GPRA COMMUNITIES"
 
     COMMUNITY_FILE = "9999999.05"
@@ -57,8 +57,9 @@ module ParityHarness
     # community's seven-digit index that another community already holds, a
     # taxonomy of this name that does not point at the community file, more
     # than one exact match for a name this run looks up, a member whose high
-    # value is not its low value, a member that is not one of the parity
-    # communities (including an outside community), the same member twice, a
+    # value is not its low value, an outside community that is a member of
+    # the GPRA taxonomy, a member that is not one of the parity communities,
+    # the same member twice, a
     # site entry that points at a different taxonomy, and a community whose
     # county, state, code or index is not the one this run would file are all
     # refused here.
@@ -98,13 +99,14 @@ module ParityHarness
     end
 
     # Taxonomy communities are coded 901, 902, ... by position. Outside
-    # communities are coded from OUTSIDE_CODE_BASE (903 for CHARLIE). The
-    # index is "9999" plus that code. County and state are copied later from
-    # UNKNOWN. Outside communities are filed and are not taxonomy members.
+    # community codes are 901 + COMMUNITIES.size + offset, so they stay past
+    # the taxonomy codes if COMMUNITIES grows. The index is "9999" plus that
+    # code. County and state are copied later from UNKNOWN. Outside
+    # communities are filed and are not taxonomy members.
     def surveyed_communities
       taxonomy = COMMUNITIES.each_with_index.map { |name, offset| community_slot(name, 901 + offset) }
       outside = OUTSIDE_COMMUNITIES.each_with_index.map { |name, offset|
-        community_slot(name, OUTSIDE_CODE_BASE + offset)
+        community_slot(name, 901 + COMMUNITIES.size + offset)
       }
       taxonomy + outside
     end
@@ -393,6 +395,10 @@ module ParityHarness
     end
 
     def refuse_member_name(name, names)
+      if OUTSIDE_COMMUNITIES.include?(name)
+        raise SetupFailed, "outside community #{name} is a member of the GPRA taxonomy"
+      end
+
       raise SetupFailed, "taxonomy member #{name} is not a parity community" unless COMMUNITIES.include?(name)
       raise SetupFailed, "duplicate taxonomy member #{name}" if names.include?(name)
     end

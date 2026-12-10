@@ -32,9 +32,11 @@ module ParityHarness
     LOINC_NUMBER = LOINC.split("-", 2).first
 
     # One #60 test per LOINC. loinc_ien is the #95.3 DINUM. taxonomy_member
-    # is true only for 4548-4. BGP HGBA1C LOINC CODES holds 17856-6 and
-    # 4548-4 and does not hold 59261-8, which is why only 4548-4 is a member
-    # of DM AUDIT HGB A1C TAX.
+    # is true only for 4548-4. CRS counts any V LAB whose test is a member of
+    # DM AUDIT HGB A1C TAX, whatever its LOINC, so a member 59261-8 test would
+    # make CRS count 59261-8. The other tests are counted (or not) only
+    # through BGP HGBA1C LOINC CODES, which holds 17856-6 and 4548-4 and not
+    # 59261-8.
     TESTS = {
       LOINC => {
         test_name: TEST_NAME,
