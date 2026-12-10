@@ -24,7 +24,8 @@ module Rook
       attr_reader :reason, :source, :period
 
       def self.load(path)
-        from_h(JSON.parse(File.read(path)))
+        source = File.read(path, encoding: "UTF-8")
+        from_h(JSON.parse(source, allow_duplicate_key: false))
       rescue JSON::ParserError => error
         unreadable("invalid json: #{error.message}")
       rescue SystemCallError, EncodingError, TypeError, ArgumentError => error
@@ -39,7 +40,7 @@ module Rook
       end
 
       def self.unreadable(reason)
-        message = reason.is_a?(String) ? reason.dup : reason.to_s.dup
+        message = utf8_reason(reason.is_a?(String) ? reason.dup : reason.to_s.dup)
         message = "unreadable run" unless reason_text?(message)
         new(nil, message.freeze)
       end
@@ -113,8 +114,17 @@ module Rook
           end
         end
 
+        # Binary and other encodings are malformed even when the bytes are valid UTF-8.
         def valid_utf8?(string)
-          string.valid_encoding? && string.dup.force_encoding(Encoding::UTF_8).valid_encoding?
+          return false unless string.encoding == Encoding::UTF_8 || string.encoding == Encoding::US_ASCII
+
+          string.valid_encoding?
+        end
+
+        def utf8_reason(text)
+          text.encode(Encoding::UTF_8, invalid: :replace, undef: :replace)
+        rescue EncodingError
+          text.dup.force_encoding(Encoding::UTF_8).scrub
         end
 
         def nonempty_string?(value)
