@@ -108,7 +108,6 @@ module ShippedPopulationSeedingWorld
       payload: payload
     }
   end
-  module_function :shipped_assert_equal
 end
 World(ShippedPopulationSeedingWorld)
 
@@ -162,7 +161,7 @@ Given("the population's patient in a community outside the GPRA taxonomy") do
   population = ShippedPopulationSeedingWorld::POP.load(ShippedPopulationSeedingWorld::SHIPPED_PATH)
   patient = population.patients.find { |p| p.parity_id == ShippedPopulationSeedingWorld::RP020 }
   shipped_assert patient, "shipped population must include RP020 in #{ShippedPopulationSeedingWorld::CHARLIE}"
-  ShippedPopulationSeedingWorld.shipped_assert_equal(ShippedPopulationSeedingWorld::CHARLIE, patient.community, "RP020 community")
+  shipped_assert_equal(ShippedPopulationSeedingWorld::CHARLIE, patient.community, "RP020 community")
   shipped_assert !population.gpra_communities.include?(patient.community),
     "RP020 community must not be in the population GPRA taxonomy list"
 end
@@ -172,7 +171,7 @@ Then("that patient is in no User Population denominator") do
   shipped_assert @shipped_seeded_parity_ids&.include?(ShippedPopulationSeedingWorld::RP020),
     "recording must include a seed_patient call for RP020"
   community = @shipped_parity_community&.fetch(ShippedPopulationSeedingWorld::RP020)
-  ShippedPopulationSeedingWorld.shipped_assert_equal(ShippedPopulationSeedingWorld::CHARLIE, community, "RP020 seeded community")
+  shipped_assert_equal(ShippedPopulationSeedingWorld::CHARLIE, community, "RP020 seeded community")
 
   measures = @shipped_payload.fetch("measures")
   shipped_assert measures.any?, "recording must include at least one measure"
