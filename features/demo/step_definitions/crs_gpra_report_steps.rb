@@ -170,16 +170,10 @@ module CrsGpraReportSteps
     result
   end
 
-  def age_on(date, birth_date)
-    years = date.year - birth_date.year
-    years -= 1 if date < birth_date.next_year(years)
-    years
-  end
-
   def prune_patients_aged_12_through_17(resources, period)
-    remove_ids = resources.select { |r| r["resourceType"] == "Patient" }.filter_map do |patient|
-      birth = Date.parse(patient.fetch("birthDate"))
-      patient.fetch("id") if age_on(period.end, birth).between?(12, 17)
+    population = Rook::Crs::Population.new(resources)
+    remove_ids = population.patients.filter_map do |patient|
+      patient.id if (12..17).cover?(patient.crs_age_on(period.begin))
     end
     resources.reject do |resource|
       if resource["resourceType"] == "Patient"

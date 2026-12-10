@@ -5,6 +5,24 @@
 - Taxonomies: `[BGP DEPRESSION SCRN DXS]`, `[BGP DEPRESSION SCREEN CPTS]`,
   `[BGP MOOD DISORDERS]` (→ #83–#85)
 
+## Age
+
+GPRA strata age at the **report period start** (BGPBDATE). CRS age is whole
+days from the date of birth to that date, integer-divided by 365.25
+(`$$AGE^AUPNPAT3`: `S %=$$FMDIFF^XLFDT(D,DOB)` then `S %1=%\365.25`), so an
+18th birthday on the period start counts: date of birth 2007-01-01 is 18 on
+2025-01-01. The rule is that day count, not calendar age: date of birth
+2008-03-01 is 17 on 2026-03-01.
+
+BGP0D25 tag IA on the CRS 26.0 twin
+(`;;26.0;IHS CLINICAL REPORTING;;FEB 20, 2026;Build 18`):
+`I BGPACTUP,BGPAGEB>11,BGPAGEB<18 S BGPD4=1` (GPRA 12-17) and
+`I BGPACTUP,BGPAGEB>17 S BGPD5=1` (GPRA 18+), with
+`BGPAGEB=$$AGE^AUPNPAT(DFN,BGPBDATE)`.
+
+The CRS 26.0 definitions document was not available to check the written rule.
+The v25 text in `evidence/` states no age date for this measure.
+
 ## Denominators
 
 1. Active Clinical patients **12–17**.

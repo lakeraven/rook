@@ -100,10 +100,12 @@ class Rook::Demo::CernerPopulationCountsTest < Minitest::Test
     assert_equal 3, bp.numerator
 
     adolescents = result_for(report, "crs-v26-depression-screening-12-17")
-    # C18, C19, C20: user population, ages 16, 14, and 12.
-    assert_equal 3, adolescents.denominator
-    # C18 and C20 have a PHQ-9 in the period. C19 does not.
-    assert_equal 2, adolescents.numerator
+    # C18 and C19: user population, CRS age 15 and 13 at period start
+    # (calendar 16 and 14 at period end). C20 is calendar 12 at period end
+    # (born 2013-07-01) and CRS age 11 at period start, so outside 12-17.
+    assert_equal 2, adolescents.denominator
+    # C18 has a PHQ-9 in the period. C19 does not. C20's PHQ-9 is outside the denominator.
+    assert_equal 1, adolescents.numerator
 
     adults = result_for(report, "crs-v26-depression-screening-18-")
     # C01-C15 and C22-C24: user population, age 18 or older.

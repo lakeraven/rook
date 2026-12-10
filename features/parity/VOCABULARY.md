@@ -20,6 +20,15 @@ new explicit step, never a looser parse.
   Population requires one visit in 3 years; Active Clinical requires two
   face-to-face medical-clinic visits, one core — seed only what's stated).
 
+**`a User Population patient "X" born <date>`**
+- Sex female; use `a male User Population patient …` to override.
+- `birthDate` is `<date>` (ISO-8601), so Depression Screening can age the
+  patient at the report period start.
+- Beneficiary 01 (AI/AN); resides in a community in the site's GPRA community
+  taxonomy; alive at period end.
+- One qualifying User-Population visit: **ambulatory** (service category A),
+  general clinic (code 01), dated `period_start + 151 days`.
+
 **`a qualifying GPRA diabetic patient "X"`** ≡ User Population patient aged 50
 (above) + diabetes POV (below) first recorded `2018-06-15` + diabetes Problem
 List entry (population status `active`, filed as Chronic, entered `2018-06-15`)

@@ -21,7 +21,7 @@ class ParityTableTest < Minitest::Test
     "Poor Glycemic Control" => { denominator: 5, numerator: 2 },
     "Good Glycemic Control" => { denominator: 5, numerator: 1 },
     "Controlling High Blood Pressure" => { denominator: 4, numerator: 3 },
-    "Depression Screening 12-17" => { denominator: 2, numerator: 2 },
+    "Depression Screening 12-17" => { denominator: 3, numerator: 3 },
     "Depression Screening 18+" => { denominator: 14, numerator: 1 }
   }.freeze
 

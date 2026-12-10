@@ -133,8 +133,11 @@ module Rook
         def title = "Depression Screening (#{@stratum_label})"
         def interpretation = "Higher is better. Numerator = screened for depression or diagnosed with a mood disorder."
 
+        # GPRA strata age at the report period start. BGP0D25 tag IA (CRS 26.0):
+        # BGPAGEB=$$AGE^AUPNPAT(DFN,BGPBDATE); BGPACTUP with BGPAGEB>11 and
+        # BGPAGEB<18 is 12-17, and BGPAGEB>17 is 18+.
         def in_denominator?(patient, period)
-          patient.user_population?(period) && @age_range.cover?(patient.age_on(period.end))
+          patient.user_population?(period) && @age_range.cover?(patient.crs_age_on(period.start_date))
         end
 
         def in_numerator?(patient, period)

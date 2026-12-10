@@ -94,12 +94,21 @@ module Rook
         Date.parse(@patient.fetch("birthDate"))
       end
 
-      # Age as of +date+ (CRS: age computed as of the end of the Report
-      # Period — §2.6.2.5 "Age").
+      # Calendar age as of +date+. Controlling High Blood Pressure uses this
+      # as of the end of the Report Period (§2.6.2.5 "Age"). Depression
+      # Screening ages at the period start via #crs_age_on.
       def age_on(date)
         years = date.year - birth_date.year
         years -= 1 if date < birth_date.next_year(years)
         years
+      end
+
+      # CRS age as of +date+: whole days from the date of birth to +date+,
+      # integer-divided by 365.25 ($$AGE^AUPNPAT3). Exact integer form is
+      # floor(days * 4 / 1461), days = (date - birth_date).to_i.
+      def crs_age_on(date)
+        days = (date - birth_date).to_i
+        (days * 4) / 1461
       end
 
       # Alive on the last day of the Report Period (populations.md).
