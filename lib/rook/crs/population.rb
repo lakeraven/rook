@@ -275,7 +275,7 @@ module Rook
         return false unless encounter
 
         BP_EXCLUDED_CLASSES.include?(encounter.dig("class", "code")) ||
-          BP_EXCLUDED_CLINICS.include?(encounter.dig("type", 0, "coding", 0, "code"))
+          BP_EXCLUDED_CLINICS.include?(ihs_clinic_code(encounter))
       end
 
       # -- Depression screening evidence (§2.5.4.5) ---------------------------
@@ -296,6 +296,31 @@ module Rook
       end
 
       private
+
+      # First Coding in clinic-code-system order across every +type+ concept.
+      # A coding in another system is not a clinic. A non-array +type+, or a
+      # non-hash concept or coding, contributes nothing and does not raise.
+      def ihs_clinic_code(encounter)
+        concepts = encounter["type"]
+        return nil unless concepts.is_a?(Array)
+
+        concepts.each do |concept|
+          coding = first_ihs_clinic_coding(concept)
+          return coding["code"] if coding
+        end
+        nil
+      end
+
+      def first_ihs_clinic_coding(concept)
+        return nil unless concept.is_a?(Hash)
+
+        coding = concept["coding"]
+        return nil unless coding.is_a?(Array)
+
+        coding.find do |entry|
+          entry.is_a?(Hash) && entry["system"] == Terminology::CLINIC_CODE_SYSTEM
+        end
+      end
 
       def chosen_name_entry
         entries = @patient["name"]
