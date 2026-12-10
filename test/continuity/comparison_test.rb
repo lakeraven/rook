@@ -186,6 +186,28 @@ class Rook::Continuity::ComparisonTest < Minitest::Test
     assert_equal(-1, exclusion["difference"])
   end
 
+  def test_patient_leaving_exclusion_is_a_difference
+    before = readable_run("rpms-before", denominator: [ "pt-001" ], numerator: [], exclusion: [ "pt-001" ],
+      patients: { "pt-001" => fact_hash })
+    after = readable_run("epic-after", denominator: [ "pt-001" ], numerator: [], exclusion: [],
+      patients: { "pt-001" => fact_hash })
+    row = difference_for(before, after, "pt-001", "exclusion")
+    refute_nil row
+    hash = comparison_for(before, after)
+    measure = hash["measures"].first
+
+    assert_equal(
+      { "patient_key" => "pt-001", "population" => "exclusion", "change" => "left" },
+      row.slice("patient_key", "population", "change")
+    )
+    refute row["explained"]
+    assert_empty row["reasons"]
+    assert_empty(row["differing_facts"])
+    refute measure["match"]
+    assert_equal 1, hash["difference_count"]
+    assert_equal 1, hash["unexplained_count"]
+  end
+
   def test_measure_only_in_one_run_is_not_determined_with_nil_counts
     before = readable_run("rpms-before", denominator: %w[pt-001], numerator: [ "pt-001" ], measures: {
       MEASURE => { "denominator" => [ "pt-001" ], "numerator" => [ "pt-001" ], "exclusion" => [] },
@@ -476,6 +498,18 @@ class Rook::Continuity::ComparisonTest < Minitest::Test
     parsed = JSON.parse(comparison.to_json)
 
     assert_equal comparison.to_h, parsed
+  end
+
+  def test_comparison_to_h_returns_independent_copies
+    before = readable_run("rpms-before", denominator: %w[pt-001 pt-002], numerator: [ "pt-001" ])
+    after = readable_run("epic-after", denominator: [ "pt-001" ], numerator: [ "pt-001" ])
+    comparison = Rook::Continuity.compare(before, after)
+    snapshot = comparison.to_h
+    second = comparison.to_h
+
+    snapshot["measures"].clear
+    refute_empty second["measures"]
+    refute_empty comparison.to_h["measures"]
   end
 
   def test_compare_does_not_mutate_deep_frozen_inputs

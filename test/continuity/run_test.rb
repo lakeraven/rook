@@ -3,6 +3,7 @@
 require "test_helper"
 require "rook/continuity"
 require "json"
+require "minitest/mock"
 
 class Rook::Continuity::RunTest < Minitest::Test
   MEASURE = "Depression Screening 18+"
@@ -325,6 +326,138 @@ class Rook::Continuity::RunTest < Minitest::Test
     end
   end
 
+  def test_load_rejects_duplicate_json_keys_even_when_parser_allows_them
+    duplicate_denominator = <<~JSON
+      {
+        "source": "rpms-before",
+        "period": { "start": "2025-07-01", "end": "2026-06-30" },
+        "measures": {
+          "Depression Screening 18+": {
+            "denominator": ["pt-001"],
+            "denominator": [],
+            "numerator": [],
+            "exclusion": []
+          }
+        },
+        "patients": {
+          "pt-001": {
+            "visit": true,
+            "clinic_mapped": true,
+            "lab_in_taxonomy": true,
+            "beneficiary_status": true
+          }
+        }
+      }
+    JSON
+    duplicate_patient_fact = <<~JSON
+      {
+        "source": "rpms-before",
+        "period": { "start": "2025-07-01", "end": "2026-06-30" },
+        "measures": {
+          "Depression Screening 18+": {
+            "denominator": ["pt-001"],
+            "numerator": [],
+            "exclusion": []
+          }
+        },
+        "patients": {
+          "pt-001": {
+            "visit": true,
+            "visit": false,
+            "clinic_mapped": true,
+            "lab_in_taxonomy": true,
+            "beneficiary_status": true
+          }
+        }
+      }
+    JSON
+    duplicate_source = <<~JSON
+      {
+        "source": "rpms-before",
+        "source": "epic-after",
+        "period": { "start": "2025-07-01", "end": "2026-06-30" },
+        "measures": {
+          "Depression Screening 18+": {
+            "denominator": ["pt-001"],
+            "numerator": [],
+            "exclusion": []
+          }
+        },
+        "patients": {
+          "pt-001": {
+            "visit": true,
+            "clinic_mapped": true,
+            "lab_in_taxonomy": true,
+            "beneficiary_status": true
+          }
+        }
+      }
+    JSON
+
+    assert_load_rejects_duplicate_keys(duplicate_denominator)
+    assert_load_rejects_duplicate_keys(duplicate_patient_fact)
+    assert_load_rejects_duplicate_keys(duplicate_source)
+  end
+
+  def test_from_h_rejects_binary_encoding_on_document_string
+    key = "pt-\xC3\xA9".b
+    facts = {
+      "visit" => true, "clinic_mapped" => true, "lab_in_taxonomy" => true, "beneficiary_status" => true
+    }
+    hash = valid_run_hash
+    hash["measures"][MEASURE]["denominator"] = [ key ]
+    hash["measures"][MEASURE]["numerator"] = []
+    hash["patients"] = { key => facts }
+    assert_unreadable_from_h(hash)
+  end
+
+  def test_from_h_rejects_utf16le_encoded_string
+    hash = valid_run_hash
+    hash["source"] = "rpms-before".encode("UTF-16LE")
+    assert_unreadable_from_h(hash)
+  end
+
+  def test_load_reads_utf8_file_while_default_external_is_us_ascii
+    previous = Encoding.default_external
+    Encoding.default_external = Encoding::US_ASCII
+    Dir.mktmpdir do |dir|
+      path = File.join(dir, "run.json")
+      hash = valid_run_hash
+      hash["measures"] = { "D\u00e9pistage 18+" => hash["measures"].delete(MEASURE) }
+      File.write(path, JSON.generate(hash), encoding: "UTF-8")
+      run = Rook::Continuity::Run.load(path)
+
+      assert run.readable?, run.reason
+      assert_includes run.measure_labels, "D\u00e9pistage 18+"
+    end
+  ensure
+    Encoding.default_external = previous
+  end
+
+  def test_load_nonexistent_path_with_binary_bytes_returns_utf8_reason
+    run = Rook::Continuity::Run.load("/nonexistent/\xFF.json".b)
+
+    refute run.readable?
+    assert_instance_of String, run.reason
+    assert_equal Encoding::UTF_8, run.reason.encoding
+    assert run.reason.valid_encoding?
+    assert Rook::Continuity.compare(run, run).to_json.is_a?(String)
+  end
+
+  def test_from_h_copies_input_hash
+    hash = valid_run_hash
+    run = Rook::Continuity::Run.from_h(hash)
+
+    assert run.readable?
+    assert_equal [ "pt-001" ], run.population(MEASURE, "denominator")
+    hash["measures"][MEASURE]["denominator"] << "pt-002"
+    hash["measures"][MEASURE]["denominator"].clear
+    hash["patients"]["pt-001"]["visit"] = false
+
+    assert_equal [ "pt-001" ], run.population(MEASURE, "denominator")
+    assert_equal true, run.patient_facts("pt-001")["visit"]
+  end
+
   private
 
   def valid_run_hash
@@ -400,5 +533,26 @@ class Rook::Continuity::RunTest < Minitest::Test
     run = Rook::Continuity::Run.from_h(hash)
     refute run.readable?
     refute_empty run.reason
+  end
+
+  def assert_load_rejects_duplicate_keys(json_body)
+    Dir.mktmpdir do |dir|
+      path = File.join(dir, "run.json")
+      File.write(path, json_body)
+      with_parser_allowing_duplicate_keys do
+        run = Rook::Continuity::Run.load(path)
+        refute run.readable?, "expected unreadable run for duplicate json keys"
+        assert_match(/duplicate/i, run.reason)
+      end
+    end
+  end
+
+  def with_parser_allowing_duplicate_keys
+    parse = JSON.method(:parse)
+    stub = lambda do |source, *rest|
+      opts = rest.last.is_a?(Hash) ? rest.pop : {}
+      parse.call(source, **opts, allow_duplicate_key: true)
+    end
+    JSON.stub(:parse, stub) { yield }
   end
 end
