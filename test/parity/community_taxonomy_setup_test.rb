@@ -179,10 +179,11 @@ class CommunityTaxonomySetupTest < Minitest::Test
     assert_equal tax_ien.to_s, site_tax[:value].to_s, "site .05 must be the taxonomy ien from the report"
 
     assert_kind_of Hash, report
-    assert_equal COMMUNITIES.size, report[:community_iens].size
+    filed_communities = COMMUNITIES + SETUP::OUTSIDE_COMMUNITIES
+    assert_equal filed_communities.size, report[:community_iens].size
     assert report[:taxonomy_ien].to_i.positive?
     assert_equal DIVISION[:ien], report[:site_ien]
-    assert_equal COMMUNITIES, report[:created][:communities]
+    assert_equal COMMUNITIES + SETUP::OUTSIDE_COMMUNITIES, report[:created][:communities]
     assert report[:created][:taxonomy]
     assert_equal COMMUNITIES, report[:created][:members]
     assert report[:created][:site]
@@ -221,7 +222,7 @@ class CommunityTaxonomySetupTest < Minitest::Test
 
       setup_obj.run
       names_filed = filer_rows.select { |r| r[:file].to_s == "9999999.05" && r[:field].to_s == ".01" }.map { |r| r[:value] }
-      assert_equal [ "ZZROOKPARITY BRAVO" ], names_filed
+      assert_equal [ "ZZROOKPARITY BRAVO", CHARLIE ], names_filed
       assert filer_rows.any? { |r| r[:file].to_s == "9002226.02101" && r[:value] == "ZZROOKPARITY BRAVO" }
       refute filer_rows.any? { |r| r[:file].to_s == "9002226" && r[:field].to_s == ".01" },
         "the taxonomy already on file must not be filed again"
@@ -700,9 +701,13 @@ class CommunityTaxonomySetupTest < Minitest::Test
   def test_first_run_files_charlie_as_a_community_not_a_taxonomy_member
     stubbed { setup_obj.run }
 
-    charlie_rows = filer_rows.select do |r|
-      r[:file].to_s == "9999999.05" && r[:value].to_s == CHARLIE
+    charlie_call = filer_calls.find do |call|
+      call.kwargs[:rows].any? do |row|
+        row[:file].to_s == "9999999.05" && row[:field].to_s == ".01" && row[:value].to_s == CHARLIE
+      end
     end
+    refute_nil charlie_call, "expected an ADD filer call for #{CHARLIE}"
+    charlie_rows = charlie_call.kwargs[:rows].select { |row| row[:file].to_s == "9999999.05" }
     assert_equal 5, charlie_rows.size, "CHARLIE files the five community fields"
     code_row = charlie_rows.find { |r| r[:field].to_s == ".07" }
     refute_nil code_row

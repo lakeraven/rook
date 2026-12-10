@@ -232,9 +232,17 @@ class SeedRendererTest < Minitest::Test
 
   def test_shipped_population_povs_and_problems_all_seedable
     population = POP.load(SHIPPED_PATH)
-    error = assert_raises(RENDERER::UnseedableFact) { render(population) }
-    clinical = error.facts.select { |_, fact| %w[povs problems].include?(fact) }
-    assert_empty clinical, "no pov or problem refusal expected on the shipped population"
+    calls = render(population)
+    population.patients.each do |patient|
+      Array(patient.povs).each_with_index do |_row, index|
+        refute_nil calls.find { |c| c.fetch(:ref) == "#{patient.parity_id}/pov/#{index + 1}" },
+          "#{patient.parity_id} pov #{index + 1} must seed"
+      end
+      Array(patient.problems).each_with_index do |_row, index|
+        refute_nil calls.find { |c| c.fetch(:ref) == "#{patient.parity_id}/problem/#{index + 1}" },
+          "#{patient.parity_id} problem #{index + 1} must seed"
+      end
+    end
   end
 
   def test_patient_and_visit_args_tables_are_pinned

@@ -287,7 +287,7 @@ class LabTaxonomySetupTest < Minitest::Test
     end
   end
 
-  def test_when_the_harness_test_is_on_file_but_not_a_member_only_the_member_is_filed
+  def test_when_the_4548_test_is_on_file_the_other_tests_and_the_member_are_filed
     stubbed do |state|
       fm = state[:fileman]
       test_ien = "50"
@@ -295,10 +295,11 @@ class LabTaxonomySetupTest < Minitest::Test
       refute_nil fm[MEMBER_FILE][stock_taxonomy_member_key], "stock taxonomy member must remain on file"
       report = setup_obj.run
 
-      assert_equal 1, filer_calls.size
-      rows = filer_rows
-      assert rows.all? { |r| r[:file].to_s == MEMBER_FILE }
-      assert_equal 1, rows.size
+      lab_names = filer_rows.select { |r| r[:file].to_s == LAB_FILE && r[:field].to_s == ".01" }.map { |r| r[:value].to_s }
+      assert_equal [ "ZZROOKPARITY HGB A1C 17856", "ZZROOKPARITY HGB A1C MMOL" ], lab_names
+      member_rows = filer_rows.select { |r| r[:file].to_s == MEMBER_FILE }
+      assert_equal 1, member_rows.size
+      assert_equal test_ien, member_rows.first[:value].to_s
       refute report[:created][:test]
       assert report[:created][:member]
       assert_equal test_ien.to_i, report[:test_ien]

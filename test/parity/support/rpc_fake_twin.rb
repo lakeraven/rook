@@ -180,7 +180,9 @@ module ParityHarness
     ROUTINE_URGENCY_IEN = "9"
 
     # When set on the +state+ passed to +with_rpc_stubs+, V LAB filer rows for
-    # +field+ store +stored_value+ instead of the one sent (read-back mismatch tests).
+    # +field+ store +stored_value+ instead of the one sent, and a later GETS
+    # ENTRY of that field answers +stored_value+ even when the filer row
+    # omitted the field (a blank result's read-back).
     def self.spoof_vlab_field!(state, field, stored_value)
       state[:vlab_spoofs] ||= {}
       state[:vlab_spoofs][field.to_s] = stored_value.to_s
@@ -410,6 +412,11 @@ module ParityHarness
             got.to_h { |field, v| [ field, { internal: v, external: external(file, field, v) } ] }
           end
         if state && file.to_s == "9000010.09"
+          state.fetch(:vlab_spoofs, {}).each do |field, internal|
+            next unless wanted.include?(field)
+
+            fields_out[field] = { internal: internal, external: internal.to_s }
+          end
           state.fetch(:vlab_gets_spoofs, {}).each do |field, internal|
             fields_out[field] = { internal: internal, external: internal.to_s } if wanted.include?(field)
           end
