@@ -41,6 +41,10 @@ module Rook
           end
 
           measures = measure_rows(before_run, after_run)
+          if measures.empty?
+            return blocked_document(before_run, after_run, "neither run has a measure")
+          end
+
           blocked = measures.any? { |row| row["status"] == "not_determined" }
           {
             "status" => blocked ? "not_determined" : "determined",
@@ -72,7 +76,7 @@ module Rook
           parts = []
           parts << before_run.reason unless before_run.readable?
           parts << after_run.reason unless after_run.readable?
-          parts.join("; ")
+          join_reasons(parts)
         end
 
         def measure_rows(before_run, after_run)
@@ -89,19 +93,14 @@ module Rook
           before_exclusion = before_run.reports?(label, "exclusion")
           after_exclusion = after_run.reports?(label, "exclusion")
           if before_exclusion != after_exclusion
-            return exclusion_undetermined(before_run, after_run, label)
+            return exclusion_undetermined(label)
           end
 
           determined_measure(before_run, after_run, label, compare_exclusion: before_exclusion)
         end
 
-        def exclusion_undetermined(before_run, after_run, label)
-          row = determined_measure(before_run, after_run, label, compare_exclusion: false)
-          row["status"] = "not_determined"
-          row["reason"] = "exclusion reported by only one run"
-          row["match"] = nil
-          row["unexplained_count"] = nil
-          row["differences"] = []
+        def exclusion_undetermined(label)
+          row = undetermined_measure(label, "exclusion reported by only one run")
           row["populations"]["exclusion"] = {
             "before" => nil,
             "after" => nil,
@@ -180,7 +179,11 @@ module Rook
         end
 
         def difference_row(before_run, after_run, patient_key, population, change)
-          facts = differing_facts(before_run.patient_facts(patient_key), after_run.patient_facts(patient_key))
+          facts = differing_facts(
+            before_run.patient_facts(patient_key),
+            after_run.patient_facts(patient_key),
+            change
+          )
           reasons = facts.keys.map { |fact| Run::REASON_CODES.fetch(fact) }.sort
           {
             "patient_key" => patient_key,
@@ -192,16 +195,26 @@ module Rook
           }
         end
 
-        def differing_facts(before_facts, after_facts)
+        # A fact explains a move only in the direction that can cause it.
+        # true then false explains "left"; false then true explains "entered".
+        def differing_facts(before_facts, after_facts, change)
           return {} if before_facts.nil? || after_facts.nil?
 
           Run::REASON_CODES.each_key.with_object({}) do |fact, found|
             before_value = before_facts[fact]
             after_value = after_facts[fact]
             next unless recorded_boolean?(before_value) && recorded_boolean?(after_value)
-            next if before_value == after_value
+            next unless explains_change?(before_value, after_value, change)
 
             found[fact] = { "before" => before_value, "after" => after_value }
+          end
+        end
+
+        def explains_change?(before_value, after_value, change)
+          if change == "left"
+            before_value == true && after_value == false
+          else
+            before_value == false && after_value == true
           end
         end
 
@@ -218,8 +231,19 @@ module Rook
         end
 
         def joined_reason(measures)
-          text = measures.filter_map { |row| row["reason"] }.join("; ")
+          join_reasons(measures.map { |row| row["reason"] })
+        end
+
+        def join_reasons(parts)
+          text = parts.filter_map { |part| reason_text(part) }.join("; ")
           text.empty? ? nil : text
+        end
+
+        def reason_text(part)
+          return nil unless part.is_a?(String) && part.valid_encoding?
+
+          stripped = part.strip
+          stripped.empty? ? nil : stripped
         end
       end
 

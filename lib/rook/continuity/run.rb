@@ -27,7 +27,7 @@ module Rook
         from_h(JSON.parse(File.read(path)))
       rescue JSON::ParserError => error
         unreadable("invalid json: #{error.message}")
-      rescue SystemCallError, EncodingError => error
+      rescue SystemCallError, EncodingError, TypeError, ArgumentError => error
         unreadable("could not read run: #{error.message}")
       end
 
@@ -40,6 +40,7 @@ module Rook
 
       def self.unreadable(reason)
         message = reason.is_a?(String) ? reason.dup : reason.to_s.dup
+        message = "unreadable run" unless reason_text?(message)
         new(nil, message.freeze)
       end
 
@@ -52,6 +53,7 @@ module Rook
         @patients = document&.[]("patients")
         freeze
       end
+      private_class_method :new
 
       def readable?
         @reason.nil?
@@ -90,11 +92,37 @@ module Rook
 
         def validation_failure(hash)
           return "top level is not an object" unless hash.is_a?(Hash)
-          return "source is not a non-empty string" unless hash["source"].is_a?(String) && !hash["source"].empty?
+          return "document contains invalid utf-8" unless utf8_document?(hash)
+          return "source is not a non-empty string" unless nonempty_string?(hash["source"])
 
           period_failure(hash["period"]) ||
             measures_failure(hash["measures"]) ||
             patients_failure(hash["patients"], population_keys(hash["measures"]))
+        end
+
+        def utf8_document?(object)
+          case object
+          when String
+            valid_utf8?(object)
+          when Hash
+            object.all? { |key, value| utf8_document?(key) && utf8_document?(value) }
+          when Array
+            object.all? { |value| utf8_document?(value) }
+          else
+            true
+          end
+        end
+
+        def valid_utf8?(string)
+          string.valid_encoding? && string.dup.force_encoding(Encoding::UTF_8).valid_encoding?
+        end
+
+        def nonempty_string?(value)
+          value.is_a?(String) && !value.empty?
+        end
+
+        def reason_text?(text)
+          text.is_a?(String) && text.valid_encoding? && !text.strip.empty?
         end
 
         def period_failure(period)
@@ -107,7 +135,9 @@ module Rook
         def measures_failure(measures)
           return "measures is not an object" unless measures.is_a?(Hash)
 
-          measures.each_value do |measure|
+          measures.each do |label, measure|
+            return "measure label is not a non-empty string" unless nonempty_string?(label)
+
             failure = measure_failure(measure)
             return failure if failure
           end
@@ -160,7 +190,9 @@ module Rook
             return "patient listed in a population is absent from patients"
           end
 
-          patients.each_value do |facts|
+          patients.each do |key, facts|
+            return "patient key is not a non-empty string" unless nonempty_string?(key)
+
             failure = facts_failure(facts)
             return failure if failure
           end
