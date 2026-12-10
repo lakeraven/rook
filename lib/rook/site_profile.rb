@@ -10,21 +10,30 @@ module Rook
   # seam (rook#138). Measure logic never sees the site's code system.
   #
   # +load+ reads bytes (+File.binread+), forces UTF-8, and rejects invalid
-  # UTF-8 regardless of +Encoding.default_external+. Psych loads that text
-  # with +YAML.safe_load+ (no permitted classes, aliases off). +load+
-  # rescues +SystemCallError+ (the +Errno+ family), +Psych::Exception+,
-  # +EncodingError+, and +InvalidProfileError+ raised while building into
-  # +InvalidProfileError+ naming the file basename. +version+, entry codes,
-  # and the system URI reject leading or trailing whitespace; +version+ and
-  # entry codes also reject +\p{C}+. Tokens are dup'd and frozen. The
-  # caller's objects are not frozen and are not aliased.
+  # UTF-8 regardless of +Encoding.default_external+. A file larger than 1 MiB
+  # is rejected before parsing. +TypeError+ and +ArgumentError+ from that
+  # read become +InvalidProfileError+. +Psych.parse_stream+ then rejects a
+  # second document and any duplicate key, and +YAML.safe_load+ loads the
+  # text (no permitted classes, aliases off). +SystemStackError+ from deep
+  # nesting becomes +InvalidProfileError+. +load+ rescues +SystemCallError+
+  # (the +Errno+ family), +Psych::Exception+, +EncodingError+, and
+  # +InvalidProfileError+ raised while building into +InvalidProfileError+
+  # naming the file basename. +version+, entry codes, and the system URI
+  # reject leading or trailing whitespace; the system URI rejects whitespace
+  # anywhere, and +version+ and entry codes reject +\p{C}+. Tokens are dup'd
+  # and frozen. The caller's objects are not frozen and are not aliased.
   #
-  # +apply+ deep-copies its input. An encounter with exactly one site code
-  # in the profile system, mapped to a category that has a v3-ActCode, gets
-  # that IHS clinic coding and class. In-hospital has no v3-ActCode and stays
+  # +apply+ requires an Array and deep-copies it. An encounter with exactly
+  # one readable site code in the profile system, mapped to a category that
+  # has a v3-ActCode, gets that IHS clinic concept prepended at +type[0]+ and
+  # that class. A profile-system code or location value that is absent or not
+  # a String is +unreadable site code+ and stays undetermined even when a
+  # sibling code is present. In-hospital has no v3-ActCode and stays
   # undetermined — it is absent from +CLASS_BY_CATEGORY+ so it cannot
   # collapse into IMP. Every other encounter loses any IHS clinic coding and
-  # +class+ and is counted on +Application#undetermined+.
+  # +class+ and is counted on +Application#undetermined+. Determining an
+  # encounter drops a prior undetermined extension; leaving one undetermined
+  # replaces that extension instead of stacking it.
   class SiteProfile
     class InvalidProfileError < StandardError; end
 
@@ -55,6 +64,10 @@ module Rook
     REASON_MULTIPLE_SITE_CODES = "multiple site codes"
     REASON_UNMAPPED = "unmapped"
     REASON_NO_CANONICAL_SERVICE_CATEGORY = "no canonical service category"
+    REASON_UNREADABLE_SITE_CODE = "unreadable site code"
+
+    # Larger files are rejected before Psych parses them.
+    MAX_PROFILE_BYTES = 1024 * 1024
 
     TOP_LEVEL_KEYS = %w[version clinic_map].freeze
     CLINIC_MAP_KEYS = %w[source system entries].freeze
@@ -65,26 +78,98 @@ module Rook
     OTHER_CHAR = /\p{C}/
     IHS_CLINIC_CODE = /\A[0-9A-Z]{2}\z/
 
+    # Sentinel mixed into collected codes. A String site code never collides
+    # with it. Presence fails the encounter closed, siblings included.
+    UNREADABLE_CODE = :unreadable_site_code
     Entry = Data.define(:code, :ihs_clinic, :service_category)
-    private_constant :Entry
+    private_constant :Entry, :UNREADABLE_CODE
 
     attr_reader :version, :source, :system
 
     def self.load(path)
-      basename = File.basename(path.to_s)
-      text = File.binread(path).force_encoding(Encoding::UTF_8)
-      unless text.valid_encoding?
-        raise InvalidProfileError, "#{basename}: invalid encoding"
-      end
-
-      begin
-        new(YAML.safe_load(text, permitted_classes: [], aliases: false))
-      rescue InvalidProfileError => error
-        raise InvalidProfileError, "#{basename}: #{error.message}"
-      end
+      basename = profile_basename(path)
+      text = read_profile_text(path, basename)
+      validate_profile_text!(text, basename)
+      build_profile(text, basename)
     rescue SystemCallError, Psych::Exception, EncodingError => error
       raise InvalidProfileError, "#{basename}: #{error.message}"
     end
+
+    def self.profile_basename(path)
+      string = path.to_s
+      return "profile" if string.include?("\0")
+
+      File.basename(string)
+    end
+
+    # TypeError and ArgumentError are rescued only here: nil, a non-path, or
+    # a NUL byte in the path. Later steps let those classes surface.
+    def self.read_profile_text(path, basename)
+      File.binread(path).force_encoding(Encoding::UTF_8)
+    rescue TypeError, ArgumentError => error
+      raise InvalidProfileError, "#{basename}: #{error.message}"
+    end
+
+    def self.validate_profile_text!(text, basename)
+      if text.bytesize > MAX_PROFILE_BYTES
+        raise InvalidProfileError, "#{basename}: profile is larger than 1 MiB"
+      end
+      return if text.valid_encoding?
+
+      raise InvalidProfileError, "#{basename}: invalid encoding"
+    end
+
+    def self.build_profile(text, basename)
+      reject_profile_yaml!(text)
+      new(YAML.safe_load(text, permitted_classes: [], aliases: false))
+    rescue InvalidProfileError => error
+      raise InvalidProfileError, "#{basename}: #{error.message}"
+    rescue SystemStackError => error
+      raise InvalidProfileError, "#{basename}: #{error.message}"
+    end
+
+    # Walk the node tree before safe_load. Psych keeps the last duplicate
+    # key and the first document; both are rejected here.
+    def self.reject_profile_yaml!(text)
+      documents = Psych.parse_stream(text).children.grep(Psych::Nodes::Document)
+      raise InvalidProfileError, "more than one document" if documents.size > 1
+
+      pending = documents.dup
+      until pending.empty?
+        node = pending.pop
+        case node
+        when Psych::Nodes::Mapping
+          reject_duplicate_mapping_keys!(node)
+          pending.concat(node.children) if node.children
+        when Psych::Nodes::Document, Psych::Nodes::Sequence
+          pending.concat(node.children) if node.children
+        end
+      end
+    end
+
+    def self.reject_duplicate_mapping_keys!(mapping)
+      seen = {}
+      Array(mapping.children).each_slice(2) do |key_node, _value|
+        name = yaml_key_name(key_node)
+        raise InvalidProfileError, "duplicate key #{name.inspect}" if seen[name]
+
+        seen[name] = true
+      end
+    end
+
+    def self.yaml_key_name(node)
+      case node
+      when Psych::Nodes::Scalar
+        node.value
+      when Psych::Nodes::Alias
+        node.anchor.to_s
+      else
+        node.class.name.split("::").last
+      end
+    end
+    private_class_method :profile_basename, :read_profile_text, :validate_profile_text!,
+                         :build_profile, :reject_profile_yaml!, :reject_duplicate_mapping_keys!,
+                         :yaml_key_name
 
     def initialize(data)
       raise InvalidProfileError, "profile must be a mapping" unless data.is_a?(Hash)
@@ -99,6 +184,8 @@ module Rook
     end
 
     def apply(resources)
+      raise ArgumentError, "resources must be an Array" unless resources.is_a?(Array)
+
       counts = Hash.new(0)
       applied = resources.map do |resource|
         copy = deep_copy(resource)
@@ -242,7 +329,9 @@ module Rook
 
     # Exactly one mapped code whose category has a v3-ActCode. A missing
     # class (in-hospital, or any category not in the table) is not filled in.
+    # An unreadable code is never mapped, even when a sibling would be.
     def mapped_class(codes)
+      return [ nil, nil ] if unreadable_codes?(codes)
       return [ nil, nil ] unless codes.size == 1
 
       entry = @by_code[codes.first]
@@ -252,7 +341,9 @@ module Rook
     end
 
     def undetermined_mark(codes, entry)
-      if codes.empty?
+      if unreadable_codes?(codes)
+        [ REASON_UNREADABLE_SITE_CODE, nil ]
+      elsif codes.empty?
         [ REASON_NO_SITE_CODE, nil ]
       elsif codes.size > 1
         [ REASON_MULTIPLE_SITE_CODES, nil ]
@@ -263,8 +354,15 @@ module Rook
       end
     end
 
+    def unreadable_codes?(codes)
+      codes.any?(UNREADABLE_CODE)
+    end
+
     def distinct_site_codes(encounter)
-      site_codes(encounter).uniq
+      codes = site_codes(encounter)
+      return codes if unreadable_codes?(codes)
+
+      codes.uniq
     end
 
     def site_codes(encounter)
@@ -316,7 +414,9 @@ module Rook
       return unless identifier["system"] == @system
 
       value = identifier["value"]
-      value if site_code?(value)
+      return UNREADABLE_CODE unless value.is_a?(String)
+
+      value
     end
 
     def codes_in_coding_array(coding)
@@ -330,21 +430,20 @@ module Rook
       return unless entry["system"] == @system
 
       value = entry["code"]
-      value if site_code?(value)
-    end
+      # A string counts, including a blank. Absent or non-string fails closed
+      # so a sibling code cannot determine the encounter.
+      return UNREADABLE_CODE unless value.is_a?(String)
 
-    # Any string counts, including a blank. Dropping it would let a sibling
-    # code determine the encounter. Non-strings are not codes.
-    def site_code?(value)
-      value.is_a?(String)
+      value
     end
 
     def write_determined(encounter, entry, class_code)
       strip_ihs_clinic!(encounter)
+      strip_undetermined!(encounter)
       type = encounter["type"]
       # A malformed type cannot carry a coding. Start a fresh list.
       type = [] unless type.is_a?(Array)
-      type << { "coding" => [ clinic_coding(entry.ihs_clinic) ] }
+      type.unshift({ "coding" => [ clinic_coding(entry.ihs_clinic) ] })
       encounter["type"] = type
       encounter["class"] = act_class(class_code)
     end
@@ -354,8 +453,27 @@ module Rook
       encounter.delete("class")
       extensions = encounter["extension"]
       extensions = [] unless extensions.is_a?(Array)
-      extensions << { "url" => UNDETERMINED_EXTENSION, "valueString" => reason }
-      encounter["extension"] = extensions
+      kept = extensions.reject { |entry| undetermined_extension?(entry) }
+      kept << { "url" => UNDETERMINED_EXTENSION, "valueString" => reason }
+      encounter["extension"] = kept
+    end
+
+    def strip_undetermined!(encounter)
+      extensions = encounter["extension"]
+      return unless extensions.is_a?(Array)
+
+      kept = extensions.reject { |entry| undetermined_extension?(entry) }
+      return if kept.size == extensions.size
+
+      if kept.empty?
+        encounter.delete("extension")
+      else
+        encounter["extension"] = kept
+      end
+    end
+
+    def undetermined_extension?(entry)
+      entry.is_a?(Hash) && entry["url"] == UNDETERMINED_EXTENSION
     end
 
     # Drop only Hash codings whose system is the IHS clinic system. Anything

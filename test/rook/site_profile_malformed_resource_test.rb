@@ -33,13 +33,16 @@ class Rook::SiteProfileMalformedResourceTest < Minitest::Test
     assert_equal "no site code", undetermined_reason(application.resources.first)
   end
 
-  def test_non_string_code_is_not_a_site_code
+  def test_non_string_code_in_the_profile_system_is_unreadable
     encounter = bare_encounter.merge(
       "serviceType" => { "coding" => [ { "system" => DEPARTMENT_SYSTEM, "code" => 1 } ] }
     )
     application = profile.apply([ encounter ])
 
-    assert_equal "no site code", undetermined_reason(application.resources.first)
+    assert_equal "unreadable site code", undetermined_reason(application.resources.first)
+    assert_equal [
+      Rook::SiteProfile::Undetermined.new(code: nil, reason: "unreadable site code", count: 1)
+    ], application.undetermined
   end
 
   def test_blank_site_code_is_unmapped

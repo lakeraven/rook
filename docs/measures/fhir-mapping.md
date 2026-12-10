@@ -76,20 +76,33 @@ Site codes are read only from that system:
 - `encounter_type` — `Encounter.type[].coding[]` (`system` and `code`)
 - `location` — `Encounter.location[].location.identifier` (`system` and `value`)
 
-Exactly one mapped code whose category has a v3-ActCode sets an IHS clinic
-coding (system `https://terminology.lakeraven.com/CodeSystem/ihs-clinic-code`,
-replacing any prior coding in that system and keeping other systems) and
-`class` to `AMB`, `SS`, `OBSENC`, `IMP`, or `VR`. The clinic coding and
-`class` each carry extension
+Exactly one readable site code in that system, mapped to a category that has
+a v3-ActCode, sets an IHS clinic coding (system
+`https://terminology.lakeraven.com/CodeSystem/ihs-clinic-code`, replacing any
+prior coding in that system and keeping other systems) as the first `type`
+concept (`type[0]`) and sets `class` to `AMB`, `SS`, `OBSENC`, `IMP`, or
+`VR`. The clinic coding and `class` each carry extension
 `https://terminology.lakeraven.com/StructureDefinition/site-profile-version`
 with `valueString` set to the profile version.
+
+A coding in the profile system whose `code` is absent or not a string, or a
+location identifier in that system whose `value` is absent or not a string,
+makes the encounter undetermined with reason `unreadable site code`, even
+when another code in that system is present. Codings and identifiers in
+other systems, and location entries with no identifier, are ignored.
 
 Anything else fails closed. The encounter loses its IHS clinic coding and
 `class`, and gains extension
 `https://terminology.lakeraven.com/StructureDefinition/site-profile-undetermined`
-whose `valueString` is `no site code`, `multiple site codes`, `unmapped`, or
-`no canonical service category`. Those encounters are counted. An unknown or
-absent value is never defaulted to a clinic or a class.
+whose `valueString` is `no site code`, `multiple site codes`, `unmapped`,
+`unreadable site code`, or `no canonical service category`. Those encounters
+are counted. An unknown or absent value is never defaulted to a clinic or a
+class.
 
 **In Hospital** (`in-hospital`) stays undetermined (`no canonical service
 category`) until the contract gap above closes. It does not become `IMP`.
+
+Before `YAML.safe_load` (no permitted classes, aliases off), `load` walks
+`Psych.parse_stream`. A stream with more than one document is rejected. A
+mapping that repeats a key at any depth is `InvalidProfileError` naming that
+key.
