@@ -75,6 +75,19 @@ module ReportExtractKindsWorld
     @kinds_load_error = e
     @kinds_loaded_resources = nil
   end
+
+  def kinds_non_lab_loinc_row_overrides(code)
+    case code
+    when "85354-9", "8480-6", "8462-4"
+      { "lab_code" => code, "result_value" => "120", "result_unit" => "mmHg" }
+    when "44261-6"
+      { "lab_code" => code, "result_value" => "5", "result_unit" => "{score}" }
+    when "82810-3"
+      { "lab_code" => code, "result_value" => "1", "result_unit" => "unknown" }
+    else
+      { "lab_code" => code }
+    end
+  end
 end
 
 World(ReportExtractKindsWorld)
@@ -84,6 +97,7 @@ Before("@report_extract_kinds") do
   @kinds_loaded_resources = nil
   @kinds_load_error = nil
   @kinds_active_kind = nil
+  @kinds_scenario_loinc_code = nil
 end
 
 After("@report_extract_kinds") do
@@ -130,6 +144,15 @@ Given(%(a {string} extract whose row {int} has code system {string})) do |kind, 
   write_kind_extract(kind, [ lab_row("lab_system" => bad_system) ])
 end
 
+Given(%(a {string} extract whose row {int} has LOINC code {string})) do |kind, row_number, loinc_code|
+  kinds_assert kind == "labs", "LOINC code scenario applies to labs only"
+  kinds_assert row_number == 1, "scenario is built for row 1"
+  @kinds_active_kind = kind
+  @kinds_scenario_loinc_code = loinc_code
+  overrides = kinds_non_lab_loinc_row_overrides(loinc_code)
+  write_kind_extract(kind, [ lab_row(overrides) ])
+end
+
 When("the extract is loaded") do
   kinds_assert @kinds_active_kind, "no active kind for this scenario"
   load_kind_scenario_extract(@kinds_active_kind)
@@ -156,4 +179,20 @@ Then("the load is rejected naming the code system column and row 1") do
   kinds_assert error.message.include?("row 1"), "message must name row 1: #{error.message}"
   kinds_assert !error.message.include?("LOCAL-LAB"),
     "rejection message must not echo the cell: #{error.message}"
+end
+
+Then("the load is rejected naming the lab code column and row 1 without echoing the code") do
+  error = @kinds_load_error
+  kinds_assert error.is_a?(Rook::Ingest::ExtractRejectedError),
+    "expected ExtractRejectedError, got #{error.class}"
+  kinds_assert error.column == "lab_code", "expected column lab_code, got #{error.column.inspect}"
+  kinds_assert error.row == 1, "expected row 1, got #{error.row.inspect}"
+  kinds_assert error.message.include?("row 1"), "message must name row 1: #{error.message}"
+  kinds_assert error.message.include?("not a lab code"),
+    "message must say the code is not a lab code: #{error.message}"
+  loinc = @kinds_scenario_loinc_code
+  if loinc
+    kinds_assert !error.message.include?(loinc),
+      "rejection message must not echo the LOINC code: #{error.message}"
+  end
 end

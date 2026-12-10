@@ -16,3 +16,15 @@ Feature: More resource kinds from report extracts
     Given a "labs" extract whose row 1 has code system "LOCAL-LAB"
     When the extract is loaded
     Then the load is rejected naming the code system column and row 1
+
+  Scenario Outline: A lab row whose LOINC code is not a laboratory observation is rejected
+    Given a "labs" extract whose row 1 has LOINC code "<code>"
+    When the extract is loaded
+    Then the load is rejected naming the lab code column and row 1 without echoing the code
+    Examples:
+      | code     |
+      | 85354-9  |
+      | 8480-6   |
+      | 8462-4   |
+      | 44261-6  |
+      | 82810-3  |

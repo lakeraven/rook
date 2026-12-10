@@ -16,6 +16,7 @@ class Rook::Ingest::TabularFeedKindsTest < Minitest::Test
   REPORT_SOURCE_B = Rook::SourceDescriptor.new(id: "epic-reports-b", platform: :epic, channel: :report_extract)
   REPO_ETC = File.expand_path("../../etc/report_mappings", __dir__)
   FHIR_ID_PATTERN = /\A[a-f0-9]{64}\z/
+  NON_LAB_LOINC_IN_LAB_ROLE = %w[85354-9 8480-6 8462-4 44261-6 82810-3].freeze
 
   def test_decimal_cell_accepts_integer_and_float_forms
     assert_decimal_value("7.2", 7.2)
@@ -27,6 +28,67 @@ class Rook::Ingest::TabularFeedKindsTest < Minitest::Test
     define_method(:"test_lab_value_rejects_non_positive_#{cell.gsub(/[^a-z0-9]/i, "_")}") do
       assert_lab_value_rejects_non_positive(cell)
     end
+  end
+
+  NON_LAB_LOINC_IN_LAB_ROLE.each do |code|
+    define_method(:"test_lab_row_rejects_non_lab_loinc_#{code.tr("-", "_")}") do
+      assert_lab_rejects_non_lab_code(code)
+    end
+  end
+
+  def test_valid_lab_loinc_codes_still_load
+    rows = [
+      lab_data_row(lab_code: "4548-4", result_value: "7.2", result_unit: "%"),
+      lab_data_row(patient_id: "pt-0002", result_date: "2025-02-01", lab_code: "2093-3",
+                   result_value: "140", result_unit: "mg/dL")
+    ]
+    resources = with_lab_extract(rows) { |feed| feed.each_resource.to_a }
+    codes = resources.map { |r| r.dig("code", "coding", 0, "code") }.sort
+    assert_equal %w[2093-3 4548-4], codes
+  end
+
+  def test_block_never_called_when_row_three_uses_non_lab_loinc
+    yielded = 0
+    rows = [
+      lab_data_row(patient_id: "pt-0001", lab_code: "4548-4"),
+      lab_data_row(patient_id: "pt-0002", result_date: "2025-02-01", lab_code: "2093-3",
+                   result_value: "140", result_unit: "mg/dL"),
+      lab_data_row(patient_id: "pt-0003", result_date: "2025-03-01", lab_code: "85354-9",
+                   result_value: "120", result_unit: "mmHg")
+    ]
+    error = assert_raises(Rook::Ingest::ExtractRejectedError) do
+      with_lab_extract(rows) { |feed| feed.each_resource { |_| yielded += 1 } }
+    end
+    assert_equal 0, yielded
+    assert_equal 3, error.row
+    assert_equal "lab_code", error.column
+    assert_includes error.message, "row 3"
+    assert_includes error.message, "not a lab code"
+    refute_includes error.message, "85354-9"
+  end
+
+  def test_rejects_duplicate_lab_when_only_value_differs
+    row_one = lab_data_row
+    row_two = lab_data_row(result_value: "9.9")
+    error = assert_raises(Rook::Ingest::ExtractRejectedError) do
+      with_lab_extract([ row_one, row_two ]) { |feed| feed.each_resource.to_a }
+    end
+    assert_equal 2, error.row
+    assert_equal "lab_code", error.column
+    assert_includes error.message, "row 2"
+    assert_includes error.message, "duplicate"
+  end
+
+  def test_rejects_duplicate_lab_when_only_unit_differs
+    row_one = lab_data_row
+    row_two = lab_data_row(result_unit: "mmol/mol")
+    error = assert_raises(Rook::Ingest::ExtractRejectedError) do
+      with_lab_extract([ row_one, row_two ]) { |feed| feed.each_resource.to_a }
+    end
+    assert_equal 2, error.row
+    assert_equal "lab_code", error.column
+    assert_includes error.message, "row 2"
+    assert_includes error.message, "duplicate"
   end
 
   %w[07 7. .5 1e3 +7].each do |bad_cell|
@@ -270,7 +332,36 @@ class Rook::Ingest::TabularFeedKindsTest < Minitest::Test
     assert_equal 1, error.row
     assert_includes error.message, "row 1"
     assert_includes error.message, "not a positive"
-    refute_includes error.message, cell
+    if cell.length == 1
+      assert_equal "labs.csv: column result_value row 1 is not a positive result", error.message
+    else
+      refute_includes error.message, cell
+    end
+  end
+
+  def assert_lab_rejects_non_lab_code(code)
+    overrides = non_lab_loinc_row_overrides(code)
+    error = assert_raises(Rook::Ingest::ExtractRejectedError) do
+      with_lab_extract([ lab_data_row(overrides) ]) { |feed| feed.each_resource.to_a }
+    end
+    assert_equal "lab_code", error.column
+    assert_equal 1, error.row
+    assert_includes error.message, "row 1"
+    assert_includes error.message, "not a lab code"
+    refute_includes error.message, code
+  end
+
+  def non_lab_loinc_row_overrides(code)
+    case code
+    when "85354-9", "8480-6", "8462-4"
+      { lab_code: code, result_value: "120", result_unit: "mmHg" }
+    when "44261-6"
+      { lab_code: code, result_value: "5", result_unit: "{score}" }
+    when "82810-3"
+      { lab_code: code, result_value: "1", result_unit: "unknown" }
+    else
+      { lab_code: code }
+    end
   end
 
   def lab_ids_by_code(feed)
