@@ -18,9 +18,12 @@ module ParityHarness
 
     PREFIX = "ZZROOKPARITY "
     COMMUNITIES = [ "ZZROOKPARITY ALPHA", "ZZROOKPARITY BRAVO" ].freeze
-    # Filed in #9999999.05 and kept off the GPRA taxonomy. Codes continue
-    # after COMMUNITIES: 901 + COMMUNITIES.size + offset. CHARLIE is 903
-    # today (index 9999903); a third taxonomy community would not take that code.
+    # Filed in #9999999.05 and kept off the GPRA taxonomy. Codes are
+    # position-derived and continue after COMMUNITIES with
+    # 901 + COMMUNITIES.size + offset. CHARLIE is 903 today (index 9999903).
+    # Adding a third taxonomy community gives it 903 and moves CHARLIE to 904,
+    # so a twin already holding CHARLIE at 903 / 9999903 is refused by the
+    # field check before any write (fail closed), rather than colliding.
     OUTSIDE_COMMUNITIES = [ "ZZROOKPARITY CHARLIE" ].freeze
     TAXONOMY_NAME = "ZZROOKPARITY GPRA COMMUNITIES"
 
@@ -99,10 +102,13 @@ module ParityHarness
     end
 
     # Taxonomy communities are coded 901, 902, ... by position. Outside
-    # community codes are 901 + COMMUNITIES.size + offset, so they stay past
-    # the taxonomy codes if COMMUNITIES grows. The index is "9999" plus that
-    # code. County and state are copied later from UNKNOWN. Outside
-    # communities are filed and are not taxonomy members.
+    # community codes are 901 + COMMUNITIES.size + offset. Codes are
+    # position-derived. Adding a third taxonomy community gives it 903 and
+    # moves CHARLIE to 904, so a twin already holding CHARLIE at 903 / 9999903
+    # is refused by the field check before any write (fail closed), rather
+    # than colliding. The index is "9999" plus that code. County and state
+    # are copied later from UNKNOWN. Outside communities are filed and are
+    # not taxonomy members.
     def surveyed_communities
       taxonomy = COMMUNITIES.each_with_index.map { |name, offset| community_slot(name, 901 + offset) }
       outside = OUTSIDE_COMMUNITIES.each_with_index.map { |name, offset|
