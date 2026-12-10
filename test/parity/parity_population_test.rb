@@ -103,8 +103,11 @@ class ParityPopulationTest < Minitest::Test
     assert_includes ages_at_end, 17, "expected a patient who is 17 on period end (day-after boundary)"
 
     period_start = population.period.first
-    assert population.patients.any? { |p| p.dob.next_year(18) == period_start },
-           "expected a patient whose 18th birthday is the report period start"
+    day_before = period_start - 1
+    assert(
+      population.patients.any? { |p| crs_age_on(period_start, p.dob) == 18 && crs_age_on(day_before, p.dob) == 17 },
+      "expected a patient at the CRS depression-screening age boundary on the report period start"
+    )
 
     assert population.patients.any? { |p| p.deceased && population.period.cover?(p.deceased) },
       "expected a patient deceased inside the report period"
@@ -545,6 +548,10 @@ class ParityPopulationTest < Minitest::Test
     years = date.year - dob.year
     years -= 1 if date < dob.next_year(years)
     years
+  end
+
+  def crs_age_on(date, dob)
+    ((date - dob).to_i * 4) / 1461
   end
 
   def valid_population(parity_id: "RP000")
