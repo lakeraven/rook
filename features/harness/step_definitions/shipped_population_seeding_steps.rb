@@ -225,6 +225,16 @@ Then("Poor Glycemic Control, Controlling High Blood Pressure and Depression Scre
     shipped_assert denom.is_a?(Array) && denom.any?, "#{label} denominator must list at least one parity patient"
   end
   poor_entry = shipped_measure_entry(measures, ShippedPopulationSeedingWorld::POOR_GLYCEMIC)
+  poor_denom = poor_entry.fetch("denominator")
+  shipped_assert poor_denom.is_a?(Array),
+    "#{ShippedPopulationSeedingWorld::POOR_GLYCEMIC} denominator must be a parity patient list"
+  (
+    ShippedPopulationSeedingWorld::POOR_GLYCEMIC_NUMERATOR_IN +
+    ShippedPopulationSeedingWorld::POOR_GLYCEMIC_NUMERATOR_OUT
+  ).each do |parity_id|
+    shipped_assert poor_denom.include?(parity_id),
+      "#{parity_id} must appear in the #{ShippedPopulationSeedingWorld::POOR_GLYCEMIC} denominator"
+  end
   numer = poor_entry.fetch("numerator")
   shipped_assert numer.is_a?(Array), "#{ShippedPopulationSeedingWorld::POOR_GLYCEMIC} numerator must be a parity patient list"
   ShippedPopulationSeedingWorld::POOR_GLYCEMIC_NUMERATOR_IN.each do |parity_id|

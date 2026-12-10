@@ -466,6 +466,17 @@ class LabTaxonomySetupTest < Minitest::Test
     end
   end
 
+  def test_loinc_17856_b_index_at_wrong_ien_raises_before_any_write
+    stubbed do |state|
+      fm = state[:fileman]
+      row = fm[LOINC_FILE].delete(LOINC_17856_IEN)
+      fm[LOINC_FILE]["917856"] = row
+      error = assert_raises(FAILED) { setup_obj.run }
+      assert_match(/17856-6|LOINC 17856/i, error.message)
+      assert_empty filer_calls
+    end
+  end
+
   def test_missing_loinc_59261_in_file_95_3_raises_before_any_write
     stubbed do |state|
       state[:fileman][LOINC_FILE].delete(LOINC_59261_IEN)

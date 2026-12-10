@@ -131,6 +131,19 @@ class FilemanSeederLabTest < Minitest::Test
     end
   end
 
+  def test_loinc_17856_b_index_at_wrong_ien_raises_before_any_v_lab_filer_call
+    with_lab_patient_and_visit do |state, dfn, visit, _report|
+      row = state[:fileman]["95.3"].delete(LOINC_17856_IEN)
+      state[:fileman]["95.3"]["917856"] = row
+      twin.calls.clear
+      error = assert_raises(REJECTED) do
+        seeder.seed_lab(visit_ien: visit, dfn: dfn, loinc: LOINC_17856, value: "7.2", resulted: RESULTED)
+      end
+      assert_match(/#{Regexp.escape(LOINC_17856)}/i, error.message)
+      assert_empty filer_calls
+    end
+  end
+
   def test_a_missing_loinc_row_after_setup_raises_before_any_v_lab_filer_call
     stubbed do |state|
       SETUP.new(twin).run
