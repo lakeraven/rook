@@ -324,6 +324,7 @@ causes:
   rook: out
   parity_ids:
   - RP003
+  - RP004
   - RP005
   cause: supplemental-fact
   note: Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there.
@@ -333,6 +334,7 @@ causes:
   rook: out
   parity_ids:
   - RP003
+  - RP004
   - RP005
   cause: supplemental-fact
   note: Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there.
@@ -342,6 +344,7 @@ causes:
   rook: out
   parity_ids:
   - RP003
+  - RP004
   - RP005
   cause: supplemental-fact
   note: Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there.
@@ -351,6 +354,7 @@ causes:
   rook: out
   parity_ids:
   - RP003
+  - RP004
   - RP005
   cause: supplemental-fact
   note: Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there.
@@ -360,6 +364,7 @@ causes:
   rook: out
   parity_ids:
   - RP003
+  - RP004
   - RP005
   cause: supplemental-fact
   note: Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there.
@@ -369,6 +374,7 @@ causes:
   rook: out
   parity_ids:
   - RP003
+  - RP004
   - RP005
   cause: supplemental-fact
   note: Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there.
@@ -378,6 +384,7 @@ causes:
   rook: out
   parity_ids:
   - RP003
+  - RP004
   - RP005
   cause: supplemental-fact
   note: Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there.
@@ -387,6 +394,7 @@ causes:
   rook: out
   parity_ids:
   - RP003
+  - RP004
   - RP005
   cause: supplemental-fact
   note: Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there.
@@ -396,6 +404,7 @@ causes:
   rook: out
   parity_ids:
   - RP003
+  - RP004
   - RP005
   cause: supplemental-fact
   note: Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there.
@@ -405,6 +414,7 @@ causes:
   rook: out
   parity_ids:
   - RP003
+  - RP004
   - RP005
   cause: supplemental-fact
   note: Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there.
@@ -415,7 +425,6 @@ causes:
   parity_ids:
   - RP001
   - RP002
-  - RP004
   - RP006
   - RP008
   - RP009
@@ -427,6 +436,7 @@ causes:
   - RP017
   - RP018
   - RP019
+  - RP021
   cause: supplemental-fact
   note: Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there.
 - measure: Depression Screening 18+
@@ -434,7 +444,7 @@ causes:
   population: numerator
   rook: out
   parity_ids:
-  - RP004
+  - RP021
   cause: supplemental-fact
   note: Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there.
 - measure: Depression Screening 18+
@@ -444,7 +454,6 @@ causes:
   parity_ids:
   - RP001
   - RP002
-  - RP004
   - RP006
   - RP008
   - RP009
@@ -456,6 +465,7 @@ causes:
   - RP017
   - RP018
   - RP019
+  - RP021
   cause: supplemental-fact
   note: Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there.
 - measure: Depression Screening 18+
@@ -463,7 +473,7 @@ causes:
   population: numerator
   rook: out
   parity_ids:
-  - RP004
+  - RP021
   cause: supplemental-fact
   note: Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there.
 - measure: Depression Screening 18+
@@ -473,7 +483,6 @@ causes:
   parity_ids:
   - RP001
   - RP002
-  - RP004
   - RP006
   - RP008
   - RP009
@@ -485,6 +494,7 @@ causes:
   - RP017
   - RP018
   - RP019
+  - RP021
   cause: supplemental-fact
   note: Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there.
 - measure: Depression Screening 18+
@@ -492,7 +502,7 @@ causes:
   population: numerator
   rook: out
   parity_ids:
-  - RP004
+  - RP021
   cause: supplemental-fact
   note: Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there.
 - measure: Depression Screening 18+
@@ -502,7 +512,6 @@ causes:
   parity_ids:
   - RP001
   - RP002
-  - RP004
   - RP006
   - RP008
   - RP009
@@ -514,6 +523,7 @@ causes:
   - RP017
   - RP018
   - RP019
+  - RP021
   cause: supplemental-fact
   note: Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there.
 - measure: Depression Screening 18+
@@ -521,7 +531,7 @@ causes:
   population: numerator
   rook: out
   parity_ids:
-  - RP004
+  - RP021
   cause: supplemental-fact
   note: Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there.
 - measure: Depression Screening 18+
@@ -531,7 +541,6 @@ causes:
   parity_ids:
   - RP001
   - RP002
-  - RP004
   - RP006
   - RP008
   - RP009
@@ -543,6 +552,7 @@ causes:
   - RP017
   - RP018
   - RP019
+  - RP021
   cause: supplemental-fact
   note: Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there.
 - measure: Depression Screening 18+
@@ -550,6 +560,6 @@ causes:
   population: numerator
   rook: out
   parity_ids:
-  - RP004
+  - RP021
   cause: supplemental-fact
   note: Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there.

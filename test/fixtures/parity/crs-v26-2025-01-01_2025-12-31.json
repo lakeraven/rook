@@ -2,7 +2,7 @@
   "source": "crs",
   "bgp_build": "SYNTHETIC CLINICAL REPORTING 26.0",
   "twin_image": "synthetic-twin-image",
-  "population_hash": "sha256:b724da0081fdd1dbd5df64b38710330d214da5e5f6bb1dafcaaf7cd6b281afb2",
+  "population_hash": "sha256:70e1ebe5e21f0f9ec5c75100dae1aa2c3ddc4031e15258d5ea3661ce3fe55804",
   "period": {
     "start": "2025-01-01",
     "end": "2025-12-31"
@@ -58,10 +58,12 @@
     "Depression Screening 12-17": {
       "denominator": [
         "RP003",
+        "RP004",
         "RP005"
       ],
       "numerator": [
         "RP003",
+        "RP004",
         "RP005"
       ],
       "exclusion": [
@@ -72,7 +74,6 @@
       "denominator": [
         "RP001",
         "RP002",
-        "RP004",
         "RP006",
         "RP008",
         "RP009",
@@ -83,10 +84,11 @@
         "RP016",
         "RP017",
         "RP018",
-        "RP019"
+        "RP019",
+        "RP021"
       ],
       "numerator": [
-        "RP004"
+        "RP021"
       ],
       "exclusion": [
 

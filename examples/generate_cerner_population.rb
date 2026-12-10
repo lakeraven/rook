@@ -36,7 +36,7 @@
 #   Poor Glycemic Control               -> denom  6, numerator  2
 #   Good Glycemic Control               -> denom  6, numerator  2
 #   Controlling High Blood Pressure     -> denom  6, numerator  3
-#   Depression Screening 12-17          -> denom  3, numerator  2
+#   Depression Screening 12-17          -> denom  2, numerator  1
 #   Depression Screening 18+            -> denom 18, numerator 11
 #
 # Deliberate non-qualifiers, so the CRS populations are not everyone:
@@ -44,6 +44,8 @@
 #   C07 only one visit in the period (its A1c and PHQ-9 hang on that
 #   visit); C08 diabetes first recorded during the period; C13 hypertension
 #   before the CRS lookback; C14 ESRD; C15 pregnant; C21 under 12.
+#   C20 is calendar age 12 at period end and CRS age 11 at period start,
+#   so Depression Screening 12-17 does not include C20.
 
 require "json"
 require "date"
@@ -357,7 +359,8 @@ def population_spec
     { age: 16, gender: "female", visits: 1, phq: true },
     # C19 adolescent 14, not screened
     { age: 14, gender: "male", visits: 1 },
-    # C20 adolescent 12 (age floor), screened
+    # C20 calendar 12 at period end but CRS age 11 at period start,
+    # so outside both depression strata, screened
     { age: 12, gender: "female", visits: 1, phq: true },
     # C21 child 8, under every depression age floor
     { age: 8, gender: "male", visits: 1 },

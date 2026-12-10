@@ -16,13 +16,12 @@ measures:
     denominator: [RP002, RP006, RP011, RP019]
     numerator: [RP002, RP011, RP019]
   "Depression Screening 12-17":
-    denominator: [RP003, RP005]
-    numerator: [RP003, RP005]
+    denominator: [RP003, RP004, RP005]
+    numerator: [RP003, RP004, RP005]
   "Depression Screening 18+":
     denominator:
       - RP001
       - RP002
-      - RP004
       - RP006
       - RP008
       - RP009
@@ -34,4 +33,5 @@ measures:
       - RP017
       - RP018
       - RP019
-    numerator: [RP004]
+      - RP021
+    numerator: [RP021]

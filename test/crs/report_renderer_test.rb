@@ -468,11 +468,9 @@ class CrsReportRendererTest < Minitest::Test
   end
 
   def test_zero_denominator_row_shows_na_not_zero_percent
-    remove_ids = @resources.select { |r| r["resourceType"] == "Patient" }.filter_map do |patient|
-      birth = Date.parse(patient.fetch("birthDate"))
-      age = @period.end.year - birth.year
-      age -= 1 if @period.end < birth.next_year(age)
-      patient.fetch("id") if age.between?(12, 17)
+    population = Rook::Crs::Population.new(@resources)
+    remove_ids = population.patients.filter_map do |patient|
+      patient.id if (12..17).cover?(patient.crs_age_on(@period.begin))
     end
     pruned = @resources.reject do |resource|
       if resource["resourceType"] == "Patient"

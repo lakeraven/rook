@@ -1,14 +1,17 @@
 # CRS-faithful executable spec (rook#2 translation, rook#99 parity).
 # Evidence: docs/measures/depression-screening.md
 #   spec: docs/measures/evidence/crs-v25/spec/depression-screening.txt (§2.5.4)
-#   M:    BGPXD25.m, BGPXD27.m, BGPXPC11.m @ BGP v25.1 Build 98 — evidence.lock.json (v25 evidence, superseded by CRS 26.0)
+#   M:    BGP0D25 (CRS 26.0 Build 18) tag IA — BGPAGEB = $$AGE^AUPNPAT(DFN,BGPBDATE),
+#         $$AGE^AUPNPAT3 = whole days / 365.25; BGPXD25.m, BGPXD27.m, BGPXPC11.m @
+#         BGP v25.1 Build 98 (v25 evidence, superseded by CRS 26.0)
 #   populations: docs/measures/evidence/crs-v25/spec/populations.txt (User Population)
 #   vocabulary: features/parity/VOCABULARY.md (canonical seed facts)
 @crs-v26
 Feature: Depression Screening (CRS 26.0; §2.5.4 in the v25 documents)
 
-  GPRA denominators are User Population split 12–17 and 18+ (by sex). The
-  numerator is screened for depression OR diagnosed with a mood disorder during
+  GPRA denominators are User Population split 12–17 and 18+ (by sex). Age strata
+  use CRS age at the beginning of the report period (BGPBDATE), not period end.
+  The numerator is screened for depression OR diagnosed with a mood disorder during
   the period; refusals are excluded. Screening evidence spans PCC and BHS: exam
   code 36, Z13.3* POV, CPT 1220F/3725F/G0444, BHS problem code 14.1, or a
   PHQ-9 / PHQ-T / EPDS measurement.
@@ -83,17 +86,29 @@ Feature: Depression Screening (CRS 26.0; §2.5.4 in the v25 documents)
     Then "D-BHS" is in the "Depression Screening 18+" GPRA numerator
 
   Scenario: Ages exactly 12, 17, and 18 land in their strata
-    Given a User Population patient "D-12" aged 12 at period end
-    And a User Population patient "D-17" aged 17 at period end
-    And a User Population patient "D-18" aged 18 at period end
+    Given a User Population patient "D-12" born 2013-01-01
+    And a User Population patient "D-17" born 2007-01-02
+    And a User Population patient "D-18" born 2007-01-01
     When the National GPRA report is run
     Then "D-12" is in the "Depression Screening 12-17" GPRA denominator
     And "D-17" is in the "Depression Screening 12-17" GPRA denominator
     And "D-17" is not in the "Depression Screening 18+" GPRA denominator
     And "D-18" is in the "Depression Screening 18+" GPRA denominator
 
-  Scenario: Age 11 at period end is outside every denominator
-    Given a User Population patient "D-CHILD" aged 11 at period end
+  Scenario: Age 11 at period start is outside every denominator
+    Given a User Population patient "D-CHILD" born 2013-01-02
     When the National GPRA report is run
     Then "D-CHILD" is not in the "Depression Screening 12-17" GPRA denominator
     And "D-CHILD" is not in the "Depression Screening 18+" GPRA denominator
+
+  Scenario: A patient turning 18 on the period start is in the 18+ denominator
+    Given a User Population patient "D-BOUND-START" born 2007-01-01
+    When the National GPRA report is run
+    Then "D-BOUND-START" is in the "Depression Screening 18+" GPRA denominator
+    And "D-BOUND-START" is not in the "Depression Screening 12-17" GPRA denominator
+
+  Scenario: A patient turning 18 on the period end is still in the 12-17 denominator
+    Given a User Population patient "D-BOUND-END" born 2007-12-31
+    When the National GPRA report is run
+    Then "D-BOUND-END" is in the "Depression Screening 12-17" GPRA denominator
+    And "D-BOUND-END" is not in the "Depression Screening 18+" GPRA denominator

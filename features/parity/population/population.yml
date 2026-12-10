@@ -363,3 +363,18 @@ patients:
     labs:
       - { loinc: "4548-4", value: 10, unit: "%", resulted: "2025-06-20T09:00:00Z", visit: v2 }
     vitals: []
+
+  - parity_id: RP021
+    name: "ZZROOKPARITY,UMBER"
+    sex: F
+    dob: 2007-01-01
+    beneficiary: "01"
+    community: ZZROOKPARITY ALPHA
+    cohorts: [age-boundary]
+    visits:
+      - { key: v1, date: 2025-06-01, service_category: A, clinic: "28" }
+    povs: []
+    problems: []
+    labs: []
+    vitals:
+      - { type: PHQ9, score: 4, visit: v1 }
