@@ -9,10 +9,11 @@
 
 GPRA strata age at the **report period start** (BGPBDATE). CRS age is whole
 days from the date of birth to that date, integer-divided by 365.25
-(`$$AGE^AUPNPAT3`: `S %=$$FMDIFF^XLFDT(D,DOB)` then `S %1=%\365.25`), so an
-18th birthday on the period start counts: date of birth 2007-01-01 is 18 on
-2025-01-01. The rule is that day count, not calendar age: date of birth
-2008-03-01 is 17 on 2026-03-01.
+(`$$AGE^AUPNPAT3`: `S %=$$FMDIFF^XLFDT(D,DOB)` then `S %1=%\365.25`). Whether
+an 18th birthday on the period start gives CRS age 18 depends on the leap days
+in the span. For the parity period start 2025-01-01 it does (date of birth
+2007-01-01, 6575 days). For 2027-01-01 it does not (date of birth 2009-01-01,
+6574 days, CRS age 17). Date of birth 2008-03-01 is 17 on 2026-03-01.
 
 BGP0D25 tag IA on the CRS 26.0 twin
 (`;;26.0;IHS CLINICAL REPORTING;;FEB 20, 2026;Build 18`):
@@ -21,7 +22,11 @@ BGP0D25 tag IA on the CRS 26.0 twin
 `BGPAGEB=$$AGE^AUPNPAT(DFN,BGPBDATE)`.
 
 The CRS 26.0 definitions document was not available to check the written rule.
-The v25 text in `evidence/` states no age date for this measure.
+The period start is corroborated by the Depression Screening logic section
+of `test/parity/fixtures/crs_npl_three_measures.txt` line 396 ("Age is
+calculated at beginning of the Report Period") and the day-count by the
+routine source. The v25 text in `evidence/` states no age date for this
+measure.
 
 ## Denominators
 

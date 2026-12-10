@@ -104,11 +104,15 @@ module Rook
       end
 
       # CRS age as of +date+: whole days from the date of birth to +date+,
-      # integer-divided by 365.25 ($$AGE^AUPNPAT3). Exact integer form is
-      # floor(days * 4 / 1461), days = (date - birth_date).to_i.
+      # integer-divided by 365.25 ($$AGE^AUPNPAT3). M `\` truncates toward
+      # zero; Ruby integer `/` floors, so a negative span divides the
+      # absolute value. Exact integer form is that truncation of
+      # days * 4 / 1461, days = (date - birth_date).to_i.
       def crs_age_on(date)
         days = (date - birth_date).to_i
-        (days * 4) / 1461
+        scaled = days * 4
+        sign = scaled.negative? ? -1 : 1
+        sign * (scaled.abs / 1461)
       end
 
       # Alive on the last day of the Report Period (populations.md).

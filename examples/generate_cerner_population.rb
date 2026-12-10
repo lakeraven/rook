@@ -359,7 +359,8 @@ def population_spec
     { age: 16, gender: "female", visits: 1, phq: true },
     # C19 adolescent 14, not screened
     { age: 14, gender: "male", visits: 1 },
-    # C20 adolescent 12 (age floor), screened
+    # C20 calendar 12 at period end but CRS age 11 at period start,
+    # so outside both depression strata, screened
     { age: 12, gender: "female", visits: 1, phq: true },
     # C21 child 8, under every depression age floor
     { age: 8, gender: "male", visits: 1 },
