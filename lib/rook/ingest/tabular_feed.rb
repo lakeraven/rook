@@ -65,10 +65,14 @@ module Rook
     # basename, the column, and "row N" (data rows are 1-based; the header is
     # not a row). A date rejection also names the expected format. A decimal
     # cell that is not a canonical decimal of at most 15 digits is rejected
-    # ("is not a decimal") and the message never includes the cell text. Any
-    # cell that contains +\p{C}+ (control, format, private use, unassigned,
-    # surrogate) is rejected. A column used as a resource code, and a lab
-    # unit column, must be visible ASCII (+[\x21-\x7E]+). A cell in an
+    # ("is not a decimal") and the message never includes the cell text. A
+    # lab value column, after that normalization, must be greater than zero
+    # ("is not a positive result"). Zero is a common placeholder for an
+    # unresulted test, so it is not a result. The check is that column only
+    # and runs before any resource is built. A cell that contains +\p{C}+
+    # (control, format, private use, unassigned, surrogate) is rejected. A
+    # column used as a resource code, and a lab unit column, must be visible
+    # ASCII (+[\x21-\x7E]+). A cell in an
     # encounter key column may contain U+0020 and no other whitespace, and
     # must be NFC. An extra or
     # duplicated header is echoed only when it is 1..64 characters and has no
@@ -242,7 +246,26 @@ module Rook
             raise reject("#{@extract}: row #{row_number} is empty", row: row_number)
           end
 
-          [ row_number, validate_row(names, cells, row_number) ]
+          values = validate_row(names, cells, row_number)
+          reject_non_positive_lab_values(values, row_number)
+          [ row_number, values ]
+        end
+      end
+
+      # The cell is already a decimal. Only the lab entry's value column is
+      # held to this rule, so another decimal column may still be zero.
+      def reject_non_positive_lab_values(values, row_number)
+        @mapping.resources.each do |spec|
+          next unless spec.kind == "lab"
+
+          name = spec.value
+          next unless values.fetch(name) <= 0
+
+          raise reject(
+            "#{@extract}: column #{name} row #{row_number} is not a positive result",
+            column: name,
+            row: row_number
+          )
         end
       end
 

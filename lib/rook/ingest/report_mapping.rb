@@ -10,17 +10,21 @@ module Rook
     # cover the encounter's patient and date, an encounter status other than
     # finished or in-progress, an encounter_diagnosis that does not share
     # that encounter's patient and date columns, a decimal column that
-    # declares format or codes, a lab or procedure system whose codes are
-    # not all that kind's required URI, a lab value column that is not
-    # decimal, or a lab unit column that is not plain text).
+    # declares format or codes (a present key is enough, even when false),
+    # a lab or procedure system whose codes are not all that kind's required
+    # URI, a lab value column that is not decimal, a lab unit column that is
+    # not plain text or that names the patient, date, code, system, or value
+    # column, or an encounter key column that is not text or date).
     class InvalidMappingError < StandardError; end
 
     # A declared, versioned YAML mapping from a tabular report extract to FHIR
     # resources. The file names every column the extract must carry and the
     # resources each data row becomes. Column names are not interpreted here;
     # resource entries say which columns they read. Column types are +text+,
-    # +date+, and +decimal+. A decimal column declares neither +format+ nor
-    # +codes+. Kinds are +encounter+, +encounter_diagnosis+, +lab+, and
+    # +date+, and +decimal+. A decimal column has neither a +format+ key nor
+    # a +codes+ key; a present key is rejected even when the value is false.
+    # An encounter key names only +text+ and +date+ columns. Kinds are
+    # +encounter+, +encounter_diagnosis+, +lab+, and
     # +procedure+. A lab reads +value+ and +unit+; other kinds leave those
     # nil. A mapping may mix kinds and still has one entry per kind.
     #
@@ -199,7 +203,7 @@ module Rook
             raise InvalidMappingError, "date column #{name} cannot declare codes"
           end
         when "decimal"
-          reject_decimal_extras(name, format, codes)
+          reject_decimal_extras(name, entry)
           format = nil
           codes = nil
         else
@@ -213,11 +217,13 @@ module Rook
         Column.new(name: name, type: type.dup.freeze, format: format&.dup&.freeze, codes: codes)
       end
 
-      def reject_decimal_extras(name, format, codes)
-        if format
+      # Presence is the declaration. +false+ and +nil+ still count: a decimal
+      # column must not carry the key at all.
+      def reject_decimal_extras(name, entry)
+        if entry.key?("format")
           raise InvalidMappingError, "decimal column #{name} cannot declare a format"
         end
-        return unless codes
+        return unless entry.key?("codes")
 
         raise InvalidMappingError, "decimal column #{name} cannot declare codes"
       end
@@ -371,6 +377,12 @@ module Rook
           names.values_at("patient", "date", "system", "value", "unit"),
           "patient, date, system, value, and unit"
         )
+        # Still before the type checks, and after the code check above. A
+        # unit that names the value column must say the columns differ.
+        require_distinct_unit(
+          names.fetch("unit"),
+          names.values_at("patient", "date", "code", "system", "value")
+        )
         Resource.new(
           kind: "lab",
           patient: patient_ref(entry),
@@ -417,6 +429,12 @@ module Rook
         raise InvalidMappingError, "#{kind} code must differ from its #{detail} columns"
       end
 
+      def require_distinct_unit(unit, reserved)
+        return unless reserved.include?(unit)
+
+        raise InvalidMappingError, "lab unit must differ from its patient, date, code, system, and value columns"
+      end
+
       def parse_key(entry, patient, date)
         key = entry["key"]
         unless key.is_a?(Array) && !key.empty? && key.all? { |name| name.is_a?(String) && !name.empty? }
@@ -429,6 +447,12 @@ module Rook
         key.each { |name| declared_column(name, "key") }
         unless key.include?(patient) && key.include?(date)
           raise InvalidMappingError, "encounter key must include the patient and date columns"
+        end
+        key.each do |name|
+          type = @by_name.fetch(name).type
+          next if type == "text" || type == "date"
+
+          raise InvalidMappingError, "encounter key column #{name} must be text or date, not #{type}"
         end
 
         key.map { |name| name.dup.freeze }.freeze

@@ -55,8 +55,8 @@ Unknown keys are rejected. The allow-list for each level:
 |---|---|
 | `name` | Header text. Exact match, case-sensitive. Unique. No leading or trailing whitespace, and no `\p{C}` character. |
 | `type` | `text`, `date`, or `decimal`. |
-| `format` | Required on `date`. Exactly one `%Y`, one `%m`, and one `%d`. Every other character is a literal and is not `%`. Any other directive, a time part, or a missing part is `InvalidMappingError`. A `text` or `decimal` column cannot declare `format`. |
-| `codes` | Optional on `text`. Map of cell value → absolute URI. A value must start with `http://`, `https://`, or `urn:` and continue with at least one character. It must not contain whitespace or a `\p{C}` character anywhere. Keys match exactly, have no leading or trailing whitespace, and contain no `\p{C}`. A column used as a `patient` reference cannot declare `codes`. A `date` or `decimal` column cannot declare `codes`. A lab `unit` column cannot declare `codes`. |
+| `format` | Required on `date`. Exactly one `%Y`, one `%m`, and one `%d`. Every other character is a literal and is not `%`. Any other directive, a time part, or a missing part is `InvalidMappingError`. A `text` column cannot declare `format`. A `decimal` column must not have a `format` key at all: a present key is rejected even when the value is false or null, with the same message (`cannot declare a format`). |
+| `codes` | Optional on `text`. Map of cell value → absolute URI. A value must start with `http://`, `https://`, or `urn:` and continue with at least one character. It must not contain whitespace or a `\p{C}` character anywhere. Keys match exactly, have no leading or trailing whitespace, and contain no `\p{C}`. A column used as a `patient` reference cannot declare `codes`. A `date` column cannot declare `codes`. A `decimal` column must not have a `codes` key at all: a present key is rejected even when the value is false or null, with the same message (`cannot declare codes`). A lab `unit` column cannot declare `codes`. |
 
 `resources` lists what each data row becomes. Builders read column names from
 these entries. A mapping may mix kinds. There is still one entry per kind.
@@ -64,6 +64,9 @@ Four kinds are supported:
 
 - `encounter` — `patient` and `date` name columns. `key` is a non-empty list
   of declared columns and must include that entry's patient and date columns.
+  Every key column is `text` or `date`. A `decimal` key column is
+  `InvalidMappingError`: `encounter key column <name> must be text or date,
+  not decimal`.
   A cell in a key column may contain U+0020 but no other whitespace, and it
   must be Unicode NFC. Rows whose key columns are equal become one Encounter;
   its lineage row is the first such row. `status` is `finished` or
@@ -84,9 +87,20 @@ Four kinds are supported:
   different column from `patient`, `date`, `system`, `value`, and `unit`.
   That distinctness check runs before the column-type checks, so a code that
   names the decimal column is still reported as a code that must differ.
+  `unit` must name a different column from `patient`, `date`, `code`,
+  `system`, and `value`. That check runs after the code-distinctness check
+  and still before the column-type checks. The message is `lab unit must
+  differ from its patient, date, code, system, and value columns`.
   `system` must name a text column with a codes map, and every codes value
-  must be `http://loinc.org`. `value` must name a `decimal` column. `unit`
-  must name a `text` column with no codes map. The resource is an
+  must be `http://loinc.org`. `value` must name a `decimal` column. After
+  the cell is normalized, the number must be greater than zero. `0`, `0.0`,
+  `-0`, `-0.0`, and any negative are rejected: the message says `is not a
+  positive result`, names the column and row, and does not include the cell
+  text. `0` and negatives are not lab results because a zero is a common
+  placeholder for an unresulted test. The check applies only to the lab
+  entry's value column, not to every decimal column, and it runs before any
+  resource is built. `unit` must name a `text` column with no codes map.
+  The resource is an
   Observation with status `final`, category `laboratory`
   (`http://terminology.hl7.org/CodeSystem/observation-category`), the mapped
   LOINC coding, `subject` `Patient/<id>`, `effectiveDateTime` from the date
@@ -163,10 +177,18 @@ Any failure raises and discards the extract.
   (the sign and the decimal point do not count). The message says `is not a
   decimal` and does not include the cell text. A value with no fractional
   part is an Integer. A value with a fractional part is a Float. `07`,
-  `7.`, `.5`, `1e3`, `+7`, and `"7,2"` are rejected. `140` and `0` are
-  integers. `7.2` and `-0.5` are floats. A quoted `"7,2"` cell is rejected
-  as not a decimal. An unquoted `7,2` makes the row one cell too wide and
-  is the ordinary wrong-number-of-cells rejection (no column named).
+  `7.`, `.5`, `1e3`, `+7`, and `"7,2"` are rejected. `140` is an integer.
+  `7.2` and `0.5` are floats. The grammar also accepts `0` and a leading
+  `-` (so `-0.5` is a float). A quoted `"7,2"` cell is rejected as not a
+  decimal. An unquoted `7,2` makes the row one cell too wide and is the
+  ordinary wrong-number-of-cells rejection (no column named).
+- A lab value column, after that decimal normalization, whose number is not
+  greater than zero (`0`, `0.0`, `-0`, `-0.0`, and negatives, including a
+  negative zero). The message says `column <name> row N is not a positive
+  result` and does not include the cell text. `0` and negatives are not lab
+  results because a zero is a common placeholder for an unresulted test.
+  The check applies only to the lab entry's value column, before any
+  resource is built. Another decimal column is not subject to it.
 - A `codes` cell that is not an exact key. `icd-10-cm` is not `ICD-10-CM`.
 - A patient column whose cell is not a FHIR id: `[A-Za-z0-9\-.]{1,64}`.
 - A duplicate condition on a later row: same encounter key, system URI, and
