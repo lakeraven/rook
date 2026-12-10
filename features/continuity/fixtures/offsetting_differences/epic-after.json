@@ -1,0 +1,25 @@
+{
+  "source": "epic-after",
+  "period": { "start": "2025-07-01", "end": "2026-06-30" },
+  "measures": {
+    "Depression Screening 18+": {
+      "denominator": ["pt-001", "pt-002"],
+      "numerator": ["pt-002"],
+      "exclusion": []
+    }
+  },
+  "patients": {
+    "pt-001": {
+      "visit": true,
+      "clinic_mapped": true,
+      "lab_in_taxonomy": true,
+      "beneficiary_status": true
+    },
+    "pt-002": {
+      "visit": true,
+      "clinic_mapped": true,
+      "lab_in_taxonomy": true,
+      "beneficiary_status": true
+    }
+  }
+}

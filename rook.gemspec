@@ -33,4 +33,6 @@ Gem::Specification.new do |spec|
   # fhir_models requires it but does not declare it.
   spec.add_dependency "bigdecimal", ">= 3.1", "< 5"
   spec.add_dependency "fhir_models", "~> 4.3"
+  # Run.load relies on JSON.parse(allow_duplicate_key: false), which json 2.13 added.
+  spec.add_dependency "json", ">= 2.13"
 end
