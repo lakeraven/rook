@@ -55,15 +55,11 @@ end
 
 World(CompareRunsWorld)
 
-Before do |scenario|
-  @fixture_set = SCENARIO_FIXTURES.fetch(scenario.name)
+Before("@continuity") do |scenario|
+  @fixture_set = CompareRunsWorld::SCENARIO_FIXTURES.fetch(scenario.name)
   @before_run = nil
   @after_run = nil
   @comparison = nil
-end
-
-Given("synthetic patients only") do
-  # Scenarios use synthetic keys such as pt-001 only.
 end
 
 Given("an RPMS-sourced run and an Epic-sourced run of the same measures and period") do

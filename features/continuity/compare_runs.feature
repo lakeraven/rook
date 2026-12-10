@@ -1,3 +1,4 @@
+@continuity
 Feature: Compare two runs of the same measures
 
   Background:

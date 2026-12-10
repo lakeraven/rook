@@ -398,7 +398,7 @@ Then("that measure reads {string}") do |status|
   assert_html_row_cells(tr, result, status)
 end
 
-Then("every measure reads {string}") do |status|
+Then("every CRS measure reads {string}") do |status|
   @crs_report.results.each do |result|
     title = result.measure.title
     line = text_measure_row(title)

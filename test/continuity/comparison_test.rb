@@ -388,7 +388,7 @@ class Rook::Continuity::ComparisonTest < Minitest::Test
     }
   end
 
-  def run_hash(source: "rpms-before", period: PERIOD, denominator:, numerator:, exclusion: [], patients: nil,
+  def run_hash(source: "rpms-before", period: PERIOD, denominator:, numerator: [], exclusion: [], patients: nil,
                measures: nil)
     patient_keys = (denominator + numerator + (exclusion == :omit ? [] : exclusion)).uniq
     patients_hash = patients || patient_keys.to_h { |key| [ key, fact_hash ] }
@@ -402,8 +402,8 @@ class Rook::Continuity::ComparisonTest < Minitest::Test
     }
   end
 
-  def readable_run(...)
-    run = Rook::Continuity::Run.from_h(run_hash(...))
+  def readable_run(source, **kwargs)
+    run = Rook::Continuity::Run.from_h(run_hash(source: source, **kwargs))
     assert run.readable?, run.reason
     run
   end

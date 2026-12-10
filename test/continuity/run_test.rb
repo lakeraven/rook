@@ -44,10 +44,7 @@ class Rook::Continuity::RunTest < Minitest::Test
   end
 
   def test_load_missing_file_returns_unreadable_without_raising
-    run = nil
-    assert_nothing_raised do
-      run = Rook::Continuity::Run.load("/tmp/rook-continuity-missing-#{Process.pid}.json")
-    end
+    run = Rook::Continuity::Run.load("/tmp/rook-continuity-missing-#{Process.pid}.json")
     refute run.readable?
     refute_empty run.reason
   end
@@ -65,10 +62,7 @@ class Rook::Continuity::RunTest < Minitest::Test
 
   def test_from_h_never_raises_on_malformed_input
     malformed_samples.each do |label, hash|
-      run = nil
-      assert_nothing_raised("expected no raise for #{label}") do
-        run = Rook::Continuity::Run.from_h(hash)
-      end
+      run = Rook::Continuity::Run.from_h(hash)
       refute run.readable?, "expected unreadable for #{label}"
       refute_empty run.reason, "expected reason for #{label}"
     end

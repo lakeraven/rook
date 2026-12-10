@@ -22,4 +22,4 @@ Feature: Verification status from the parity table
 
   Scenario: The committed parity table verifies nothing yet
     When the CRS report renders
-    Then every measure reads "not verified"
+    Then every CRS measure reads "not verified"
