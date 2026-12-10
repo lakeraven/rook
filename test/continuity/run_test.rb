@@ -326,7 +326,7 @@ class Rook::Continuity::RunTest < Minitest::Test
     end
   end
 
-  def test_load_rejects_duplicate_json_keys_even_when_parser_allows_them
+  def test_load_asks_the_parser_to_reject_duplicate_keys
     duplicate_denominator = <<~JSON
       {
         "source": "rpms-before",
@@ -394,9 +394,33 @@ class Rook::Continuity::RunTest < Minitest::Test
       }
     JSON
 
-    assert_load_rejects_duplicate_keys(duplicate_denominator)
-    assert_load_rejects_duplicate_keys(duplicate_patient_fact)
-    assert_load_rejects_duplicate_keys(duplicate_source)
+    parse = JSON.method(:parse)
+    recorded_options = []
+    stub = lambda do |source, *rest|
+      opts = rest.last.is_a?(Hash) ? rest.pop : {}
+      recorded_options << opts
+      parse.call(source, **opts)
+    end
+
+    bodies = [ duplicate_denominator, duplicate_patient_fact, duplicate_source ]
+    JSON.stub(:parse, stub) do
+      Dir.mktmpdir do |dir|
+        bodies.each_with_index do |body, idx|
+          path = File.join(dir, "run-#{idx}.json")
+          File.write(path, body)
+          run = Rook::Continuity::Run.load(path)
+          refute run.readable?, "expected unreadable run for duplicate json keys"
+          assert_match(/duplicate/i, run.reason)
+        end
+      end
+    end
+
+    refute_empty recorded_options, "Run.load must call JSON.parse"
+    recorded_options.each do |opts|
+      key = opts.key?(:allow_duplicate_key) ? :allow_duplicate_key : "allow_duplicate_key"
+      assert_equal false, opts.fetch(key),
+                   "expected JSON.parse allow_duplicate_key: false, got #{opts.inspect}"
+    end
   end
 
   def test_from_h_rejects_binary_encoding_on_document_string
@@ -533,26 +557,5 @@ class Rook::Continuity::RunTest < Minitest::Test
     run = Rook::Continuity::Run.from_h(hash)
     refute run.readable?
     refute_empty run.reason
-  end
-
-  def assert_load_rejects_duplicate_keys(json_body)
-    Dir.mktmpdir do |dir|
-      path = File.join(dir, "run.json")
-      File.write(path, json_body)
-      with_parser_allowing_duplicate_keys do
-        run = Rook::Continuity::Run.load(path)
-        refute run.readable?, "expected unreadable run for duplicate json keys"
-        assert_match(/duplicate/i, run.reason)
-      end
-    end
-  end
-
-  def with_parser_allowing_duplicate_keys
-    parse = JSON.method(:parse)
-    stub = lambda do |source, *rest|
-      opts = rest.last.is_a?(Hash) ? rest.pop : {}
-      parse.call(source, **opts, allow_duplicate_key: true)
-    end
-    JSON.stub(:parse, stub) { yield }
   end
 end

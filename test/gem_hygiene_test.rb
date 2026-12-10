@@ -74,6 +74,19 @@ class GemHygieneTest < Minitest::Test
       "or an exact commit, got #{pin.inspect}")
   end
 
+  # rook#141: duplicate continuity run json keys must be rejected via
+  # JSON.parse(allow_duplicate_key: false); json 2.13+ is the first release
+  # that honors that option.
+  def test_gemspec_declares_json_dependency_for_duplicate_key_rejection
+    json_dep = gemspec.dependencies.find { |d| d.name == "json" }
+
+    refute_nil json_dep, 'gemspec must declare a runtime dependency on "json"'
+    requirement = json_dep.requirement
+    refute requirement.satisfied_by?(Gem::Version.new("2.12.0"))
+    assert requirement.satisfied_by?(Gem::Version.new("2.13.0"))
+    assert requirement.satisfied_by?(Gem::Version.new("3.0.0"))
+  end
+
   def test_requiring_rook_does_not_load_rpms_rpc
     lib = File.expand_path("../lib", __dir__)
     loaded = IO.popen([ RbConfig.ruby, "-I#{lib}", "-e", 'require "rook"; puts(defined?(RpmsRpc) ? "loaded" : "absent")' ], &:read).strip
