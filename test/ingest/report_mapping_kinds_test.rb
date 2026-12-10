@@ -66,6 +66,20 @@ class Rook::Ingest::ReportMappingKindsTest < Minitest::Test
     assert_invalid_mapping(hash, [ /result_value/, /codes/ ])
   end
 
+  def test_rejects_decimal_column_with_format_false
+    hash = lab_hash
+    column = hash["columns"].find { |entry| entry["name"] == "result_value" }
+    column["format"] = false
+    assert_invalid_mapping(hash, [ /result_value/, /format/ ])
+  end
+
+  def test_rejects_decimal_column_with_codes_false
+    hash = lab_hash
+    column = hash["columns"].find { |entry| entry["name"] == "result_value" }
+    column["codes"] = false
+    assert_invalid_mapping(hash, [ /result_value/, /codes/ ])
+  end
+
   def test_lab_mapping_loads_with_expected_resource_shape
     mapping = lab_mapping
     lab = mapping.resources.find { |spec| spec.kind == "lab" }
@@ -132,6 +146,14 @@ class Rook::Ingest::ReportMappingKindsTest < Minitest::Test
     end
   end
 
+  %w[patient_id result_date lab_code lab_system result_value].each do |column_name|
+    define_method(:"test_lab_rejects_unit_column_named_#{column_name}") do
+      hash = lab_hash
+      hash["resources"][0]["unit"] = column_name
+      assert_invalid_mapping(hash, [ /unit/, /differ/ ])
+    end
+  end
+
   def test_lab_rejects_value_referencing_undeclared_column
     hash = lab_hash
     hash["resources"][0]["value"] = "undeclared_value_col"
@@ -174,6 +196,27 @@ class Rook::Ingest::ReportMappingKindsTest < Minitest::Test
       hash["resources"][0]["code"] = column_name
       assert_invalid_mapping(hash, [ /code/, /differ/ ])
     end
+  end
+
+  def test_encounter_key_rejects_decimal_column
+    yaml = <<~YAML
+      name: encounters-decimal-key
+      version: "1"
+      columns:
+        - { name: patient_id, type: text }
+        - { name: visit_date, type: date, format: "%Y-%m-%d" }
+        - { name: department_code, type: text }
+        - { name: line_count, type: decimal }
+      resources:
+        - kind: encounter
+          patient: patient_id
+          date: visit_date
+          key: [patient_id, visit_date, line_count]
+          status: finished
+          class: AMB
+    YAML
+    hash = YAML.safe_load(yaml, permitted_classes: [], aliases: false)
+    assert_invalid_mapping(hash, [ /key/, /decimal/ ])
   end
 
   def test_encounters_mapping_rejects_decimal_patient_column

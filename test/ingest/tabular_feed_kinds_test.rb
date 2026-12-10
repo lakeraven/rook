@@ -20,8 +20,13 @@ class Rook::Ingest::TabularFeedKindsTest < Minitest::Test
   def test_decimal_cell_accepts_integer_and_float_forms
     assert_decimal_value("7.2", 7.2)
     assert_decimal_value("140", 140)
-    assert_decimal_value("-0.5", -0.5)
-    assert_decimal_value("0", 0)
+    assert_decimal_value("0.5", 0.5)
+  end
+
+  %w[0 0.0 -0 -0.0 -5 -0.5].each do |cell|
+    define_method(:"test_lab_value_rejects_non_positive_#{cell.gsub(/[^a-z0-9]/i, "_")}") do
+      assert_lab_value_rejects_non_positive(cell)
+    end
   end
 
   %w[07 7. .5 1e3 +7].each do |bad_cell|
@@ -255,6 +260,17 @@ class Rook::Ingest::TabularFeedKindsTest < Minitest::Test
     assert_equal "result_value", error.column
     assert_equal 1, error.row
     refute_includes error.message, cell unless cell.empty?
+  end
+
+  def assert_lab_value_rejects_non_positive(cell)
+    error = assert_raises(Rook::Ingest::ExtractRejectedError) do
+      with_lab_extract([ lab_data_row(result_value: cell) ]) { |feed| feed.each_resource.to_a }
+    end
+    assert_equal "result_value", error.column
+    assert_equal 1, error.row
+    assert_includes error.message, "row 1"
+    assert_includes error.message, "not a positive"
+    refute_includes error.message, cell
   end
 
   def lab_ids_by_code(feed)
