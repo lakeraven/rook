@@ -1,0 +1,430 @@
+# frozen_string_literal: true
+
+require "yaml"
+require "rook/crs/terminology"
+require "rook/site_profile/application"
+
+module Rook
+  # A versioned YAML map from a non-RPMS site's own codes to the IHS clinic
+  # code and v3-ActCode class the CRS contract reads. Applied at the ingest
+  # seam (rook#138). Measure logic never sees the site's code system.
+  #
+  # +load+ reads bytes (+File.binread+), forces UTF-8, and rejects invalid
+  # UTF-8 regardless of +Encoding.default_external+. Psych loads that text
+  # with +YAML.safe_load+ (no permitted classes, aliases off). +load+
+  # rescues +SystemCallError+ (the +Errno+ family), +Psych::Exception+,
+  # +EncodingError+, and +InvalidProfileError+ raised while building into
+  # +InvalidProfileError+ naming the file basename. +version+, entry codes,
+  # and the system URI reject leading or trailing whitespace; +version+ and
+  # entry codes also reject +\p{C}+. Tokens are dup'd and frozen. The
+  # caller's objects are not frozen and are not aliased.
+  #
+  # +apply+ deep-copies its input. An encounter with exactly one site code
+  # in the profile system, mapped to a category that has a v3-ActCode, gets
+  # that IHS clinic coding and class. In-hospital has no v3-ActCode and stays
+  # undetermined — it is absent from +CLASS_BY_CATEGORY+ so it cannot
+  # collapse into IMP. Every other encounter loses any IHS clinic coding and
+  # +class+ and is counted on +Application#undetermined+.
+  class SiteProfile
+    class InvalidProfileError < StandardError; end
+
+    SOURCES = %w[department location encounter_type].freeze
+    SERVICE_CATEGORIES = [
+      "ambulatory",
+      "day surgery",
+      "observation",
+      "hospitalization",
+      "in-hospital",
+      "telemedicine"
+    ].freeze
+    # v3-ActCode for each category that has one. In-hospital is a valid
+    # profile category and is intentionally missing here.
+    CLASS_BY_CATEGORY = {
+      "ambulatory" => "AMB",
+      "day surgery" => "SS",
+      "observation" => "OBSENC",
+      "hospitalization" => "IMP",
+      "telemedicine" => "VR"
+    }.freeze
+
+    ACT_CODE_SYSTEM = "http://terminology.hl7.org/CodeSystem/v3-ActCode"
+    PROVENANCE_EXTENSION = "https://terminology.lakeraven.com/StructureDefinition/site-profile-version"
+    UNDETERMINED_EXTENSION = "https://terminology.lakeraven.com/StructureDefinition/site-profile-undetermined"
+
+    REASON_NO_SITE_CODE = "no site code"
+    REASON_MULTIPLE_SITE_CODES = "multiple site codes"
+    REASON_UNMAPPED = "unmapped"
+    REASON_NO_CANONICAL_SERVICE_CATEGORY = "no canonical service category"
+
+    TOP_LEVEL_KEYS = %w[version clinic_map].freeze
+    CLINIC_MAP_KEYS = %w[source system entries].freeze
+    ENTRY_KEYS = %w[code ihs_clinic service_category].freeze
+    CODE_URI_PREFIXES = %w[http:// https:// urn:].freeze
+    EDGE_WHITESPACE = /\A[[:space:]]|[[:space:]]\z/
+    # Unicode Other: control, format, surrogate, private use, unassigned.
+    OTHER_CHAR = /\p{C}/
+    IHS_CLINIC_CODE = /\A[0-9A-Z]{2}\z/
+
+    Entry = Data.define(:code, :ihs_clinic, :service_category)
+    private_constant :Entry
+
+    attr_reader :version, :source, :system
+
+    def self.load(path)
+      basename = File.basename(path.to_s)
+      text = File.binread(path).force_encoding(Encoding::UTF_8)
+      unless text.valid_encoding?
+        raise InvalidProfileError, "#{basename}: invalid encoding"
+      end
+
+      begin
+        new(YAML.safe_load(text, permitted_classes: [], aliases: false))
+      rescue InvalidProfileError => error
+        raise InvalidProfileError, "#{basename}: #{error.message}"
+      end
+    rescue SystemCallError, Psych::Exception, EncodingError => error
+      raise InvalidProfileError, "#{basename}: #{error.message}"
+    end
+
+    def initialize(data)
+      raise InvalidProfileError, "profile must be a mapping" unless data.is_a?(Hash)
+
+      require_known_keys(data, TOP_LEVEL_KEYS, "profile")
+      @version = freeze_token(data["version"], "version", invisible: true)
+      clinic_map = require_clinic_map(data["clinic_map"])
+      require_known_keys(clinic_map, CLINIC_MAP_KEYS, "clinic_map")
+      @source = require_source(clinic_map["source"])
+      @system = require_system(clinic_map["system"])
+      @by_code = parse_entries(clinic_map["entries"])
+    end
+
+    def apply(resources)
+      counts = Hash.new(0)
+      applied = resources.map do |resource|
+        copy = deep_copy(resource)
+        mark = apply_resource(copy)
+        counts[mark] += 1 if mark
+        copy
+      end
+
+      Application.new(
+        version: @version,
+        resources: applied,
+        undetermined: undetermined_list(counts)
+      )
+    end
+
+    private
+
+    def require_clinic_map(value)
+      unless value.is_a?(Hash)
+        raise InvalidProfileError, "clinic_map must be a mapping"
+      end
+
+      value
+    end
+
+    def require_known_keys(entry, allowed, what)
+      unknown = entry.keys - allowed
+      return if unknown.empty?
+
+      raise InvalidProfileError, "unknown #{what} key #{unknown.first.inspect}"
+    end
+
+    def require_source(value)
+      unless SOURCES.include?(value)
+        raise InvalidProfileError, "source #{value.inspect} is not a site code source"
+      end
+
+      value.dup.freeze
+    end
+
+    # +http://+, +https://+, or +urn:+, then at least one character, with no
+    # whitespace and no +\p{C}+ anywhere in the value.
+    def require_system(value)
+      unless absolute_uri?(value)
+        raise InvalidProfileError, "system must be an absolute http, https, or urn URI"
+      end
+
+      value.dup.freeze
+    end
+
+    def absolute_uri?(uri)
+      return false unless uri.is_a?(String)
+
+      prefix = CODE_URI_PREFIXES.find { |candidate| uri.start_with?(candidate) }
+      return false unless prefix
+      return false if uri.delete_prefix(prefix).empty?
+
+      !uri.match?(/[[:space:]]/) && !uri.match?(OTHER_CHAR)
+    end
+
+    def parse_entries(raw)
+      unless raw.is_a?(Array) && !raw.empty?
+        raise InvalidProfileError, "entries must be a non-empty list"
+      end
+
+      seen = {}
+      raw.each do |entry|
+        parsed = parse_entry(entry)
+        if seen.key?(parsed.code)
+          raise InvalidProfileError, "duplicate code #{parsed.code}"
+        end
+
+        seen[parsed.code] = parsed
+      end
+      seen.freeze
+    end
+
+    def parse_entry(entry)
+      unless entry.is_a?(Hash)
+        raise InvalidProfileError, "entry must be a mapping"
+      end
+
+      require_known_keys(entry, ENTRY_KEYS, "entry")
+      Entry.new(
+        code: freeze_token(entry["code"], "code", invisible: true),
+        ihs_clinic: require_ihs_clinic(entry["ihs_clinic"]),
+        service_category: require_service_category(entry["service_category"])
+      )
+    end
+
+    def require_ihs_clinic(value)
+      unless value.is_a?(String) && value.match?(IHS_CLINIC_CODE)
+        raise InvalidProfileError, "ihs_clinic must match [0-9A-Z]{2}"
+      end
+
+      value.dup.freeze
+    end
+
+    def require_service_category(value)
+      unless SERVICE_CATEGORIES.include?(value)
+        raise InvalidProfileError, "service_category #{value.inspect} is not a service category"
+      end
+
+      value.dup.freeze
+    end
+
+    # +invisible+ rejects +\p{C}+ (control, format, private use, unassigned,
+    # surrogate). Used for the profile version and entry codes.
+    def freeze_token(value, what, invisible: false)
+      unless value.is_a?(String) && !value.empty?
+        raise InvalidProfileError, "#{what} must be a non-empty string"
+      end
+      if value.match?(EDGE_WHITESPACE)
+        raise InvalidProfileError, "#{what} must not have leading or trailing whitespace"
+      end
+      if invisible && value.match?(OTHER_CHAR)
+        raise InvalidProfileError, "#{what} must not contain an invisible character"
+      end
+
+      value.dup.freeze
+    end
+
+    def apply_resource(resource)
+      return unless encounter?(resource)
+
+      codes = distinct_site_codes(resource)
+      entry, class_code = mapped_class(codes)
+      if class_code
+        write_determined(resource, entry, class_code)
+        nil
+      else
+        reason, code = undetermined_mark(codes, entry)
+        write_undetermined(resource, reason)
+        [ reason, code ]
+      end
+    end
+
+    def encounter?(resource)
+      resource.is_a?(Hash) && resource["resourceType"] == "Encounter"
+    end
+
+    # Exactly one mapped code whose category has a v3-ActCode. A missing
+    # class (in-hospital, or any category not in the table) is not filled in.
+    def mapped_class(codes)
+      return [ nil, nil ] unless codes.size == 1
+
+      entry = @by_code[codes.first]
+      return [ nil, nil ] unless entry
+
+      [ entry, CLASS_BY_CATEGORY[entry.service_category] ]
+    end
+
+    def undetermined_mark(codes, entry)
+      if codes.empty?
+        [ REASON_NO_SITE_CODE, nil ]
+      elsif codes.size > 1
+        [ REASON_MULTIPLE_SITE_CODES, nil ]
+      elsif entry.nil?
+        [ REASON_UNMAPPED, codes.first ]
+      else
+        [ REASON_NO_CANONICAL_SERVICE_CATEGORY, codes.first ]
+      end
+    end
+
+    def distinct_site_codes(encounter)
+      site_codes(encounter).uniq
+    end
+
+    def site_codes(encounter)
+      case @source
+      when "department"
+        department_codes(encounter)
+      when "encounter_type"
+        encounter_type_codes(encounter)
+      when "location"
+        location_codes(encounter)
+      end
+    end
+
+    def department_codes(encounter)
+      service_type = encounter["serviceType"]
+      return [] unless service_type.is_a?(Hash)
+
+      codes_in_coding_array(service_type["coding"])
+    end
+
+    def encounter_type_codes(encounter)
+      concepts = encounter["type"]
+      return [] unless concepts.is_a?(Array)
+
+      concepts.flat_map { |concept| codes_on_concept(concept) }
+    end
+
+    def codes_on_concept(concept)
+      return [] unless concept.is_a?(Hash)
+
+      codes_in_coding_array(concept["coding"])
+    end
+
+    def location_codes(encounter)
+      locations = encounter["location"]
+      return [] unless locations.is_a?(Array)
+
+      locations.filter_map { |entry| location_code(entry) }
+    end
+
+    def location_code(entry)
+      return unless entry.is_a?(Hash)
+
+      location = entry["location"]
+      return unless location.is_a?(Hash)
+
+      identifier = location["identifier"]
+      return unless identifier.is_a?(Hash)
+      return unless identifier["system"] == @system
+
+      value = identifier["value"]
+      value if site_code?(value)
+    end
+
+    def codes_in_coding_array(coding)
+      return [] unless coding.is_a?(Array)
+
+      coding.filter_map { |entry| coding_code(entry) }
+    end
+
+    def coding_code(entry)
+      return unless entry.is_a?(Hash)
+      return unless entry["system"] == @system
+
+      value = entry["code"]
+      value if site_code?(value)
+    end
+
+    # Any string counts, including a blank. Dropping it would let a sibling
+    # code determine the encounter. Non-strings are not codes.
+    def site_code?(value)
+      value.is_a?(String)
+    end
+
+    def write_determined(encounter, entry, class_code)
+      strip_ihs_clinic!(encounter)
+      type = encounter["type"]
+      # A malformed type cannot carry a coding. Start a fresh list.
+      type = [] unless type.is_a?(Array)
+      type << { "coding" => [ clinic_coding(entry.ihs_clinic) ] }
+      encounter["type"] = type
+      encounter["class"] = act_class(class_code)
+    end
+
+    def write_undetermined(encounter, reason)
+      strip_ihs_clinic!(encounter)
+      encounter.delete("class")
+      extensions = encounter["extension"]
+      extensions = [] unless extensions.is_a?(Array)
+      extensions << { "url" => UNDETERMINED_EXTENSION, "valueString" => reason }
+      encounter["extension"] = extensions
+    end
+
+    # Drop only Hash codings whose system is the IHS clinic system. Anything
+    # else (a non-array +type+, a non-hash concept, a non-array +coding+, a
+    # non-hash coding) stays, so a malformed shape does not raise.
+    def strip_ihs_clinic!(encounter)
+      type = encounter["type"]
+      return unless type.is_a?(Array)
+
+      encounter["type"] = type.flat_map { |concept| without_ihs_clinic(concept) }
+    end
+
+    def without_ihs_clinic(concept)
+      return [ concept ] unless concept.is_a?(Hash)
+
+      coding = concept["coding"]
+      return [ concept ] unless coding.is_a?(Array)
+
+      kept = coding.reject { |entry| ihs_clinic_coding?(entry) }
+      return [ concept ] if kept.size == coding.size
+      return [] if kept.empty?
+
+      [ concept.merge("coding" => kept) ]
+    end
+
+    def ihs_clinic_coding?(entry)
+      entry.is_a?(Hash) && entry["system"] == Rook::Crs::Terminology::CLINIC_CODE_SYSTEM
+    end
+
+    def clinic_coding(ihs_clinic)
+      {
+        "system" => Rook::Crs::Terminology::CLINIC_CODE_SYSTEM,
+        "code" => ihs_clinic,
+        "extension" => [ provenance ]
+      }
+    end
+
+    def act_class(class_code)
+      {
+        "system" => ACT_CODE_SYSTEM,
+        "code" => class_code,
+        "extension" => [ provenance ]
+      }
+    end
+
+    def provenance
+      { "url" => PROVENANCE_EXTENSION, "valueString" => @version }
+    end
+
+    def undetermined_list(counts)
+      rows = counts.map do |(reason, code), count|
+        Undetermined.new(code: code&.dup&.freeze, reason: reason, count: count)
+      end
+      rows.sort_by { |row| [ row.reason, row.code.nil? ? 0 : 1, row.code.to_s ] }.freeze
+    end
+
+    def deep_copy(object)
+      case object
+      when Hash
+        copy = {}
+        object.each { |key, value| copy[deep_copy(key)] = deep_copy(value) }
+        copy
+      when Array
+        object.map { |value| deep_copy(value) }
+      when String
+        object.dup
+      else
+        object
+      end
+    end
+  end
+end
