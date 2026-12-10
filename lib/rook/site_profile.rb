@@ -9,14 +9,18 @@ module Rook
   # code and v3-ActCode class the CRS contract reads. Applied at the ingest
   # seam (rook#138). Measure logic never sees the site's code system.
   #
-  # +load+ reads bytes (+File.binread+), forces UTF-8, and rejects invalid
-  # UTF-8 regardless of +Encoding.default_external+. A file larger than 1 MiB
-  # is rejected before parsing. +TypeError+ and +ArgumentError+ from that
+  # +load+ confirms the path is a regular file and checks +File.size+ before
+  # +File.binread+. A directory, device, or other non-regular file is
+  # +InvalidProfileError+. A file larger than 1 MiB is rejected before the
+  # read. Bytes are forced to UTF-8, and invalid UTF-8 is rejected regardless
+  # of +Encoding.default_external+. +TypeError+ and +ArgumentError+ from that
   # read become +InvalidProfileError+. +Psych.parse_stream+ then rejects a
-  # second document and any duplicate key, and +YAML.safe_load+ loads the
-  # text (no permitted classes, aliases off). +SystemStackError+ from deep
-  # nesting becomes +InvalidProfileError+. +load+ rescues +SystemCallError+
-  # (the +Errno+ family), +Psych::Exception+, +EncodingError+, and
+  # second document, any duplicate key, a merge key +<<+ (plain, quoted, or
+  # literal — Psych merges every untagged +<<+ key), and any explicit YAML
+  # tag. +YAML.safe_load+ loads the text (no permitted classes, aliases off).
+  # +SystemStackError+, +ArgumentError+, and +TypeError+ from that build
+  # become +InvalidProfileError+. +load+ rescues +SystemCallError+ (the
+  # +Errno+ family), +Psych::Exception+, +EncodingError+, and
   # +InvalidProfileError+ raised while building into +InvalidProfileError+
   # naming the file basename. +version+, entry codes, and the system URI
   # reject leading or trailing whitespace; the system URI rejects whitespace
@@ -66,7 +70,7 @@ module Rook
     REASON_NO_CANONICAL_SERVICE_CATEGORY = "no canonical service category"
     REASON_UNREADABLE_SITE_CODE = "unreadable site code"
 
-    # Larger files are rejected before Psych parses them.
+    # Larger files are rejected before they are read.
     MAX_PROFILE_BYTES = 1024 * 1024
 
     TOP_LEVEL_KEYS = %w[version clinic_map].freeze
@@ -102,12 +106,28 @@ module Rook
       File.basename(string)
     end
 
-    # TypeError and ArgumentError are rescued only here: nil, a non-path, or
-    # a NUL byte in the path. Later steps let those classes surface.
+    # Non-regular files and files over 1 MiB are refused before the read.
+    # +TypeError+ and +ArgumentError+ here are a nil path, a non-path, or a
+    # NUL byte. +build_profile+ rescues those classes again so +safe_load+
+    # cannot leak them.
     def self.read_profile_text(path, basename)
+      reject_non_regular_profile!(path, basename)
+      if File.size(path) > MAX_PROFILE_BYTES
+        raise InvalidProfileError, "#{basename}: profile is larger than 1 MiB"
+      end
+
       File.binread(path).force_encoding(Encoding::UTF_8)
     rescue TypeError, ArgumentError => error
       raise InvalidProfileError, "#{basename}: #{error.message}"
+    end
+
+    # +File.stat+ raises +Errno::ENOENT+ for a missing path, which +load+
+    # wraps. A path that exists and is not a regular file is refused here,
+    # before +File.size+ or +File.binread+.
+    def self.reject_non_regular_profile!(path, basename)
+      return if File.stat(path).file?
+
+      raise InvalidProfileError, "#{basename}: profile must be a regular file"
     end
 
     def self.validate_profile_text!(text, basename)
@@ -124,12 +144,13 @@ module Rook
       new(YAML.safe_load(text, permitted_classes: [], aliases: false))
     rescue InvalidProfileError => error
       raise InvalidProfileError, "#{basename}: #{error.message}"
-    rescue SystemStackError => error
+    rescue SystemStackError, ArgumentError, TypeError => error
       raise InvalidProfileError, "#{basename}: #{error.message}"
     end
 
     # Walk the node tree before safe_load. Psych keeps the last duplicate
-    # key and the first document; both are rejected here.
+    # key and the first document; both are rejected here. A merge key and
+    # any explicit tag are rejected here too.
     def self.reject_profile_yaml!(text)
       documents = Psych.parse_stream(text).children.grep(Psych::Nodes::Document)
       raise InvalidProfileError, "more than one document" if documents.size > 1
@@ -137,6 +158,7 @@ module Rook
       pending = documents.dup
       until pending.empty?
         node = pending.pop
+        reject_yaml_tag!(node)
         case node
         when Psych::Nodes::Mapping
           reject_duplicate_mapping_keys!(node)
@@ -147,14 +169,34 @@ module Rook
       end
     end
 
+    def self.reject_yaml_tag!(node)
+      return if node.tag.nil? || node.tag.empty?
+
+      raise InvalidProfileError, "tags are not allowed"
+    end
+
     def self.reject_duplicate_mapping_keys!(mapping)
       seen = {}
       Array(mapping.children).each_slice(2) do |key_node, _value|
+        reject_yaml_tag!(key_node)
+        reject_merge_key!(key_node)
         name = yaml_key_name(key_node)
         raise InvalidProfileError, "duplicate key #{name.inspect}" if seen[name]
 
         seen[name] = true
       end
+    end
+
+    # Psych merges a key whose scalar value is "<<" unless that node is
+    # explicitly tagged as a string (tag:yaml.org,2002:str). A plain <<,
+    # a quoted "<<" or '<<', and a literal << all merge, because their
+    # tag stays nil, and the merged map overrides earlier keys. Explicit
+    # tags are refused before this runs.
+    def self.reject_merge_key!(node)
+      return unless node.is_a?(Psych::Nodes::Scalar)
+      return unless node.value == "<<"
+
+      raise InvalidProfileError, "merge key << is not allowed"
     end
 
     def self.yaml_key_name(node)
@@ -167,8 +209,9 @@ module Rook
         node.class.name.split("::").last
       end
     end
-    private_class_method :profile_basename, :read_profile_text, :validate_profile_text!,
-                         :build_profile, :reject_profile_yaml!, :reject_duplicate_mapping_keys!,
+    private_class_method :profile_basename, :read_profile_text, :reject_non_regular_profile!,
+                         :validate_profile_text!, :build_profile, :reject_profile_yaml!,
+                         :reject_yaml_tag!, :reject_duplicate_mapping_keys!, :reject_merge_key!,
                          :yaml_key_name
 
     def initialize(data)

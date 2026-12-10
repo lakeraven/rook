@@ -105,4 +105,11 @@ category`) until the contract gap above closes. It does not become `IMP`.
 Before `YAML.safe_load` (no permitted classes, aliases off), `load` walks
 `Psych.parse_stream`. A stream with more than one document is rejected. A
 mapping that repeats a key at any depth is `InvalidProfileError` naming that
-key.
+key. A mapping key whose scalar value is `<<` is `InvalidProfileError`
+(`merge key << is not allowed`). Psych merges that key — and the merged map
+overrides earlier keys such as `version`, `ihs_clinic`, and
+`service_category` — when it is a plain `<<`, a quoted `"<<"` or `'<<'`, or
+a literal `<<`. Those forms carry no string tag, so each one is refused. An
+explicit tag on any node (`!!float`, `!!str`, `!foo`, or any other tag) is
+`InvalidProfileError` (`tags are not allowed`). `ArgumentError` and
+`TypeError` from `YAML.safe_load` are `InvalidProfileError` too.
