@@ -42,9 +42,22 @@ Options considered for the machine-readable form:
    (`criteria.expression` into a Library), so on its own it carries the
    clause text in `description` fields and nothing more. Its JSON is poor for
    review and diffs.
-3. **Structured YAML transcribed from the PDF**, one file per topic per
+3. **Structured data transcribed from the PDF**, one file per topic per
    release, every clause carrying its section, list position and page.
 4. Keep hand-cut text extracts only.
+
+For option 3 the serialization was weighed separately:
+
+- **JSON** is what tools consume and what a published dataset should offer,
+  but long verbatim clause text in JSON strings is hard to review and diff.
+- **YAML** reads and diffs well and takes block text cleanly. Its known
+  traps (unquoted `26.0` becoming a number, `no` becoming false, anchors)
+  are closed by a strict schema and by the extractor always quoting strings.
+- **FHIR Measure JSON** is a published standard but has nowhere structured
+  to put a clause's page, marker, taxonomies or codes.
+
+The definitions are also meant to be published openly, so the choice has to
+serve outside readers as well as Rook.
 
 ## Decision
 
@@ -58,44 +71,67 @@ beside that release's definitions. Every clause traces to the PDF by that URL,
 hash and page.
 
 1. **One YAML file per measure topic per CRS release**, at
-   `docs/measures/definitions/crs/<release>/<topic-slug>.yaml`
+   `definitions/crs/<release>/<topic-slug>.yaml`
    (for example `crs/26.0/diabetes-glycemic-control.yaml`). A release is a
    directory, so two releases diff with ordinary tools and the release a file
-   belongs to is never ambiguous.
-2. **Extracted by a deterministic tool, never edited by hand.** The extractor
+   belongs to is never ambiguous. YAML is the reviewed form in the
+   repository; the extractor writes it in a restricted style (every string
+   quoted, no anchors or tags, fixed key order).
+2. **A JSON Schema is the contract, and JSON is the published form.**
+   `definitions/schema/` holds a versioned JSON Schema (draft 2020-12) with a
+   stable `$id`. CI validates every definition file against it. Each release
+   also has a generated JSON export (one file per release holding every
+   topic) for consumers who do not read YAML. Each file records the schema
+   version it conforms to; a breaking schema change is a new schema version,
+   never an edit to the old one.
+3. **Extracted by a deterministic tool, never edited by hand.** The extractor
    takes the PDF from its published URL or from a local path, refuses any file
    whose sha256 does not match the provenance record, and writes the same bytes
    on every run. Extraction is a maintainer step run once per release; CI never
    needs the PDF. The extracted files are pinned by checksum, so a hand edit
    fails CI the same way a changed text extract does today.
-3. **Every clause is addressable and traceable.** A clause id is
+4. **Every clause is addressable and traceable.** A clause id is
    `<topic-slug>#<part>-<n>` (`diabetes-glycemic-control#numerator-2`), unique
    within a release. Each clause records its section number, page, its
    reporting marker (GPRA, GPRAMA, `+`, `§` or none), its verbatim text, and
    the bracketed taxonomy names and literal codes it mentions.
-4. **The file transcribes; it does not interpret.** No field says what a
+5. **The file transcribes; it does not interpret.** No field says what a
    clause means in code. Interpretation stays in dossiers, parity features and
    `lib/rook/crs/`, which cite clause ids. Where the M source disagrees with the
    prose, the dossier still records it (the M-wins rule in
    `docs/measures/README.md` is unchanged).
-5. **People are not transcribed.** Owner and Contact keeps the program name
+6. **People are not transcribed.** Owner and Contact keeps the program name
    only; staff names are left out.
-6. **A release-to-release diff is a generated artifact.** A diff tool compares
+7. **A release-to-release diff is a generated artifact.** A diff tool compares
    two releases clause by clause and writes the result into the repo:
    clauses added, removed, renumbered, reworded, codes and taxonomy names
    gained or lost, target changes. A clause it cannot match is reported as
    unmatched, never dropped.
-7. **Code cites clauses, and a lint keeps the citations honest.** A measure
+8. **Code cites clauses, and a lint keeps the citations honest.** A measure
    class declares the clause ids it implements and the release it was verified
    against. The lint fails when a cited clause does not exist in that release,
    and flags an implementation whose clauses changed in a newer pinned release
    it has not been re-verified against.
-8. **FHIR Measure is a projection.** A generator writes one FHIR R4 Measure per
+9. **FHIR Measure is a projection.** A generator writes one FHIR R4 Measure per
    topic per release (`version` = the CRS release, `relatedArtifact` = the
    PDF's URL and sha256, one group per numerator with the clause text as
    `description`). It gives MeasureReport a real `measure` canonical. When a
    CQL Library exists for a measure, the projection references it; until then,
    no `criteria.expression` is invented.
+
+10. **Built to be published on its own.** `definitions/` is
+    self-contained: its own README, LICENSE, schema, source records,
+    per-release data, JSON exports and diffs, and nothing in it refers to a
+    path outside it. Tools that build or read it live outside it. It can then
+    be split into its own public repository or package without rewriting
+    history or ids. Clause ids and the schema `$id` do not encode where the
+    files are hosted.
+11. **Data license separate from code.** The code stays Apache-2.0. The
+    definition data carries its own license in `definitions/LICENSE`. The
+    source PDFs are works of the US federal government and in the public
+    domain in the US. The proposed license for the data is CC0 1.0, so that
+    anyone (states, vendors, IHS itself) can reuse it as a reference without
+    conditions; this is open for the owner's decision.
 
 ## Relation to existing work
 
@@ -120,6 +156,9 @@ hash and page.
   generated diff, before any measure logic is touched.
 - Every measure clause Rook implements is reviewable by a GPRA coordinator in
   plain text, next to the page it came from, without reading Ruby or M.
+- Others can validate their own CRS implementations against the published
+  definitions and schema, which is the standard-setting position ADR 0001
+  argues for.
 - The extractor depends on the PDF's layout. A release that changes layout
   fails extraction loudly; it does not produce a partial file. Fixing the
   extractor for that release is the cost.
