@@ -1116,14 +1116,11 @@ class Rook::Ingest::BulkExportTest < Minitest::Test
     refute_includes result.error, FakeBulkFhirServer::SYNTHETIC_NET_DETAIL
   end
 
-  def test_token_redaction_through_public_inputs
-    skip "redaction applies only when a failure message embeds the token; public inputs do not reach that path"
-  end
-
   def test_since_and_transaction_time_compare_absolute_instant_across_offsets
     since = "2026-06-15T14:00:00+02:00"
     fake = server(transaction_time: "2026-06-15T12:30:00Z", patient_count: 1)
-    result = run_export(fake, since: since)
+    clock = -> { Time.iso8601("2026-06-15T13:00:00Z") }
+    result = build_export(fake: fake, clock: clock).run(since: since)
 
     assert result.loaded?, result.error
   end
@@ -1223,15 +1220,7 @@ class Rook::Ingest::BulkExportTest < Minitest::Test
       clock: FIXED_EXPORT_CLOCK
     }
     kwargs = defaults.merge(overrides)
-    kwargs.delete(:clock) unless bulk_export_accepts_clock?
     Rook::Ingest::BulkExport.new(**kwargs)
-  end
-
-  def bulk_export_accepts_clock?
-    return @bulk_export_accepts_clock if defined?(@bulk_export_accepts_clock)
-
-    @bulk_export_accepts_clock =
-      Rook::Ingest::BulkExport.instance_method(:initialize).parameters.any? { |_type, name| name == :clock }
   end
 
   def run_export(fake, **export_kwargs)
