@@ -31,18 +31,31 @@ module Rook
     # requested. An output URL on another origin fails before it is requested
     # when the manifest's +requiresAccessToken+ is true. When
     # +requiresAccessToken+ is false, downloads send no Authorization header,
-    # and an https file URL on another origin is fetched without the token.
+    # and an allowed https file URL on another origin is fetched without the
+    # token.
     #
     # +base_url+ must be https. A loopback host (+localhost+, +127.0.0.0/8+,
     # or +::1+) may use http; any other http base raises ArgumentError. An
-    # output URL must be https unless its host is loopback, whatever
-    # +requiresAccessToken+ says, and that check fails before the file is
-    # requested. The status URL is already same-origin-checked, so a scheme
-    # or port change is not requested.
+    # output URL may be http, or may name a loopback, private, link-local, or
+    # unspecified host, only when +base_url+ itself is loopback. Those hosts
+    # are +localhost+ and an IP literal for which +IPAddr#loopback?+,
+    # +#private?+, or +#link_local?+ is true, or which is +0.0.0.0+ or +::+.
+    # Otherwise the file fails before it is requested with
+    # +"output N (Type) url is not allowed"+, whatever +requiresAccessToken+
+    # says. A loopback http base still loads a same-origin http file. The
+    # status URL is already same-origin-checked, so a scheme or port change
+    # is not requested.
     #
     # +group_id+ is one path segment. It is percent-encoded. It is rejected
     # when empty, ".", or "..", so it cannot add a segment, a query, or a
     # fragment.
+    #
+    # +since+, when given, must be a FHIR instant or +run+ raises
+    # ArgumentError. The manifest +transactionTime+ must be one too, or the
+    # run fails with "manifest transactionTime is invalid". A FHIR instant
+    # has at most 9 fractional digits. On an incremental run, a
+    # +transactionTime+ earlier than +since+ (compared as times) fails with
+    # "manifest transactionTime is before since".
     #
     # +error+, +report+, +provenance+, and log lines never include the token,
     # any URL (status and file URLs can carry signed query tokens), a response
@@ -57,7 +70,9 @@ module Rook
     # A file is named by manifest index and a validated FHIR R4 resource type,
     # for example +"output 2 (Observation)"+. A manifest type outside that
     # list fails as +"output N type is invalid"+ and the value is not
-    # repeated. JSON::ParserError messages are never used (they echo the
+    # repeated. Each NDJSON resource must have a non-empty String +id+;
+    # otherwise the file fails as +"output N (Type) is malformed"+.
+    # JSON::ParserError messages are never used (they echo the
     # input). Rook::Ingest::ResourceFeed and Rook::Ingest.load errors are
     # mapped to a fixed reason by exception class, because their messages
     # include +resource.inspect+ or resource ids.
@@ -89,11 +104,14 @@ module Rook
     #
     # Not handled in this slice: obtaining tokens (#177), +$export+ job
     # DELETE/cancel, +_type+ filters, streaming large files to disk, applying
-    # manifest +deleted+ entries, retrying HTTP 429 or 503, and HTTP-date
-    # Retry-After. The default transport is Net::HTTP with open and read
-    # timeouts and default TLS verification. It passes the unbracketed
-    # hostname to Net::HTTP and does not follow redirects. Specs inject a
-    # transport; the default is not exercised by them.
+    # manifest +deleted+ entries, retrying HTTP 429 or 503, HTTP-date
+    # Retry-After, an overall wall-clock deadline and request-count cap,
+    # checking the manifest +request+ against the kick-off, and verifying
+    # chunked downloads without a manifest +count+ (they fail closed today).
+    # The default transport is Net::HTTP with open and read timeouts and
+    # default TLS verification. It passes the unbracketed hostname to
+    # Net::HTTP and does not follow redirects. Specs inject a transport;
+    # the default is not exercised by them.
     class BulkExport
       DEFAULT_MAX_WAIT = 3600
       DEFAULT_RETRY_AFTER = 5
@@ -101,7 +119,7 @@ module Rook
       MAX_NAMED_ISSUE_CODES = 5
       JSON_MEDIA = "application/fhir+json"
       NDJSON_MEDIA = "application/fhir+ndjson"
-      INSTANT = /\A\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})\z/
+      INSTANT = /\A\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})\z/
       TOKEN_BREAK = /[[:cntrl:]\u2028\u2029]/
       # FHIR R4 IssueType value set. Any other server-supplied code is named
       # "unknown" and is not copied into the error.
@@ -251,7 +269,7 @@ module Rook
 
       def execute(since, token)
         status_url = request_kickoff(token, since)
-        manifest = poll_status(status_url, token)
+        manifest = poll_status(status_url, token, since)
         resources = download_all(manifest, token)
         commit(resources, manifest.fetch(:transaction_time), since)
       end
@@ -308,13 +326,13 @@ module Rook
         "kick-off failed"
       end
 
-      def poll_status(status_url, token)
+      def poll_status(status_url, token, since)
         waited = 0
         loop do
           response = get(status_url, status_headers(token))
           case response.status
           when 200
-            return accept_manifest(response.body)
+            return accept_manifest(response.body, since)
           when 202
             seconds = retry_after_seconds(response.headers)
             fail!("timed out waiting for the export") if waited + seconds > @max_wait
@@ -361,13 +379,14 @@ module Rook
         fail!("wait failed: #{e.class}")
       end
 
-      def accept_manifest(body)
+      def accept_manifest(body, since)
         manifest = parse_json_object(body)
         fail!("manifest is malformed") unless manifest
         reject_operation_outcome!(manifest)
 
         transaction_time = manifest["transactionTime"]
         fail!("manifest transactionTime is invalid") unless fhir_instant?(transaction_time)
+        reject_transaction_time_before_since!(transaction_time, since)
 
         requires_access_token = manifest["requiresAccessToken"]
         unless requires_access_token == true || requires_access_token == false
@@ -381,6 +400,17 @@ module Rook
           requires_access_token: requires_access_token,
           files: output_files(manifest)
         }
+      end
+
+      # Incremental exports must not move backward. Both values are FHIR
+      # instants here; compare the moments, not the strings, so offsets agree.
+      def reject_transaction_time_before_since!(transaction_time, since)
+        return if since.nil?
+        return if Time.iso8601(transaction_time) >= Time.iso8601(since)
+
+        fail!("manifest transactionTime is before since")
+      rescue ArgumentError
+        fail!("manifest transactionTime is invalid")
       end
 
       # A 200 poll body can be an OperationOutcome rather than a manifest.
@@ -438,6 +468,10 @@ module Rook
         type.is_a?(String) && RESOURCE_TYPES.include?(type)
       end
 
+      def valid_resource_id?(id)
+        id.is_a?(String) && !id.empty?
+      end
+
       def output_count(entry, index, type)
         return nil unless entry.key?("count")
 
@@ -456,7 +490,7 @@ module Rook
 
       def download_file(file, token, requires_access_token)
         label = file_label(file)
-        fail!("#{label} url must be https") unless https_or_loopback_url?(file[:url])
+        fail!("#{label} url is not allowed") unless output_url_allowed?(file[:url])
         if requires_access_token && !same_origin?(file[:url])
           fail!("#{label} is outside the export origin")
         end
@@ -538,6 +572,7 @@ module Rook
         actual = resource["resourceType"]
         fail!("#{label} is malformed") unless actual.is_a?(String)
         fail!("#{label} resourceType does not match") unless actual == type
+        fail!("#{label} is malformed") unless valid_resource_id?(resource["id"])
         resource
       rescue JSON::ParserError, EncodingError
         fail!("#{label} is malformed")
@@ -708,11 +743,36 @@ module Rook
         loopback_host?(uri.hostname)
       end
 
-      def https_or_loopback_url?(url)
+      # http, and loopback / private / link-local / unspecified hosts, are
+      # acceptable only for a loopback base. Every other https host is fine.
+      def output_url_allowed?(url)
         uri = URI.parse(url)
-        uri.is_a?(URI::HTTP) && https_or_loopback?(uri)
+        return false unless uri.is_a?(URI::HTTP) && !uri.host.to_s.empty?
+        return true if loopback_base?
+        return false unless uri.scheme.to_s.downcase == "https"
+
+        !restricted_output_host?(uri.hostname)
       rescue URI::Error
         false
+      end
+
+      def loopback_base?
+        loopback_host?(URI.parse(@base_url).hostname)
+      end
+
+      def restricted_output_host?(host)
+        name = host.to_s
+        return false if name.empty?
+        return true if name.casecmp("localhost").zero?
+
+        address = IPAddr.new(name)
+        address.loopback? || address.private? || address.link_local? || unspecified_address?(address)
+      rescue IPAddr::Error
+        false
+      end
+
+      def unspecified_address?(address)
+        address == IPAddr.new("0.0.0.0") || address == IPAddr.new("::")
       end
 
       def loopback_host?(host)
@@ -759,10 +819,10 @@ module Rook
         URI.encode_www_form_component(value).gsub("+", "%20")
       end
 
-      # A FHIR instant: full date, seconds, and a timezone. Time.iso8601
-      # accepts dates that roll over (31 February) and timestamps with no
-      # timezone, so the shape is checked and the calendar fields must
-      # round-trip.
+      # A FHIR instant: full date, seconds, a timezone, and at most 9
+      # fractional digits. Time.iso8601 accepts dates that roll over
+      # (31 February), timestamps with no timezone, and longer fractions, so
+      # the shape is checked and the calendar fields must round-trip.
       def fhir_instant?(value)
         return false unless value.is_a?(String) && value.match?(INSTANT)
 
