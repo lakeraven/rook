@@ -462,7 +462,7 @@ class FakeBulkFhirServer
   def handle_kickoff(_uri, url)
     if @kickoff_200_with_content_location
       @job_seq += 1
-      location_ref = @content_location_header || "$bulk-status/job-#{@job_seq}"
+      location_ref = @content_location_header || "#{@base_url}/$bulk-status/job-#{@job_seq}"
       @active_status_url_for_poll = resolve_status_reference(location_ref)
       @active_status_url = location_ref.start_with?("http") ? location_ref : @active_status_url_for_poll
       return Response.new(
@@ -493,7 +493,7 @@ class FakeBulkFhirServer
 
     @job_seq += 1
     @poll_attempt = 0
-    location_ref = @content_location_header || @custom_status_url || "$bulk-status/job-#{@job_seq}"
+    location_ref = @content_location_header || @custom_status_url || "#{@base_url}/$bulk-status/job-#{@job_seq}"
     @active_status_url_for_poll = resolve_status_reference(location_ref)
     @active_status_url = location_ref.start_with?("http") ? location_ref : @active_status_url_for_poll
 
