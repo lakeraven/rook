@@ -112,10 +112,11 @@ Then("Rook holds the {int} patients' resources from source channel {string}") do
   patients = resources.select { |r| r["resourceType"] == "Patient" }
   bulk_assert patients.size == count, "expected #{count} Patient resources, got #{patients.size}"
   patients.each do |patient|
+    source_id = Rook::Ingest.source_id(patient)
+    bulk_assert source_id == bulk_source.id,
+      "expected meta.source to resolve to #{bulk_source.id.inspect}, got #{source_id.inspect}"
     bulk_assert bulk_source.channel.to_s == channel,
-      "expected source channel #{channel.inspect}, descriptor is #{bulk_source.channel.inspect}"
-    bulk_assert patient.dig("meta", "source") == bulk_source.uri,
-      "expected meta.source #{bulk_source.uri.inspect}, got #{patient['meta'].inspect}"
+      "expected source #{source_id.inspect} channel #{channel.inspect}, descriptor is #{bulk_source.channel.inspect}"
   end
 end
 
@@ -155,11 +156,15 @@ Then("the report says {string}, not 0 patients") do |prefix|
 end
 
 Then("no log line or error message contains the test token") do
+  log_text = @bulk_log_io.string
+  bulk_assert !log_text.empty?, "expected a non-empty export log"
+  bulk_assert log_text.include?("could not read"),
+    "expected the failure log to include could not read, got #{log_text.inspect}"
   surfaces = [
     @bulk_result.error,
     @bulk_result.report,
     @bulk_result.provenance.inspect,
-    @bulk_log_io.string
+    log_text
   ].compact.join("\n")
   bulk_assert !surfaces.include?(BulkExportWorld::TEST_TOKEN),
     "token must not appear in logs, errors, or provenance"

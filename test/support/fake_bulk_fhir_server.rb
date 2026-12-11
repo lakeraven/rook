@@ -14,7 +14,9 @@ class FakeBulkFhirServer
   SYNTHETIC_DIAGNOSTIC = "SYNTHETIC-DIAGNOSTIC-TEXT"
   SYNTHETIC_SIG_PARAM = "SYNTHETIC-SIG"
   SYNTHETIC_NET_DETAIL = "SYNTHETIC-NET-DETAIL"
+  SYNTHETIC_404_BODY = "SYNTHETIC-404-BODY"
   WRONG_TYPE_LINE_OBSERVATION_ID = "syn-wrong-type-line-obs"
+  HOSTILE_MANIFEST_TYPE = "SYNPATIENTID7731_mrn_000123"
 
   attr_reader :requests, :base_url, :group_id
 
@@ -27,7 +29,7 @@ class FakeBulkFhirServer
     poll_delays: nil,
     observation_per_patient: 0
   )
-    @base_url = base_url.to_s.sub(%r{/\z}, "")
+    @base_url = self.class.normalize_base_url(base_url)
     @group_id = group_id
     @patient_count = patient_count
     @transaction_time = transaction_time
@@ -56,10 +58,39 @@ class FakeBulkFhirServer
     @transport_raise_on_request = nil
     @kickoff_without_content_location = false
     @kickoff_sync = false
+    @kickoff_outcome_issues = nil
+    @status_outcome_http_status = 500
+    @status_outcome_issues = nil
+    @content_location_header = nil
+    @manifest_outputs = nil
+    @hostile_output_type = nil
+    @manifest_deleted = :unset
+    @omit_output_count = false
+    @omit_content_length = false
+    @missing_output_404_body = nil
+    @duplicate_patient_second_file = false
+    @observation_only_export = false
   end
 
   def base_origin
     origin_of(URI.parse(@base_url))
+  end
+
+  def self.normalize_base_url(base_url)
+    uri = URI.parse(base_url.to_s.sub(%r{/\z}, ""))
+    scheme = uri.scheme.to_s.downcase
+    host = uri.host.to_s.downcase
+    port = uri.port
+    default_port = scheme == "https" ? 443 : 80
+    host_part = host.include?(":") && !host.start_with?("[") ? "[#{host}]" : host
+    origin =
+      if port == default_port
+        "#{scheme}://#{host_part}"
+      else
+        "#{scheme}://#{host_part}:#{port}"
+      end
+    path = uri.path.to_s.sub(%r{/\z}, "")
+    "#{origin}#{path}"
   end
 
   def export_kickoff_url(since: nil)
@@ -68,9 +99,14 @@ class FakeBulkFhirServer
     "#{@base_url}/Group/#{@group_id}/$export?#{query}"
   end
 
-  def configure_kickoff_operation_outcome(code: "processing")
+  def configure_kickoff_operation_outcome(code: "processing", codes: nil)
     @kickoff_http_status = 400
-    @kickoff_outcome_code = code
+    if codes
+      @kickoff_outcome_issues = Array(codes)
+      @kickoff_outcome_code = nil
+    else
+      @kickoff_outcome_code = code
+    end
     self
   end
 
@@ -89,8 +125,73 @@ class FakeBulkFhirServer
     self
   end
 
-  def configure_status_operation_outcome(code: "exception")
-    @status_outcome_code = code
+  def configure_status_operation_outcome(code: "exception", http_status: 500, codes: nil)
+    @status_outcome_http_status = http_status
+    if codes
+      @status_outcome_issues = Array(codes)
+      @status_outcome_code = nil
+    else
+      @status_outcome_code = code
+    end
+    self
+  end
+
+  def configure_relative_content_location(path)
+    @content_location_header = path
+    self
+  end
+
+  def configure_hostile_manifest_output_type
+    @hostile_output_type = HOSTILE_MANIFEST_TYPE
+    self
+  end
+
+  def configure_unverifiable_completeness(resource_type: "Patient")
+    @omit_output_count = true
+    @omit_content_length = true
+    @unverifiable_type = resource_type
+    self
+  end
+
+  def configure_omit_content_length_only(resource_type: "Patient")
+    @omit_content_length = true
+    @unverifiable_type = resource_type
+    self
+  end
+
+  def configure_omit_manifest_count_only(resource_type: "Patient")
+    @omit_output_count = true
+    @unverifiable_type = resource_type
+    self
+  end
+
+  def configure_empty_manifest_output
+    @manifest_outputs = []
+    self
+  end
+
+  def configure_observation_only_export(observation_count: 2)
+    @observation_only_export = true
+    @patient_count = observation_count
+    @observation_per_patient = 1
+    @manifest_outputs = [
+      output_entry("Observation", observation_resources, include_count: true)
+    ]
+    self
+  end
+
+  def configure_manifest_deleted(entries)
+    @manifest_deleted = entries
+    self
+  end
+
+  def configure_duplicate_patient_across_files
+    @duplicate_patient_second_file = true
+    self
+  end
+
+  def configure_missing_output_404_body(body)
+    @missing_output_404_body = body
     self
   end
 
@@ -183,6 +284,16 @@ class FakeBulkFhirServer
     end
   end
 
+  def requests_to_url(url)
+    @requests.select { |r| r[:url] == url }
+  end
+
+  def requests_with_authorization_to_url(url)
+    @requests.select do |r|
+      r[:url] == url && r[:headers]["authorization"]&.start_with?("Bearer ")
+    end
+  end
+
   private
 
   def maybe_raise_transport!(entry)
@@ -201,12 +312,17 @@ class FakeBulkFhirServer
   end
 
   def kickoff_request?(uri, url)
-    url.start_with?(@base_url) &&
-      uri.path.end_with?("/Group/#{@group_id}/$export")
+    return false unless url.start_with?(@base_url)
+
+    match = uri.path.match(%r{/Group/(.+)/\$export\z})
+    return false unless match
+
+    segment = URI.decode_www_form_component(match[1].tr("+", " "))
+    segment == @group_id
   end
 
   def status_request?(url)
-    @active_status_url && url == @active_status_url
+    @active_status_url && (url == @active_status_url || url == @active_status_url_for_poll)
   end
 
   def output_request?(uri)
@@ -227,6 +343,9 @@ class FakeBulkFhirServer
     end
 
     if @kickoff_http_status
+      if @kickoff_outcome_issues
+        return operation_outcome_response(@kickoff_http_status, @kickoff_outcome_issues)
+      end
       if @kickoff_outcome_code
         return operation_outcome_response(@kickoff_http_status, @kickoff_outcome_code)
       end
@@ -235,18 +354,23 @@ class FakeBulkFhirServer
 
     @job_seq += 1
     @poll_attempt = 0
-    @active_status_url = @custom_status_url || "#{@base_url}/$bulk-status/job-#{@job_seq}"
+    location_ref = @content_location_header || @custom_status_url || "$bulk-status/job-#{@job_seq}"
+    @active_status_url_for_poll = resolve_status_reference(location_ref)
+    @active_status_url = location_ref.start_with?("http") ? location_ref : @active_status_url_for_poll
 
     Response.new(
       status: 202,
-      headers: { "content-location" => @active_status_url },
+      headers: { "content-location" => location_ref },
       body: ""
     )
   end
 
   def handle_status_poll
+    if @status_outcome_issues
+      return operation_outcome_response(@status_outcome_http_status, @status_outcome_issues)
+    end
     if @status_outcome_code
-      return operation_outcome_response(500, @status_outcome_code)
+      return operation_outcome_response(@status_outcome_http_status, @status_outcome_code)
     end
 
     if @status_http_status
@@ -270,15 +394,26 @@ class FakeBulkFhirServer
   end
 
   def manifest
-    outputs = []
-    outputs << output_entry("Patient", patient_ndjson_lines)
-    if @observation_per_patient.positive?
-      outputs << output_entry("Observation", observation_ndjson_lines)
+    outputs =
+      if @manifest_outputs
+        @manifest_outputs.dup
+      else
+        build_default_outputs
+      end
+
+    if @hostile_output_type && !outputs.empty?
+      outputs = outputs.dup
+      outputs[0] = outputs[0].merge("type" => @hostile_output_type)
     end
 
     if @wrong_count_type
       entry = outputs.find { |o| o["type"] == @wrong_count_type }
       entry["count"] = entry["count"] + 99 if entry
+    end
+
+    if @duplicate_patient_second_file
+      dup_url = "#{@base_url}/bulk-output/Patient-dup.ndjson?sig=#{SYNTHETIC_SIG_PARAM}"
+      outputs << { "type" => "Patient", "url" => dup_url, "count" => 1 }
     end
 
     body = {
@@ -287,19 +422,38 @@ class FakeBulkFhirServer
     }
     body["transactionTime"] = @transaction_time unless @omit_transaction_time
     body["error"] = @manifest_error_entries if @manifest_error_entries
+    body["deleted"] = @manifest_deleted unless @manifest_deleted == :unset
     body
   end
 
-  def output_entry(type, lines)
+  def build_default_outputs
+    return [] if @observation_only_export
+
+    outputs = []
+    outputs << output_entry("Patient", patient_ndjson_lines)
+    if @observation_per_patient.positive?
+      outputs << output_entry("Observation", observation_ndjson_lines)
+    end
+    outputs
+  end
+
+  def output_entry(type, lines, include_count: nil)
     url = @custom_output_urls[type] || "#{@base_url}/bulk-output/#{type}.ndjson?sig=#{SYNTHETIC_SIG_PARAM}"
-    { "type" => type, "url" => url, "count" => lines.length }
+    entry = { "type" => type, "url" => url }
+    omit_count = @omit_output_count && (@unverifiable_type.nil? || @unverifiable_type == type)
+    show_count = include_count.nil? ? !omit_count : include_count
+    entry["count"] = lines.length if show_count
+    entry
   end
 
   def handle_output_download(uri, url)
     type = output_type_for(url, uri)
-    return Response.new(status: 404, headers: {}, body: "missing output file") if type == @missing_output_type
+    if type == @missing_output_type
+      body = @missing_output_404_body || "missing output file"
+      return Response.new(status: 404, headers: {}, body: body)
+    end
 
-    lines = ndjson_lines_for(type)
+    lines = ndjson_lines_for(type, url)
     body = lines.map { |r| JSON.generate(r) }.join("\n")
     body = "#{body}\n" unless body.empty?
 
@@ -329,25 +483,36 @@ class FakeBulkFhirServer
       body = "#{body}\n" unless body.empty?
     end
 
-    Response.new(
-      status: 200,
-      headers: { "content-length" => body.bytesize.to_s, "content-type" => "application/fhir+ndjson" },
-      body: body
-    )
+    headers = { "content-type" => "application/fhir+ndjson" }
+    omit_length = @omit_content_length && (@unverifiable_type.nil? || @unverifiable_type == type)
+    headers["content-length"] = body.bytesize.to_s unless omit_length
+
+    Response.new(status: 200, headers: headers, body: body)
   end
 
   def output_type_for(url, uri)
+    return "Patient" if url.include?("Patient-dup.ndjson")
     return Regexp.last_match(1) if url =~ %r{/bulk-output/([^/.]+)\.ndjson}
 
     @custom_output_urls.find { |_type, u| u == url }&.first || uri.path.split("/").last&.sub(".ndjson", "")
   end
 
-  def ndjson_lines_for(type)
+  def ndjson_lines_for(type, url)
+    if url.to_s.include?("Patient-dup.ndjson")
+      return [ { "resourceType" => "Patient", "id" => SYNTHETIC_PATIENT_MARKER } ]
+    end
+
     case type
     when "Patient" then patient_resources
     when "Observation" then observation_resources
     else []
     end
+  end
+
+  def resolve_status_reference(reference)
+    return reference if reference.start_with?("http")
+
+    URI.join("#{@base_url}/", reference).to_s
   end
 
   def patient_ndjson_lines
@@ -376,10 +541,14 @@ class FakeBulkFhirServer
     resources
   end
 
-  def operation_outcome_response(status, code)
+  def operation_outcome_response(status, code_or_codes)
+    codes = code_or_codes.is_a?(Array) ? code_or_codes : [ code_or_codes ]
+    issues = codes.map do |code|
+      { "severity" => "error", "code" => code, "diagnostics" => SYNTHETIC_DIAGNOSTIC }
+    end
     body = {
       "resourceType" => "OperationOutcome",
-      "issue" => [ { "severity" => "error", "code" => code, "diagnostics" => SYNTHETIC_DIAGNOSTIC } ]
+      "issue" => issues
     }
     Response.new(
       status: status,
