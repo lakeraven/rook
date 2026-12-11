@@ -39,7 +39,6 @@ class CommittedCrsGoldenMasterTest < Minitest::Test
     bgp_build = document.fetch("bgp_build")
     label, version = TABLE.crs_bgp_label(bgp_build)
     assert_equal TABLE::CRS_VERSION, version
-    assert_equal label, label.strip
     assert_equal label, bgp_build.strip
 
     twin_image = document.fetch("twin_image")
@@ -61,7 +60,12 @@ class CommittedCrsGoldenMasterTest < Minitest::Test
     expected_measure_labels = RECORDER::MEASURE_LABELS.values.sort
     measure_keys = document.fetch("measures").keys.sort
     assert_equal expected_measure_labels, measure_keys,
-      "every implemented CRS measure must appear in the golden master"
+      "every measure the recorder maps (MEASURE_LABELS) must appear in the golden master"
+
+    (TABLE::MEASURES - RECORDER::MEASURE_LABELS.values).each do |unmapped_label|
+      refute_includes document.fetch("measures"), unmapped_label,
+        "#{unmapped_label} has no recorder mapping and must not appear in a CRS golden master"
+    end
 
     document.fetch("measures").each do |label, row|
       denominator = row.fetch("denominator")
