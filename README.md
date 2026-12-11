@@ -72,7 +72,7 @@ crs-v26-depression-screening-18- 0/0
 
 `Rook::Crs::NationalGpraReport` exposes those measures under the names in the parity table.
 
-`Rook::Crs::ReportRenderer` (`lib/rook/crs/report_renderer.rb`) renders a `Rook::Crs::NationalGpraReport` as text and HTML. Each measure row carries a verification status read from the parity table given to the renderer. With the committed table (fixture golden master, incomplete) every measure reads `not verified`. From the repository root, `ruby -Ilib examples/crs_gpra_report_demo.rb` prints the text report and writes the HTML report.
+`Rook::Crs::ReportRenderer` (`lib/rook/crs/report_renderer.rb`) renders a `Rook::Crs::NationalGpraReport` as text and HTML. Each measure row carries a verification status read from the parity table given to the renderer. The committed table is still incomplete, so every measure still reads `not verified`. From the repository root, `ruby -Ilib examples/crs_gpra_report_demo.rb` prints the text report and writes the HTML report.
 
 ## Parity
 
@@ -83,7 +83,7 @@ Parity renders one synthetic population six ways and compares each rendering wit
 - Cucumber features under `features/parity/` exercise the same measures (diabetes glycemic control, controlling high blood pressure, depression screening).
 - A difference in a cell is recorded with a cause in `features/parity/mismatch_causes.yml`.
 
-The golden master committed today is the hand-written fixture `features/parity/golden_master/fixture.yml`. It is not output recorded from CRS.
+The golden master committed today is the CRS 26.0 recording `features/parity/golden/crs-v26-2025-01-01_2025-12-31.json`, recorded from the twin by `rake parity:record_golden`. The BGP build is `IHS CLINICAL REPORTING 26.0`. It records three of the five measures: Poor Glycemic Control, Controlling High Blood Pressure, and Depression Screening 18+. The hand-written fixture `features/parity/golden_master/fixture.yml` still exists and is used by tests only.
 
 The population is synthetic, and the RPMS twin used for a live run is synthetic. `CLAUDE.md` lists every variable the live tests need. The twin is disposable and holds only synthetic patients.
 
@@ -91,7 +91,7 @@ The population is synthetic, and the RPMS twin used for a live run is synthetic.
 
 No measure is listed yet. This list is empty.
 
-The population is synthetic. The committed table is `features/parity/report/parity_table.md` (JSON beside it at `features/parity/report/parity_table.json`). In that table `golden_master.source` is `fixture`: the golden master is a hand-written fixture, not CRS output. `complete` is false. Recording CRS output from the twin is rook#148.
+The population is synthetic. The committed table is `features/parity/report/parity_table.md` (JSON beside it at `features/parity/report/parity_table.json`). In that table `golden_master.source` is `crs`. `complete` is false. The recording covers three of the five measures, so the table is incomplete.
 
 A measure is listed here only when the committed table has a recorded CRS golden-master source that the generator accepts, is complete, has every platform cell determined, and has no mismatch on any platform.
 
@@ -107,7 +107,7 @@ These measures are implemented in `Rook::Crs`. Their current per-platform result
 
 ## Designed, not built
 
-- #148 Record CRS golden-master output from the twin. The committed golden master is still the hand-written fixture.
+- #148 Record CRS golden-master output from the twin. Recordings remain for Good Glycemic Control and Depression Screening 12-17. The other platforms still mismatch on the supplemental feed.
 - #121 and #150 Dental measures. `Rook::Crs::Measures` has none.
 - #139 The rest of the CRS national GPRA measure set. The engine today implements the five measures listed above.
 - #98 Area and National export flat file.
