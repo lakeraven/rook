@@ -1,0 +1,404 @@
+# frozen_string_literal: true
+
+require "json"
+require "uri"
+
+# In-process FHIR Bulk Data $export server for BulkExport specs. Implements
+# the transport seam (no sockets). Records every request for assertions.
+class FakeBulkFhirServer
+  Response = Struct.new(:status, :headers, :body, keyword_init: true)
+
+  DEFAULT_BASE_URL = "https://fhir.example.test/r4"
+  DEFAULT_GROUP_ID = "synthetic-group-1"
+  SYNTHETIC_PATIENT_MARKER = "SYNTHETIC-PATIENT-ID-7731"
+  SYNTHETIC_DIAGNOSTIC = "SYNTHETIC-DIAGNOSTIC-TEXT"
+  SYNTHETIC_SIG_PARAM = "SYNTHETIC-SIG"
+  SYNTHETIC_NET_DETAIL = "SYNTHETIC-NET-DETAIL"
+  WRONG_TYPE_LINE_OBSERVATION_ID = "syn-wrong-type-line-obs"
+
+  attr_reader :requests, :base_url, :group_id
+
+  def initialize(
+    base_url: DEFAULT_BASE_URL,
+    group_id: DEFAULT_GROUP_ID,
+    patient_count: 3,
+    transaction_time: "2026-06-15T12:00:00.000Z",
+    requires_access_token: true,
+    poll_delays: nil,
+    observation_per_patient: 0
+  )
+    @base_url = base_url.to_s.sub(%r{/\z}, "")
+    @group_id = group_id
+    @patient_count = patient_count
+    @transaction_time = transaction_time
+    @requires_access_token = requires_access_token
+    @poll_delays = poll_delays.nil? ? [] : Array(poll_delays)
+    @observation_per_patient = observation_per_patient
+    @requests = []
+    @job_seq = 0
+    @poll_attempt = 0
+    @active_status_url = nil
+
+    @kickoff_http_status = nil
+    @kickoff_outcome_code = nil
+    @status_outcome_code = nil
+    @status_http_status = nil
+    @missing_output_type = nil
+    @truncated_output_type = nil
+    @wrong_count_type = nil
+    @malformed_output_type = nil
+    @wrong_resource_type_line = nil
+    @manifest_error_entries = nil
+    @omit_transaction_time = false
+    @custom_status_url = nil
+    @custom_output_urls = {}
+    @transport_raise = nil
+    @transport_raise_on_request = nil
+    @kickoff_without_content_location = false
+    @kickoff_sync = false
+  end
+
+  def base_origin
+    origin_of(URI.parse(@base_url))
+  end
+
+  def export_kickoff_url(since: nil)
+    query = "_outputFormat=application%2Ffhir%2Bndjson"
+    query = "#{query}&_since=#{URI.encode_www_form_component(since)}" if since
+    "#{@base_url}/Group/#{@group_id}/$export?#{query}"
+  end
+
+  def configure_kickoff_operation_outcome(code: "processing")
+    @kickoff_http_status = 400
+    @kickoff_outcome_code = code
+    self
+  end
+
+  def configure_kickoff_http_status(status)
+    @kickoff_http_status = status
+    self
+  end
+
+  def configure_kickoff_sync
+    @kickoff_sync = true
+    self
+  end
+
+  def configure_kickoff_without_content_location
+    @kickoff_without_content_location = true
+    self
+  end
+
+  def configure_status_operation_outcome(code: "exception")
+    @status_outcome_code = code
+    self
+  end
+
+  def configure_status_expired(http_status: 404)
+    @status_http_status = http_status
+    self
+  end
+
+  def configure_missing_output_file(resource_type: "Patient")
+    @missing_output_type = resource_type
+    self
+  end
+
+  def configure_truncated_output(resource_type: "Patient")
+    @truncated_output_type = resource_type
+    self
+  end
+
+  def configure_wrong_manifest_count(resource_type: "Patient")
+    @wrong_count_type = resource_type
+    self
+  end
+
+  def configure_malformed_ndjson_line(resource_type: "Patient")
+    @malformed_output_type = resource_type
+    self
+  end
+
+  def configure_wrong_resource_type_line(resource_type: "Patient")
+    @wrong_resource_type_line = resource_type
+    self
+  end
+
+  def configure_manifest_errors(entries)
+    @manifest_error_entries = entries
+    self
+  end
+
+  def configure_missing_transaction_time
+    @omit_transaction_time = true
+    self
+  end
+
+  def configure_foreign_status_url(url)
+    @custom_status_url = url
+    self
+  end
+
+  def configure_foreign_output_url(resource_type:, url:)
+    @custom_output_urls[resource_type] = url
+    self
+  end
+
+  def configure_transport_raise(error, on: :any)
+    @transport_raise = error
+    @transport_raise_on_request = on
+    self
+  end
+
+  def transport
+    method(:dispatch)
+  end
+
+  def dispatch(method:, url:, headers:)
+    normalized = normalize_headers(headers)
+    entry = { method: method.to_s.upcase, url: url, headers: normalized }
+    @requests << entry
+    maybe_raise_transport!(entry)
+
+    uri = URI.parse(url)
+    if kickoff_request?(uri, url)
+      handle_kickoff(uri, url)
+    elsif status_request?(url)
+      handle_status_poll
+    elsif output_request?(uri)
+      handle_output_download(uri, url)
+    else
+      Response.new(status: 404, headers: {}, body: "")
+    end
+  end
+
+  def requests_to_origin(host)
+    @requests.select { |r| URI.parse(r[:url]).host == host }
+  end
+
+  def requests_with_authorization_to(host)
+    @requests.select do |r|
+      uri = URI.parse(r[:url])
+      uri.host == host && r[:headers]["authorization"]&.start_with?("Bearer ")
+    end
+  end
+
+  private
+
+  def maybe_raise_transport!(entry)
+    return unless @transport_raise
+
+    case @transport_raise_on_request
+    when :any
+      raise @transport_raise
+    when :kickoff
+      raise @transport_raise if entry[:url].include?("$export")
+    when :poll
+      raise @transport_raise if entry[:url] == @active_status_url
+    when :download
+      raise @transport_raise if output_path?(URI.parse(entry[:url]))
+    end
+  end
+
+  def kickoff_request?(uri, url)
+    url.start_with?(@base_url) &&
+      uri.path.end_with?("/Group/#{@group_id}/$export")
+  end
+
+  def status_request?(url)
+    @active_status_url && url == @active_status_url
+  end
+
+  def output_request?(uri)
+    output_path?(uri) || @custom_output_urls.values.any? { |u| u == uri.to_s }
+  end
+
+  def output_path?(uri)
+    uri.path.include?("/bulk-output/")
+  end
+
+  def handle_kickoff(_uri, url)
+    if @kickoff_sync
+      return Response.new(status: 200, headers: {}, body: "")
+    end
+
+    if @kickoff_without_content_location
+      return Response.new(status: 202, headers: {}, body: "")
+    end
+
+    if @kickoff_http_status
+      if @kickoff_outcome_code
+        return operation_outcome_response(@kickoff_http_status, @kickoff_outcome_code)
+      end
+      return Response.new(status: @kickoff_http_status, headers: {}, body: "")
+    end
+
+    @job_seq += 1
+    @poll_attempt = 0
+    @active_status_url = @custom_status_url || "#{@base_url}/$bulk-status/job-#{@job_seq}"
+
+    Response.new(
+      status: 202,
+      headers: { "content-location" => @active_status_url },
+      body: ""
+    )
+  end
+
+  def handle_status_poll
+    if @status_outcome_code
+      return operation_outcome_response(500, @status_outcome_code)
+    end
+
+    if @status_http_status
+      msg = @status_http_status == 410 ? "gone" : "missing"
+      return Response.new(status: @status_http_status, headers: {}, body: msg)
+    end
+
+    if @poll_attempt < @poll_delays.length
+      delay = @poll_delays[@poll_attempt]
+      @poll_attempt += 1
+      headers = {}
+      case delay
+      when :missing then nil
+      when :unparseable then headers["retry-after"] = "soon"
+      else headers["retry-after"] = delay.to_s
+      end
+      return Response.new(status: 202, headers: headers, body: "")
+    end
+
+    Response.new(status: 200, headers: { "content-type" => "application/json" }, body: JSON.generate(manifest))
+  end
+
+  def manifest
+    outputs = []
+    outputs << output_entry("Patient", patient_ndjson_lines)
+    if @observation_per_patient.positive?
+      outputs << output_entry("Observation", observation_ndjson_lines)
+    end
+
+    if @wrong_count_type
+      entry = outputs.find { |o| o["type"] == @wrong_count_type }
+      entry["count"] = entry["count"] + 99 if entry
+    end
+
+    body = {
+      "requiresAccessToken" => @requires_access_token,
+      "output" => outputs
+    }
+    body["transactionTime"] = @transaction_time unless @omit_transaction_time
+    body["error"] = @manifest_error_entries if @manifest_error_entries
+    body
+  end
+
+  def output_entry(type, lines)
+    url = @custom_output_urls[type] || "#{@base_url}/bulk-output/#{type}.ndjson?sig=#{SYNTHETIC_SIG_PARAM}"
+    { "type" => type, "url" => url, "count" => lines.length }
+  end
+
+  def handle_output_download(uri, url)
+    type = output_type_for(url, uri)
+    return Response.new(status: 404, headers: {}, body: "missing output file") if type == @missing_output_type
+
+    lines = ndjson_lines_for(type)
+    body = lines.map { |r| JSON.generate(r) }.join("\n")
+    body = "#{body}\n" unless body.empty?
+
+    if type == @truncated_output_type
+      short = body.byteslice(0, body.bytesize / 2)
+      return Response.new(
+        status: 200,
+        headers: { "content-length" => body.bytesize.to_s },
+        body: short
+      )
+    end
+
+    if type == @malformed_output_type && !lines.empty?
+      body = lines.map { |r| JSON.generate(r) }.join("\n")
+      body = "#{body}\n{not-json\n"
+    end
+
+    if type == @wrong_resource_type_line && !lines.empty?
+      replaced = lines.map.with_index do |resource, index|
+        if index == lines.length - 1
+          { "resourceType" => "Observation", "id" => WRONG_TYPE_LINE_OBSERVATION_ID }
+        else
+          resource
+        end
+      end
+      body = replaced.map { |r| JSON.generate(r) }.join("\n")
+      body = "#{body}\n" unless body.empty?
+    end
+
+    Response.new(
+      status: 200,
+      headers: { "content-length" => body.bytesize.to_s, "content-type" => "application/fhir+ndjson" },
+      body: body
+    )
+  end
+
+  def output_type_for(url, uri)
+    return Regexp.last_match(1) if url =~ %r{/bulk-output/([^/.]+)\.ndjson}
+
+    @custom_output_urls.find { |_type, u| u == url }&.first || uri.path.split("/").last&.sub(".ndjson", "")
+  end
+
+  def ndjson_lines_for(type)
+    case type
+    when "Patient" then patient_resources
+    when "Observation" then observation_resources
+    else []
+    end
+  end
+
+  def patient_ndjson_lines
+    patient_resources
+  end
+
+  def observation_ndjson_lines
+    observation_resources
+  end
+
+  def patient_resources
+    (1..@patient_count).map do |i|
+      id = i == 1 ? SYNTHETIC_PATIENT_MARKER : "syn-patient-#{i}"
+      { "resourceType" => "Patient", "id" => id }
+    end
+  end
+
+  def observation_resources
+    resources = []
+    (1..@patient_count).each do |i|
+      @observation_per_patient.times do |j|
+        resources << { "resourceType" => "Observation", "id" => "syn-obs-#{i}-#{j}",
+          "subject" => { "reference" => "Patient/syn-patient-#{i}" } }
+      end
+    end
+    resources
+  end
+
+  def operation_outcome_response(status, code)
+    body = {
+      "resourceType" => "OperationOutcome",
+      "issue" => [ { "severity" => "error", "code" => code, "diagnostics" => SYNTHETIC_DIAGNOSTIC } ]
+    }
+    Response.new(
+      status: status,
+      headers: { "content-type" => "application/fhir+json" },
+      body: JSON.generate(body)
+    )
+  end
+
+  def normalize_headers(headers)
+    headers.transform_keys { |k| k.to_s.downcase }
+  end
+
+  def origin_of(uri)
+    port = uri.port
+    default = uri.scheme == "https" ? 443 : 80
+    if port == default
+      "#{uri.scheme}://#{uri.host}"
+    else
+      "#{uri.scheme}://#{uri.host}:#{port}"
+    end
+  end
+end
