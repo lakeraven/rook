@@ -36,15 +36,24 @@ module Rook
     #
     # +base_url+ must be https. A loopback host (+localhost+, +127.0.0.0/8+,
     # or +::1+) may use http; any other http base raises ArgumentError. An
-    # output URL may be http, or may name a loopback, private, link-local, or
-    # unspecified host, only when +base_url+ itself is loopback. Those hosts
-    # are +localhost+ and an IP literal for which +IPAddr#loopback?+,
-    # +#private?+, or +#link_local?+ is true, or which is +0.0.0.0+ or +::+.
-    # Otherwise the file fails before it is requested with
-    # +"output N (Type) url is not allowed"+, whatever +requiresAccessToken+
-    # says. A loopback http base still loads a same-origin http file. The
-    # status URL is already same-origin-checked, so a scheme or port change
-    # is not requested.
+    # output URL may be http only when +base_url+ itself is loopback. Under a
+    # non-loopback base, an output host is allowed only if it is either a
+    # canonical IP literal or a DNS name. A canonical IP literal is a host
+    # +IPAddr+ parses after unbracketing IPv6. It is rejected when it is
+    # loopback, private, link-local, or unspecified (+0.0.0.0+ or +::+), when
+    # it lies in shared address space +100.64.0.0/10+, or when it is an
+    # IPv4-mapped IPv6 address of any of those. A DNS name is allowed when its
+    # last label, after one trailing dot is removed, starts with a letter, is
+    # made only of letters, digits, and hyphens, and is not +localhost+
+    # (case-insensitive). That admits real TLDs and rejects every all-numeric
+    # or hex dotted form, plus a last label of +localhost+ (so +localhost.+
+    # and names ending in +.localhost+ fail). Anything else fails before it
+    # is requested with +"output N (Type) url is not allowed"+, whatever
+    # +requiresAccessToken+ says. Names are not resolved, so a public DNS
+    # name that resolves to an internal address is not detected in this
+    # slice. A loopback base still loads a same-origin http file. The status
+    # URL is already same-origin-checked, so a scheme or port change is not
+    # requested.
     #
     # +group_id+ is one path segment. It is percent-encoded. It is rejected
     # when empty, ".", or "..", so it cannot add a segment, a query, or a
@@ -121,6 +130,10 @@ module Rook
       NDJSON_MEDIA = "application/fhir+ndjson"
       INSTANT = /\A\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})\z/
       TOKEN_BREAK = /[[:cntrl:]\u2028\u2029]/
+      # Carrier-grade NAT (RFC 6598). IPAddr#private? does not cover it.
+      SHARED_ADDRESS_SPACE = IPAddr.new("100.64.0.0/10").freeze
+      # Last label of an allowed output DNS name: a real TLD, not an IP part.
+      DNS_TLD_LABEL = /\A[A-Za-z][A-Za-z0-9-]*\z/
       # FHIR R4 IssueType value set. Any other server-supplied code is named
       # "unknown" and is not copied into the error.
       ISSUE_TYPES = %w[
@@ -743,8 +756,8 @@ module Rook
         loopback_host?(uri.hostname)
       end
 
-      # http, and loopback / private / link-local / unspecified hosts, are
-      # acceptable only for a loopback base. Every other https host is fine.
+      # A loopback base may use http and any output host. Otherwise the URL
+      # must be https and +restricted_output_host?+ must be false.
       def output_url_allowed?(url)
         uri = URI.parse(url)
         return false unless uri.is_a?(URI::HTTP) && !uri.host.to_s.empty?
@@ -760,15 +773,47 @@ module Rook
         loopback_host?(URI.parse(@base_url).hostname)
       end
 
+      # True unless +host+ is an allowed canonical IP literal or DNS name.
+      # Names are not resolved; see the class comment.
       def restricted_output_host?(host)
-        name = host.to_s
-        return false if name.empty?
-        return true if name.casecmp("localhost").zero?
+        name = ipv6_unbracketed(host.to_s)
+        return true if name.empty?
 
-        address = IPAddr.new(name)
-        address.loopback? || address.private? || address.link_local? || unspecified_address?(address)
+        address = canonical_ip_address(name)
+        return restricted_address?(address) if address
+
+        !allowed_output_dns_name?(name)
+      end
+
+      def ipv6_unbracketed(host)
+        return host unless host.start_with?("[") && host.end_with?("]")
+
+        host[1..-2].to_s
+      end
+
+      def canonical_ip_address(host)
+        IPAddr.new(host)
       rescue IPAddr::Error
-        false
+        nil
+      end
+
+      def restricted_address?(address)
+        address_restricted?(address) ||
+          (address.ipv4_mapped? && address_restricted?(address.native))
+      end
+
+      def address_restricted?(address)
+        address.loopback? || address.private? || address.link_local? ||
+          unspecified_address?(address) || shared_address_space?(address)
+      end
+
+      def shared_address_space?(address)
+        address.ipv4? && SHARED_ADDRESS_SPACE.include?(address)
+      end
+
+      def allowed_output_dns_name?(name)
+        label = name.delete_suffix(".").split(".", -1).last.to_s
+        label.match?(DNS_TLD_LABEL) && !label.casecmp("localhost").zero?
       end
 
       def unspecified_address?(address)
