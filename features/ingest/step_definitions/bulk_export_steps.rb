@@ -9,6 +9,7 @@ require File.expand_path("../../../test/support/fake_bulk_fhir_server", __dir__)
 module BulkExportWorld
   TEST_TOKEN = "test-token-SYNTHETIC-123"
   TRANSACTION_TIME = "2026-06-15T12:00:00.000Z"
+  FIXED_EXPORT_CLOCK = -> { Time.iso8601("2026-06-15T12:00:00Z") }
 
   def bulk_assert(condition, message)
     raise "bulk export assertion failed: #{message}" unless condition
@@ -47,7 +48,8 @@ module BulkExportWorld
       transport: @fake.transport,
       sleeper: ->(_seconds) { },
       logger: @bulk_logger,
-      max_wait: 3600
+      max_wait: 3600,
+      clock: BulkExportWorld::FIXED_EXPORT_CLOCK
     )
     @bulk_result = export.run(since: @bulk_since)
   end
@@ -111,12 +113,18 @@ Then("Rook holds the {int} patients' resources from source channel {string}") do
   bulk_assert resources, "expected resources on success"
   patients = resources.select { |r| r["resourceType"] == "Patient" }
   bulk_assert patients.size == count, "expected #{count} Patient resources, got #{patients.size}"
+  export_source_id = @bulk_result.provenance[:source_id]
+  bulk_assert export_source_id,
+    "expected export provenance to carry source_id, got #{@bulk_result.provenance.inspect}"
+  bulk_assert bulk_source.id == export_source_id,
+    "expected export source descriptor id #{export_source_id.inspect}, export used #{bulk_source.id.inspect}"
+  bulk_assert bulk_source.channel.to_s == channel,
+    "expected export source #{export_source_id.inspect} channel #{channel.inspect}, " \
+    "descriptor is #{bulk_source.channel.inspect}"
   patients.each do |patient|
     source_id = Rook::Ingest.source_id(patient)
-    bulk_assert source_id == bulk_source.id,
-      "expected meta.source to resolve to #{bulk_source.id.inspect}, got #{source_id.inspect}"
-    bulk_assert bulk_source.channel.to_s == channel,
-      "expected source #{source_id.inspect} channel #{channel.inspect}, descriptor is #{bulk_source.channel.inspect}"
+    bulk_assert source_id == export_source_id,
+      "expected meta.source to resolve to export source #{export_source_id.inspect}, got #{source_id.inspect}"
   end
 end
 

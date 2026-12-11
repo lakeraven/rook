@@ -90,6 +90,8 @@ class FakeBulkFhirServer
     @manifest_deleted_scalar = nil
     @download_http_status = nil
     @download_http_status_type = nil
+    @omit_manifest_error = false
+    @manifest_operation_outcome_output = false
   end
 
   def base_origin
@@ -343,6 +345,16 @@ class FakeBulkFhirServer
 
   def configure_manifest_errors(entries)
     @manifest_error_entries = entries
+    self
+  end
+
+  def configure_manifest_omit_error
+    @omit_manifest_error = true
+    self
+  end
+
+  def configure_manifest_operation_outcome_output
+    @manifest_operation_outcome_output = true
     self
   end
 
@@ -602,8 +614,13 @@ class FakeBulkFhirServer
       "output" => output_value
     }
     body["transactionTime"] = @transaction_time unless @omit_transaction_time
-    body["error"] = @manifest_error_scalar if @manifest_error_scalar
-    body["error"] = @manifest_error_entries if @manifest_error_entries
+    if @manifest_error_scalar
+      body["error"] = @manifest_error_scalar
+    elsif @manifest_error_entries
+      body["error"] = @manifest_error_entries
+    elsif !@omit_manifest_error
+      body["error"] = []
+    end
     body["deleted"] = deleted_value unless deleted_value.nil?
     body
   end
@@ -612,7 +629,11 @@ class FakeBulkFhirServer
     return [] if @observation_only_export
 
     outputs = []
-    outputs << output_entry("Patient", patient_ndjson_lines)
+    if @manifest_operation_outcome_output
+      outputs << output_entry("OperationOutcome", [ { "resourceType" => "OperationOutcome", "id" => "syn-oo-1" } ])
+    else
+      outputs << output_entry("Patient", patient_ndjson_lines)
+    end
     if @observation_per_patient.positive?
       outputs << output_entry("Observation", observation_ndjson_lines)
     end
@@ -712,6 +733,7 @@ class FakeBulkFhirServer
     case type
     when "Patient" then patient_resources
     when "Observation" then observation_resources
+    when "OperationOutcome" then [ { "resourceType" => "OperationOutcome", "id" => "syn-oo-1" } ]
     else []
     end
   end

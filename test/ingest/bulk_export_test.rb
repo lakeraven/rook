@@ -839,6 +839,24 @@ class Rook::Ingest::BulkExportTest < Minitest::Test
     assert_includes result.error, "error"
   end
 
+  def test_manifest_missing_error_key_fails_closed
+    fake = server
+    fake.configure_manifest_omit_error
+    result = run_export(fake)
+
+    assert_failure(result)
+    assert_includes result.error, "error"
+  end
+
+  def test_manifest_operation_outcome_output_type_fails_closed
+    fake = server
+    fake.configure_manifest_operation_outcome_output
+    result = run_export(fake)
+
+    assert_failure(result)
+    assert_includes result.error, "OperationOutcome"
+  end
+
   def test_manifest_output_count_negative_fails_closed
     fake = server
     fake.configure_invalid_output_count(resource_type: "Patient", count: -1)
