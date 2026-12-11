@@ -133,7 +133,8 @@ end
 
 Given("no golden master file for the period") do
   crs_renderer.render("rpms", root: crs_render_root)
-  @crs_golden_path = ParityHarness::ParityTable.crs_golden_path(crs_population)
+  basename = File.basename(ParityHarness::ParityTable.crs_golden_path(crs_population))
+  @crs_golden_path = File.join(crs_render_root, basename)
   crs_assert(!File.file?(@crs_golden_path), "expected no golden master file for the period")
   @crs_causes_path = crs_empty_causes_path
 end

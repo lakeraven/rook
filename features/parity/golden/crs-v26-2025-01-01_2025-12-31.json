@@ -1,0 +1,62 @@
+{
+  "source": "crs",
+  "bgp_build": "IHS CLINICAL REPORTING 26.0",
+  "twin_image": "ghcr.io/lakeraven/openrpms:bcer-9.0-20261203-78e84d9-ydb",
+  "population_hash": "sha256:70e1ebe5e21f0f9ec5c75100dae1aa2c3ddc4031e15258d5ea3661ce3fe55804",
+  "period": {
+    "start": "2025-01-01",
+    "end": "2025-12-31"
+  },
+  "measures": {
+    "Poor Glycemic Control": {
+      "denominator": [
+        "RP001",
+        "RP008",
+        "RP014",
+        "RP015",
+        "RP018"
+      ],
+      "numerator": [
+        "RP001",
+        "RP018"
+      ],
+      "exclusion": []
+    },
+    "Controlling High Blood Pressure": {
+      "denominator": [
+        "RP002",
+        "RP006",
+        "RP011",
+        "RP019"
+      ],
+      "numerator": [
+        "RP002",
+        "RP011",
+        "RP019"
+      ],
+      "exclusion": []
+    },
+    "Depression Screening 18+": {
+      "denominator": [
+        "RP001",
+        "RP002",
+        "RP006",
+        "RP008",
+        "RP009",
+        "RP011",
+        "RP013",
+        "RP014",
+        "RP015",
+        "RP016",
+        "RP017",
+        "RP018",
+        "RP019",
+        "RP021"
+      ],
+      "numerator": [
+        "RP021"
+      ],
+      "exclusion": []
+    }
+  }
+}
