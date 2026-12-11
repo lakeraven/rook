@@ -21,50 +21,69 @@ module Rook
     # array Rook::Ingest.load returned.
     #
     # The token comes from +token_provider+ (one +call+ per +run+, before any
-    # request). This slice does not obtain tokens (#177). A nil, empty, or
-    # non-String token, or a provider that raises, fails closed and sends no
-    # request. A raised provider is reported by exception class only.
+    # request). This slice does not obtain tokens (#177). A nil, non-String,
+    # or token that is empty after +strip+, or a provider that raises, fails
+    # closed and sends no request. A raised provider is reported by exception
+    # class only.
     #
     # The token is placed only in the +Authorization: Bearer+ header, and only
     # on requests to the origin of +base_url+ (scheme, host, and port; default
-    # ports are normalized). A status URL on another origin fails before it is
-    # requested. An output URL on another origin fails before it is requested
-    # when the manifest's +requiresAccessToken+ is true. When
-    # +requiresAccessToken+ is false, downloads send no Authorization header,
-    # and an allowed https file URL on another origin is fetched without the
-    # token.
+    # ports are normalized). Kick-off +content-location+ must be an absolute
+    # http(s) URL with a host. A reference that is not one fails with
+    # "kick-off content-location is invalid" before any further request. A
+    # relative reference is not resolved against +base_url+. The status URL
+    # must be same-origin. A status URL on another origin fails before it is
+    # requested. An output URL on another origin fails
+    # before it is requested when the manifest's +requiresAccessToken+ is
+    # true. When +requiresAccessToken+ is false, downloads send no
+    # Authorization header, and an allowed https file URL on another origin
+    # is fetched without the token.
     #
     # +base_url+ must be https. A loopback host (+localhost+, +127.0.0.0/8+,
     # or +::1+) may use http; any other http base raises ArgumentError. An
-    # output URL may be http only when +base_url+ itself is loopback. Under a
-    # non-loopback base, an output host is allowed only if it is either a
+    # output URL may be http only when +base_url+ itself is loopback. An
+    # output on the same origin as +base_url+ is trusted whatever its host,
+    # because the operator chose that base. The restricted-host rules below
+    # apply only to other origins. A loopback base still loads a same-origin
+    # http file. The status URL is same-origin-checked, so a scheme or port
+    # change is not requested.
+    #
+    # An output host on another origin, after unbracketing IPv6, must be a
     # canonical IP literal or a DNS name. A canonical IP literal is a host
-    # +IPAddr+ parses after unbracketing IPv6. It is rejected when it is
-    # loopback, private, link-local, or unspecified (+0.0.0.0+ or +::+), when
-    # it lies in shared address space +100.64.0.0/10+, or when it is an
-    # IPv4-mapped IPv6 address of any of those. A DNS name is allowed when its
-    # last label, after one trailing dot is removed, starts with a letter, is
-    # made only of letters, digits, and hyphens, and is not +localhost+
-    # (case-insensitive). That admits real TLDs and rejects every all-numeric
-    # or hex dotted form, plus a last label of +localhost+ (so +localhost.+
-    # and names ending in +.localhost+ fail). Anything else fails before it
-    # is requested with +"output N (Type) url is not allowed"+, whatever
-    # +requiresAccessToken+ says. Names are not resolved, so a public DNS
-    # name that resolves to an internal address is not detected in this
-    # slice. A loopback base still loads a same-origin http file. The status
-    # URL is already same-origin-checked, so a scheme or port change is not
-    # requested.
+    # +IPAddr+ parses. It is rejected when it lies in a reserved range, kept
+    # as frozen +IPAddr+ constants. IPv4 ranges: +0.0.0.0/8+, +10.0.0.0/8+,
+    # +100.64.0.0/10+, +127.0.0.0/8+, +169.254.0.0/16+, +172.16.0.0/12+,
+    # +192.0.0.0/24+, +192.168.0.0/16+, +198.18.0.0/15+, +224.0.0.0/4+, and
+    # +240.0.0.0/4+ (including +255.255.255.255+). IPv6 ranges: +::/128+,
+    # +::1/128+, +fc00::/7+, +fe80::/10+, +fec0::/10+, and +ff00::/8+. IPv6
+    # forms that embed IPv4 are judged by extracting that IPv4 and applying
+    # the IPv4 list: IPv4-mapped +::ffff:0:0/96+, IPv4-compatible +::/96+,
+    # NAT64 +64:ff9b::/96+, and 6to4 +2002::/16+ (IPv4 in bits 16–47). A DNS
+    # name is allowed when, after one trailing dot is removed, its last label
+    # starts with a letter and is only letters, digits, and hyphens, and the
+    # name does not end in the label +local+, +internal+, or +localhost+, or
+    # the suffix +home.arpa+ (case-insensitive). That admits real TLDs and
+    # rejects every all-numeric or hex dotted form. Names are not resolved,
+    # so a public DNS name that resolves to an internal address is not
+    # detected in this slice. Anything else fails before it is requested with
+    # +"output N (Type) url is not allowed"+, whatever +requiresAccessToken+
+    # says.
     #
     # +group_id+ is one path segment. It is percent-encoded. It is rejected
     # when empty, ".", or "..", so it cannot add a segment, a query, or a
     # fragment.
     #
-    # +since+, when given, must be a FHIR instant or +run+ raises
+    # +clock+ responds to +call+ and returns a Time. It defaults to
+    # +-> { Time.now }+. A clock that does not respond to +call+ raises
+    # ArgumentError. A clock that raises fails the run by exception class
+    # only. +since+, when given, must be a FHIR instant or +run+ raises
     # ArgumentError. The manifest +transactionTime+ must be one too, or the
     # run fails with "manifest transactionTime is invalid". A FHIR instant
     # has at most 9 fractional digits. On an incremental run, a
     # +transactionTime+ earlier than +since+ (compared as times) fails with
-    # "manifest transactionTime is before since".
+    # "manifest transactionTime is before since". A +transactionTime+ more
+    # than 300 seconds after +clock.call+ fails with "manifest transactionTime
+    # is in the future".
     #
     # +error+, +report+, +provenance+, and log lines never include the token,
     # any URL (status and file URLs can carry signed query tokens), a response
@@ -125,15 +144,47 @@ module Rook
       DEFAULT_MAX_WAIT = 3600
       DEFAULT_RETRY_AFTER = 5
       MIN_RETRY_AFTER = 1
+      # Manifest transactionTime may lead the clock by at most this many seconds.
+      MAX_FUTURE_SKEW = 300
       MAX_NAMED_ISSUE_CODES = 5
       JSON_MEDIA = "application/fhir+json"
       NDJSON_MEDIA = "application/fhir+ndjson"
       INSTANT = /\A\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})\z/
       TOKEN_BREAK = /[[:cntrl:]\u2028\u2029]/
-      # Carrier-grade NAT (RFC 6598). IPAddr#private? does not cover it.
-      SHARED_ADDRESS_SPACE = IPAddr.new("100.64.0.0/10").freeze
+      # Reserved output addresses. Frozen so a later mutation cannot widen them.
+      # Embedding forms are not listed here; +embedded_ipv4+ extracts the IPv4
+      # and applies +IPV4_RESERVED+.
+      IPV4_RESERVED = [
+        IPAddr.new("0.0.0.0/8"),
+        IPAddr.new("10.0.0.0/8"),
+        IPAddr.new("100.64.0.0/10"),
+        IPAddr.new("127.0.0.0/8"),
+        IPAddr.new("169.254.0.0/16"),
+        IPAddr.new("172.16.0.0/12"),
+        IPAddr.new("192.0.0.0/24"),
+        IPAddr.new("192.168.0.0/16"),
+        IPAddr.new("198.18.0.0/15"),
+        IPAddr.new("224.0.0.0/4"),
+        IPAddr.new("240.0.0.0/4")
+      ].map(&:freeze).freeze
+      IPV6_RESERVED = [
+        IPAddr.new("::/128"),
+        IPAddr.new("::1/128"),
+        IPAddr.new("fc00::/7"),
+        IPAddr.new("fe80::/10"),
+        IPAddr.new("fec0::/10"),
+        IPAddr.new("ff00::/8")
+      ].map(&:freeze).freeze
+      IPV4_MAPPED_PREFIX = IPAddr.new("::ffff:0:0/96").freeze
+      IPV4_COMPATIBLE_PREFIX = IPAddr.new("::/96").freeze
+      NAT64_PREFIX = IPAddr.new("64:ff9b::/96").freeze
+      # 6to4 (RFC 3056): the IPv4 address occupies bits 16–47.
+      SIXTOFOUR_PREFIX = IPAddr.new("2002::/16").freeze
       # Last label of an allowed output DNS name: a real TLD, not an IP part.
       DNS_TLD_LABEL = /\A[A-Za-z][A-Za-z0-9-]*\z/
+      # Special-use DNS labels. Compared case-insensitively to the last label.
+      # +home.arpa+ is a two-label suffix, not a single label.
+      SPECIAL_USE_DNS_LABELS = %w[local internal localhost].freeze
       # FHIR R4 IssueType value set. Any other server-supplied code is named
       # "unknown" and is not copied into the error.
       ISSUE_TYPES = %w[
@@ -202,7 +253,7 @@ module Rook
 
       def initialize(base_url:, group_id:, source:, token_provider:,
         transport: HttpTransport.new, sleeper: Kernel.method(:sleep),
-        logger: nil, max_wait: DEFAULT_MAX_WAIT)
+        logger: nil, max_wait: DEFAULT_MAX_WAIT, clock: -> { Time.now })
         @base_url = normalize_base_url(base_url)
         @origin = origin_of(URI.parse(@base_url))
         @group_id = validate_group_id(group_id)
@@ -212,6 +263,7 @@ module Rook
         @sleeper = sleeper
         @logger = logger
         @max_wait = validate_max_wait(max_wait)
+        @clock = validate_clock(clock)
       end
 
       def run(since: nil)
@@ -297,7 +349,7 @@ module Rook
       end
 
       def usable_token?(token)
-        token.is_a?(String) && !token.empty? && !token.match?(TOKEN_BREAK)
+        token.is_a?(String) && !token.strip.empty? && !token.match?(TOKEN_BREAK)
       end
 
       def request_kickoff(token, since)
@@ -399,7 +451,7 @@ module Rook
 
         transaction_time = manifest["transactionTime"]
         fail!("manifest transactionTime is invalid") unless fhir_instant?(transaction_time)
-        reject_transaction_time_before_since!(transaction_time, since)
+        reject_transaction_time_bounds!(transaction_time, since)
 
         requires_access_token = manifest["requiresAccessToken"]
         unless requires_access_token == true || requires_access_token == false
@@ -415,15 +467,32 @@ module Rook
         }
       end
 
-      # Incremental exports must not move backward. Both values are FHIR
-      # instants here; compare the moments, not the strings, so offsets agree.
-      def reject_transaction_time_before_since!(transaction_time, since)
-        return if since.nil?
-        return if Time.iso8601(transaction_time) >= Time.iso8601(since)
+      # Incremental exports must not move backward, and a manifest must not
+      # claim a transactionTime more than +MAX_FUTURE_SKEW+ seconds after the
+      # clock. Both instants are FHIR instants here; compare the moments, not
+      # the strings, so offsets agree.
+      def reject_transaction_time_bounds!(transaction_time, since)
+        parsed = parse_export_instant(transaction_time)
+        since_time = since.nil? ? nil : parse_export_instant(since)
+        fail!("manifest transactionTime is before since") if since_time && parsed < since_time
+        fail!("manifest transactionTime is in the future") if parsed > current_time + MAX_FUTURE_SKEW
+      end
 
-        fail!("manifest transactionTime is before since")
+      def parse_export_instant(value)
+        Time.iso8601(value)
       rescue ArgumentError
         fail!("manifest transactionTime is invalid")
+      end
+
+      # A raising clock is reported by class only. A non-Time return is too,
+      # so the value itself is never interpolated into the error.
+      def current_time
+        now = @clock.call
+      rescue StandardError => e
+        fail!("clock failed: #{e.class}")
+      else
+        fail!("clock failed: #{now.class}") unless now.is_a?(Time)
+        now
       end
 
       # A 200 poll body can be an OperationOutcome rather than a manifest.
@@ -711,6 +780,12 @@ module Rook
         token_provider
       end
 
+      def validate_clock(clock)
+        raise ArgumentError, "clock must respond to call" unless clock.respond_to?(:call)
+
+        clock
+      end
+
       def validate_max_wait(max_wait)
         if real_number?(max_wait) && max_wait.finite? && max_wait >= 0
           return max_wait
@@ -756,17 +831,22 @@ module Rook
         loopback_host?(uri.hostname)
       end
 
-      # A loopback base may use http and any output host. Otherwise the URL
-      # must be https and +restricted_output_host?+ must be false.
+      # Http only when the base is loopback. Same-origin outputs are trusted
+      # whatever the host. Other origins must pass +restricted_output_host?+.
       def output_url_allowed?(url)
         uri = URI.parse(url)
         return false unless uri.is_a?(URI::HTTP) && !uri.host.to_s.empty?
-        return true if loopback_base?
-        return false unless uri.scheme.to_s.downcase == "https"
+        return false unless output_scheme_allowed?(uri)
+        return true if origin_of(uri) == @origin
 
         !restricted_output_host?(uri.hostname)
       rescue URI::Error
         false
+      end
+
+      def output_scheme_allowed?(uri)
+        scheme = uri.scheme.to_s.downcase
+        scheme == "https" || (scheme == "http" && loopback_base?)
       end
 
       def loopback_base?
@@ -780,7 +860,7 @@ module Rook
         return true if name.empty?
 
         address = canonical_ip_address(name)
-        return restricted_address?(address) if address
+        return reserved_ip?(address) if address
 
         !allowed_output_dns_name?(name)
       end
@@ -797,27 +877,64 @@ module Rook
         nil
       end
 
-      def restricted_address?(address)
-        address_restricted?(address) ||
-          (address.ipv4_mapped? && address_restricted?(address.native))
+      def reserved_ip?(address)
+        embedded = embedded_ipv4(address)
+        return ipv4_reserved?(embedded) if embedded
+
+        ranges = address.ipv4? ? IPV4_RESERVED : IPV6_RESERVED
+        ranges.any? { |range| range.include?(address) }
       end
 
-      def address_restricted?(address)
-        address.loopback? || address.private? || address.link_local? ||
-          unspecified_address?(address) || shared_address_space?(address)
+      # IPv4 carried inside an IPv6 literal, or nil. Mapped, compatible, and
+      # NAT64 addresses store it in the low 32 bits. 6to4 stores it in bits
+      # 16–47 (a right shift of 80).
+      def embedded_ipv4(address)
+        return nil unless address.ipv6?
+
+        if ipv4_in_low_bits?(address)
+          ipv4_from_u32(address.to_i & 0xffffffff)
+        elsif SIXTOFOUR_PREFIX.include?(address)
+          ipv4_from_u32((address.to_i >> 80) & 0xffffffff)
+        end
       end
 
-      def shared_address_space?(address)
-        address.ipv4? && SHARED_ADDRESS_SPACE.include?(address)
+      def ipv4_in_low_bits?(address)
+        IPV4_MAPPED_PREFIX.include?(address) ||
+          IPV4_COMPATIBLE_PREFIX.include?(address) ||
+          NAT64_PREFIX.include?(address)
+      end
+
+      def ipv4_from_u32(value)
+        octets = [
+          (value >> 24) & 0xff,
+          (value >> 16) & 0xff,
+          (value >> 8) & 0xff,
+          value & 0xff
+        ]
+        IPAddr.new(octets.join("."))
+      end
+
+      def ipv4_reserved?(address)
+        IPV4_RESERVED.any? { |range| range.include?(address) }
       end
 
       def allowed_output_dns_name?(name)
-        label = name.delete_suffix(".").split(".", -1).last.to_s
-        label.match?(DNS_TLD_LABEL) && !label.casecmp("localhost").zero?
+        labels = dns_labels(name)
+        return false if labels.empty? || labels.any?(&:empty?)
+
+        labels.last.match?(DNS_TLD_LABEL) && !special_use_dns?(labels)
       end
 
-      def unspecified_address?(address)
-        address == IPAddr.new("0.0.0.0") || address == IPAddr.new("::")
+      def dns_labels(name)
+        name.delete_suffix(".").split(".", -1)
+      end
+
+      def special_use_dns?(labels)
+        last = labels.last
+        return true if SPECIAL_USE_DNS_LABELS.any? { |label| last.casecmp?(label) }
+        return false if labels.length < 2
+
+        labels[-2].casecmp?("home") && labels[-1].casecmp?("arpa")
       end
 
       def loopback_host?(host)
@@ -851,9 +968,12 @@ module Rook
         false
       end
 
+      # Parse +reference+ on its own. It must already be an absolute http(s)
+      # URL with a host. A relative reference is rejected and is not joined
+      # to +base_url+.
       def resolve_reference(reference)
-        resolved = URI.join("#{@base_url}/", reference)
-        return nil unless resolved.is_a?(URI::HTTP) && !resolved.host.to_s.empty?
+        resolved = URI.parse(reference)
+        return nil unless resolved.is_a?(URI::HTTP) && resolved.absolute? && !resolved.host.to_s.empty?
 
         resolved.to_s
       rescue URI::Error
