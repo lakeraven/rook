@@ -68,7 +68,7 @@ Given("a fake FHIR server with a synthetic group of {int} patients") do |count|
 end
 
 Given("a token provider that returns a test token") do
-  @token_provider = -> { TEST_TOKEN }
+  @token_provider = -> { BulkExportWorld::TEST_TOKEN }
 end
 
 Given("a previous export with transactionTime {string}") do |instant|
@@ -120,10 +120,10 @@ Then("Rook holds the {int} patients' resources from source channel {string}") do
 end
 
 Then("the load records the export's transactionTime") do
-  bulk_assert @bulk_result.transaction_time == TRANSACTION_TIME,
-    "expected transactionTime #{TRANSACTION_TIME.inspect}, got #{@bulk_result.transaction_time.inspect}"
-  bulk_assert @bulk_result.provenance[:transaction_time] == TRANSACTION_TIME,
-    "expected provenance transaction_time #{TRANSACTION_TIME.inspect}"
+  bulk_assert @bulk_result.transaction_time == BulkExportWorld::TRANSACTION_TIME,
+    "expected transactionTime #{BulkExportWorld::TRANSACTION_TIME.inspect}, got #{@bulk_result.transaction_time.inspect}"
+  bulk_assert @bulk_result.provenance[:transaction_time] == BulkExportWorld::TRANSACTION_TIME,
+    "expected provenance transaction_time #{BulkExportWorld::TRANSACTION_TIME.inspect}"
 end
 
 Then("the kick-off request carries _since {string}") do |instant|
@@ -161,6 +161,6 @@ Then("no log line or error message contains the test token") do
     @bulk_result.provenance.inspect,
     @bulk_log_io.string
   ].compact.join("\n")
-  bulk_assert !surfaces.include?(TEST_TOKEN),
+  bulk_assert !surfaces.include?(BulkExportWorld::TEST_TOKEN),
     "token must not appear in logs, errors, or provenance"
 end

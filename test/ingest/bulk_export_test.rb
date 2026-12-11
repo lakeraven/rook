@@ -12,7 +12,7 @@ class Rook::Ingest::BulkExportTest < Minitest::Test
 
   def test_successful_group_export_loads_every_output_file
     fake = server(patient_count: 3)
-    result = run(fake)
+    result = run_export(fake)
 
     assert result.loaded?
     assert result.error.nil?
@@ -32,10 +32,10 @@ class Rook::Ingest::BulkExportTest < Minitest::Test
   def test_incremental_refresh_sends_since_on_kickoff
     instant = "2026-01-01T00:00:00Z"
     fake = server(transaction_time: instant)
-    first = run(fake)
+    first = run_export(fake)
     assert first.loaded?
 
-    second = run(fake, since: first.transaction_time)
+    second = run_export(fake, since: first.transaction_time)
     assert second.loaded?
 
     kickoffs = fake.requests.select { |r| r[:url].include?("$export") }
@@ -47,7 +47,7 @@ class Rook::Ingest::BulkExportTest < Minitest::Test
 
   def test_kickoff_without_since_omits_since_parameter
     fake = server
-    run(fake)
+    run_export(fake)
 
     kickoff = fake.requests.find { |r| r[:url].include?("$export") }
     refute_includes kickoff[:url], "_since="
@@ -55,7 +55,7 @@ class Rook::Ingest::BulkExportTest < Minitest::Test
 
   def test_kickoff_sends_required_headers
     fake = server
-    run(fake)
+    run_export(fake)
 
     kickoff = fake.requests.find { |r| r[:url].include?("$export") }
     assert_equal "application/fhir+json", kickoff[:headers]["accept"]
@@ -66,7 +66,7 @@ class Rook::Ingest::BulkExportTest < Minitest::Test
   def test_sleeper_receives_retry_after_values
     fake = server(poll_delays: [ 3, 10 ])
     waits = []
-    run(fake, sleeper: ->(sec) { waits << sec })
+    run_export(fake, sleeper: ->(sec) { waits << sec })
 
     assert_equal [ 3, 10 ], waits
   end
@@ -74,7 +74,7 @@ class Rook::Ingest::BulkExportTest < Minitest::Test
   def test_missing_retry_after_defaults_to_five
     fake = server(poll_delays: [ :missing ])
     waits = []
-    run(fake, sleeper: ->(sec) { waits << sec })
+    run_export(fake, sleeper: ->(sec) { waits << sec })
 
     assert_equal [ 5 ], waits
   end
@@ -82,7 +82,7 @@ class Rook::Ingest::BulkExportTest < Minitest::Test
   def test_unparseable_retry_after_defaults_to_five
     fake = server(poll_delays: [ :unparseable ])
     waits = []
-    run(fake, sleeper: ->(sec) { waits << sec })
+    run_export(fake, sleeper: ->(sec) { waits << sec })
 
     assert_equal [ 5 ], waits
   end
@@ -90,14 +90,14 @@ class Rook::Ingest::BulkExportTest < Minitest::Test
   def test_retry_after_below_one_waits_one_second
     fake = server(poll_delays: [ 0 ])
     waits = []
-    run(fake, sleeper: ->(sec) { waits << sec })
+    run_export(fake, sleeper: ->(sec) { waits << sec })
 
     assert_equal [ 1 ], waits
   end
 
   def test_max_wait_timeout_fails_closed
     fake = server(poll_delays: [ 50, 50, 50 ])
-    result = run(fake, max_wait: 75, sleeper: ->(_sec) { })
+    result = run_export(fake, max_wait: 75, sleeper: ->(_sec) { })
 
     assert_failure(result)
     assert_includes result.error, "timed out"
@@ -106,7 +106,7 @@ class Rook::Ingest::BulkExportTest < Minitest::Test
   def test_status_poll_operation_outcome_fails_closed
     fake = server
     fake.configure_status_operation_outcome(code: "exception")
-    result = run(fake)
+    result = run_export(fake)
 
     assert_failure(result)
     assert_includes result.error, "exception"
@@ -116,7 +116,7 @@ class Rook::Ingest::BulkExportTest < Minitest::Test
   def test_kickoff_operation_outcome_fails_closed
     fake = server
     fake.configure_kickoff_operation_outcome(code: "processing")
-    result = run(fake)
+    result = run_export(fake)
 
     assert_failure(result)
     assert_includes result.error, "processing"
@@ -126,7 +126,7 @@ class Rook::Ingest::BulkExportTest < Minitest::Test
   def test_status_404_contains_expired
     fake = server
     fake.configure_status_expired(http_status: 404)
-    result = run(fake)
+    result = run_export(fake)
 
     assert_failure(result)
     assert_includes result.error, "expired"
@@ -135,7 +135,7 @@ class Rook::Ingest::BulkExportTest < Minitest::Test
   def test_status_410_contains_expired
     fake = server
     fake.configure_status_expired(http_status: 410)
-    result = run(fake)
+    result = run_export(fake)
 
     assert_failure(result)
     assert_includes result.error, "expired"
@@ -144,7 +144,7 @@ class Rook::Ingest::BulkExportTest < Minitest::Test
   def test_missing_output_file_fails_closed
     fake = server
     fake.configure_missing_output_file(resource_type: "Patient")
-    result = run(fake)
+    result = run_export(fake)
 
     assert_failure(result)
     assert_includes result.error.downcase, "missing"
@@ -153,7 +153,7 @@ class Rook::Ingest::BulkExportTest < Minitest::Test
   def test_truncated_download_fails_closed
     fake = server
     fake.configure_truncated_output(resource_type: "Patient")
-    result = run(fake)
+    result = run_export(fake)
 
     assert_failure(result)
     assert_includes result.error.downcase, "early"
@@ -162,7 +162,7 @@ class Rook::Ingest::BulkExportTest < Minitest::Test
   def test_wrong_line_count_fails_closed
     fake = server
     fake.configure_wrong_manifest_count(resource_type: "Patient")
-    result = run(fake)
+    result = run_export(fake)
 
     assert_failure(result)
     assert_includes result.error, "count"
@@ -171,7 +171,7 @@ class Rook::Ingest::BulkExportTest < Minitest::Test
   def test_wrong_resource_type_in_ndjson_fails_closed
     fake = server
     fake.configure_wrong_resource_type_line(resource_type: "Patient")
-    result = run(fake)
+    result = run_export(fake)
 
     assert_failure(result)
     assert_includes result.error, "resourceType"
@@ -181,7 +181,7 @@ class Rook::Ingest::BulkExportTest < Minitest::Test
   def test_malformed_ndjson_line_fails_closed
     fake = server
     fake.configure_malformed_ndjson_line(resource_type: "Patient")
-    result = run(fake)
+    result = run_export(fake)
 
     assert_failure(result)
     assert_includes result.error.downcase, "malformed"
@@ -190,7 +190,7 @@ class Rook::Ingest::BulkExportTest < Minitest::Test
   def test_manifest_error_entries_fail_closed
     fake = server
     fake.configure_manifest_errors([ { "type" => "Patient", "url" => "https://fhir.example.test/x" } ])
-    result = run(fake)
+    result = run_export(fake)
 
     assert_failure(result)
   end
@@ -198,7 +198,7 @@ class Rook::Ingest::BulkExportTest < Minitest::Test
   def test_missing_transaction_time_fails_closed
     fake = server
     fake.configure_missing_transaction_time
-    result = run(fake)
+    result = run_export(fake)
 
     assert_failure(result)
   end
@@ -207,7 +207,7 @@ class Rook::Ingest::BulkExportTest < Minitest::Test
     foreign = "https://other.fhir.example.test/status?sig=#{FakeBulkFhirServer::SYNTHETIC_SIG_PARAM}"
     fake = server
     fake.configure_foreign_status_url(foreign)
-    result = run(fake)
+    result = run_export(fake)
 
     assert_failure(result)
     assert_empty fake.requests_with_authorization_to("other.fhir.example.test")
@@ -217,7 +217,7 @@ class Rook::Ingest::BulkExportTest < Minitest::Test
     foreign = "https://files.other.example.test/out/Patient.ndjson?sig=#{FakeBulkFhirServer::SYNTHETIC_SIG_PARAM}"
     fake = server
     fake.configure_foreign_output_url(resource_type: "Patient", url: foreign)
-    result = run(fake)
+    result = run_export(fake)
 
     assert_failure(result)
     assert_empty fake.requests_with_authorization_to("files.other.example.test")
@@ -227,7 +227,7 @@ class Rook::Ingest::BulkExportTest < Minitest::Test
     fake = server
     fake.configure_transport_raise(
       StandardError.new(FakeBulkFhirServer::SYNTHETIC_NET_DETAIL), on: :kickoff)
-    result = run(fake)
+    result = run_export(fake)
 
     assert_failure(result)
     assert_includes result.error, "StandardError"
@@ -239,7 +239,7 @@ class Rook::Ingest::BulkExportTest < Minitest::Test
     fake.configure_status_operation_outcome(code: "exception")
     log_io = StringIO.new
     logger = Logger.new(log_io)
-    result = run(fake, logger: logger)
+    result = run_export(fake, logger: logger)
 
     assert_failure(result)
     assert_no_sensitive_leaks(result, log_io.string, token: TEST_TOKEN)
@@ -249,7 +249,7 @@ class Rook::Ingest::BulkExportTest < Minitest::Test
     fake = server(patient_count: 2)
     log_io = StringIO.new
     logger = Logger.new(log_io)
-    result = run(fake, logger: logger)
+    result = run_export(fake, logger: logger)
 
     assert result.loaded?
     assert_no_sensitive_leaks(result, log_io.string, token: TEST_TOKEN)
@@ -257,7 +257,7 @@ class Rook::Ingest::BulkExportTest < Minitest::Test
 
   def test_download_sends_accept_ndjson
     fake = server
-    run(fake)
+    run_export(fake)
 
     download = fake.requests.find { |r| r[:url].include?("bulk-output") }
     assert_equal "application/fhir+ndjson", download[:headers]["accept"]
@@ -265,7 +265,7 @@ class Rook::Ingest::BulkExportTest < Minitest::Test
 
   def test_requires_access_token_false_omits_authorization_on_download
     fake = server(requires_access_token: false)
-    run(fake)
+    run_export(fake)
 
     download = fake.requests.find { |r| r[:url].include?("bulk-output") }
     refute download[:headers].key?("authorization")
@@ -273,7 +273,7 @@ class Rook::Ingest::BulkExportTest < Minitest::Test
 
   def test_requires_access_token_true_sends_authorization_on_download
     fake = server(requires_access_token: true)
-    run(fake)
+    run_export(fake)
 
     download = fake.requests.find { |r| r[:url].include?("bulk-output") }
     assert_equal "Bearer #{TEST_TOKEN}", download[:headers]["authorization"]
@@ -314,14 +314,14 @@ class Rook::Ingest::BulkExportTest < Minitest::Test
 
   def test_run_accepts_valid_since_with_offset
     fake = server
-    result = run(fake, since: "2026-01-01T00:00:00+00:00")
+    result = run_export(fake, since: "2026-01-01T00:00:00+00:00")
     assert result.loaded?
   end
 
   def test_run_does_not_raise_on_export_failure
     fake = server
     fake.configure_kickoff_operation_outcome
-    result = run(fake)
+    result = run_export(fake)
 
     assert_failure(result)
     assert_includes result.error, "processing"
@@ -329,7 +329,7 @@ class Rook::Ingest::BulkExportTest < Minitest::Test
 
   def test_token_provider_nil_fails_closed_without_request
     fake = server
-    result = run(fake, token_provider: -> { nil })
+    result = run_export(fake, token_provider: -> { nil })
 
     assert_failure(result)
     assert_empty fake.requests
@@ -337,7 +337,7 @@ class Rook::Ingest::BulkExportTest < Minitest::Test
 
   def test_token_provider_empty_string_fails_closed_without_request
     fake = server
-    result = run(fake, token_provider: -> { "" })
+    result = run_export(fake, token_provider: -> { "" })
 
     assert_failure(result)
     assert_empty fake.requests
@@ -346,7 +346,7 @@ class Rook::Ingest::BulkExportTest < Minitest::Test
   def test_token_provider_raises_fails_closed_without_request
     fake = server
     token_err_label = "SYNTHETIC-TOKEN-ERR"
-    result = run(fake, token_provider: lambda {
+    result = run_export(fake, token_provider: lambda {
       raise RuntimeError, "#{token_err_label} #{TEST_TOKEN}"
     })
 
@@ -360,7 +360,7 @@ class Rook::Ingest::BulkExportTest < Minitest::Test
   def test_kickoff_sync_response_fails_closed
     fake = server
     fake.configure_kickoff_sync
-    result = run(fake)
+    result = run_export(fake)
 
     assert_failure(result)
   end
@@ -368,7 +368,7 @@ class Rook::Ingest::BulkExportTest < Minitest::Test
   def test_kickoff_202_without_content_location_fails_closed
     fake = server
     fake.configure_kickoff_without_content_location
-    result = run(fake)
+    result = run_export(fake)
 
     assert_failure(result)
   end
@@ -376,7 +376,7 @@ class Rook::Ingest::BulkExportTest < Minitest::Test
   def test_missing_output_file_after_patient_download_fails_without_partial_load
     fake = server(patient_count: 2, observation_per_patient: 1)
     fake.configure_missing_output_file(resource_type: "Observation")
-    result = run(fake)
+    result = run_export(fake)
 
     assert_failure(result)
   end
@@ -385,7 +385,7 @@ class Rook::Ingest::BulkExportTest < Minitest::Test
     fake = server
     fake.configure_transport_raise(
       StandardError.new(FakeBulkFhirServer::SYNTHETIC_NET_DETAIL), on: :download)
-    result = run(fake)
+    result = run_export(fake)
 
     assert_failure(result)
     assert_includes result.error, "StandardError"
@@ -394,7 +394,7 @@ class Rook::Ingest::BulkExportTest < Minitest::Test
 
   def test_multi_type_export_counts_patients_only_in_report
     fake = server(patient_count: 2, observation_per_patient: 1)
-    result = run(fake)
+    result = run_export(fake)
 
     assert result.loaded?
     assert_equal 2, result.patient_count
@@ -423,7 +423,7 @@ class Rook::Ingest::BulkExportTest < Minitest::Test
     Rook::Ingest::BulkExport.new(**defaults.merge(overrides))
   end
 
-  def run(fake, **export_kwargs)
+  def run_export(fake, **export_kwargs)
     build_export(
       fake: fake,
       **export_kwargs.slice(:sleeper, :logger, :max_wait, :token_provider)
