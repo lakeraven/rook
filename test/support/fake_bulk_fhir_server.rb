@@ -18,6 +18,7 @@ class FakeBulkFhirServer
   WRONG_TYPE_LINE_OBSERVATION_ID = "syn-wrong-type-line-obs"
   HOSTILE_MANIFEST_TYPE = "SYNPATIENTID7731_mrn_000123"
   SYNTHETIC_BAD_LINE_MARKER = "SYNTHETIC-BAD-LINE-4417"
+  SYNTHETIC_ERROR_BODY = "SYNTHETIC-ERROR-BODY-5521"
   MALFORMED_LINE_SUFFIX = ",oops}"
 
   attr_reader :requests, :base_url, :group_id
@@ -81,6 +82,14 @@ class FakeBulkFhirServer
     @invalid_utf8_output_type = nil
     @status_rate_limited = false
     @resource_without_id_type = nil
+    @kickoff_generic_error_body = nil
+    @status_generic_error_body = nil
+    @download_generic_error_type = nil
+    @kickoff_200_with_content_location = false
+    @manifest_output_scalar = nil
+    @manifest_deleted_scalar = nil
+    @download_http_status = nil
+    @download_http_status_type = nil
   end
 
   def base_origin
@@ -279,6 +288,44 @@ class FakeBulkFhirServer
     self
   end
 
+  def configure_kickoff_generic_error(status: 500, body: SYNTHETIC_ERROR_BODY)
+    @kickoff_http_status = status
+    @kickoff_outcome_code = nil
+    @kickoff_outcome_issues = nil
+    @kickoff_generic_error_body = body
+    self
+  end
+
+  def configure_status_generic_error(status: 500, body: SYNTHETIC_ERROR_BODY)
+    @status_outcome_code = nil
+    @status_outcome_issues = nil
+    @status_outcome_http_status = status
+    @status_generic_error_body = body
+    self
+  end
+
+  def configure_download_generic_error(resource_type: "Patient", status: 500, body: SYNTHETIC_ERROR_BODY)
+    @download_generic_error_type = resource_type
+    @download_http_status = status
+    @download_generic_error_body = body
+    self
+  end
+
+  def configure_kickoff_200_with_content_location
+    @kickoff_200_with_content_location = true
+    self
+  end
+
+  def configure_manifest_output_scalar(value)
+    @manifest_output_scalar = value
+    self
+  end
+
+  def configure_manifest_deleted_scalar(value)
+    @manifest_deleted_scalar = value
+    self
+  end
+
   def configure_single_patient_export
     @patient_count = 1
     @observation_per_patient = 0
@@ -326,7 +373,13 @@ class FakeBulkFhirServer
 
   def dispatch(method:, url:, headers:)
     normalized = normalize_headers(headers)
-    entry = { method: method.to_s.upcase, url: url, headers: normalized }
+    bearer = normalized["authorization"]
+    entry = {
+      method: method.to_s.upcase,
+      url: url,
+      headers: normalized,
+      bearer_authorization: bearer.is_a?(String) && bearer.start_with?("Bearer ")
+    }
     @requests << entry
     maybe_raise_transport!(entry)
 
@@ -349,7 +402,7 @@ class FakeBulkFhirServer
   def requests_with_authorization_to(host)
     @requests.select do |r|
       uri = URI.parse(r[:url])
-      uri.host == host && r[:headers]["authorization"]&.start_with?("Bearer ")
+      uri.host == host && r[:bearer_authorization]
     end
   end
 
@@ -359,8 +412,12 @@ class FakeBulkFhirServer
 
   def requests_with_authorization_to_url(url)
     @requests.select do |r|
-      r[:url] == url && r[:headers]["authorization"]&.start_with?("Bearer ")
+      r[:url] == url && r[:bearer_authorization]
     end
+  end
+
+  def kickoff_requests
+    @requests.select { |r| r[:url].include?("$export") }
   end
 
   private
@@ -403,6 +460,18 @@ class FakeBulkFhirServer
   end
 
   def handle_kickoff(_uri, url)
+    if @kickoff_200_with_content_location
+      @job_seq += 1
+      location_ref = @content_location_header || "$bulk-status/job-#{@job_seq}"
+      @active_status_url_for_poll = resolve_status_reference(location_ref)
+      @active_status_url = location_ref.start_with?("http") ? location_ref : @active_status_url_for_poll
+      return Response.new(
+        status: 200,
+        headers: { "content-location" => location_ref },
+        body: ""
+      )
+    end
+
     if @kickoff_sync
       return Response.new(status: 200, headers: {}, body: "")
     end
@@ -418,7 +487,8 @@ class FakeBulkFhirServer
       if @kickoff_outcome_code
         return operation_outcome_response(@kickoff_http_status, @kickoff_outcome_code)
       end
-      return Response.new(status: @kickoff_http_status, headers: {}, body: "")
+      body = @kickoff_generic_error_body || ""
+      return Response.new(status: @kickoff_http_status, headers: {}, body: body)
     end
 
     @job_seq += 1
@@ -435,6 +505,14 @@ class FakeBulkFhirServer
   end
 
   def handle_status_poll
+    if @status_generic_error_body
+      return Response.new(
+        status: @status_outcome_http_status,
+        headers: {},
+        body: @status_generic_error_body
+      )
+    end
+
     if @status_outcome_issues
       return operation_outcome_response(@status_outcome_http_status, @status_outcome_issues)
     end
@@ -504,14 +582,29 @@ class FakeBulkFhirServer
       else
         @manifest_requires_access_token
       end
+    output_value =
+      if @manifest_output_scalar
+        @manifest_output_scalar
+      else
+        outputs
+      end
+    deleted_value =
+      if @manifest_deleted_scalar
+        @manifest_deleted_scalar
+      elsif @manifest_deleted == :unset
+        nil
+      else
+        @manifest_deleted
+      end
+
     body = {
       "requiresAccessToken" => requires_token,
-      "output" => outputs
+      "output" => output_value
     }
     body["transactionTime"] = @transaction_time unless @omit_transaction_time
     body["error"] = @manifest_error_scalar if @manifest_error_scalar
     body["error"] = @manifest_error_entries if @manifest_error_entries
-    body["deleted"] = @manifest_deleted unless @manifest_deleted == :unset
+    body["deleted"] = deleted_value unless deleted_value.nil?
     body
   end
 
@@ -537,6 +630,14 @@ class FakeBulkFhirServer
 
   def handle_output_download(uri, url)
     type = output_type_for(url, uri)
+    if type == @download_generic_error_type
+      return Response.new(
+        status: @download_http_status,
+        headers: {},
+        body: @download_generic_error_body
+      )
+    end
+
     if type == @missing_output_type
       body = @missing_output_404_body || "missing output file"
       return Response.new(status: 404, headers: {}, body: body)

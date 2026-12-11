@@ -8,7 +8,14 @@ require_relative "../support/fake_bulk_fhir_server"
 
 class Rook::Ingest::BulkExportTest < Minitest::Test
   TEST_TOKEN = "test-token-SYNTHETIC-123"
+  FIXED_EXPORT_CLOCK = -> { Time.iso8601("2026-06-15T12:00:00Z") }
   SOURCE = Rook::SourceDescriptor.new(id: "test-bulk", platform: :epic, channel: :primary_fhir)
+
+  class RaisingUriSourceDescriptor < Rook::SourceDescriptor
+    def uri
+      raise RuntimeError, "SYNTHETIC-LOAD-DETAIL-#{TEST_TOKEN}"
+    end
+  end
 
   def test_successful_group_export_loads_every_output_file
     fake = server(patient_count: 3)
@@ -97,10 +104,12 @@ class Rook::Ingest::BulkExportTest < Minitest::Test
 
   def test_max_wait_timeout_fails_closed
     fake = server(poll_delays: [ 50, 50, 50 ])
-    result = run_export(fake, max_wait: 75, sleeper: ->(_sec) { })
+    waits = []
+    result = run_export(fake, max_wait: 75, sleeper: ->(sec) { waits << sec })
 
     assert_failure(result)
     assert_includes result.error, "timed out"
+    assert_equal [ 50 ], waits
   end
 
   def test_status_poll_operation_outcome_fails_closed
@@ -340,6 +349,14 @@ class Rook::Ingest::BulkExportTest < Minitest::Test
   def test_token_provider_empty_string_fails_closed_without_request
     fake = server
     result = run_export(fake, token_provider: -> { "" })
+
+    assert_failure(result)
+    assert_empty fake.requests
+  end
+
+  def test_token_provider_whitespace_only_fails_closed_without_request
+    fake = server
+    result = run_export(fake, token_provider: -> { "   " })
 
     assert_failure(result)
     assert_empty fake.requests
@@ -585,12 +602,15 @@ class Rook::Ingest::BulkExportTest < Minitest::Test
     assert result.loaded?
   end
 
-  def test_relative_content_location_resolves_against_base_url
+  def test_relative_content_location_fails_closed
     fake = server
-    fake.configure_relative_content_location("$bulk-status/job-relative")
+    fake.configure_relative_content_location("$bulk-status/job-1")
     result = run_export(fake)
 
-    assert result.loaded?
+    assert_failure(result)
+    assert_includes result.error, "content-location"
+    assert_equal 1, fake.requests.size
+    assert fake.requests.first[:url].include?("$export")
   end
 
   def test_constructor_rejects_group_id_dot
@@ -920,6 +940,245 @@ class Rook::Ingest::BulkExportTest < Minitest::Test
     assert_empty fake.requests_with_authorization_to_url(foreign_status)
   end
 
+  def test_kickoff_and_status_polls_carry_bearer_authorization
+    fake = server(poll_delays: [ 1 ])
+    run_export(fake)
+
+    fake.kickoff_requests.each do |request|
+      assert request[:bearer_authorization], "kick-off should send Bearer authorization"
+    end
+    fake.status_poll_requests.each do |request|
+      assert request[:bearer_authorization], "status poll should send Bearer authorization"
+    end
+  end
+
+  def test_download_bearer_authorization_matches_requires_access_token_flag
+    fake_true = server(requires_access_token: true, patient_count: 1)
+    run_export(fake_true)
+    download_true = fake_true.requests.find { |r| r[:url].include?("bulk-output") }
+    assert download_true[:bearer_authorization]
+
+    fake_false = server(requires_access_token: false, patient_count: 1)
+    run_export(fake_false)
+    download_false = fake_false.requests.find { |r| r[:url].include?("bulk-output") }
+    refute download_false[:bearer_authorization]
+  end
+
+  def test_manifest_transaction_time_too_far_ahead_of_clock_fails_without_leaking_value
+    ahead = "2026-06-15T12:10:00Z"
+    fake = server
+    fake.configure_transaction_time(ahead)
+    log_io = StringIO.new
+    result = run_export(fake, logger: Logger.new(log_io))
+
+    assert_failure(result)
+    assert_includes result.error, "transactionTime"
+    blob = [ result.error, result.report, result.provenance.inspect, log_io.string ].join("\n")
+    refute_includes blob, ahead
+  end
+
+  def test_manifest_transaction_time_within_clock_skew_loads
+    fake = server(transaction_time: "2026-06-15T12:04:00.000Z", patient_count: 1)
+    result = run_export(fake)
+
+    assert result.loaded?, result.error
+  end
+
+  SPECIAL_USE_OUTPUT_HOSTS = %w[
+    metadata.example.internal
+    printer.local
+    router.home.arpa
+    x.localhost
+  ].freeze
+
+  def test_https_public_base_rejects_special_use_output_hosts_without_request
+    SPECIAL_USE_OUTPUT_HOSTS.each do |host|
+      output_url = "https://#{host}/bulk-out/Patient.ndjson"
+      fake = server(requires_access_token: false, patient_count: 1)
+      fake.configure_foreign_output_url(resource_type: "Patient", url: output_url)
+      result = run_export(fake)
+
+      assert_failure(result, "expected failure for host #{host.inspect}")
+      assert_empty fake.requests_to_url(output_url)
+    end
+  end
+
+  HTTPS_RESERVED_LITERAL_OUTPUT_URLS = [
+    "https://[64:ff9b::7f00:1]/x.ndjson",
+    "https://[::7f00:1]/x.ndjson",
+    "https://[2002:7f00:1::]/x.ndjson",
+    "https://[fec0::1]/x.ndjson",
+    "https://[ff02::1]/x.ndjson",
+    "https://0.0.0.1/x.ndjson",
+    "https://0.0.0.0/x.ndjson",
+    "https://[::]/x.ndjson",
+    "https://192.0.0.1/x.ndjson",
+    "https://198.18.0.1/x.ndjson",
+    "https://224.0.0.1/x.ndjson",
+    "https://255.255.255.255/x.ndjson"
+  ].freeze
+
+  def test_https_public_base_rejects_reserved_literal_output_addresses_without_request
+    HTTPS_RESERVED_LITERAL_OUTPUT_URLS.each do |output_url|
+      fake = server(requires_access_token: false, patient_count: 1)
+      fake.configure_single_patient_export
+      fake.configure_foreign_output_url(resource_type: "Patient", url: output_url)
+      result = run_export(fake)
+
+      assert_failure(result, "expected failure for #{output_url.inspect}")
+      assert_empty fake.requests_to_url(output_url)
+    end
+  end
+
+  def test_same_origin_private_ipv4_base_loads_same_origin_outputs
+    fake = server(base_url: "https://10.0.0.5/fhir", requires_access_token: true, patient_count: 1)
+    output_url = "https://10.0.0.5/fhir/bulk-output/Patient.ndjson"
+    fake.configure_foreign_output_url(resource_type: "Patient", url: output_url)
+    result = run_export(fake)
+
+    assert result.loaded?, result.error
+    refute_empty fake.requests_to_url(output_url)
+  end
+
+  def test_same_origin_private_ipv6_base_loads_same_origin_outputs
+    fake = server(base_url: "https://[fd00::5]/fhir", requires_access_token: true, patient_count: 1)
+    output_url = "https://[fd00::5]/fhir/bulk-output/Patient.ndjson"
+    fake.configure_foreign_output_url(resource_type: "Patient", url: output_url)
+    result = run_export(fake)
+
+    assert result.loaded?, result.error
+    refute_empty fake.requests_to_url(output_url)
+  end
+
+  def test_kickoff_generic_error_body_never_leaks_to_failure_surfaces
+    fake = server
+    fake.configure_kickoff_generic_error
+    log_io = StringIO.new
+    result = run_export(fake, logger: Logger.new(log_io))
+
+    assert_failure(result)
+    assert_generic_error_leak_guards(result, log_io.string)
+  end
+
+  def test_status_poll_generic_error_body_never_leaks_to_failure_surfaces
+    fake = server
+    fake.configure_status_generic_error
+    log_io = StringIO.new
+    result = run_export(fake, logger: Logger.new(log_io))
+
+    assert_failure(result)
+    assert_generic_error_leak_guards(result, log_io.string)
+  end
+
+  def test_download_generic_error_body_never_leaks_to_failure_surfaces
+    fake = server(patient_count: 1)
+    fake.configure_download_generic_error
+    log_io = StringIO.new
+    result = run_export(fake, logger: Logger.new(log_io))
+
+    assert_failure(result)
+    assert_generic_error_leak_guards(result, log_io.string)
+  end
+
+  def test_wait_failure_reports_exception_class_only
+    fake = server(poll_delays: [ 1 ])
+    sleeper_err = "SYNTHETIC-SLEEP-ERR"
+    result = run_export(fake, sleeper: lambda { |_sec|
+      raise RuntimeError, sleeper_err
+    })
+
+    assert_failure(result)
+    assert_includes result.error, "RuntimeError"
+    refute_includes result.error, sleeper_err
+  end
+
+  def test_load_failure_reports_exception_class_only
+    fake = server(patient_count: 1)
+    source = RaisingUriSourceDescriptor.new(id: "raise-on-uri", platform: :epic, channel: :primary_fhir)
+    result = build_export(fake: fake, source: source).run
+
+    refute result.loaded?
+    assert_includes result.error, "RuntimeError"
+    refute_includes result.error, "SYNTHETIC-LOAD-DETAIL"
+    refute_includes result.error, TEST_TOKEN
+    assert_equal :could_not_read, result.provenance[:status]
+    assert_equal "raise-on-uri", result.provenance[:source_id]
+  end
+
+  def test_status_poll_transport_error_uses_class_name_not_message
+    fake = server
+    fake.configure_transport_raise(
+      StandardError.new(FakeBulkFhirServer::SYNTHETIC_NET_DETAIL), on: :poll)
+    result = run_export(fake)
+
+    assert_failure(result)
+    assert_includes result.error, "StandardError"
+    refute_includes result.error, FakeBulkFhirServer::SYNTHETIC_NET_DETAIL
+  end
+
+  def test_token_redaction_through_public_inputs
+    skip "redaction applies only when a failure message embeds the token; public inputs do not reach that path"
+  end
+
+  def test_since_and_transaction_time_compare_absolute_instant_across_offsets
+    since = "2026-06-15T14:00:00+02:00"
+    fake = server(transaction_time: "2026-06-15T12:30:00Z", patient_count: 1)
+    result = run_export(fake, since: since)
+
+    assert result.loaded?, result.error
+  end
+
+  def test_kickoff_url_carries_ndjson_output_format_parameter
+    fake = server
+    run_export(fake)
+
+    kickoff = fake.kickoff_requests.first
+    assert_includes kickoff[:url], "_outputFormat=application%2Ffhir%2Bndjson"
+  end
+
+  def test_kickoff_200_with_content_location_fails_closed
+    fake = server
+    fake.configure_kickoff_200_with_content_location
+    result = run_export(fake)
+
+    assert_failure(result)
+  end
+
+  def test_run_rejects_invalid_calendar_since_instant
+    fake = server
+    export = build_export(fake: fake)
+    error = assert_raises(ArgumentError) { export.run(since: "2026-02-31T00:00:00Z") }
+    assert_includes error.message, "since"
+  end
+
+  def test_manifest_output_scalar_fails_closed
+    fake = server
+    fake.configure_manifest_output_scalar({ "type" => "Patient", "url" => "https://fhir.example.test/x" })
+    result = run_export(fake)
+
+    assert_failure(result)
+    assert_includes result.error, "output"
+  end
+
+  def test_manifest_deleted_scalar_fails_closed
+    fake = server
+    fake.configure_manifest_deleted_scalar({ "type" => "Patient", "url" => "https://fhir.example.test/x" })
+    result = run_export(fake)
+
+    assert_failure(result)
+    assert_includes result.error, "deleted"
+  end
+
+  def test_failure_provenance_carries_since_that_was_sent
+    since = "2026-06-01T08:00:00Z"
+    fake = server
+    fake.configure_kickoff_operation_outcome(code: "processing")
+    result = run_export(fake, since: since)
+
+    assert_failure(result)
+    assert_equal since, result.provenance[:since]
+  end
+
   %i[
     malformed_ndjson_line
     wrong_manifest_count
@@ -960,9 +1219,19 @@ class Rook::Ingest::BulkExportTest < Minitest::Test
       transport: (fake || server).transport,
       sleeper: ->(_seconds) { },
       logger: nil,
-      max_wait: 3600
+      max_wait: 3600,
+      clock: FIXED_EXPORT_CLOCK
     }
-    Rook::Ingest::BulkExport.new(**defaults.merge(overrides))
+    kwargs = defaults.merge(overrides)
+    kwargs.delete(:clock) unless bulk_export_accepts_clock?
+    Rook::Ingest::BulkExport.new(**kwargs)
+  end
+
+  def bulk_export_accepts_clock?
+    return @bulk_export_accepts_clock if defined?(@bulk_export_accepts_clock)
+
+    @bulk_export_accepts_clock =
+      Rook::Ingest::BulkExport.instance_method(:initialize).parameters.any? { |_type, name| name == :clock }
   end
 
   def run_export(fake, **export_kwargs)
@@ -1006,6 +1275,13 @@ class Rook::Ingest::BulkExportTest < Minitest::Test
     assert(log_text.lines.any? { |line| line.include?("bulk export:") })
     assert_includes log_text, "could not read"
     assert_no_sensitive_leaks(result, log_text, token: TEST_TOKEN)
+  end
+
+  def assert_generic_error_leak_guards(result, log_text)
+    marker = FakeBulkFhirServer::SYNTHETIC_ERROR_BODY
+    blob = [ result.error, result.report, result.provenance.inspect, log_text ].join("\n")
+    refute_includes blob, marker
+    refute_includes blob, TEST_TOKEN
   end
 
   def configure_failure_stage(fake, stage)
