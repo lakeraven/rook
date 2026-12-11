@@ -1,9 +1,11 @@
 # frozen_string_literal: true
 
+require "ipaddr"
 require "json"
 require "net/http"
 require "time"
 require "uri"
+require "fhir_models"
 require "rook/source_descriptor"
 require_relative "resource_feed"
 
@@ -29,50 +31,116 @@ module Rook
     # requested. An output URL on another origin fails before it is requested
     # when the manifest's +requiresAccessToken+ is true. When
     # +requiresAccessToken+ is false, downloads send no Authorization header,
-    # and a file URL on another origin is fetched without the token.
+    # and an https file URL on another origin is fetched without the token.
     #
-    # +group_id+ is one path segment. It is percent-encoded and is not
-    # rejected for any reason other than being empty, so it cannot add a
-    # segment, a query, or a fragment.
+    # +base_url+ must be https. A loopback host (+localhost+, +127.0.0.0/8+,
+    # or +::1+) may use http; any other http base raises ArgumentError. An
+    # output URL must be https unless its host is loopback, whatever
+    # +requiresAccessToken+ says, and that check fails before the file is
+    # requested. The status URL is already same-origin-checked, so a scheme
+    # or port change is not requested.
+    #
+    # +group_id+ is one path segment. It is percent-encoded. It is rejected
+    # when empty, ".", or "..", so it cannot add a segment, a query, or a
+    # fragment.
     #
     # +error+, +report+, +provenance+, and log lines never include the token,
     # any URL (status and file URLs can carry signed query tokens), a response
     # body, NDJSON, a resource id, OperationOutcome +diagnostics+ or +details+
-    # text, or a rescued exception's message. OperationOutcome failures name
-    # issue +code+ values only. A file is named by manifest index and type,
-    # for example +"output 2 (Observation)"+. JSON::ParserError is not wrapped:
-    # its message echoes the input. Rook::Ingest::ResourceFeed and
-    # Rook::Ingest.load errors are mapped to a fixed reason by exception
-    # class, because their messages include +resource.inspect+ or resource ids.
+    # text, or a rescued exception's message. Before a failure message is
+    # stored, logged, or reported, a message that contains the run's token is
+    # replaced entirely with +"export failed"+. OperationOutcome failures name
+    # issue +code+ values only. Only FHIR R4 IssueType codes are named; any
+    # other code is named +"unknown"+. Named codes are de-duplicated and
+    # capped so the error stays short. A status poll that returns 200 with an
+    # OperationOutcome body fails the same way and is not read as a manifest.
+    # A file is named by manifest index and a validated FHIR R4 resource type,
+    # for example +"output 2 (Observation)"+. A manifest type outside that
+    # list fails as +"output N type is invalid"+ and the value is not
+    # repeated. JSON::ParserError messages are never used (they echo the
+    # input). Rook::Ingest::ResourceFeed and Rook::Ingest.load errors are
+    # mapped to a fixed reason by exception class, because their messages
+    # include +resource.inspect+ or resource ids.
     #
     # An optional +logger+ receives stage lines only, such as
     # "bulk export: kick-off accepted",
     # "bulk export: export in progress, waiting 3s",
     # "bulk export: downloaded output 1 (Patient)", and
     # "bulk export: could not read: ...". Those lines have no URLs, no ids,
-    # and no counts of anything but files.
+    # and no counts of anything but files. A logger that raises does not
+    # escape +run+ and does not change the Result.
     #
-    # +max_wait+ caps the total Retry-After delay. The run fails with
-    # "timed out" before sleeping past that cap. A missing or unparseable
-    # Retry-After (including an HTTP-date, which this slice does not parse)
-    # waits 5 seconds. A value below 1 waits 1 second. A 3xx is a failure and
-    # is not followed.
+    # Completeness has to be verifiable. A file whose response has no
+    # +content-length+ and whose manifest entry has no +count+ fails with
+    # "completeness cannot be verified" and is not loaded. Either value alone
+    # is enough to check the file. A full export (+since+ nil) that yields
+    # zero Patient resources fails with "export returned no patients". An
+    # incremental export may load zero patients.
     #
-    # Not in this slice: obtaining tokens (#177), +$export+ job DELETE/cancel,
-    # +_type+ filters, streaming large files to disk, and HTTP-date
+    # Manifest +deleted+ may be absent or an empty array. A non-array value
+    # is invalid. A non-empty array fails with "manifest lists deleted
+    # resources, which this slice does not apply".
+    #
+    # +max_wait+ is a finite non-negative number. It caps the total
+    # Retry-After delay. The run fails with "timed out" before sleeping past
+    # that cap. A missing or unparseable Retry-After (including an HTTP-date,
+    # which this slice does not parse) waits 5 seconds. A value below 1 waits
+    # 1 second. A 3xx is a failure and is not followed.
+    #
+    # Not handled in this slice: obtaining tokens (#177), +$export+ job
+    # DELETE/cancel, +_type+ filters, streaming large files to disk, applying
+    # manifest +deleted+ entries, retrying HTTP 429 or 503, and HTTP-date
     # Retry-After. The default transport is Net::HTTP with open and read
-    # timeouts and default TLS verification. It does not follow redirects.
-    # Specs inject a transport; the default is not exercised by them.
+    # timeouts and default TLS verification. It passes the unbracketed
+    # hostname to Net::HTTP and does not follow redirects. Specs inject a
+    # transport; the default is not exercised by them.
     class BulkExport
       DEFAULT_MAX_WAIT = 3600
       DEFAULT_RETRY_AFTER = 5
       MIN_RETRY_AFTER = 1
+      MAX_NAMED_ISSUE_CODES = 5
       JSON_MEDIA = "application/fhir+json"
       NDJSON_MEDIA = "application/fhir+ndjson"
       INSTANT = /\A\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})\z/
-      RESOURCE_TYPE = /\A[A-Za-z][A-Za-z0-9_]{0,63}\z/
-      ISSUE_CODE = /\A[A-Za-z][A-Za-z0-9-]{0,63}\z/
       TOKEN_BREAK = /[[:cntrl:]\u2028\u2029]/
+      # FHIR R4 IssueType value set. Any other server-supplied code is named
+      # "unknown" and is not copied into the error.
+      ISSUE_TYPES = %w[
+        invalid
+        structure
+        required
+        value
+        invariant
+        security
+        login
+        unknown
+        expired
+        forbidden
+        suppressed
+        processing
+        not-supported
+        duplicate
+        multiple-matches
+        not-found
+        deleted
+        too-long
+        code-invalid
+        extension
+        too-costly
+        business-rule
+        conflict
+        transient
+        lock-error
+        no-store
+        exception
+        timeout
+        incomplete
+        throttled
+        informational
+      ].freeze
+      # FHIR R4 resource type names from fhir_models. Frozen copies so a later
+      # mutation of the gem list cannot widen or alter this allowlist.
+      RESOURCE_TYPES = FHIR::RESOURCES.map { |type| type.dup.freeze }.freeze
 
       # Immutable outcome of one +run+. +loaded?+ is true only when +error+
       # is nil. On failure +resources+, +patient_count+, and
@@ -112,30 +180,31 @@ module Rook
         @transport = transport
         @sleeper = sleeper
         @logger = logger
-        @max_wait = max_wait
-        @since = nil
+        @max_wait = validate_max_wait(max_wait)
       end
 
       def run(since: nil)
         validate_since!(since)
-        @since = since.nil? ? nil : since.dup.freeze
+        since = since.nil? ? nil : since.dup.freeze
+        token = nil
         begin
-          execute
+          token = fetch_token
+          execute(since, token)
         rescue ExportFailure => e
-          failure_result(e.message)
+          failure_result(e.message, since, token)
         rescue TransportError => e
-          failure_result("transport failed: #{e.message}")
+          failure_result("transport failed: #{e.message}", since, token)
         rescue StandardError => e
-          failure_result("export failed: #{e.class}")
+          failure_result("export failed: #{e.class}", since, token)
         end
       end
 
       # Net::HTTP transport used only when the caller does not inject one.
       # Sets open and read timeouts, leaves TLS verification at the library
-      # default, does not follow redirects, and does not retry. Returns
-      # +status+ (Integer), +headers+ (lower-cased String keys), and +body+
-      # (String). A 3xx is returned as a failure status; it is not requested
-      # again.
+      # default, does not follow redirects, and does not retry. Passes
+      # +uri.hostname+ (IPv6 without brackets) to Net::HTTP. Returns +status+
+      # (Integer), +headers+ (lower-cased String keys), and +body+ (String).
+      # A 3xx is returned as a failure status; it is not requested again.
       class HttpTransport
         OPEN_TIMEOUT = 60
         READ_TIMEOUT = 60
@@ -147,7 +216,7 @@ module Rook
 
           uri = URI.parse(url)
           Net::HTTP.start(
-            uri.host,
+            uri.hostname,
             uri.port,
             use_ssl: uri.scheme == "https",
             open_timeout: OPEN_TIMEOUT,
@@ -180,12 +249,11 @@ module Rook
 
       private
 
-      def execute
-        token = fetch_token
-        status_url = request_kickoff(token)
+      def execute(since, token)
+        status_url = request_kickoff(token, since)
         manifest = poll_status(status_url, token)
         resources = download_all(manifest, token)
-        commit(resources, manifest.fetch(:transaction_time))
+        commit(resources, manifest.fetch(:transaction_time), since)
       end
 
       def fetch_token
@@ -194,15 +262,15 @@ module Rook
         fail!("token provider failed: #{e.class}")
       else
         fail!("token provider returned no token") unless usable_token?(token)
-        token
+        token.dup.freeze
       end
 
       def usable_token?(token)
         token.is_a?(String) && !token.empty? && !token.match?(TOKEN_BREAK)
       end
 
-      def request_kickoff(token)
-        response = get(kickoff_url, kickoff_headers(token))
+      def request_kickoff(token, since)
+        response = get(kickoff_url(since), kickoff_headers(token))
         fail!(kickoff_error(response)) unless response.status == 202
 
         location = header(response.headers, "content-location")
@@ -217,9 +285,9 @@ module Rook
         status_url
       end
 
-      def kickoff_url
+      def kickoff_url(since)
         params = [ [ "_outputFormat", NDJSON_MEDIA ] ]
-        params << [ "_since", @since ] if @since
+        params << [ "_since", since ] if since
         "#{@base_url}/Group/#{escape_path_segment(@group_id)}/$export?#{URI.encode_www_form(params)}"
       end
 
@@ -296,6 +364,7 @@ module Rook
       def accept_manifest(body)
         manifest = parse_json_object(body)
         fail!("manifest is malformed") unless manifest
+        reject_operation_outcome!(manifest)
 
         transaction_time = manifest["transactionTime"]
         fail!("manifest transactionTime is invalid") unless fhir_instant?(transaction_time)
@@ -306,11 +375,21 @@ module Rook
         end
 
         reject_manifest_errors!(manifest)
+        reject_manifest_deleted!(manifest)
         {
           transaction_time: transaction_time,
           requires_access_token: requires_access_token,
           files: output_files(manifest)
         }
+      end
+
+      # A 200 poll body can be an OperationOutcome rather than a manifest.
+      # Name its issue codes and do not read the rest of the document.
+      def reject_operation_outcome!(manifest)
+        return unless manifest["resourceType"] == "OperationOutcome"
+
+        codes = named_issue_codes(manifest)
+        fail!(codes ? "operation outcome: #{codes.join(", ")}" : "status poll failed")
       end
 
       def reject_manifest_errors!(manifest)
@@ -319,6 +398,16 @@ module Rook
         errors = manifest["error"]
         fail!("manifest error is invalid") unless errors.is_a?(Array)
         fail!("manifest reported errors") unless errors.empty?
+      end
+
+      def reject_manifest_deleted!(manifest)
+        return unless manifest.key?("deleted")
+
+        deleted = manifest["deleted"]
+        fail!("manifest deleted is invalid") unless deleted.is_a?(Array)
+        return if deleted.empty?
+
+        fail!("manifest lists deleted resources, which this slice does not apply")
       end
 
       def output_files(manifest)
@@ -332,7 +421,7 @@ module Rook
         fail!("output #{index} is invalid") unless entry.is_a?(Hash)
 
         type = entry["type"]
-        fail!("output #{index} type is invalid") unless type.is_a?(String) && type.match?(RESOURCE_TYPE)
+        fail!("output #{index} type is invalid") unless resource_type?(type)
 
         url = entry["url"]
         fail!("output #{index} (#{type}) url is invalid") unless url.is_a?(String) && http_url?(url)
@@ -343,6 +432,10 @@ module Rook
           url: url,
           count: output_count(entry, index, type)
         }
+      end
+
+      def resource_type?(type)
+        type.is_a?(String) && RESOURCE_TYPES.include?(type)
       end
 
       def output_count(entry, index, type)
@@ -363,15 +456,21 @@ module Rook
 
       def download_file(file, token, requires_access_token)
         label = file_label(file)
+        fail!("#{label} url must be https") unless https_or_loopback_url?(file[:url])
         if requires_access_token && !same_origin?(file[:url])
           fail!("#{label} is outside the export origin")
         end
 
         response = get(file[:url], download_headers(token, requires_access_token))
         fail!(download_error(label, response)) unless response.status == 200
-        fail!("#{label} is malformed") unless response.body.is_a?(String)
 
-        check_length!(label, response.body, response.headers)
+        length = content_length(response.headers)
+        if length == :absent && file[:count].nil?
+          fail!("#{label} completeness cannot be verified")
+        end
+        fail!("#{label} is malformed") unless response.body.is_a?(String)
+        verify_length!(label, response.body, length)
+
         text = utf8_text(response.body)
         fail!("#{label} is malformed") if text.nil?
 
@@ -400,9 +499,9 @@ module Rook
         "#{label} failed"
       end
 
-      def check_length!(label, body, headers)
-        length = content_length(headers)
+      def verify_length!(label, body, length)
         return if length == :absent
+
         fail!("#{label} content-length is invalid") if length == :invalid
         fail!("#{label} ended early") if body.bytesize < length
         fail!("#{label} content-length does not match") if body.bytesize > length
@@ -444,20 +543,26 @@ module Rook
         fail!("#{label} is malformed")
       end
 
-      def commit(resources, transaction_time)
-        loaded = Rook::Ingest.load(ResourceFeed.new(resources: resources, source: @source))
-        success_result(loaded, transaction_time)
-      rescue DuplicateResourceError
-        fail!("load rejected the export: duplicate resource")
-      rescue MalformedResourceError
-        fail!("load rejected the export: malformed resource")
-      rescue DuplicateSourceError
-        fail!("load rejected the export: duplicate source")
-      rescue StandardError => e
-        fail!("load rejected the export: #{e.class}")
+      def commit(resources, transaction_time, since)
+        if since.nil? && resources.none? { |resource| resource["resourceType"] == "Patient" }
+          fail!("export returned no patients")
+        end
+
+        begin
+          loaded = Rook::Ingest.load(ResourceFeed.new(resources: resources, source: @source))
+          success_result(loaded, transaction_time, since)
+        rescue DuplicateResourceError
+          fail!("load rejected the export: duplicate resource")
+        rescue MalformedResourceError
+          fail!("load rejected the export: malformed resource")
+        rescue DuplicateSourceError
+          fail!("load rejected the export: duplicate source")
+        rescue StandardError => e
+          fail!("load rejected the export: #{e.class}")
+        end
       end
 
-      def success_result(resources, transaction_time)
+      def success_result(resources, transaction_time, since)
         patient_count = resources.count { |resource| resource["resourceType"] == "Patient" }
         Result.new(
           resources: resources,
@@ -465,11 +570,12 @@ module Rook
           transaction_time: transaction_time,
           error: nil,
           report: "loaded #{patient_count} patients",
-          provenance: provenance(:loaded, transaction_time)
+          provenance: provenance(:loaded, transaction_time, since)
         )
       end
 
-      def failure_result(message)
+      def failure_result(message, since, token)
+        message = redact_failure_message(message, token)
         log("bulk export: could not read: #{message}")
         Result.new(
           resources: nil,
@@ -477,18 +583,33 @@ module Rook
           transaction_time: nil,
           error: message,
           report: "could not read: #{message}",
-          provenance: provenance(:could_not_read, nil)
+          provenance: provenance(:could_not_read, nil, since)
         )
       end
 
-      def provenance(status, transaction_time)
+      # The run's token is server-side credential material. A failure reason
+      # that contains it is discarded whole, before it is stored, logged, or
+      # reported.
+      def redact_failure_message(message, token)
+        if token.is_a?(String) && !token.empty? && message.include?(token)
+          "export failed"
+        else
+          message
+        end
+      end
+
+      def provenance(status, transaction_time, since)
         {
-          source_id: @source.id,
-          group_id: @group_id,
-          since: @since,
-          transaction_time: transaction_time,
+          source_id: frozen_copy(@source.id),
+          group_id: frozen_copy(@group_id),
+          since: frozen_copy(since),
+          transaction_time: frozen_copy(transaction_time),
           status: status
-        }
+        }.freeze
+      end
+
+      def frozen_copy(value)
+        value.is_a?(String) ? value.dup.freeze : value
       end
 
       def fail!(message)
@@ -503,6 +624,8 @@ module Rook
 
       def log(message)
         @logger&.info(message)
+      rescue StandardError
+        nil
       end
 
       def bearer(token)
@@ -527,6 +650,7 @@ module Rook
       def validate_group_id(group_id)
         text = group_id.to_s
         raise ArgumentError, "group_id must be a non-empty string" if text.empty?
+        raise ArgumentError, "group_id must be one path segment" if text == "." || text == ".."
 
         text.dup.freeze
       end
@@ -539,6 +663,18 @@ module Rook
         token_provider
       end
 
+      def validate_max_wait(max_wait)
+        if real_number?(max_wait) && max_wait.finite? && max_wait >= 0
+          return max_wait
+        end
+
+        raise ArgumentError, "max_wait must be a finite non-negative number"
+      end
+
+      def real_number?(value)
+        value.is_a?(Integer) || value.is_a?(Float) || value.is_a?(Rational)
+      end
+
       def validate_since!(since)
         return if since.nil?
         return if fhir_instant?(since)
@@ -548,16 +684,45 @@ module Rook
 
       def normalize_base_url(base_url)
         uri = URI.parse(base_url.to_s)
-        unless uri.is_a?(URI::HTTP) && !uri.host.to_s.empty?
+        unless http_base?(uri)
           raise ArgumentError, "base_url must be an http(s) URL"
         end
-        if uri.userinfo || uri.query || uri.fragment
-          raise ArgumentError, "base_url must be an http(s) URL"
+        unless https_or_loopback?(uri)
+          raise ArgumentError, "base_url must be https"
         end
 
         "#{origin_of(uri)}#{uri.path.to_s.sub(%r{/\z}, "")}"
       rescue URI::InvalidURIError
         raise ArgumentError, "base_url must be an http(s) URL"
+      end
+
+      def http_base?(uri)
+        uri.is_a?(URI::HTTP) && !uri.host.to_s.empty? && !uri.userinfo && !uri.query && !uri.fragment
+      end
+
+      def https_or_loopback?(uri)
+        scheme = uri.scheme.to_s.downcase
+        return true if scheme == "https"
+        return false unless scheme == "http"
+
+        loopback_host?(uri.hostname)
+      end
+
+      def https_or_loopback_url?(url)
+        uri = URI.parse(url)
+        uri.is_a?(URI::HTTP) && https_or_loopback?(uri)
+      rescue URI::Error
+        false
+      end
+
+      def loopback_host?(host)
+        name = host.to_s
+        return false if name.empty?
+        return true if name.casecmp("localhost").zero?
+
+        IPAddr.new(name).loopback?
+      rescue IPAddr::Error
+        false
       end
 
       def origin_of(uri)
@@ -632,22 +797,33 @@ module Rook
 
       def outcome_codes(body)
         parsed = parse_json_object(body)
-        return nil unless parsed && parsed["resourceType"] == "OperationOutcome"
+        return nil unless parsed.is_a?(Hash) && parsed["resourceType"] == "OperationOutcome"
 
+        named_issue_codes(parsed)
+      end
+
+      def named_issue_codes(parsed)
         issues = parsed["issue"]
         return nil unless issues.is_a?(Array)
 
-        codes = issues.filter_map { |issue| issue_code(issue) }
+        codes = []
+        issues.each do |issue|
+          code = normalized_issue_code(issue)
+          next if code.nil? || codes.include?(code)
+
+          codes << code
+          break if codes.length >= MAX_NAMED_ISSUE_CODES
+        end
         codes.empty? ? nil : codes
       end
 
-      def issue_code(issue)
-        return nil unless issue.is_a?(Hash)
+      def normalized_issue_code(issue)
+        return nil unless issue.is_a?(Hash) && issue.key?("code")
 
         code = issue["code"]
-        return nil unless code.is_a?(String) && code.match?(ISSUE_CODE)
+        return "unknown" unless code.is_a?(String)
 
-        code
+        ISSUE_TYPES.include?(code) ? code : "unknown"
       end
 
       def parse_json_object(body)
