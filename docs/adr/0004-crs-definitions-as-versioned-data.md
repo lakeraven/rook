@@ -6,9 +6,9 @@
 ## Context
 
 IHS publishes the CRS National GPRA/GPRAMA Report "Performance Measure List and
-Definitions" once a year as a PDF. Rook pins each release by hash
-(`docs/measures/evidence/crs-v26/source/`) and cites it from hand-cut text
-extracts, dossiers and code comments (`§2.1.2.4 numerator 2`).
+Definitions" once a year as a PDF. Rook pins each release by sha256 and cites
+it from hand-cut text extracts, dossiers and code comments
+(`§2.1.2.4 numerator 2`).
 
 That chain works for the three or four measure areas built so far. It does not
 scale to the rest of the national list (#139) or to the yearly release:
@@ -51,15 +51,23 @@ Options considered for the machine-readable form:
 Adopt option 3 as the source of truth for **what CRS says**, and generate
 option 2 from it. CQL stays the target for **how Rook computes**, later.
 
+The structured definitions **replace** the PDF in the repository. No PDF, or
+other binary source document, is committed. A release's source is recorded as
+text only: publisher URL, title, page count and sha256, in a provenance file
+beside that release's definitions. Every clause traces to the PDF by that URL,
+hash and page.
+
 1. **One YAML file per measure topic per CRS release**, at
    `docs/measures/definitions/crs/<release>/<topic-slug>.yaml`
    (for example `crs/26.0/diabetes-glycemic-control.yaml`). A release is a
    directory, so two releases diff with ordinary tools and the release a file
    belongs to is never ambiguous.
 2. **Extracted by a deterministic tool, never edited by hand.** The extractor
-   reads the pinned PDF, refuses a file whose sha256 does not match the
-   source's provenance record, and writes the same bytes on every run. A
-   hand edit fails CI the same way a changed text extract does today.
+   takes the PDF from its published URL or from a local path, refuses any file
+   whose sha256 does not match the provenance record, and writes the same bytes
+   on every run. Extraction is a maintainer step run once per release; CI never
+   needs the PDF. The extracted files are pinned by checksum, so a hand edit
+   fails CI the same way a changed text extract does today.
 3. **Every clause is addressable and traceable.** A clause id is
    `<topic-slug>#<part>-<n>` (`diabetes-glycemic-control#numerator-2`), unique
    within a release. Each clause records its section number, page, its
@@ -84,7 +92,7 @@ option 2 from it. CQL stays the target for **how Rook computes**, later.
    it has not been re-verified against.
 8. **FHIR Measure is a projection.** A generator writes one FHIR R4 Measure per
    topic per release (`version` = the CRS release, `relatedArtifact` = the
-   pinned PDF and its hash, one group per numerator with the clause text as
+   PDF's URL and sha256, one group per numerator with the clause text as
    `description`). It gives MeasureReport a real `measure` canonical. When a
    CQL Library exists for a measure, the projection references it; until then,
    no `criteria.expression` is invented.
@@ -92,8 +100,8 @@ option 2 from it. CQL stays the target for **how Rook computes**, later.
 ## Relation to existing work
 
 - **#214 (v26 evidence and delta) is unchanged and stays on the 0.1.0 path.**
-  Its text extracts remain valid evidence. Once the YAML exists, extracts can
-  be generated from it, and later delta work uses the diff tool instead of
+  Its text extracts remain valid evidence. Once the YAML exists, extracts can be
+  generated from it or retired, and later delta work uses the diff tool instead of
   reading PDFs.
 - **#139 (encode every national measure), step 1** is the list of measures
   per release. The v26 YAML set is that list, with GPRA markers, so #139 can
@@ -115,7 +123,11 @@ option 2 from it. CQL stays the target for **how Rook computes**, later.
 - The extractor depends on the PDF's layout. A release that changes layout
   fails extraction loudly; it does not produce a partial file. Fixing the
   extractor for that release is the cost.
-- Older releases (v25 and earlier) need their PDFs pinned the same way before
-  they can be extracted and diffed.
+- Older releases (v25 and earlier) need only their URL and sha256 recorded
+  before they can be extracted and diffed.
+- If IHS moves or withdraws a PDF, the URL breaks but the hash still identifies
+  the document. Anyone holding a copy can prove it is the one extracted, and
+  the definitions in the repository remain the readable record of what it
+  said.
 - The extractor's text tool and version are pinned, since a different
   `pdftotext` can change bytes.
