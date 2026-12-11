@@ -5,6 +5,7 @@ require "rook/ingest/ndjson_feed"
 require "rook/ingest/resource_feed"
 require "rook/ingest/report_mapping"
 require "rook/ingest/tabular_feed"
+require "rook/ingest/bulk_export"
 
 module Rook
   # Ingest seam: FHIR Bulk Data NDJSON in, provenance-tagged resources out.
