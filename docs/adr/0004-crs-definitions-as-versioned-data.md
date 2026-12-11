@@ -1,0 +1,121 @@
+# ADR 0004: CRS measure definitions are versioned, structured data extracted from the published PDF
+
+**Status:** Proposed
+**Date:** 2026-12-11
+
+## Context
+
+IHS publishes the CRS National GPRA/GPRAMA Report "Performance Measure List and
+Definitions" once a year as a PDF. Rook pins each release by hash
+(`docs/measures/evidence/crs-v26/source/`) and cites it from hand-cut text
+extracts, dossiers and code comments (`§2.1.2.4 numerator 2`).
+
+That chain works for the three or four measure areas built so far. It does not
+scale to the rest of the national list (#139) or to the yearly release:
+
+- A citation like `§2.1.2.4 numerator 2` is free text. Nothing checks that the
+  clause exists in the current release, or that its wording has not changed
+  since the code was written.
+- The v25-to-v26 delta (#214) has to be found by reading two PDFs side by side.
+  The next release repeats that work for every measure Rook implements.
+- ADR 0001 names the ability to re-verify against every new CRS release as the
+  durable advantage. Re-verification starts with knowing exactly what changed.
+
+The PDF is far more regular than its prose suggests. Version 26.0 has 26
+measure topics. Every topic has the same numbered subsections: Owner and
+Contact, National Reporting, Denominators, Numerators, Definition(s),
+GPRA target (absent on two topics) and Patient Lists. Denominators and
+numerators are numbered lists with a GPRA, GPRAMA, `+` or `§` marker.
+Definitions name their code lists as bracketed taxonomies
+(`[SURVEILLANCE DIABETES]`); v26 references 141 distinct taxonomy names.
+
+Options considered for the machine-readable form:
+
+1. **CQL libraries** (one per measure, eCQM style). CQL is the format of
+   record for eCQMs and is where computable measures end up (#1, #2). But CQL
+   is logic, not a transcription: writing it is the encoding work itself, it
+   needs an engine Rook has deliberately deferred (#1, #59), and it cannot be
+   diffed against the PDF clause by clause.
+2. **FHIR Measure resources.** Good for identity, versioning, scoring and the
+   population structure, and the natural canonical for the MeasureReport Rook
+   already emits (#92). But Measure holds logic only by reference
+   (`criteria.expression` into a Library), so on its own it carries the
+   clause text in `description` fields and nothing more. Its JSON is poor for
+   review and diffs.
+3. **Structured YAML transcribed from the PDF**, one file per topic per
+   release, every clause carrying its section, list position and page.
+4. Keep hand-cut text extracts only.
+
+## Decision
+
+Adopt option 3 as the source of truth for **what CRS says**, and generate
+option 2 from it. CQL stays the target for **how Rook computes**, later.
+
+1. **One YAML file per measure topic per CRS release**, at
+   `docs/measures/definitions/crs/<release>/<topic-slug>.yaml`
+   (for example `crs/26.0/diabetes-glycemic-control.yaml`). A release is a
+   directory, so two releases diff with ordinary tools and the release a file
+   belongs to is never ambiguous.
+2. **Extracted by a deterministic tool, never edited by hand.** The extractor
+   reads the pinned PDF, refuses a file whose sha256 does not match the
+   source's provenance record, and writes the same bytes on every run. A
+   hand edit fails CI the same way a changed text extract does today.
+3. **Every clause is addressable and traceable.** A clause id is
+   `<topic-slug>#<part>-<n>` (`diabetes-glycemic-control#numerator-2`), unique
+   within a release. Each clause records its section number, page, its
+   reporting marker (GPRA, GPRAMA, `+`, `§` or none), its verbatim text, and
+   the bracketed taxonomy names and literal codes it mentions.
+4. **The file transcribes; it does not interpret.** No field says what a
+   clause means in code. Interpretation stays in dossiers, parity features and
+   `lib/rook/crs/`, which cite clause ids. Where the M source disagrees with the
+   prose, the dossier still records it (the M-wins rule in
+   `docs/measures/README.md` is unchanged).
+5. **People are not transcribed.** Owner and Contact keeps the program name
+   only; staff names are left out.
+6. **A release-to-release diff is a generated artifact.** A diff tool compares
+   two releases clause by clause and writes the result into the repo:
+   clauses added, removed, renumbered, reworded, codes and taxonomy names
+   gained or lost, target changes. A clause it cannot match is reported as
+   unmatched, never dropped.
+7. **Code cites clauses, and a lint keeps the citations honest.** A measure
+   class declares the clause ids it implements and the release it was verified
+   against. The lint fails when a cited clause does not exist in that release,
+   and flags an implementation whose clauses changed in a newer pinned release
+   it has not been re-verified against.
+8. **FHIR Measure is a projection.** A generator writes one FHIR R4 Measure per
+   topic per release (`version` = the CRS release, `relatedArtifact` = the
+   pinned PDF and its hash, one group per numerator with the clause text as
+   `description`). It gives MeasureReport a real `measure` canonical. When a
+   CQL Library exists for a measure, the projection references it; until then,
+   no `criteria.expression` is invented.
+
+## Relation to existing work
+
+- **#214 (v26 evidence and delta) is unchanged and stays on the 0.1.0 path.**
+  Its text extracts remain valid evidence. Once the YAML exists, extracts can
+  be generated from it, and later delta work uses the diff tool instead of
+  reading PDFs.
+- **#139 (encode every national measure), step 1** is the list of measures
+  per release. The v26 YAML set is that list, with GPRA markers, so #139 can
+  open its per-group issues from it.
+- **#83 to #85 (taxonomies)** join on the bracketed taxonomy names the YAML
+  records, giving a per-release inventory of which taxonomies each topic needs.
+- **#2 and #1 (CQL)**: a future CQL `define` cites the clause id it encodes,
+  the same way Ruby does today. Nothing here commits Rook to a CQL engine.
+- **#137 (customer-defined measures)** is a different thing: customer measures
+  are computable definitions authored as data. This ADR covers transcription
+  of a published document only.
+
+## Consequences
+
+- Each new CRS release costs one PDF pin, one extractor run and a review of a
+  generated diff, before any measure logic is touched.
+- Every measure clause Rook implements is reviewable by a GPRA coordinator in
+  plain text, next to the page it came from, without reading Ruby or M.
+- The extractor depends on the PDF's layout. A release that changes layout
+  fails extraction loudly; it does not produce a partial file. Fixing the
+  extractor for that release is the cost.
+- Older releases (v25 and earlier) need their PDFs pinned the same way before
+  they can be extracted and diffed.
+- The extractor's text tool and version are pinned, since a different
+  `pdftotext` can change bytes.
