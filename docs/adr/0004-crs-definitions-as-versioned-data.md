@@ -129,9 +129,9 @@ hash and page.
 11. **Data license separate from code.** The code stays Apache-2.0. The
     definition data carries its own license in `definitions/LICENSE`. The
     source PDFs are works of the US federal government and in the public
-    domain in the US. The proposed license for the data is CC0 1.0, so that
-    anyone (states, vendors, IHS itself) can reuse it as a reference without
-    conditions; this is open for the owner's decision.
+    domain in the US. The definition data is dedicated to the public domain
+    under CC0 1.0, so that anyone (states, vendors, IHS itself) can reuse it
+    as a reference without conditions.
 
 ## Relation to existing work
 
