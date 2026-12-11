@@ -17,6 +17,8 @@ class FakeBulkFhirServer
   SYNTHETIC_404_BODY = "SYNTHETIC-404-BODY"
   WRONG_TYPE_LINE_OBSERVATION_ID = "syn-wrong-type-line-obs"
   HOSTILE_MANIFEST_TYPE = "SYNPATIENTID7731_mrn_000123"
+  SYNTHETIC_BAD_LINE_MARKER = "SYNTHETIC-BAD-LINE-4417"
+  MALFORMED_LINE_SUFFIX = ",oops}"
 
   attr_reader :requests, :base_url, :group_id
 
@@ -70,6 +72,15 @@ class FakeBulkFhirServer
     @missing_output_404_body = nil
     @duplicate_patient_second_file = false
     @observation_only_export = false
+    @manifest_requires_access_token = nil
+    @manifest_error_scalar = nil
+    @invalid_output_count = nil
+    @invalid_output_count_type = nil
+    @invalid_content_length = nil
+    @content_length_short_type = nil
+    @invalid_utf8_output_type = nil
+    @status_rate_limited = false
+    @resource_without_id_type = nil
   end
 
   def base_origin
@@ -218,6 +229,64 @@ class FakeBulkFhirServer
   def configure_malformed_ndjson_line(resource_type: "Patient")
     @malformed_output_type = resource_type
     self
+  end
+
+  def configure_transaction_time(value)
+    @transaction_time = value
+    self
+  end
+
+  def configure_manifest_requires_access_token(value)
+    @manifest_requires_access_token = value
+    self
+  end
+
+  def configure_manifest_error_scalar(value)
+    @manifest_error_scalar = value
+    self
+  end
+
+  def configure_invalid_output_count(resource_type:, count:)
+    @invalid_output_count_type = resource_type
+    @invalid_output_count = count
+    self
+  end
+
+  def configure_invalid_content_length(resource_type:, content_length:)
+    @invalid_content_length = content_length
+    @invalid_content_length_type = resource_type
+    self
+  end
+
+  def configure_content_length_shorter_than_body(resource_type:)
+    @content_length_short_type = resource_type
+    self
+  end
+
+  def configure_invalid_utf8_output(resource_type: "Patient")
+    @invalid_utf8_output_type = resource_type
+    self
+  end
+
+  def configure_status_rate_limited(retry_after: 1)
+    @status_rate_limited = true
+    @status_rate_limit_retry_after = retry_after
+    self
+  end
+
+  def configure_resource_without_id(resource_type: "Patient")
+    @resource_without_id_type = resource_type
+    self
+  end
+
+  def configure_single_patient_export
+    @patient_count = 1
+    @observation_per_patient = 0
+    self
+  end
+
+  def status_poll_requests
+    @requests.select { |r| r[:url].include?("$bulk-status") }
   end
 
   def configure_wrong_resource_type_line(resource_type: "Patient")
@@ -373,6 +442,14 @@ class FakeBulkFhirServer
       return operation_outcome_response(@status_outcome_http_status, @status_outcome_code)
     end
 
+    if @status_rate_limited
+      return Response.new(
+        status: 429,
+        headers: { "retry-after" => @status_rate_limit_retry_after.to_s },
+        body: ""
+      )
+    end
+
     if @status_http_status
       msg = @status_http_status == 410 ? "gone" : "missing"
       return Response.new(status: @status_http_status, headers: {}, body: msg)
@@ -411,16 +488,28 @@ class FakeBulkFhirServer
       entry["count"] = entry["count"] + 99 if entry
     end
 
+    if @invalid_output_count_type
+      entry = outputs.find { |o| o["type"] == @invalid_output_count_type }
+      entry["count"] = @invalid_output_count if entry
+    end
+
     if @duplicate_patient_second_file
       dup_url = "#{@base_url}/bulk-output/Patient-dup.ndjson?sig=#{SYNTHETIC_SIG_PARAM}"
       outputs << { "type" => "Patient", "url" => dup_url, "count" => 1 }
     end
 
+    requires_token =
+      if @manifest_requires_access_token.nil?
+        @requires_access_token
+      else
+        @manifest_requires_access_token
+      end
     body = {
-      "requiresAccessToken" => @requires_access_token,
+      "requiresAccessToken" => requires_token,
       "output" => outputs
     }
     body["transactionTime"] = @transaction_time unless @omit_transaction_time
+    body["error"] = @manifest_error_scalar if @manifest_error_scalar
     body["error"] = @manifest_error_entries if @manifest_error_entries
     body["deleted"] = @manifest_deleted unless @manifest_deleted == :unset
     body
@@ -468,7 +557,16 @@ class FakeBulkFhirServer
 
     if type == @malformed_output_type && !lines.empty?
       body = lines.map { |r| JSON.generate(r) }.join("\n")
-      body = "#{body}\n{not-json\n"
+      bad_line = "{\"resourceType\":\"Patient\",\"id\":\"#{SYNTHETIC_BAD_LINE_MARKER}\"#{MALFORMED_LINE_SUFFIX}"
+      body = body.empty? ? "#{bad_line}\n" : "#{body}\n#{bad_line}\n"
+    end
+
+    if type == @invalid_utf8_output_type
+      body = "\xFF\n"
+    end
+
+    if type == @resource_without_id_type
+      body = "{\"resourceType\":\"#{type}\"}\n"
     end
 
     if type == @wrong_resource_type_line && !lines.empty?
@@ -485,7 +583,15 @@ class FakeBulkFhirServer
 
     headers = { "content-type" => "application/fhir+ndjson" }
     omit_length = @omit_content_length && (@unverifiable_type.nil? || @unverifiable_type == type)
-    headers["content-length"] = body.bytesize.to_s unless omit_length
+    unless omit_length
+      if type == @invalid_content_length_type && @invalid_content_length
+        headers["content-length"] = @invalid_content_length
+      elsif type == @content_length_short_type
+        headers["content-length"] = (body.bytesize - 10).to_s
+      else
+        headers["content-length"] = body.bytesize.to_s
+      end
+    end
 
     Response.new(status: 200, headers: headers, body: body)
   end

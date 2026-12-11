@@ -678,6 +678,225 @@ class Rook::Ingest::BulkExportTest < Minitest::Test
     refute_includes kickoffs.last[:url], "_since="
   end
 
+  HTTPS_BASE_FORBIDDEN_OUTPUT_URLS = [
+    "http://127.0.0.1:9100/x.ndjson",
+    "https://127.0.0.1/x.ndjson",
+    "https://169.254.169.254/x.ndjson",
+    "https://10.0.0.5/x.ndjson",
+    "https://[::1]/x.ndjson"
+  ].freeze
+
+  LONG_TRANSACTION_TIME = "2026-06-15T12:00:00.1234567890Z"
+
+  def test_https_base_rejects_loopback_and_private_output_urls_without_request
+    HTTPS_BASE_FORBIDDEN_OUTPUT_URLS.each do |output_url|
+      fake = server(requires_access_token: false)
+      fake.configure_single_patient_export
+      fake.configure_foreign_output_url(resource_type: "Patient", url: output_url)
+      result = run_export(fake)
+
+      assert_failure(result, "expected failure for output URL #{output_url.inspect}")
+      assert_empty fake.requests_to_url(output_url),
+        "expected no request to #{output_url.inspect}"
+    end
+  end
+
+  def test_loopback_http_base_loads_same_origin_http_output_when_token_not_required
+    fake = server(base_url: "http://127.0.0.1:8080/r4", requires_access_token: false,
+      patient_count: 1)
+    output_url = "http://127.0.0.1:8080/r4/bulk-output/Patient.ndjson"
+    fake.configure_foreign_output_url(resource_type: "Patient", url: output_url)
+    result = run_export(fake)
+
+    assert result.loaded?, result.error
+    refute_empty fake.requests_to_url(output_url)
+  end
+
+  def test_malformed_ndjson_marker_never_leaks_to_failure_surfaces
+    fake = server(patient_count: 1)
+    fake.configure_malformed_ndjson_line(resource_type: "Patient")
+    log_io = StringIO.new
+    logger = Logger.new(log_io)
+    result = run_export(fake, logger: logger)
+
+    assert_failure(result)
+    assert_includes result.error.downcase, "malformed"
+    blob = [ result.error, result.report, result.provenance.inspect, log_io.string ].join("\n")
+    refute_includes blob, FakeBulkFhirServer::SYNTHETIC_BAD_LINE_MARKER
+    refute_includes blob, "oops"
+  end
+
+  def test_transaction_time_with_excess_fractional_digits_fails_without_leaking_value
+    fake = server
+    fake.configure_transaction_time(LONG_TRANSACTION_TIME)
+    log_io = StringIO.new
+    result = run_export(fake, logger: Logger.new(log_io))
+
+    assert_failure(result)
+    assert_includes result.error, "transactionTime"
+    blob = [ result.error, result.report, result.provenance.inspect, log_io.string ].join("\n")
+    refute_includes blob, LONG_TRANSACTION_TIME
+    refute_includes blob, "1234567890"
+  end
+
+  def test_incremental_export_rejects_manifest_transaction_time_before_since
+    since = "2026-06-15T12:00:00Z"
+    fake = server
+    fake.configure_transaction_time("2026-01-01T00:00:00Z")
+    result = run_export(fake, since: since)
+
+    assert_failure(result)
+    assert_includes result.error, "transactionTime"
+  end
+
+  def test_ndjson_resource_without_id_fails_with_malformed_reason
+    fake = server(patient_count: 1)
+    fake.configure_resource_without_id(resource_type: "Patient")
+    result = run_export(fake)
+
+    assert_failure(result)
+    assert_includes result.error.downcase, "malformed"
+  end
+
+  def test_non_normalized_https_base_url_matches_lowercase_manifest_urls
+    fake = server(patient_count: 2)
+    export = build_export(
+      fake: fake,
+      base_url: "https://FHIR.Example.Test:443/r4"
+    )
+    result = export.run
+
+    assert result.loaded?, result.error
+  end
+
+  def test_manifest_requires_access_token_string_false_fails_closed
+    fake = server
+    fake.configure_manifest_requires_access_token("false")
+    result = run_export(fake)
+
+    assert_failure(result)
+    assert_includes result.error, "requiresAccessToken"
+  end
+
+  def test_manifest_transaction_time_not_a_time_fails_closed
+    fake = server
+    fake.configure_transaction_time("not-a-time")
+    result = run_export(fake)
+
+    assert_failure(result)
+    assert_includes result.error, "transactionTime"
+  end
+
+  def test_manifest_error_scalar_fails_closed
+    fake = server
+    fake.configure_manifest_error_scalar("oops")
+    result = run_export(fake)
+
+    assert_failure(result)
+    assert_includes result.error, "error"
+  end
+
+  def test_manifest_output_count_negative_fails_closed
+    fake = server
+    fake.configure_invalid_output_count(resource_type: "Patient", count: -1)
+    result = run_export(fake)
+
+    assert_failure(result)
+    assert_includes result.error, "count"
+  end
+
+  def test_manifest_output_count_string_fails_closed
+    fake = server
+    fake.configure_invalid_output_count(resource_type: "Patient", count: "3")
+    result = run_export(fake)
+
+    assert_failure(result)
+    assert_includes result.error, "count"
+  end
+
+  def test_download_invalid_content_length_header_fails_closed
+    fake = server
+    fake.configure_invalid_content_length(resource_type: "Patient", content_length: "abc")
+    result = run_export(fake)
+
+    assert_failure(result)
+    assert_includes result.error, "content-length"
+  end
+
+  def test_download_body_longer_than_content_length_fails_closed
+    fake = server
+    fake.configure_content_length_shorter_than_body(resource_type: "Patient")
+    result = run_export(fake)
+
+    assert_failure(result)
+    assert_includes result.error, "content-length"
+  end
+
+  def test_download_invalid_utf8_body_fails_closed
+    fake = server(patient_count: 1)
+    fake.configure_invalid_utf8_output(resource_type: "Patient")
+    result = run_export(fake)
+
+    assert_failure(result)
+    assert_includes result.error.downcase, "malformed"
+  end
+
+  def test_constructor_rejects_base_url_with_userinfo
+    error = assert_raises(ArgumentError) {
+      build_export(base_url: "https://u:p@fhir.example.test/r4")
+    }
+    assert_includes error.message, "base_url"
+  end
+
+  def test_constructor_rejects_base_url_with_query
+    error = assert_raises(ArgumentError) {
+      build_export(base_url: "https://fhir.example.test/r4?a=1")
+    }
+    assert_includes error.message, "base_url"
+  end
+
+  def test_constructor_rejects_base_url_with_fragment
+    error = assert_raises(ArgumentError) {
+      build_export(base_url: "https://fhir.example.test/r4#frag")
+    }
+    assert_includes error.message, "base_url"
+  end
+
+  def test_token_with_line_break_fails_without_request
+    fake = server
+    result = run_export(fake, token_provider: -> { "tok\nen" })
+
+    assert_failure(result)
+    assert_empty fake.requests
+  end
+
+  def test_status_poll_429_fails_without_second_poll
+    fake = server
+    fake.configure_status_rate_limited(retry_after: 1)
+    result = run_export(fake)
+
+    assert_failure(result)
+    assert_equal 1, fake.status_poll_requests.size
+  end
+
+  def test_ipv6_base_url_loads_when_status_and_outputs_share_origin
+    fake = server(base_url: "https://[2001:db8::1]/r4", patient_count: 1)
+    result = run_export(fake)
+
+    assert result.loaded?, result.error
+  end
+
+  def test_ipv6_base_url_rejects_foreign_status_without_authorization
+    foreign_status = "https://[2001:db8::2]/$bulk-status/job-other"
+    fake = server(base_url: "https://[2001:db8::1]/r4")
+    fake.configure_foreign_status_url(foreign_status)
+    result = run_export(fake)
+
+    assert_failure(result)
+    assert_empty fake.requests_with_authorization_to("2001:db8::2")
+    assert_empty fake.requests_with_authorization_to_url(foreign_status)
+  end
+
   %i[
     malformed_ndjson_line
     wrong_manifest_count
@@ -726,12 +945,12 @@ class Rook::Ingest::BulkExportTest < Minitest::Test
   def run_export(fake, **export_kwargs)
     build_export(
       fake: fake,
-      **export_kwargs.slice(:sleeper, :logger, :max_wait, :token_provider)
+      **export_kwargs.slice(:sleeper, :logger, :max_wait, :token_provider, :base_url)
     ).run(since: export_kwargs[:since])
   end
 
-  def assert_failure(result)
-    refute result.loaded?
+  def assert_failure(result, message = nil)
+    refute result.loaded?, message
     assert_nil result.resources
     assert_nil result.patient_count
     assert_nil result.transaction_time
