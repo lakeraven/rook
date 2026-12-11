@@ -98,8 +98,10 @@ module Rook
     # A file is named by manifest index and a validated FHIR R4 resource type,
     # for example +"output 2 (Observation)"+. A manifest type outside that
     # list fails as +"output N type is invalid"+ and the value is not
-    # repeated. Each NDJSON resource must have a non-empty String +id+;
-    # otherwise the file fails as +"output N (Type) is malformed"+.
+    # repeated. An +output+ entry of type +OperationOutcome+ fails before any
+    # download with +"output N (OperationOutcome) is an error file"+. Each
+    # NDJSON resource must have a non-empty String +id+; otherwise the file
+    # fails as +"output N (Type) is malformed"+.
     # JSON::ParserError messages are never used (they echo the
     # input). Rook::Ingest::ResourceFeed and Rook::Ingest.load errors are
     # mapped to a fixed reason by exception class, because their messages
@@ -119,6 +121,10 @@ module Rook
     # is enough to check the file. A full export (+since+ nil) that yields
     # zero Patient resources fails with "export returned no patients". An
     # incremental export may load zero patients.
+    #
+    # Manifest +error+ is required. A missing key fails with "manifest error
+    # is missing". A non-array value is invalid. A non-empty array fails
+    # with "manifest reported errors".
     #
     # Manifest +deleted+ may be absent or an empty array. A non-array value
     # is invalid. A non-empty array fails with "manifest lists deleted
@@ -505,7 +511,7 @@ module Rook
       end
 
       def reject_manifest_errors!(manifest)
-        return unless manifest.key?("error")
+        fail!("manifest error is missing") unless manifest.key?("error")
 
         errors = manifest["error"]
         fail!("manifest error is invalid") unless errors.is_a?(Array)
@@ -534,6 +540,7 @@ module Rook
 
         type = entry["type"]
         fail!("output #{index} type is invalid") unless resource_type?(type)
+        fail!("output #{index} (#{type}) is an error file") if type == "OperationOutcome"
 
         url = entry["url"]
         fail!("output #{index} (#{type}) url is invalid") unless url.is_a?(String) && http_url?(url)
