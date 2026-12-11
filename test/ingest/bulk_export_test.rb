@@ -683,7 +683,18 @@ class Rook::Ingest::BulkExportTest < Minitest::Test
     "https://127.0.0.1/x.ndjson",
     "https://169.254.169.254/x.ndjson",
     "https://10.0.0.5/x.ndjson",
-    "https://[::1]/x.ndjson"
+    "https://[::1]/x.ndjson",
+    "https://2130706433/x",
+    "https://127.1/x",
+    "https://0x7f.0.0.1/x",
+    "https://0177.0.0.1/x",
+    "https://foo.localhost/x",
+    "https://localhost./x",
+    "https://LOCALHOST/x",
+    "https://100.64.0.1/x",
+    "https://[::ffff:127.0.0.1]/x",
+    "https://[fe80::1]/x",
+    "https://[fd00::1]/x"
   ].freeze
 
   LONG_TRANSACTION_TIME = "2026-06-15T12:00:00.1234567890Z"
@@ -699,6 +710,18 @@ class Rook::Ingest::BulkExportTest < Minitest::Test
       assert_empty fake.requests_to_url(output_url),
         "expected no request to #{output_url.inspect}"
     end
+  end
+
+  def test_https_foreign_public_output_url_loads_without_authorization_when_token_not_required
+    output_url = "https://files.example.test/x.ndjson"
+    fake = server(requires_access_token: false, patient_count: 1)
+    fake.configure_foreign_output_url(resource_type: "Patient", url: output_url)
+    result = run_export(fake)
+
+    assert result.loaded?, result.error
+    refute_empty fake.requests_to_url(output_url)
+    download = fake.requests_to_url(output_url).first
+    refute download[:headers].key?("authorization")
   end
 
   def test_loopback_http_base_loads_same_origin_http_output_when_token_not_required
