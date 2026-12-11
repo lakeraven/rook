@@ -5,6 +5,7 @@ require "fileutils"
 require "json"
 require "open3"
 require "tmpdir"
+require_relative "../../features/parity/support/golden_master_recorder"
 require_relative "../../features/parity/support/parity_population"
 require_relative "../../features/parity/support/population_renderer"
 require_relative "../../features/parity/support/parity_table"
@@ -41,26 +42,44 @@ class ParityTableCommittedTest < Minitest::Test
     end
   end
 
-  def test_committed_json_awaits_crs_golden_recording
+  def test_committed_json_reflects_crs_golden_recording
+    population = ParityHarness::ParityPopulation.load
+    golden_path = TABLE.crs_golden_path(population)
+    assert_path_exists golden_path,
+      "committed CRS golden master missing for parity table expectations"
+
+    golden_document = JSON.parse(File.read(golden_path, encoding: "UTF-8"))
+    recorded_labels = golden_document.fetch("measures").keys
+
     json_path = File.join(REPORT_DIR, "parity_table.json")
     md_path = File.join(REPORT_DIR, "parity_table.md")
     assert_path_exists json_path, "committed parity_table.json missing"
     assert_path_exists md_path, "committed parity_table.md missing"
 
     json = JSON.parse(File.read(json_path, encoding: "UTF-8"))
-    refute json.fetch("complete"), "committed table should not be marked complete without CRS golden master"
-    TABLE::MEASURES.each do |label|
+    refute json.fetch("complete"),
+      "committed table must not be marked complete while any measure lacks a CRS recording"
+
+    reasons = json.fetch("incomplete_reasons")
+    missing_golden = reasons.any? { |line|
+      line.include?(CRS_GOLDEN_BASENAME) && line.match?(/missing/i)
+    }
+    refute missing_golden,
+      "incomplete_reasons must not name #{CRS_GOLDEN_BASENAME} as a missing golden master"
+
+    ParityHarness::GoldenMasterRecorder::MEASURE_LABELS.values.each do |label|
       row = json.fetch("measures").find { |entry| entry.fetch("measure") == label }
       assert row, "committed JSON missing measure row #{label.inspect}"
-      assert_equal "not yet shown to match CRS", row.fetch("crs_parity"), label
+      refute_equal TABLE::NOT_YET_CRS, row.fetch("crs_parity"),
+        "#{label} is recorded on the twin and must not read as #{TABLE::NOT_YET_CRS.inspect}"
     end
-    reasons = json.fetch("incomplete_reasons")
-    assert reasons.any? { |line| line.include?(CRS_GOLDEN_BASENAME) },
-      "expected incomplete_reasons to name the missing CRS golden master file"
 
-    md = File.read(md_path, encoding: "UTF-8")
-    assert_includes md, "not yet shown to match CRS"
-    refute_includes md, "| matches CRS |"
+    (TABLE::MEASURES - recorded_labels).each do |label|
+      row = json.fetch("measures").find { |entry| entry.fetch("measure") == label }
+      assert row, "committed JSON missing measure row #{label.inspect}"
+      assert_equal TABLE::NOT_YET_CRS, row.fetch("crs_parity"),
+        "#{label} has no CRS recording and must stay #{TABLE::NOT_YET_CRS.inspect}"
+    end
   end
 
   def test_regenerated_table_json_uses_golden_keys_not_crs

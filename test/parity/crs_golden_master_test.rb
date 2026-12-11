@@ -348,9 +348,9 @@ class CrsGoldenMasterTest < Minitest::Test
   end
 
   def test_missing_crs_golden_file_marks_every_measure_not_yet_shown
-    missing = File.join(GOLDEN_DIR, "crs-v26-2025-01-01_2025-12-31.json")
-    refute_path_exists missing
     Dir.mktmpdir do |root|
+      missing = File.join(root, "crs-v26-2025-01-01_2025-12-31.json")
+      refute_path_exists missing
       @renderer.render("rpms", root: root)
       causes_path = write_yaml(root, "causes.yml", EMPTY_CAUSES)
       table = TABLE.generate(
