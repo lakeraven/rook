@@ -1,9 +1,19 @@
-# Depression Screening (CRS 26.0; §2.5.4 in the v25 documents)
+# Depression Screening (CRS 26.0; §2.5.4)
 
-- Spec: `evidence/crs-v25/spec/depression-screening.txt`
+- Spec: `evidence/crs-v26/spec/depression-screening.txt`
 - M: `BGPXD25.m`, `BGPXD27.m`, `BGPXPC11.m`; BGP v25.1 Build 98 (v25 evidence, superseded by CRS 26.0)
 - Taxonomies: `[BGP DEPRESSION SCRN DXS]`, `[BGP DEPRESSION SCREEN CPTS]`,
   `[BGP MOOD DISORDERS]` (→ #83–#85)
+
+## CRS 26.0 delta
+
+Compared with the superseded v25.0 extract `evidence/crs-v25/spec/depression-screening.txt` (superseded). Current text: `evidence/crs-v26/spec/depression-screening.txt`.
+
+Only the target year changes (GPRA 2025 → 2026). The rates stay 36.1% (ages 12–17) and 39.6% (18+). No change to denominators, numerators, definitions, codes or patient lists.
+
+Rook logic change: none.
+
+The comparison is v25.0 → v26.0 directly, so it also covers anything v25.1 changed; the M source is still BGP v25.1 Build 98 (superseded) and is not re-checked for 26.0.
 
 ## Age
 
@@ -21,12 +31,11 @@ BGP0D25 tag IA on the CRS 26.0 twin
 `I BGPACTUP,BGPAGEB>17 S BGPD5=1` (GPRA 18+), with
 `BGPAGEB=$$AGE^AUPNPAT(DFN,BGPBDATE)`.
 
-The CRS 26.0 definitions document was not available to check the written rule.
-The period start is corroborated by the Depression Screening logic section
-of `test/parity/fixtures/crs_npl_three_measures.txt` line 396 ("Age is
-calculated at beginning of the Report Period") and the day-count by the
-routine source. The v25 text in `evidence/` states no age date for this
-measure.
+The CRS 26.0 text states no age date for this measure (same as the superseded
+v25.0 extract). The period start is corroborated by the Depression Screening
+logic section of `test/parity/fixtures/crs_npl_three_measures.txt` line 396
+("Age is calculated at beginning of the Report Period") and the day-count by
+the routine source.
 
 ## Denominators
 

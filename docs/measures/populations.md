@@ -1,14 +1,23 @@
-# Denominator populations (targets CRS 26.0; §1.2.2–1.2.3 in the v25 documents; 26.0 delta not applied)
+# Denominator populations (CRS 26.0; §1.2.2–1.2.3)
 
-Spec: `evidence/crs-v25/spec/populations.txt` (§1.2.2–1.2.3). These definitions are
+Spec: `evidence/crs-v26/spec/populations.txt` (§1.2.2–1.2.3). These definitions are
 shared by every measure dossier — reverse-engineered once, referenced everywhere.
+
+## CRS 26.0 delta
+
+Compared with the superseded v25.0 extract `evidence/crs-v25/spec/populations.txt` (superseded). Current text: `evidence/crs-v26/spec/populations.txt`.
+
+The core-medical-clinic list reference moves from the FY2025 to the FY2026 Clinical Measures User Manual (lines 326 and 338). No other change. That manual is not pinned in this repository, so Rook's core clinic list is not re-checked against the FY2026 manual. Open item.
+
+The comparison is v25.0 → v26.0 directly, so it also covers anything v25.1 changed; the M source is still BGP v25.1 Build 98 (superseded) and is not re-checked for 26.0.
 
 ## Active Clinical Population (National GPRA/GPRAMA)
 
 - **Two face-to-face visits to medical clinics** in the three years prior to the end
   of the Report Period — chart reviews and telephone calls do not count; at least
-  one visit must be to a **core medical clinic** (clinic list: CRS FY2025 Clinical
-  Measures User Manual).
+  one visit must be to a **core medical clinic** (clinic list: CRS FY2026 Clinical
+  Measures User Manual; not pinned here, so Rook's list is not re-checked — open
+  item in CRS 26.0 delta).
 - Alive on the last day of the Report Period.
 - AI/AN — Beneficiary 01.
 - Resides in a community in the site's **GPRA community taxonomy** (PRC catchment).

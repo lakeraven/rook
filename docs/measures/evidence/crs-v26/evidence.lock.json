@@ -1,0 +1,21 @@
+{
+  "spec_source": {
+    "file": "GPRAMeasuresV260.pdf",
+    "title": "IHS Clinical Reporting System (BGP), National GPRA/GPRAMA Report, Performance Measure List and Definitions, Version 26.0, March 2026",
+    "sha256": "3f30ad4409e88c352be53e79082e77cc225f5462a09eaf5aa4441ca84586a4a4",
+    "pages": 100,
+    "retrieved": "2026-12-11",
+    "url": "https://www.ihs.gov/sites/crs/themes/responsive2017/display_objects/documents/crsv26/GPRAMeasuresV260.pdf",
+    "text_rendering": {
+      "file": "source/GPRAMeasuresV260.txt",
+      "sha256": "7b9abe4bc495c07a4499a6e122bf2661081491db1c67d8495af7baab82ff8376"
+    }
+  },
+  "m_source_note": "M routines are not re-pinned for CRS 26.0; BGPX*.m citations resolve against ../crs-v25/evidence.lock.json (BGP v25.1 Build 98, superseded).",
+  "extracts": {
+    "controlling-high-blood-pressure.txt": "2fbb396997e84a84b4ea5c4b836d46edd8c8eaf0370c150844e566b8b97a36b8",
+    "depression-screening.txt": "e5fde7d766be7a88a8c73383dc12ea3fc889e46cda983e661472b93797d3f87f",
+    "diabetes-glycemic-control.txt": "e0cee0fa3661ff9cb65ff67430a2ab662dec68b9f7a5759107be71c11408b5dd",
+    "populations.txt": "92ca5bda6f8d777cdaac723932e1514a5d83b4dc9b3b0ed718bc2299ef5b4e66"
+  }
+}

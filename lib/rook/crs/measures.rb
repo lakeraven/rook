@@ -6,7 +6,9 @@ require "rook/crs/terminology"
 module Rook
   module Crs
     # Targets CRS 26.0. GPRA measure logic over Crs::PatientRecord objects is
-    # encoded from the v25 evidence (superseded). The 26.0 delta is not applied.
+    # encoded from the v25 evidence (superseded). The 26.0 text delta changes no
+    # encoded rule (see the dossiers' CRS 26.0 delta). M evidence is still
+    # v25.1 (superseded).
     # Each class encodes its dossier (docs/measures/) — spec §-references and
     # M-verified rules — and is exercised by the parity features
     # (features/parity/) that the #99 harness also runs against real CRS.
