@@ -1,4 +1,4 @@
-# ADR 0004: CRS measure definitions are versioned, structured data extracted from the published PDF
+# ADR 0004: Published measure definitions are versioned, structured data, starting with CRS
 
 **Status:** Proposed
 **Date:** 2026-12-11
@@ -61,6 +61,21 @@ serve outside readers as well as Rook.
 
 ## Decision
 
+**Program-neutral.** CRS is the first *program*, not the only one. A program
+is an issuer's published measure set with its own release cycle: IHS CRS,
+HRSA UDS, NCQA HEDIS, CMS eCQMs, or another government's indicator set. The
+schema, folder layout, clause ids and tools name the program and never assume
+CRS. Everything below that says CRS applies to every program.
+
+**Definitions are separate from logic.** A definition file records what the
+issuer published: quoted text, markers, code lists, targets. How a clause is
+computed lives elsewhere, in a *binding* for one data model, which cites the
+clause ids it implements. Rook's Ruby measures over FHIR-shaped records are
+one binding. CQL over FHIR, SQL-on-FHIR views and openEHR AQL over a roost
+store are others. One definition can have several bindings, so supporting a
+new data model or a new country's records never means re-transcribing the
+definitions.
+
 Adopt option 3 as the source of truth for **what CRS says**, and generate
 option 2 from it. CQL stays the target for **how Rook computes**, later.
 
@@ -71,8 +86,8 @@ beside that release's definitions. Every clause traces to the PDF by that URL,
 hash and page.
 
 1. **One YAML file per measure topic per CRS release**, at
-   `definitions/crs/<release>/<topic-slug>.yaml`
-   (for example `crs/26.0/diabetes-glycemic-control.yaml`). A release is a
+   `definitions/<program>/<release>/<topic-slug>.yaml`
+   (for example `ihs-crs/26.0/diabetes-glycemic-control.yaml`). A release is a
    directory, so two releases diff with ordinary tools and the release a file
    belongs to is never ambiguous. YAML is the reviewed form in the
    repository; the extractor writes it in a restricted style (every string
@@ -92,7 +107,8 @@ hash and page.
    fails CI the same way a changed text extract does today.
 4. **Every clause is addressable and traceable.** A clause id is
    `<topic-slug>#<part>-<n>` (`diabetes-glycemic-control#numerator-2`), unique
-   within a release. Each clause records its section number, page, its
+   within a program release; the full reference is
+   `<program>/<release>/<topic-slug>#<part>-<n>`. Each clause records its section number, page, its
    reporting marker (GPRA, GPRAMA, `+`, `§` or none), its verbatim text, and
    the bracketed taxonomy names and literal codes it mentions.
 5. **The file transcribes; it does not interpret.** No field says what a
@@ -119,21 +135,40 @@ hash and page.
    CQL Library exists for a measure, the projection references it; until then,
    no `criteria.expression` is invented.
 
-10. **Built to be published on its own.** `definitions/` is
+10. **Each program records its source as text.** A program folder holds a
+    `program.yaml` (issuer, jurisdiction, release cadence, licence status of
+    the source) and, per release, a `source.yaml` (document title, URL,
+    sha256, pages). Where a program already publishes machine-readable
+    logic (eCQMs in CQL), the definition links to that artifact by its
+    identifier and version instead of transcribing it.
+11. **Built to be published on its own.** `definitions/` is
     self-contained: its own README, LICENSE, schema, source records,
     per-release data, JSON exports and diffs, and nothing in it refers to a
     path outside it. Tools that build or read it live outside it. It can then
     be split into its own public repository or package without rewriting
     history or ids. Clause ids and the schema `$id` do not encode where the
     files are hosted.
-11. **Data license separate from code.** The code stays Apache-2.0. The
+12. **Data license separate from code.** The code stays Apache-2.0. The
     definition data carries its own license in `definitions/LICENSE`. The
     source PDFs are works of the US federal government and in the public
     domain in the US. The definition data is dedicated to the public domain
     under CC0 1.0, so that anyone (states, vendors, IHS itself) can reuse it
-    as a reference without conditions.
+    as a reference without conditions. Each program's `program.yaml` states
+    the source's own terms; a program whose source is not public domain is
+    added only once its terms allow redistribution of the transcription.
+13. **Publish-time metadata.** When the definitions are published, each
+    release also gets schema.org `Dataset` metadata and a JSON-LD `@context`
+    for the JSON export, so catalogues and linked-data tools can find and
+    read it. This is an add-on to the JSON export and does not change the
+    schema.
 
 ## Relation to existing work
+
+- **UDS** is the second program. HRSA's UDS clinical quality measures are
+  largely CMS eCQMs with UDS-specific changes, so UDS definitions link to
+  the eCQM by identifier and version and transcribe only UDS's own text.
+- **roost and aviary (openEHR)**: an AQL binding over a roost store cites the
+  same clause ids as the FHIR binding (rook#69).
 
 - **#214 (v26 evidence and delta) is unchanged and stays on the 0.1.0 path.**
   Its text extracts remain valid evidence. Once the YAML exists, extracts can be
