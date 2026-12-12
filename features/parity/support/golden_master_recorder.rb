@@ -34,19 +34,23 @@ module ParityHarness
   # inclusive start and end as ISO-8601 dates. measures maps each
   # ParityTable::MEASURES label that has a seeded denominator to
   # denominator, numerator and exclusion, each a sorted unique list of
-  # parity ids. MEASURE_LABELS pairs a CRS measure name and a numerator
-  # list name with that label. Numerator ids are that one list. Exclusion
-  # ids are every id on the CRS measure's exclusion lists, so an empty
+  # parity ids, in ParityTable::MEASURES order. MEASURE_LABELS pairs a
+  # CRS measure name and a numerator list name with that label.
+  # Numerator ids are that one list. Exclusion ids are every id on the
+  # CRS measure's exclusion lists, so an empty
   # exclusion list is what CrsReport declares when a measure has none
   # (CRS's own exclusions show only as absence from the denominator). A
   # mapped measure whose denominator is empty is left out of measures.
   # omitted_measures is those labels, sorted, after the last successful
   # record. Recording raises when every mapped measure would be left out.
-  # new takes measure_labels (default MEASURE_LABELS) and checks that hash
-  # with assert_measure_labels!. The hash must be a subset of MEASURE_LABELS
+  # new takes measure_labels (default MEASURE_LABELS), stores a
+  # deep-frozen copy, and checks that copy with assert_measure_labels!.
+  # Each key array is duplicated with its strings duplicated and frozen,
+  # each label string is duplicated and frozen, and the hash is frozen.
+  # The hash must be a subset of MEASURE_LABELS
   # (each key present there with the same label); anything else raises
-  # Error naming the offending label. The recorder keeps a frozen copy and
-  # uses it wherever it used MEASURE_LABELS. unmapped_measures is the
+  # Error naming the offending label. The recorder uses the copy wherever
+  # it used MEASURE_LABELS. unmapped_measures is the
   # ParityTable::MEASURES labels the hash does not map, in that order.
   # incomplete_measures is every ParityTable::MEASURES label before record
   # and after a failed record, and after a successful record the unmapped
@@ -143,8 +147,8 @@ module ParityHarness
     def initialize(population_path:, out_dir:, twin_image:, twin_source: nil,
       site_setup: nil, seeder_for: nil, report_for: nil, bgp_build_for: nil,
       measure_labels: MEASURE_LABELS)
-      self.class.assert_measure_labels!(measure_labels)
-      @measure_labels = measure_labels.dup.freeze
+      @measure_labels = frozen_measure_labels(measure_labels)
+      self.class.assert_measure_labels!(@measure_labels)
       reset_recording!
       @population_path = population_path
       @out_dir = out_dir
@@ -218,6 +222,14 @@ module ParityHarness
     end
 
     private
+
+    # Caller's hash, key arrays, and strings stay mutable. The copy is what
+    # assert_measure_labels! checks and what later reads use.
+    def frozen_measure_labels(labels)
+      labels.to_h do |key, label|
+        [ key.map { |text| text.dup.freeze }.freeze, label.dup.freeze ]
+      end.freeze
+    end
 
     def reset_recording!
       @omitted_measures = []
@@ -513,7 +525,14 @@ module ParityHarness
       require_seeded_denominator!(rows)
       omitted = rows.select { |_label, row| row.fetch("denominator").empty? }.keys.sort
       kept = rows.reject { |_label, row| row.fetch("denominator").empty? }
-      [ kept, omitted ]
+      [ ordered_measures(kept), omitted ]
+    end
+
+    # Injected hash order is not the written order.
+    def ordered_measures(kept)
+      ParityTable::MEASURES.each_with_object({}) do |label, ordered|
+        ordered[label] = kept.fetch(label) if kept.key?(label)
+      end
     end
 
     def parity_row(crs_measures, crs_name, list_name)
