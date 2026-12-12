@@ -220,7 +220,12 @@ class GoldenMasterRecorderTest < Minitest::Test
     assert_equal [ "Depression Screening 18+" ], payload.fetch("measures").keys.sort
     assert_equal %w[RP801], payload.dig("measures", "Depression Screening 18+", "denominator")
     assert_equal(
-      [ "Controlling High Blood Pressure", "Poor Glycemic Control" ],
+      [
+        "Controlling High Blood Pressure",
+        "Depression Screening 12-17",
+        "Good Glycemic Control",
+        "Poor Glycemic Control"
+      ],
       recorder.omitted_measures
     )
     refute recorder.complete?

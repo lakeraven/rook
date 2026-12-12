@@ -140,7 +140,6 @@ class HarnessGoldenCompleteReport
   def initialize(hrns:, printed_name_by_hrn:)
     @hrns = hrns
     @printed_name_by_hrn = printed_name_by_hrn
-    @all_hrns = hrns.values
   end
 
   def hrn(dfn)
@@ -148,21 +147,22 @@ class HarnessGoldenCompleteReport
   end
 
   def run(period:)
-    hrn_rp804 = @hrns.values.last
+    all_hrns = @hrns.values
+    hrn_rp804 = all_hrns.last
     HarnessGoldenMasterCompleteWorld::REPORT::MEASURES.each_with_object({}) do |measure, acc|
       numerator = measure.lists.fetch(:numerator).values.to_h { |name| [ name, [] ] }
       case measure.name
       when "Good Glycemic Control"
         numerator["Good Glycemic Control"] = [ hrn_rp804 ]
-        denominator = @all_hrns.dup
+        denominator = all_hrns.dup
       when "Depression Screening 12-17"
         list_name = measure.lists.fetch(:numerator).values.first
         numerator[list_name] = [ hrn_rp804 ]
         denominator = [ hrn_rp804 ]
       when "Depression Screening"
-        denominator = [ @hrns.values.first ]
+        denominator = [ all_hrns.first ]
       else
-        denominator = @all_hrns.dup
+        denominator = all_hrns.dup
       end
       acc[measure.name] = {
         "numerator" => numerator,
