@@ -91,7 +91,7 @@ The population is synthetic, and the RPMS twin used for a live run is synthetic.
 
 No measure is listed yet. This list is empty.
 
-The population is synthetic. The committed table is `features/parity/report/parity_table.md` (JSON beside it at `features/parity/report/parity_table.json`). In that table `golden_master.source` is `crs`. `complete` is false. The recording covers three of the five measures, so the table is incomplete.
+The population is synthetic. The committed table is `features/parity/report/parity_table.md` (JSON beside it at `features/parity/report/parity_table.json`). In that table `golden_master.source` is `crs`. `complete` is true: the recording covers all five measures. No measure is listed because the other platforms still mismatch (see below).
 
 A measure is listed here only when the committed table has a recorded CRS golden-master source that the generator accepts, is complete, has every platform cell determined, and has no mismatch on any platform.
 
@@ -107,7 +107,7 @@ These measures are implemented in `Rook::Crs`. Their current per-platform result
 
 ## Designed, not built
 
-- #148 Record CRS golden-master output from the twin. Recordings remain for Good Glycemic Control and Depression Screening 12-17. The other platforms still mismatch on the supplemental feed.
+- #148 CRS golden-master parity on every platform. The twin recording covers all five measures and RPMS matches it. The other platforms still mismatch on the supplemental feed.
 - #121 and #150 Dental measures. `Rook::Crs::Measures` has none.
 - #139 The rest of the CRS national GPRA measure set. The engine today implements the five measures listed above.
 - #98 Area and National export flat file.
