@@ -31,6 +31,13 @@ class EvidenceLockTest < Minitest::Test
     populations.txt
   ].freeze
 
+  EXPECTED_V26_SECTIONS = {
+    "controlling-high-blood-pressure.txt" => [ "2.6.2" ],
+    "depression-screening.txt" => [ "2.5.4" ],
+    "diabetes-glycemic-control.txt" => [ "2.1.2" ],
+    "populations.txt" => %w[1.2.1 1.2.2 1.2.3]
+  }.freeze
+
   # Docs that are rook's OWN design (divergence-flagged), not encodings of the
   # CRS spec — they carry no spec citations by nature. Explicit allowlist so a
   # new dossier can't silently opt out.
@@ -64,6 +71,61 @@ class EvidenceLockTest < Minitest::Test
     assert_equal EXPECTED_V26_EXTRACTS.sort, v26_lock["extracts"].keys.sort
     on_disk = Dir[File.join(EVIDENCE_V26_DIR, "spec", "*")].map { |p| File.basename(p) }.sort
     assert_equal EXPECTED_V26_EXTRACTS.sort, on_disk
+  end
+
+  def test_v26_lock_sections_map_matches_extracts
+    sections = v26_lock["sections"]
+    assert sections.is_a?(Hash), "v26 lock must include a sections map"
+    assert_equal EXPECTED_V26_EXTRACTS.sort, sections.keys.sort
+    assert_equal EXPECTED_V26_SECTIONS, sections
+  end
+
+  def test_v26_populations_extract_section_header_lists_three_parts
+    path = File.join(EVIDENCE_V26_DIR, "spec", "populations.txt")
+    section_line = File.read(path).lines.find { |l| l.start_with?("Section:") }&.chomp
+    refute_nil section_line
+    assert_includes section_line, "1.2.1 For All Denominators"
+    assert_includes section_line, "1.2.2 Active Clinical Population"
+    assert_includes section_line, "1.2.3 User Population"
+    assert_operator section_line.count(";"), :>=, 2
+  end
+
+  def test_v26_populations_extract_contains_section_121_age_rule
+    path = File.join(EVIDENCE_V26_DIR, "spec", "populations.txt")
+    body = File.read(path)
+    assert_includes body, "patient age is calculated as of the beginning of"
+    assert_includes body, "1.2.1     For All Denominators"
+  end
+
+  def test_glycemic_dossier_uses_gprama_outside_delta
+    path = File.join(DOSSIER_DIR, "diabetes-glycemic-control.md")
+    body = File.read(path)
+    start_idx = body.lines.index { |l| l.chomp == "## CRS 26.0 delta" }
+    outside = if start_idx
+      body.lines[0...start_idx].join
+    else
+      body
+    end
+    assert_match(/GPRAMA/, outside)
+    refute_match(/\bGPRA:\s+User Pop Diabetic/i, outside)
+    refute_match(/\bGPRA:\s+Poor control/i, outside)
+  end
+
+  def test_populations_dossier_delta_records_no_rook_logic_change
+    path = File.join(DOSSIER_DIR, "populations.md")
+    body = File.read(path)
+    start_idx = body.lines.index { |l| l.chomp == "## CRS 26.0 delta" }
+    refute_nil start_idx
+    tail = body.lines[(start_idx + 1)..].join
+    delta_text = tail.split(/\n## /, 2).first
+    assert_includes delta_text, "Rook logic change: none"
+  end
+
+  def test_depression_dossier_cites_section_121_populations_age_rule
+    path = File.join(DOSSIER_DIR, "depression-screening.md")
+    body = File.read(path)
+    assert_includes body, "1.2.1"
+    assert_match(%r{evidence/crs-v26/spec/populations\.txt}, body)
   end
 
   def test_dossiers_and_parity_features_pass_citation_lint

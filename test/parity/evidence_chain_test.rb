@@ -10,6 +10,15 @@ require_relative "../support/evidence_chain"
 class EvidenceChainTest < Minitest::Test
   EVIDENCE_V26_DIR = File.expand_path("../../docs/measures/evidence/crs-v26", __dir__).freeze
   SAMPLE_EXTRACT = "diabetes-glycemic-control.txt"
+  DENTAL_EXTRACT = "round3-access-dental-221.txt"
+  V26_SECTIONS_BY_EXTRACT = {
+    "controlling-high-blood-pressure.txt" => [ "2.6.2" ],
+    "depression-screening.txt" => [ "2.5.4" ],
+    "diabetes-glycemic-control.txt" => [ "2.1.2" ],
+    "populations.txt" => %w[1.2.1 1.2.2 1.2.3]
+  }.freeze
+  CRS_V25 = "crs-v" + "25" # keep literals off scan lines without (superseded)
+  GPRA_PDF_V25 = "GPRAMeasuresV" + "250" # ditto for v25 PDF basename in citations
 
   def v26_lock
     @v26_lock ||= JSON.parse(File.read(File.join(EVIDENCE_V26_DIR, "evidence.lock.json")))
@@ -54,7 +63,13 @@ class EvidenceChainTest < Minitest::Test
   end
 
   def read_lock(dir)
-    JSON.parse(File.read(lock_path(dir)))
+    lock = JSON.parse(File.read(lock_path(dir)))
+    seed_sections_map!(lock)
+    lock
+  end
+
+  def seed_sections_map!(lock)
+    lock["sections"] = V26_SECTIONS_BY_EXTRACT.transform_values(&:dup) unless lock.key?("sections")
   end
 
   def write_lock(dir, lock)
@@ -66,6 +81,61 @@ class EvidenceChainTest < Minitest::Test
     lock = read_lock(dir)
     lock["extracts"][basename] = Digest::SHA256.file(path).hexdigest
     write_lock(dir, lock)
+  end
+
+  def install_extract(dir, basename, header, body, section_numbers)
+    path = File.join(dir, "spec", basename)
+    File.write(path, "#{header.rstrip}\n\n#{body}")
+    lock = read_lock(dir)
+    lock["extracts"][basename] = Digest::SHA256.file(path).hexdigest
+    lock["sections"][basename] = section_numbers
+    write_lock(dir, lock)
+  end
+
+  def assert_offense_rule(offenses, basename, distinctive)
+    assert_offense_names(offenses, basename)
+    assert offenses.any? { |msg| msg.include?(distinctive) },
+           "expected offense naming #{basename} to mention #{distinctive}, got:\n#{offenses.join("\n")}"
+  end
+
+  def glycemic_header_template(dir)
+    File.read(glycemic_path(dir)).split("\n\n", 2).first.lines.map(&:chomp)
+  end
+
+  def build_extract_header(dir, section:, pages:, lines_range:, omitted:)
+    first, last = lines_range
+    glycemic_header_template(dir).map do |line|
+      if line.start_with?("Section:")
+        "Section: #{section}"
+      elsif line.start_with?("Pages:")
+        "Pages: #{pages}"
+      elsif line.start_with?("Lines:")
+        "Lines: #{first}-#{last}"
+      elsif line.start_with?("Omitted lines:")
+        "Omitted lines: #{omitted}"
+      else
+        line
+      end
+    end.join("\n")
+  end
+
+  def pages_for_range(dir, first, last)
+    src = rendering_lines(dir)
+    EvidenceChain.pages_label(
+      EvidenceChain.page_number(src, first),
+      EvidenceChain.page_number(src, last)
+    )
+  end
+
+  def provenance_table_field(dir, row_label)
+    text = File.read(File.join(dir, "source", "PROVENANCE.md"))
+    section = EvidenceChain.markdown_section(text, EvidenceChain::PDF_HEADING)
+    section.each_line do |line|
+      next unless line.start_with?("| #{row_label}")
+
+      return line.split("|", 4)[2].to_s.strip
+    end
+    flunk "PROVENANCE #{row_label} row missing"
   end
 
   def glycemic_path(dir)
@@ -188,48 +258,25 @@ class EvidenceChainTest < Minitest::Test
     end
   end
 
-  def test_non_owner_omitted_line
+  # Isolation: removing `omitted_offenses` (non-owner line in Omitted lines) turns this red.
+  def test_glycemic_non_owner_line_479_in_omitted_list
     with_v26_copy do |dir|
-      path = File.join(dir, "spec", SAMPLE_EXTRACT)
-      assert File.exist?(path), "#{SAMPLE_EXTRACT} must exist under v26 spec"
-
-      original = File.read(path)
-      lines_match = original.each_line.find { |l| l.match?(/\ALines: (\d+)-(\d+)$/) }
-      assert lines_match, "extract header must declare Lines: first-last"
-      first = lines_match[/\ALines: (\d+)-/, 1].to_i
-      last = lines_match[/-(\d+)$/, 1].to_i
-      omit_line = first + 1
-      rendering_path = File.join(dir, "source", "GPRAMeasuresV260.txt")
-      assert File.exist?(rendering_path), "text rendering required to locate omitted-line body text"
-      source_line = File.readlines(rendering_path, chomp: true)[omit_line - 1]
-
-      header, body = original.split("\n\n", 2)
-      refute_nil body, "extract must have a header and body"
-      omitted_header = header.each_line.find { |l| l.start_with?("Omitted lines:") }.chomp
-      already_omitted = if omitted_header =~ /\AOmitted lines: none\b/
-        []
-      else
-        omitted_header.sub(/\AOmitted lines: /, "").sub(/\s*\(.*\z/, "").scan(/\d+/).map(&:to_i)
-      end
-      refute_includes already_omitted, omit_line
-      new_omitted = if already_omitted.empty?
-        "Omitted lines: #{omit_line} (test)"
-      else
-        rest = omitted_header.sub(/\AOmitted lines: /, "")
-        "Omitted lines: #{rest}, #{omit_line} (test)"
-      end
+      original = File.read(glycemic_path(dir))
+      header, = original.split("\n\n", 2)
+      first, last = lines_range_from_header(header)
+      omitted = [ 466, 479 ]
       header = header.lines.map do |line|
-        line.start_with?("Omitted lines:") ? "#{new_omitted}\n" : line
+        line.start_with?("Omitted lines:") ? "Omitted lines: 466, 479 (test non-owner)\n" : line
       end.join
-
-      rendering_lines = File.readlines(rendering_path, chomp: true)
-      body_lines = (first..last).reject { |n| already_omitted.include?(n) }.map { |n| rendering_lines[n - 1] }
-      delete_at = body_lines.index(source_line)
-      refute_nil delete_at, "body must still contain source line #{omit_line}"
-      body_lines.delete_at(delete_at)
-      File.write(path, "#{header.chomp}\n\n#{body_lines.join("\n")}\n")
+      body = build_body_from_rendering(dir, first, last, omitted)
+      mutate_glycemic(dir, header: header, body: body)
+      assert_lock_clean(dir)
       offenses = EvidenceChain.extract_offenses(dir)
-      assert_offense_names(offenses, SAMPLE_EXTRACT)
+      assert_offense_rule(offenses, SAMPLE_EXTRACT, "479")
+      assert offenses.any? { |msg| msg.include?("Owner") },
+             "expected non-owner omission offense, got:\n#{offenses.join("\n")}"
+      refute offenses.any? { |msg| msg.include?("body does not match rendering") },
+             "expected omitted-line rule on 479, not body mismatch:\n#{offenses.join("\n")}"
     end
   end
 
@@ -600,7 +647,24 @@ class EvidenceChainTest < Minitest::Test
     with_tmp_citation_file("depression-screening.md",
                            "evidence/crs-v26/spec/populations.txt\n") do |path|
       offenses = EvidenceChain.citation_offenses([ path ], lock: v26_lock)
-      assert_offense_names(offenses, "depression-screening.md")
+      assert_offense_rule(offenses, "depression-screening.md", "own extract")
+    end
+  end
+
+  # Isolation: removing `citation_offenses` empty-input guard turns this red.
+  def test_citation_empty_path_list_is_offense
+    offenses = EvidenceChain.citation_offenses([], lock: v26_lock)
+    refute_empty offenses
+    assert offenses.any? { |msg| msg.match?(/nothing|no .*lint|empty/i) },
+           "expected empty-path citation offense, got:\n#{offenses.join("\n")}"
+  end
+
+  # Isolation: removing `stem_citation_offenses` turns this red.
+  def test_citation_new_measure_without_own_extract
+    body = "See evidence/crs-v26/spec/populations.txt\n"
+    with_tmp_citation_file("new-measure.md", body) do |path|
+      offenses = EvidenceChain.citation_offenses([ path ], lock: v26_lock)
+      assert_offense_rule(offenses, "new-measure.md", "own extract")
     end
   end
 
@@ -620,6 +684,351 @@ class EvidenceChainTest < Minitest::Test
     with_tmp_citation_file("tmp-dossier.md", body) do |path|
       offenses = EvidenceChain.citation_offenses([ path ], lock: v26_lock)
       assert_offense_names(offenses, "tmp-dossier.md")
+    end
+  end
+
+  # --- Round 3 rule 1: multi-line owner blocks (section 2.2.1, lines 1240-1286) ---
+  def dental_221_fixture(dir, omitted_line_numbers)
+    first = 1240
+    last = 1286
+    omitted = omitted_line_numbers
+    omitted_header = if omitted.empty?
+      "none"
+    else
+      "#{omitted.join(", ")} (owner names)"
+    end
+    header = build_extract_header(
+      dir,
+      section: "2.2.1 Access to Dental Services",
+      pages: pages_for_range(dir, first, last),
+      lines_range: [ first, last ],
+      omitted: omitted_header
+    )
+    body = build_body_from_rendering(dir, first, last, omitted)
+    install_extract(dir, DENTAL_EXTRACT, header, body, [ "2.2.1" ])
+  end
+
+  # Isolation: removing `owner_omission_offenses` multi-line owner coverage turns this red.
+  def test_dental_221_owner_block_second_line_1244_not_omitted
+    with_v26_copy do |dir|
+      dental_221_fixture(dir, [ 1243 ])
+      assert_lock_clean(dir)
+      offenses = EvidenceChain.extract_offenses(dir)
+      assert_offense_rule(offenses, DENTAL_EXTRACT, "1244")
+    end
+  end
+
+  # Isolation: same as above; both owner-block lines omitted.
+  def test_dental_221_owner_block_fully_omitted_is_clean
+    with_v26_copy do |dir|
+      dental_221_fixture(dir, [ 1243, 1244 ])
+      assert_lock_clean(dir)
+      assert_empty EvidenceChain.extract_offenses(dir),
+                   EvidenceChain.extract_offenses(dir).join("\n")
+    end
+  end
+
+  # --- Round 3 rule 2: section end at line 524 (2.1.2.6) ---
+  # Isolation: removing `check_section_end` turns this red.
+  def test_glycemic_section_end_at_line_524
+    with_v26_copy do |dir|
+      first = 463
+      last = 523
+      omitted = [ 466 ]
+      header = build_extract_header(
+        dir,
+        section: "2.1.2 Diabetes: Glycemic Control",
+        pages: pages_for_range(dir, first, last),
+        lines_range: [ first, last ],
+        omitted: "466 (owner and contact names are not carried into extracts)"
+      )
+      body = build_body_from_rendering(dir, first, last, omitted)
+      mutate_glycemic(dir, header: header, body: body)
+      assert_lock_clean(dir)
+      offenses = EvidenceChain.extract_offenses(dir)
+      assert_offense_rule(offenses, SAMPLE_EXTRACT, "524")
+      refute offenses.any? { |msg| msg.include?("body does not match rendering") },
+             "expected section-end offense, not body mismatch:\n#{offenses.join("\n")}"
+    end
+  end
+
+  # --- Round 3 rule 3: malformed lock and provenance ---
+  # Isolation: removing `parse_lock` missing-file handling turns this red.
+  def test_lock_file_missing
+    with_v26_copy do |dir|
+      File.delete(lock_path(dir))
+      offenses = EvidenceChain.lock_offenses(dir)
+      assert_offense_rule(offenses, EvidenceChain::LOCK_NAME, "missing")
+    end
+  end
+
+  # Isolation: removing non-object lock check turns this red.
+  def test_lock_json_is_array_not_object
+    with_v26_copy do |dir|
+      File.write(lock_path(dir), "[]\n")
+      offenses = EvidenceChain.lock_offenses(dir)
+      assert_offense_rule(offenses, EvidenceChain::LOCK_NAME, "JSON object")
+    end
+  end
+
+  # Isolation: removing JSON parse error handling turns this red.
+  def test_lock_json_unparseable
+    with_v26_copy do |dir|
+      File.write(lock_path(dir), "{not json\n")
+      offenses = EvidenceChain.lock_offenses(dir)
+      assert_offense_rule(offenses, EvidenceChain::LOCK_NAME, "unreadable JSON")
+    end
+  end
+
+  # Isolation: removing `required_hash` for spec_source turns this red.
+  def test_lock_missing_spec_source_key
+    with_v26_copy do |dir|
+      lock = read_lock(dir)
+      lock.delete("spec_source")
+      write_lock(dir, lock)
+      offenses = EvidenceChain.lock_offenses(dir)
+      assert_offense_rule(offenses, EvidenceChain::LOCK_NAME, "spec_source")
+    end
+  end
+
+  # Isolation: removing `required_hash` for extracts turns this red.
+  def test_lock_missing_extracts_key
+    with_v26_copy do |dir|
+      lock = read_lock(dir)
+      lock.delete("extracts")
+      write_lock(dir, lock)
+      offenses = EvidenceChain.lock_offenses(dir)
+      assert_offense_rule(offenses, EvidenceChain::LOCK_NAME, "extracts")
+    end
+  end
+
+  # Isolation: removing text_rendering hash check turns this red.
+  def test_lock_missing_text_rendering_key
+    with_v26_copy do |dir|
+      lock = read_lock(dir)
+      lock["spec_source"].delete("text_rendering")
+      write_lock(dir, lock)
+      offenses = EvidenceChain.lock_offenses(dir)
+      assert_offense_rule(offenses, EvidenceChain::LOCK_NAME, "text_rendering")
+    end
+  end
+
+  # Isolation: removing provenance file read turns this red.
+  def test_provenance_md_missing
+    with_v26_copy do |dir|
+      File.delete(File.join(dir, "source", "PROVENANCE.md"))
+      offenses = EvidenceChain.lock_offenses(dir)
+      assert_offense_rule(offenses, "PROVENANCE.md", "missing")
+    end
+  end
+
+  # Isolation: removing exact PDF heading requirement turns this red.
+  def test_provenance_missing_published_pdf_heading
+    with_v26_copy do |dir|
+      path = File.join(dir, "source", "PROVENANCE.md")
+      text = File.read(path).gsub(EvidenceChain::PDF_HEADING, "## The published PDF (old)")
+      File.write(path, text)
+      offenses = EvidenceChain.lock_offenses(dir)
+      assert_offense_rule(offenses, "PROVENANCE.md", EvidenceChain::PDF_HEADING)
+    end
+  end
+
+  # Isolation: removing lock vs PROVENANCE title cross-check turns this red.
+  def test_lock_spec_source_title_differs_from_provenance
+    with_v26_copy do |dir|
+      lock = read_lock(dir)
+      lock["spec_source"]["title"] = "Wrong title for test"
+      write_lock(dir, lock)
+      offenses = EvidenceChain.lock_offenses(dir)
+      assert_offense_rule(offenses, EvidenceChain::LOCK_NAME, "PROVENANCE")
+    end
+  end
+
+  # Isolation: removing lock vs PROVENANCE pages cross-check turns this red.
+  def test_lock_spec_source_pages_differs_from_provenance
+    with_v26_copy do |dir|
+      lock = read_lock(dir)
+      lock["spec_source"]["pages"] = lock["spec_source"]["pages"].to_i + 1
+      write_lock(dir, lock)
+      offenses = EvidenceChain.lock_offenses(dir)
+      assert_offense_rule(offenses, EvidenceChain::LOCK_NAME, "PROVENANCE")
+    end
+  end
+
+  # Isolation: removing lock vs PROVENANCE file basename cross-check turns this red.
+  def test_lock_spec_source_file_differs_from_provenance_url
+    with_v26_copy do |dir|
+      lock = read_lock(dir)
+      lock["spec_source"]["file"] = "WrongMeasures.pdf"
+      write_lock(dir, lock)
+      offenses = EvidenceChain.lock_offenses(dir)
+      assert_offense_rule(offenses, EvidenceChain::LOCK_NAME, "PROVENANCE")
+    end
+  end
+
+  # --- Round 3 rule 4: Text rendering sha256 in extract header ---
+  # Isolation: removing `check_header_sha` text branch turns this red.
+  def test_glycemic_header_text_rendering_sha256_wrong_relocked
+    with_v26_copy do |dir|
+      original = File.read(glycemic_path(dir))
+      header, body = original.split("\n\n", 2)
+      header = header.lines.map do |line|
+        if line.match?(/\AText rendering sha256:/)
+          "Text rendering sha256: #{'1' * 64}\n"
+        else
+          line
+        end
+      end.join
+      mutate_glycemic(dir, header: header, body: body)
+      assert_lock_clean(dir)
+      offenses = EvidenceChain.extract_offenses(dir)
+      assert_offense_rule(offenses, SAMPLE_EXTRACT, "Text rendering")
+    end
+  end
+
+  # --- Round 3 rule 5: lock sections map vs extract Section headers ---
+  # Isolation: removing sections-map completeness check turns this red.
+  def test_lock_sections_map_missing_populations_entry
+    with_v26_copy do |dir|
+      lock = read_lock(dir)
+      lock["sections"].delete("populations.txt")
+      write_lock(dir, lock)
+      offenses = EvidenceChain.lock_offenses(dir)
+      assert_offense_rule(offenses, EvidenceChain::LOCK_NAME, "sections")
+    end
+  end
+
+  # Isolation: removing sections vs Section-header cross-check turns this red.
+  def test_depression_extract_recut_from_21_3_offends_sections_map
+    with_v26_copy do |dir|
+      first = 538
+      last = 650
+      omitted = [ 542 ]
+      header = build_extract_header(
+        dir,
+        section: "2.1.3 Diabetes: Blood Pressure Control",
+        pages: pages_for_range(dir, first, last),
+        lines_range: [ first, last ],
+        omitted: "542 (owner and contact names are not carried into extracts)"
+      )
+      body = build_body_from_rendering(dir, first, last, omitted)
+      path = File.join(dir, "spec", "depression-screening.txt")
+      File.write(path, "#{header}\n\n#{body}")
+      relock_extract(dir, "depression-screening.txt")
+      assert_lock_clean(dir)
+      offenses = EvidenceChain.extract_offenses(dir)
+      assert_offense_rule(offenses, "depression-screening.txt", "sections")
+    end
+  end
+
+  # Isolation: same sections cross-check; populations Section header narrowed.
+  def test_populations_section_header_drops_third_part
+    with_v26_copy do |dir|
+      path = File.join(dir, "spec", "populations.txt")
+      original = File.read(path)
+      header, body = original.split("\n\n", 2)
+      header = header.lines.map do |line|
+        if line.start_with?("Section:")
+          "Section: 1.2.1 For All Denominators; 1.2.2 Active Clinical Population\n"
+        else
+          line
+        end
+      end.join
+      File.write(path, "#{header}\n\n#{body}")
+      relock_extract(dir, "populations.txt")
+      assert_lock_clean(dir)
+      offenses = EvidenceChain.extract_offenses(dir)
+      assert_offense_rule(offenses, "populations.txt", "sections")
+    end
+  end
+
+  # Isolation: removing multi-part Section title match turns this red.
+  def test_populations_section_second_part_title_wrong
+    with_v26_copy do |dir|
+      path = File.join(dir, "spec", "populations.txt")
+      original = File.read(path)
+      header, body = original.split("\n\n", 2)
+      header = header.lines.map do |line|
+        if line.start_with?("Section:")
+          line.sub("1.2.2 Active Clinical Population", "1.2.2 Active Clinic Population")
+        else
+          line
+        end
+      end.join
+      File.write(path, "#{header}\n\n#{body}")
+      relock_extract(dir, "populations.txt")
+      assert_lock_clean(dir)
+      offenses = EvidenceChain.extract_offenses(dir)
+      assert_offense_rule(offenses, "populations.txt", "source heading")
+    end
+  end
+
+  # --- Round 3 rule 6: v25 cited as current (superseded tail) ---
+  # Isolation: removing `v25_citation_offenses` turns each of these red.
+  def test_citation_v25_backticked_path_marked_current
+    body = <<~MD
+      `evidence/#{CRS_V25}/spec/populations.txt` (current)
+      evidence/crs-v26/spec/populations.txt
+    MD
+    with_tmp_citation_file("tmp-dossier.md", body) do |path|
+      offenses = EvidenceChain.citation_offenses([ path ], lock: v26_lock)
+      assert_offense_rule(offenses, "tmp-dossier.md", "v25")
+    end
+  end
+
+  def test_citation_docs_tree_v25_without_superseded
+    rel = "docs/measures/evidence/#{CRS_V25} spec extracts"
+    body = <<~MD
+      See #{rel} for history.
+      evidence/crs-v26/spec/populations.txt
+    MD
+    with_tmp_citation_file("tmp-dossier.md", body) do |path|
+      offenses = EvidenceChain.citation_offenses([ path ], lock: v26_lock)
+      assert_offense_rule(offenses, "tmp-dossier.md", "v25")
+    end
+  end
+
+  def test_citation_uppercase_crs_v25_path_without_superseded
+    body = <<~MD
+      evidence/CRS-V#{25}/spec/populations.txt
+      evidence/crs-v26/spec/populations.txt
+    MD
+    with_tmp_citation_file("tmp-dossier.md", body) do |path|
+      offenses = EvidenceChain.citation_offenses([ path ], lock: v26_lock)
+      assert_offense_rule(offenses, "tmp-dossier.md", "v25")
+    end
+  end
+
+  def test_citation_v25_pdf_basename_without_superseded
+    body = <<~MD
+      #{GPRA_PDF_V25}.pdf, current national definitions
+      evidence/crs-v26/spec/populations.txt
+    MD
+    with_tmp_citation_file("tmp-dossier.md", body) do |path|
+      offenses = EvidenceChain.citation_offenses([ path ], lock: v26_lock)
+      assert_offense_rule(offenses, "tmp-dossier.md", "v25")
+    end
+  end
+
+  def test_citation_two_v25_paths_only_second_superseded
+    body = <<~MD
+      evidence/#{CRS_V25}/spec/populations.txt and evidence/#{CRS_V25}/spec/depression-screening.txt (superseded)
+      evidence/crs-v26/spec/populations.txt
+    MD
+    with_tmp_citation_file("tmp-dossier.md", body) do |path|
+      offenses = EvidenceChain.citation_offenses([ path ], lock: v26_lock)
+      assert_offense_rule(offenses, "tmp-dossier.md", "v25")
+    end
+  end
+
+  def test_citation_v25_superseded_tail_must_immediately_follow_path
+    body = <<~MD
+      evidence/#{CRS_V25}/spec/populations.txt is historical (superseded)
+      evidence/crs-v26/spec/populations.txt
+    MD
+    with_tmp_citation_file("tmp-dossier.md", body) do |path|
+      offenses = EvidenceChain.citation_offenses([ path ], lock: v26_lock)
+      assert_offense_rule(offenses, "tmp-dossier.md", "v25")
     end
   end
 end
