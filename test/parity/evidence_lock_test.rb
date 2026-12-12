@@ -7,6 +7,14 @@ require_relative "../support/evidence_chain"
 
 # Evidence-station lint (rook#214): CRS 26.0 measure evidence pinned under
 # docs/measures/evidence/crs-v26/; v25 chain kept as history.
+#
+# In-repo half, enforced here in CI:
+#   - every spec extract's checksum matches evidence.lock.json (no silent edits
+#     to extracted spec text — re-extract and re-lock instead);
+#   - every dossier and parity feature cites evidence that resolves.
+# External pins (the source PDF, the BGP M routines) live outside this repo;
+# their checksums are recorded in the lockfile at extraction time and
+# re-verified by the parity rig, which runs in the workspace checkout.
 class EvidenceLockTest < Minitest::Test
   EVIDENCE_V26_DIR = File.expand_path("../../docs/measures/evidence/crs-v26", __dir__).freeze
   EVIDENCE_V25_DIR = File.expand_path("../../docs/measures/evidence/crs-v25", __dir__).freeze
@@ -22,6 +30,9 @@ class EvidenceLockTest < Minitest::Test
     populations.txt
   ].freeze
 
+  # Docs that are rook's OWN design (divergence-flagged), not encodings of the
+  # CRS spec — they carry no spec citations by nature. Explicit allowlist so a
+  # new dossier can't silently opt out.
   NON_DOSSIER_DOCS = %w[README.md fhir-mapping.md].freeze
 
   def v26_lock
@@ -75,12 +86,23 @@ class EvidenceLockTest < Minitest::Test
                  "M evidence must stay pinned to BGP v25.1 Build 98 in the v25 lock")
     routines = v25_lock["m_source"]["routines"]
 
-    (dossier_paths + parity_feature_paths).each do |path|
+    dossier_paths.each do |path|
       basename = File.basename(path)
       body = File.read(path)
       cited = body.scan(/`(BGPX\w+\.m)`/).flatten
       cited.concat(body.scan(/(BGPX\w+\.m)/).flatten)
       cited.uniq.each do |routine|
+        assert routines.key?(routine),
+               "#{basename} cites unpinned M routine #{routine}"
+      end
+    end
+
+    parity_feature_paths.each do |path|
+      basename = File.basename(path)
+      body = File.read(path)
+      cited = body.scan(/(BGPX\w+\.m)/).flatten.uniq
+      refute_empty cited, "#{basename} must cite its M evidence routines"
+      cited.each do |routine|
         assert routines.key?(routine),
                "#{basename} cites unpinned M routine #{routine}"
       end
@@ -151,6 +173,9 @@ class EvidenceLockTest < Minitest::Test
       lines = body.lines.map(&:strip)
       feature_index = lines.index { |l| l.start_with?("Feature:") }
       refute_nil feature_index, "#{name} has no Feature: line"
+      # The rook driver exists (Rook::Crs) — parity features run in CI, so
+      # the tag line carries @crs-v26 (version pin) and must NOT reintroduce
+      # @wip, which would silently exclude them from the CI cucumber run.
       tag_line = lines[0...feature_index].reverse.find { |l| !l.empty? && !l.start_with?("#") }
       assert_includes tag_line.to_s.split, CRS_PARITY_VERSION_TAG,
                       "#{name}: #{CRS_PARITY_VERSION_TAG} version tag must be on the Feature's tag line"
@@ -175,9 +200,13 @@ class EvidenceLockTest < Minitest::Test
     definitions = steps.scan(/^(?:Given|When|Then)\(/).size
     assert_operator definitions, :>, 15, "typed vocabulary unexpectedly small"
 
+    # The driver landed with Rook::Crs — no step may regress to pending.
     refute_match(/\bpending\(/, steps.gsub(/^#.*$/, ""),
                  "parity steps must exercise the engine, not raise pending")
 
+    # The vocabulary must stay typed: no catch-all fact parser. A regex that
+    # swallows arbitrary English after has/had/is recreates the "parser, not a
+    # vocabulary" hole — new facts get new steps instead.
     refute_match(/\(\.\+\)\$/, steps.gsub(/^#.*$/, ""),
                  "no step may end in an untyped catch-all capture")
   end

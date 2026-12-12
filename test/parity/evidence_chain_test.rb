@@ -38,6 +38,16 @@ class EvidenceChainTest < Minitest::Test
            "expected offense to name #{basename}, got:\n#{offenses.join("\n")}"
   end
 
+  def assert_single_line_changed(original, modified, line_match)
+    orig_lines = original.lines
+    mod_lines = modified.lines
+    assert_equal orig_lines.size, mod_lines.size
+    changed = orig_lines.zip(mod_lines).each_with_index.select { |(a, b), _| a != b }
+    assert_equal 1, changed.size, "expected exactly one changed line, got #{changed.size}"
+    changed_line = changed.first[0][1].chomp
+    assert changed_line.match?(line_match), "expected changed line to match #{line_match}, got: #{changed_line}"
+  end
+
   def test_extra_unpinned_extract_in_spec
     with_v26_copy do |dir|
       spec_dir = File.join(dir, "spec")
@@ -54,7 +64,7 @@ class EvidenceChainTest < Minitest::Test
       path = File.join(dir, "spec", SAMPLE_EXTRACT)
       assert File.exist?(path), "#{SAMPLE_EXTRACT} must exist under v26 spec"
 
-      File.write(path, File.read(path) + "# tamper\n", mode: "a")
+      File.write(path, "# tamper\n", mode: "a")
       offenses = EvidenceChain.lock_offenses(dir)
       assert_offense_names(offenses, SAMPLE_EXTRACT)
     end
@@ -65,19 +75,20 @@ class EvidenceChainTest < Minitest::Test
       path = File.join(dir, "spec", SAMPLE_EXTRACT)
       assert File.exist?(path), "#{SAMPLE_EXTRACT} must exist under v26 spec"
 
-      body = File.read(path)
-      body = body.sub(/^Pages: (.+)$/m) do
-        pages = Regexp.last_match(1)
-        if pages =~ /\A(\d+)-(\d+)\z/
-          first = Regexp.last_match(1).to_i
-          last = Regexp.last_match(2).to_i
-          "Pages: #{first - 1}-#{last}"
+      original = File.read(path)
+      modified = original.lines.map do |line|
+        chomped = line.chomp
+        if (m = chomped.match(/\APages: (\d+)(?:-(\d+))?$/))
+          first = m[1].to_i
+          last = m[2]
+          new_line = last ? "Pages: #{first - 1}-#{last}" : "Pages: #{first - 1}"
+          "#{new_line}\n"
         else
-          n = pages.to_i
-          "Pages: #{n - 1}"
+          line
         end
-      end
-      File.write(path, body)
+      end.join
+      assert_single_line_changed(original, modified, /\APages: /)
+      File.write(path, modified)
       offenses = EvidenceChain.extract_offenses(dir)
       assert_offense_names(offenses, SAMPLE_EXTRACT)
     end
@@ -89,11 +100,16 @@ class EvidenceChainTest < Minitest::Test
       assert File.exist?(path), "#{SAMPLE_EXTRACT} must exist under v26 spec"
 
       body = File.read(path)
-      body = body.sub(/^Lines: (\d+)-(\d+)$/m) do
-        first = Regexp.last_match(1)
-        last = Regexp.last_match(2).to_i - 1
-        "Lines: #{first}-#{last}"
-      end
+      body = body.lines.map do |line|
+        chomped = line.chomp
+        if (m = chomped.match(/\ALines: (\d+)-(\d+)$/))
+          first = m[1]
+          last = m[2].to_i - 1
+          "Lines: #{first}-#{last}\n"
+        else
+          line
+        end
+      end.join
       File.write(path, body)
       offenses = EvidenceChain.extract_offenses(dir)
       assert_offense_names(offenses, SAMPLE_EXTRACT)
@@ -105,13 +121,41 @@ class EvidenceChainTest < Minitest::Test
       path = File.join(dir, "spec", SAMPLE_EXTRACT)
       assert File.exist?(path), "#{SAMPLE_EXTRACT} must exist under v26 spec"
 
-      body = File.read(path)
-      unless body.match?(/^Omitted lines: none/m)
-        body = body.sub(/^Omitted lines: .+$/m, "Omitted lines: 99999 (bogus)")
+      original = File.read(path)
+      lines_match = original.each_line.find { |l| l.match?(/\ALines: (\d+)-(\d+)$/) }
+      assert lines_match, "extract header must declare Lines: first-last"
+      first = lines_match[/\ALines: (\d+)-/, 1].to_i
+      last = lines_match[/-(\d+)$/, 1].to_i
+      omit_line = first + 1
+      rendering_path = File.join(dir, "source", "GPRAMeasuresV260.txt")
+      assert File.exist?(rendering_path), "text rendering required to locate omitted-line body text"
+      source_line = File.readlines(rendering_path, chomp: true)[omit_line - 1]
+
+      header, body = original.split("\n\n", 2)
+      refute_nil body, "extract must have a header and body"
+      omitted_header = header.each_line.find { |l| l.start_with?("Omitted lines:") }.chomp
+      already_omitted = if omitted_header =~ /\AOmitted lines: none\b/
+        []
       else
-        body = body.sub(/^Omitted lines: none/m, "Omitted lines: 99999 (bogus)")
+        omitted_header.sub(/\AOmitted lines: /, "").sub(/\s*\(.*\z/, "").scan(/\d+/).map(&:to_i)
       end
-      File.write(path, body)
+      refute_includes already_omitted, omit_line
+      new_omitted = if already_omitted.empty?
+        "Omitted lines: #{omit_line} (test)"
+      else
+        rest = omitted_header.sub(/\AOmitted lines: /, "")
+        "Omitted lines: #{rest}, #{omit_line} (test)"
+      end
+      header = header.lines.map do |line|
+        line.start_with?("Omitted lines:") ? "#{new_omitted}\n" : line
+      end.join
+
+      rendering_lines = File.readlines(rendering_path, chomp: true)
+      body_lines = (first..last).reject { |n| already_omitted.include?(n) }.map { |n| rendering_lines[n - 1] }
+      delete_at = body_lines.index(source_line)
+      refute_nil delete_at, "body must still contain source line #{omit_line}"
+      body_lines.delete_at(delete_at)
+      File.write(path, "#{header.chomp}\n\n#{body_lines.join("\n")}\n")
       offenses = EvidenceChain.extract_offenses(dir)
       assert_offense_names(offenses, SAMPLE_EXTRACT)
     end
@@ -123,7 +167,13 @@ class EvidenceChainTest < Minitest::Test
       assert File.exist?(path), "#{SAMPLE_EXTRACT} must exist under v26 spec"
 
       body = File.read(path)
-      body = body.sub(/^Source sha256: \h{64}$/m, "Source sha256: #{'0' * 64}")
+      body = body.lines.map do |line|
+        if line.chomp.match?(/\ASource sha256: \h{64}$/)
+          "Source sha256: #{'0' * 64}\n"
+        else
+          line
+        end
+      end.join
       File.write(path, body)
       offenses = EvidenceChain.extract_offenses(dir)
       assert_offense_names(offenses, SAMPLE_EXTRACT)
@@ -131,9 +181,30 @@ class EvidenceChainTest < Minitest::Test
   end
 
   def test_citation_cites_v25_populations_without_superseded
-    with_tmp_citation_file("tmp-dossier.md", "See evidence/crs-v25/spec/populations.txt\n") do |path|
+    body = <<~MD
+      See evidence/crs-v25/spec/populations.txt
+      Current evidence/crs-v26/spec/populations.txt
+    MD
+    with_tmp_citation_file("tmp-dossier.md", body) do |path|
       offenses = EvidenceChain.citation_offenses([ path ], lock: v26_lock)
       assert_offense_names(offenses, "tmp-dossier.md")
+      assert offenses.any? { |msg| msg.include?("v25") || msg.include?("crs-v25") },
+             "expected offense to name v25 as current, got:\n#{offenses.join("\n")}"
+    end
+  end
+
+  def test_extract_section_header_wrong_section_number
+    with_v26_copy do |dir|
+      path = File.join(dir, "spec", SAMPLE_EXTRACT)
+      assert File.exist?(path), "#{SAMPLE_EXTRACT} must exist under v26 spec"
+
+      body = File.read(path)
+      body = body.lines.map do |line|
+        line.start_with?("Section:") ? line.sub("2.1.2", "2.1.3") : line
+      end.join
+      File.write(path, body)
+      offenses = EvidenceChain.extract_offenses(dir)
+      assert_offense_names(offenses, SAMPLE_EXTRACT)
     end
   end
 
