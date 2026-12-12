@@ -43,14 +43,18 @@ module ParityHarness
   # omitted_measures is those labels, sorted, after the last successful
   # record. Recording raises when every mapped measure would be left out.
   # new takes measure_labels (default MEASURE_LABELS) and checks that hash
-  # with assert_measure_labels!. The recorder uses it wherever it used
-  # MEASURE_LABELS. unmapped_measures is the ParityTable::MEASURES labels
-  # the hash does not map, in that order. incomplete_measures is every
-  # ParityTable::MEASURES label before record and after a failed record,
-  # and after a successful record the unmapped labels plus
-  # omitted_measures, in ParityTable::MEASURES order. complete? is true
-  # only after a successful record that wrote every ParityTable::MEASURES
-  # label. record resets that state when it starts.
+  # with assert_measure_labels!. The hash must be a subset of MEASURE_LABELS
+  # (each key present there with the same label); anything else raises
+  # Error naming the offending label. The recorder keeps a frozen copy and
+  # uses it wherever it used MEASURE_LABELS. unmapped_measures is the
+  # ParityTable::MEASURES labels the hash does not map, in that order.
+  # incomplete_measures is every ParityTable::MEASURES label before record
+  # and after a failed record, and after a successful record the unmapped
+  # labels plus omitted_measures, in ParityTable::MEASURES order.
+  # complete? is true only after a successful record that wrote every
+  # ParityTable::MEASURES label. record resets that state when it starts
+  # and sets the recorded flag and omitted_measures only after the twin
+  # has closed, so a close that raises leaves the recording incomplete.
   # Report health record numbers become those parity ids; an HRN that is
   # not a seeded patient is dropped. Read-back runs on each CRS measure
   # before that mapping. Per measure, a patients row is read back only
@@ -91,6 +95,12 @@ module ParityHarness
     private_constant :CRS_NAME_WIDTH
 
     def self.assert_measure_labels!(labels)
+      labels.each do |(crs_name, list_name), label|
+        next if MEASURE_LABELS[[ crs_name, list_name ]] == label
+
+        raise Error, "#{PREFIX}: #{label} is not the measure label for #{crs_name} list #{list_name}"
+      end
+
       seen = {}
       labels.each do |(crs_name, list_name), label|
         raise Error, "#{PREFIX}: #{label} is mapped more than once" if seen[label]
@@ -134,7 +144,7 @@ module ParityHarness
       site_setup: nil, seeder_for: nil, report_for: nil, bgp_build_for: nil,
       measure_labels: MEASURE_LABELS)
       self.class.assert_measure_labels!(measure_labels)
-      @measure_labels = measure_labels
+      @measure_labels = measure_labels.dup.freeze
       reset_recording!
       @population_path = population_path
       @out_dir = out_dir
@@ -190,10 +200,14 @@ module ParityHarness
 
       twin = @twin_source.call
       begin
-        write_master(twin, population, calls, image, population_sha, printed)
+        path, omitted = write_master(twin, population, calls, image, population_sha, printed)
       ensure
         twin.close
       end
+      # A close that raises never reaches here, so the recording stays incomplete.
+      @omitted_measures = omitted
+      @recorded = true
+      path
     rescue Error
       raise
     rescue StandardError => error
@@ -246,9 +260,7 @@ module ParityHarness
       body = "#{JSON.pretty_generate(document(population, image, bgp, measures))}\n"
       path = self.class.path_for(population.period, dir: @out_dir)
       atomic_write(path, body, population)
-      @omitted_measures = omitted
-      @recorded = true
-      path
+      [ path, omitted ]
     end
 
     # Sorted parity ids of every seed_patient call. An empty render is not a

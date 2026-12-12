@@ -10,12 +10,12 @@ module Rook
     # A1c. Verification status is read from the parity table and fails closed.
     class ReportRenderer
       BANNER = "Synthetic data. Targets CRS 26.0. Logic for 5 measures is encoded from the previous " \
-               "CRS release's specification and not yet updated for 26.0. Not yet compared with an actual CRS run."
+               "CRS release's specification and not yet updated for 26.0. Compared with a CRS 26.0 recording on " \
+               "the synthetic parity population only; see the parity table."
       MATCHES = "matches CRS on the synthetic parity population"
       NOT_VERIFIED = "not verified"
-      # The parity generator only emits "fixture" today, which is hand-written
-      # and not CRS output, so nothing verifies until a CRS recording pipeline
-      # writes source "crs".
+      # A measure verifies only against a complete table whose golden master
+      # source is "crs".
       CRS_SOURCES = [ "crs" ].freeze
       NO_A1C_LIST = "diabetic patients without a documented A1c"
       NO_A1C_HEADING = "Diabetic patients without a documented A1c"

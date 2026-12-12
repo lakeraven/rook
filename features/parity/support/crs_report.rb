@@ -571,6 +571,7 @@ module ParityHarness
       end
 
       def require_descriptions!(content)
+        refuse_shared_descriptions!
         each_requested do |_ien, list_name, measure, description|
           count = occurrences(content, description)
           if count.zero?
@@ -579,6 +580,25 @@ module ParityHarness
             output_error!("#{measure.name} list #{list_name}: description appears more than once")
           end
         end
+      end
+
+      # A normalized description that belongs to more than one requested list
+      # ien is shared. The same ien under two measures is one ien. Raised
+      # here, before any list is read.
+      def refuse_shared_descriptions!
+        by_description = {}
+        each_requested do |ien, list_name, _measure, description|
+          by_ien = (by_description[description] ||= {})
+          names = (by_ien[ien] ||= [])
+          names << list_name unless names.include?(list_name)
+        end
+        shared = by_description.values.select { |by_ien| by_ien.size > 1 }
+        return if shared.empty?
+
+        detail = shared.map do |by_ien|
+          by_ien.sort.map { |ien, names| "#{ien} (#{names.join(", ")})" }.join(" and ")
+        end
+        output_error!("description is shared by #{detail.sort.join("; ")}")
       end
 
       def each_requested
