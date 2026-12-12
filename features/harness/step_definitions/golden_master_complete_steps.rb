@@ -39,10 +39,12 @@ end
 World(HarnessGoldenMasterCompleteWorld)
 
 When("the golden master is recorded on the CRS 26.0 twin") do
-  missing = ParityHarness::CrsTwin.missing_variables
+  skip_this_scenario(ParityHarness::CrsTwin::OFFLINE_MESSAGE) if ParityHarness::CrsTwin.live_check == :offline
+
   twin_image = ENV.fetch("ROOK_CRS_TWIN_IMAGE", "").strip
-  if missing.any? || twin_image.empty?
-    skip_this_scenario("no twin configured: a skip is not a pass")
+  if twin_image.empty?
+    raise HarnessGoldenMasterCompleteWorld::RECORDER::Error,
+      "#{HarnessGoldenMasterCompleteWorld::RECORDER::PREFIX}: ROOK_CRS_TWIN_IMAGE not set"
   end
 
   @golden_dir = Dir.mktmpdir("rook-golden-complete-live-")
@@ -121,7 +123,8 @@ Then(/^it lists membership for "(.*)" and "(.*)"$/) do |first_label, second_labe
         "#{label} #{field} must match committed CRS golden master " \
         "(expected #{expected.fetch(field).inspect}, got #{entry.fetch(field).inspect})"
     end
-    refute_empty entry.fetch("denominator"), "#{label} denominator must be non-empty on the twin"
+    harness_assert entry.fetch("denominator").any?,
+      "#{label} denominator must be non-empty on the twin"
   end
 end
 

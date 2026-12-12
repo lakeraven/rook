@@ -191,10 +191,9 @@ class CrsReportRemainingMeasuresTest < Minitest::Test
     end
     assert_shared_description_error(
       error,
-      iens: [ 238, 244 ],
-      names: [
-        "Documented Depression Screening (12-17 UP) (GPRA)",
-        "No Documented Depression Screening (12-17 UP) (GPRA)"
+      fragments: [
+        "40 (Documented Depression Screening (18+ UP) (GPRA)) and 238 (Documented Depression Screening (12-17 UP) (GPRA))",
+        "41 (No Documented Depression Screening (18+ UP) (GPRA)) and 244 (No Documented Depression Screening (12-17 UP) (GPRA))"
       ]
     )
   end
@@ -211,11 +210,10 @@ class CrsReportRemainingMeasuresTest < Minitest::Test
         period: PERIOD
       )
     end
-    assert_shared_description_error(error, iens: [ 4, 555 ], names: [ "Poor Glycemic Control (GPRA)", "Good Glycemic Control" ])
-  end
-
-  def test_parse_accepts_same_description_on_one_ien_listed_under_two_measures
-    parse_five_measures(five_measures_fixture_lines)
+    assert_shared_description_error(
+      error,
+      fragments: [ "4 (Poor Glycemic Control (GPRA)) and 555 (Good Glycemic Control)" ]
+    )
   end
 
   def test_parse_five_measures_fixture_separates_glycemic_numerators_and_depression_age_cohorts
@@ -246,14 +244,12 @@ class CrsReportRemainingMeasuresTest < Minitest::Test
 
   private
 
-  def assert_shared_description_error(error, iens:, names:)
+  def assert_shared_description_error(error, *, fragments:)
     message = error.message
-    assert(
-      iens.all? { |ien| message.include?(ien.to_s) } ||
-        names.all? { |name| message.include?(name) },
-      "expected message to name list iens #{iens.inspect} or list names #{names.inspect}: #{message}"
-    )
-    assert_match(/shared/i, message, "expected shared-description detail: #{message}")
+    assert_match(/description is shared by/, message, "expected shared-description prefix: #{message}")
+    fragments.each do |fragment|
+      assert_includes message, fragment, "expected shared-description detail: #{message}"
+    end
   end
 
   def five_measures_fixture_lines = File.readlines(FIVE_MEASURES_FIXTURE, chomp: true)

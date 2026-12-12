@@ -125,10 +125,14 @@ class GoldenMasterRecorderCompletenessTest < Minitest::Test
       report_for: ->(_t) { full_fake_report }
     )
     error = assert_raises(ERROR) { recorder.record }
-    refute_nil error.message
+    assert_match(/twin close failed after write/, error.message)
     refute recorder.complete?
     assert_equal TABLE::MEASURES, recorder.incomplete_measures
     assert_equal 1, twin.close_count
+    golden_path = RECORDER.path_for(@period, dir: @out_dir)
+    assert_path_exists golden_path, "golden file must be installed before close fails"
+    payload = JSON.parse(File.read(golden_path))
+    assert_equal ALL_FIVE_LABELS.sort, payload.fetch("measures").keys.sort
   end
 
   def test_second_failed_record_after_success_marks_incomplete
@@ -185,6 +189,64 @@ class GoldenMasterRecorderCompletenessTest < Minitest::Test
     ]
     labels.delete(teen_pair)
     assert_empty recorder.unmapped_measures
+  end
+
+  def test_measure_labels_key_array_mutation_does_not_change_unmapped_or_recorded_measures
+    teen_pair = [
+      "Depression Screening 12-17",
+      "Documented Depression Screening (12-17 UP) (GPRA)"
+    ].map(&:dup)
+    teen_label = "Depression Screening 12-17".dup
+    labels = FULL_MEASURE_LABELS.transform_keys { |key| key.map(&:dup) }.transform_values(&:dup)
+    labels[[ teen_pair[0], teen_pair[1] ]] = teen_label
+    recorder = build_recorder(measure_labels: labels, report_for: ->(_t) { full_fake_report })
+    assert_empty recorder.unmapped_measures
+
+    teen_pair.replace([ "No Such CRS Measure", "No Such List" ])
+    assert_empty recorder.unmapped_measures
+
+    path = recorder.record
+    payload = JSON.parse(File.read(path))
+    refute payload.fetch("measures").key?("No Such CRS Measure")
+    assert payload.fetch("measures").key?(teen_label)
+    assert recorder.complete?
+  end
+
+  def test_measure_labels_value_mutation_does_not_change_unmapped_or_recorded_measures
+    good_pair = [ "Good Glycemic Control", "Good Glycemic Control" ].map(&:dup)
+    good_label = "Good Glycemic Control".dup
+    labels = FULL_MEASURE_LABELS.transform_keys { |key| key.map(&:dup) }.transform_values(&:dup)
+    labels[[ good_pair[0], good_pair[1] ]] = good_label
+    recorder = build_recorder(measure_labels: labels, report_for: ->(_t) { full_fake_report })
+    assert_empty recorder.unmapped_measures
+
+    good_label.replace("Not A Real Measure")
+    assert_empty recorder.unmapped_measures
+
+    path = recorder.record
+    payload = JSON.parse(File.read(path))
+    assert payload.fetch("measures").key?("Good Glycemic Control")
+    refute payload.fetch("measures").key?("Not A Real Measure")
+    assert recorder.complete?
+  end
+
+  def test_injected_measure_labels_hash_order_matches_parity_table_measures_in_output
+    reversed_labels = FULL_MEASURE_LABELS.to_a.reverse.to_h
+    default_recorder = build_recorder(report_for: ->(_t) { full_fake_report })
+    reversed_recorder = build_recorder(
+      measure_labels: reversed_labels,
+      report_for: ->(_t) { full_fake_report }
+    )
+    default_path = default_recorder.record
+    reversed_path = reversed_recorder.record
+    default_body = File.read(default_path)
+    reversed_body = File.read(reversed_path)
+
+    default_keys = JSON.parse(default_body).fetch("measures").keys
+    reversed_keys = JSON.parse(reversed_body).fetch("measures").keys
+    assert_equal TABLE::MEASURES, default_keys
+    assert_equal TABLE::MEASURES, reversed_keys
+    assert_equal default_body, reversed_body
   end
 
   def test_complete_false_before_record_and_after_failed_record
