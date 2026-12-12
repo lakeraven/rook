@@ -100,10 +100,14 @@ hash and page.
    version it conforms to; a breaking schema change is a new schema version,
    never an edit to the old one.
 3. **Extracted by a deterministic tool, never edited by hand.** The extractor
-   takes the PDF from its published URL or from a local path, refuses any file
-   whose sha256 does not match the provenance record, and writes the same bytes
-   on every run. Extraction is a maintainer step run once per release; CI never
-   needs the PDF. The extracted files are pinned by checksum, so a hand edit
+   reads a committed text rendering of the PDF (`pdftotext -layout`, one form
+   feed per page, pinned tool version), pinned by its own sha256 and by the
+   sha256 of the PDF it was rendered from. The rendering is text, not a
+   binary, so it can be committed and reviewed, and extraction runs anywhere
+   without network access to the issuer. Producing the rendering is the only
+   step that needs the PDF, and anyone with the PDF can reproduce it and check
+   both hashes. The extractor refuses a rendering whose hash does not match,
+   and writes the same bytes on every run. The extracted files are pinned by checksum, so a hand edit
    fails CI the same way a changed text extract does today.
 4. **Every clause is addressable and traceable.** A clause id is
    `<topic-slug>#<part>-<n>` (`diabetes-glycemic-control#numerator-2`), unique
