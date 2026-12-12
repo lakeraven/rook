@@ -10,7 +10,7 @@
 @crs-v26
 Feature: Diabetes: Glycemic Control (CRS 26.0; §2.1.2)
 
-  The GPRA denominator is User Population diabetics — diabetes diagnosed prior
+  The GPRAMA denominator is User Population diabetics — diabetes diagnosed prior
   to the Report Period, at least two visits during the period, and two DM
   visits ever or a DM Problem List entry. There is NO age band. Poor control is
   strictly A1c > 9: a patient with no documented A1c is NOT in the poor-control
@@ -27,7 +27,7 @@ Feature: Diabetes: Glycemic Control (CRS 26.0; §2.1.2)
     When the National GPRA report is run
     Then "P-ELDER" is in the "Diabetes: Glycemic Control" GPRA denominator
 
-  Scenario: Beneficiary class other than 01 keeps a patient out of the GPRA denominator
+  Scenario: Beneficiary class other than 01 keeps a patient out of the GPRAMA denominator
     Given an otherwise-qualifying patient "P-NONBEN" aged 50 with beneficiary class "99"
     And "P-NONBEN" has a diabetes POV first recorded 2018-06-15
     And "P-NONBEN" has 2 ambulatory visits during the report period

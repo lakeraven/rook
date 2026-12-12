@@ -16,9 +16,14 @@ module EvidenceChain
   HEADING_NUMBER = /\A(\d+(?:\.\d+)*)\s+\S/
   SECTION_NUMBER = /\A(\d+(?:\.\d+)*)/
   V26_EXTRACT = %r{evidence/crs-v26/spec/([\w-]+\.txt)(?![\w.-])}
-  V25_MENTION = /crs-v25|GPRAMeasuresV250/i # superseded history token
+  # Path tokens: crs plus an optional hyphen (ASCII, underscore, or U+2010–U+2013) plus v25,
+  # and a GPRAMeasures V25x basename. Each must be followed by (superseded).
+  V25_PATH = /crs[-_\u2010-\u2013]?v25|GPRAMeasures\s*V25\d/i
   V25_TOKEN_REST = /[\w.\/-]*/
   SUPERSEDED_TAIL = /\A`?\s*\(superseded\)/
+  # Prose release mentions are allowed only on a line that contains the word "superseded".
+  V25_PROSE = /\bv25(?:\.\d+)?\b|\bCRS\s+25\.\d|\bVersion\s+25\.\d|(?i:in the v25 documents)/
+  OMITTED_REASON = "(owner and contact names are not carried into extracts)"
   OMITTED_NONE = /\Anone(?:\s*\([^)]*\))?\z/
   OMITTED_LIST = /\A[1-9]\d*(?:\s*,\s*[1-9]\d*)*(?:\s*\([^)]*\))?\z/
   PDF_HEADING = "## The published PDF (not committed)"
@@ -199,6 +204,7 @@ module EvidenceChain
     check_provenance_title(spec_source, table_cell(section, "Title"), offenses)
     check_provenance_pages(spec_source, table_cell(section, "Pages"), offenses)
     check_provenance_file(spec_source, table_cell(section, "URL"), offenses)
+    check_provenance_url(spec_source, table_cell(section, "URL"), offenses)
   end
 
   def table_cell(section, label)
@@ -234,6 +240,12 @@ module EvidenceChain
     return if !base.nil? && spec_source["file"] == base
 
     offenses << "#{LOCK_NAME}: spec_source.file does not match PROVENANCE.md"
+  end
+
+  def check_provenance_url(spec_source, url, offenses)
+    return if url.is_a?(String) && !url.empty? && spec_source["url"] == url
+
+    offenses << "#{LOCK_NAME}: spec_source.url does not match PROVENANCE.md"
   end
 
   def check_sections_map(lock, extracts, offenses)
@@ -490,6 +502,7 @@ module EvidenceChain
     end
 
     omitted = fields[:omitted] || []
+    omitted_reason_offenses(name, fields[:omitted_raw], offenses)
     omitted_offenses(name, omitted, first, last, source_lines, offenses)
     owner_omission_offenses(name, omitted, first, last, source_lines, offenses)
     body_offenses(name, body, first, last, omitted, source_lines, offenses)
@@ -527,6 +540,16 @@ module EvidenceChain
     return [] if raw.match?(OMITTED_NONE)
 
     raw.sub(/\s*\([^)]*\)\z/, "").split(",").map { |part| part.strip.to_i }
+  end
+
+  # Valid forms are `none` with no reason, or a line list with exactly OMITTED_REASON.
+  # Any other parenthetical is an offense, as is a line list with no reason.
+  def omitted_reason_offenses(name, raw, offenses)
+    reason = raw[/\s*(\([^)]*\))\z/, 1]
+    return if raw == "none"
+    return if reason == OMITTED_REASON && raw.match?(OMITTED_LIST)
+
+    offenses << "#{name}: Omitted lines reason must be #{OMITTED_REASON}"
   end
 
   def omitted_offenses(name, omitted, first, last, source_lines, offenses)
@@ -750,23 +773,36 @@ module EvidenceChain
   def stem_citation_offenses(name, cited, extracts, offenses)
     required = "#{File.basename(name, '.*').tr('_', '-')}.txt"
     return if extracts.key?(required) && cited.include?(required)
-    # Citation-shape probes are not measure files and have no own extract.
-    return if !extracts.key?(required) && File.basename(name).start_with?("tmp-")
 
     offenses << "#{name}: own extract #{required} is not cited"
   end
 
   def v25_citation_offenses(name, text, offenses)
     text.each_line.with_index(1) do |line, lineno|
-      cursor = 0
-      while (match = line.match(V25_MENTION, cursor))
-        token_end = v25_token_end(line, match.end(0))
-        after = line[token_end..]
-        unless after.match?(SUPERSEDED_TAIL)
-          offenses << "#{name}:#{lineno} cites v25 as current: #{line[match.begin(0)...token_end]}"
-        end
-        cursor = token_end
+      v25_path_offenses(name, line, lineno, offenses)
+      v25_prose_offenses(name, line, lineno, offenses)
+    end
+  end
+
+  def v25_path_offenses(name, line, lineno, offenses)
+    cursor = 0
+    while (match = line.match(V25_PATH, cursor))
+      token_end = v25_token_end(line, match.end(0))
+      after = line[token_end..]
+      unless after.match?(SUPERSEDED_TAIL)
+        offenses << "#{name}:#{lineno} cites v25 as current: #{line[match.begin(0)...token_end]}"
       end
+      cursor = token_end
+    end
+  end
+
+  def v25_prose_offenses(name, line, lineno, offenses)
+    return if line.match?(/\bsuperseded\b/i)
+
+    cursor = 0
+    while (match = line.match(V25_PROSE, cursor))
+      offenses << "#{name}:#{lineno} cites v25 as current: #{match[0]}"
+      cursor = match.end(0)
     end
   end
 

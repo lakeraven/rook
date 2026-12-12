@@ -11,7 +11,7 @@ For §1.2.2–1.2.3, the core-medical-clinic list reference moves from the FY202
 
 §1.2.1 is newly extracted; the superseded v25 extract `evidence/crs-v25/spec/populations.txt` (superseded) did not carry it, so its v25→v26 delta is unchecked.
 
-Rook logic change: none from the v25→v26 delta; the §1.2.1 DEMO exclusion is a separate open divergence (see [For All Denominators (§1.2.1)](#for-all-denominators-121) below).
+Rook logic change: none from the v25→v26 delta (the v25 extract is superseded); the §1.2.1 DEMO exclusion is a separate open divergence (see [For All Denominators (§1.2.1)](#for-all-denominators-121) below).
 
 The comparison is v25.0 → v26.0 directly, so it also covers anything v25.1 changed; the M source is still BGP v25.1 Build 98 (superseded) and is not re-checked for 26.0.
 
@@ -22,7 +22,7 @@ Part of the population base for every denominator (source lines 312–318 in the
 - DEMO patients are excluded: anyone named “DEMO,PATIENT”, and anyone in the RPMS Demo/Test Patient Search Template, is left out of all denominators.
 - Except as noted, patient age is calculated as of the beginning of the Report Period.
 
-**DIVERGENCE FLAG — Rook does not apply the DEMO exclusion.** This predates CRS 26.0 (the rule was not in the v25 extract `evidence/crs-v25/spec/populations.txt` (superseded), so it was never encoded) and is an open item, not a v25→v26 delta. The synthetic parity population has no DEMO patients, so parity results are unaffected today.
+**DIVERGENCE FLAG — Rook does not apply the DEMO exclusion.** The rule was not in the superseded v25 extract `evidence/crs-v25/spec/populations.txt` (superseded), so it was never encoded. It is an open item, not a v25→v26 delta. No seeded or fixture patient is named DEMO,PATIENT at this commit (checked by search), so parity results are unaffected today.
 
 ## Active Clinical Population (National GPRA/GPRAMA)
 
