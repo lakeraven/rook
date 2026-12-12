@@ -37,7 +37,8 @@ module CrsReportRendererTestSupport
 
   def banner
     "Synthetic data. Targets CRS 26.0. Logic for 5 measures is encoded from the previous " \
-      "CRS release's specification and not yet updated for 26.0. Not yet compared with an actual CRS run."
+      "CRS release's specification and not yet updated for 26.0. Compared with a CRS 26.0 recording on " \
+      "the synthetic parity population only; see the parity table."
   end
 
   def matches_status
@@ -65,9 +66,15 @@ module CrsReportRendererTestSupport
     JSON.parse(File.read(COMMITTED_TABLE, encoding: "UTF-8"))
   end
 
-  # The committed table awaits a CRS recording, so its cells are not determined.
-  # Verification scenarios need a complete crs-sourced table whose counts match
-  # the report under test.
+  # Fail-closed "not verified" scenarios without mutating the committed report on disk.
+  def incomplete_parity_table(base = committed_parity_table)
+    table = JSON.parse(JSON.generate(base))
+    table["complete"] = false
+    table["incomplete_reasons"] = [ "synthetic incomplete table for not-verified renderer scenarios" ]
+    table
+  end
+
+  # Complete crs-sourced table whose rpms counts match the report under test.
   def verified_parity_table(base = committed_parity_table)
     table = JSON.parse(JSON.generate(base))
     table["complete"] = true

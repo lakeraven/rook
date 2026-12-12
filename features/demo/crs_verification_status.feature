@@ -20,6 +20,11 @@ Feature: Verification status from the parity table
     When the CRS report renders
     Then that measure reads "not verified"
 
-  Scenario: The committed parity table verifies nothing yet
+  Scenario: The committed parity table verifies every measure on the rpms fixture set
+    When the CRS report renders
+    Then every CRS measure reads "matches CRS on the synthetic parity population"
+
+  Scenario: A non-rpms fixture set against the committed parity table reads not verified
+    Given the "epic" synthetic parity fixture set
     When the CRS report renders
     Then every CRS measure reads "not verified"

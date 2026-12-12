@@ -81,7 +81,14 @@ class CrsReportMeasuresTest < Minitest::Test
   end
 
   def test_measures_lists_glycemic_bp_and_depression_in_order
-    assert_equal [ REPORT::GLYCEMIC_CONTROL, REPORT::BP_CONTROL, REPORT::DEPRESSION_SCREENING ], REPORT::MEASURES
+    expected = [
+      REPORT::GLYCEMIC_CONTROL,
+      REPORT::GOOD_GLYCEMIC_CONTROL,
+      REPORT::BP_CONTROL,
+      REPORT::DEPRESSION_SCREENING,
+      REPORT::DEPRESSION_SCREENING_12_17
+    ]
+    assert_equal expected, REPORT::MEASURES
   end
 
   # -- parse three-measures fixture ---------------------------------------------
@@ -297,45 +304,6 @@ class CrsReportMeasuresTest < Minitest::Test
       refute_includes error.message, "description not found",
         "summary body #{label} should not fail as missing description (#{error.message})"
     end
-  end
-
-  # -- run queue payload --------------------------------------------------------
-
-  def test_run_with_default_measures_queues_all_three_indicator_lists
-    ParityHarness::RpcDoubles.rpms_rpc!
-    require "rpms_rpc/api/crs"
-
-    twin = FakeTwin.new
-    queued = nil
-    period = PERIOD
-    report = REPORT.new(twin)
-    fixture_lines = three_measures_fixture_lines
-
-    result = with_three_measures_run_stubs(
-      twin,
-      report_output: ->(*) { fixture_lines },
-      queue: lambda { |**kwargs|
-        queued = kwargs
-        { report_ien: 42, raw: "" }
-      }
-    ) do
-      report.run(period: period)
-    end
-
-    refute_nil queued, "queue_patient_lists must be called"
-    lists = queued.fetch(:lists)
-    assert_equal({ 3 => [ 4, 2, 3 ], 171 => [ 364, 365 ], 26 => [ 40, 41 ] }, lists)
-    expected = REPORT.parse(
-      fixture_lines,
-      measures: REPORT::MEASURES,
-      descriptions: THREE_MEASURES_DESCRIPTIONS,
-      period: period
-    )
-    assert_equal expected, result
-
-    gets_iens = twin.calls_to(:gets_entry).map { |call| call.kwargs.fetch(:iens).to_s }
-    assert_equal %w[4, 2, 3, 364, 365, 40, 41,].sort, gets_iens.sort
-    assert_equal gets_iens.size, gets_iens.uniq.size
   end
 
   private

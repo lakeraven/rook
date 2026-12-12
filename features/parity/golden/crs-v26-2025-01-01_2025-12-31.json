@@ -22,6 +22,19 @@
       ],
       "exclusion": []
     },
+    "Good Glycemic Control": {
+      "denominator": [
+        "RP001",
+        "RP008",
+        "RP014",
+        "RP015",
+        "RP018"
+      ],
+      "numerator": [
+        "RP008"
+      ],
+      "exclusion": []
+    },
     "Controlling High Blood Pressure": {
       "denominator": [
         "RP002",
@@ -33,6 +46,19 @@
         "RP002",
         "RP011",
         "RP019"
+      ],
+      "exclusion": []
+    },
+    "Depression Screening 12-17": {
+      "denominator": [
+        "RP003",
+        "RP004",
+        "RP005"
+      ],
+      "numerator": [
+        "RP003",
+        "RP004",
+        "RP005"
       ],
       "exclusion": []
     },
