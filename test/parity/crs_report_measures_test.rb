@@ -17,8 +17,7 @@ class CrsReportMeasuresTest < Minitest::Test
   GLYCEMIC_DESCRIPTIONS = {
     2 => "List of diabetic patients with a documented A1c.",
     3 => "List of diabetic patients without a documented A1c.",
-    4 => "List of diabetic patients with poor Glycemic control (A1c than (>) 9).",
-    555 => "List of diabetic patients with good Glycemic control (A1c less than (<) 8)."
+    4 => "List of diabetic patients with poor Glycemic control (A1c than (>) 9)."
   }.freeze
 
   BP_LIST_DESCRIPTIONS = {
@@ -28,9 +27,7 @@ class CrsReportMeasuresTest < Minitest::Test
 
   DEPRESSION_LIST_DESCRIPTIONS = {
     40 => "List of User Population patients 18+ screened for depression/diagnosed with mood disorder.",
-    41 => "List of User Population patients 18+ not screened for depression/diagnosed with mood disorder.",
-    238 => "List of User Population patients 12-17 screened for depression/diagnosed with mood disorder.",
-    244 => "List of User Population patients 12-17 not screened for depression/diagnosed with mood disorder."
+    41 => "List of User Population patients 18+ not screened for depression/diagnosed with mood disorder."
   }.freeze
 
   THREE_MEASURES_DESCRIPTIONS = GLYCEMIC_DESCRIPTIONS
@@ -86,6 +83,7 @@ class CrsReportMeasuresTest < Minitest::Test
   def test_measures_lists_glycemic_bp_and_depression_in_order
     expected = [
       REPORT::GLYCEMIC_CONTROL,
+      REPORT::GOOD_GLYCEMIC_CONTROL,
       REPORT::BP_CONTROL,
       REPORT::DEPRESSION_SCREENING,
       REPORT::DEPRESSION_SCREENING_12_17
@@ -306,45 +304,6 @@ class CrsReportMeasuresTest < Minitest::Test
       refute_includes error.message, "description not found",
         "summary body #{label} should not fail as missing description (#{error.message})"
     end
-  end
-
-  # -- run queue payload --------------------------------------------------------
-
-  def test_run_with_default_measures_queues_all_three_indicator_lists
-    ParityHarness::RpcDoubles.rpms_rpc!
-    require "rpms_rpc/api/crs"
-
-    twin = FakeTwin.new
-    queued = nil
-    period = PERIOD
-    report = REPORT.new(twin)
-    fixture_lines = three_measures_fixture_lines
-
-    result = with_three_measures_run_stubs(
-      twin,
-      report_output: ->(*) { fixture_lines },
-      queue: lambda { |**kwargs|
-        queued = kwargs
-        { report_ien: 42, raw: "" }
-      }
-    ) do
-      report.run(period: period)
-    end
-
-    refute_nil queued, "queue_patient_lists must be called"
-    lists = queued.fetch(:lists)
-    assert_equal({ 3 => [ 4, 555, 2, 3 ], 171 => [ 364, 365 ], 26 => [ 40, 41, 238, 244 ] }, lists)
-    expected = REPORT.parse(
-      fixture_lines,
-      measures: REPORT::MEASURES,
-      descriptions: THREE_MEASURES_DESCRIPTIONS,
-      period: period
-    )
-    assert_equal expected, result
-
-    gets_iens = twin.calls_to(:gets_entry).map { |call| call.kwargs.fetch(:iens).to_s }
-    assert_equal %w[4, 555, 2, 3, 364, 365, 40, 41, 238, 244,].sort, gets_iens.sort
-    assert_equal gets_iens.size, gets_iens.uniq.size
   end
 
   private

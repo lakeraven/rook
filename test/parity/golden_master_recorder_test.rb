@@ -99,10 +99,8 @@ class GoldenMasterRecorderTest < Minitest::Test
     report = FakeReport.new(
       hrns: seeder.dfn_hrns,
       run_result: success_report(
-        glycemic_numerator: {
-          "Poor Glycemic Control (GPRA)" => [ "880801" ],
-          "Good Glycemic Control" => []
-        },
+        glycemic_numerator: { "Poor Glycemic Control (GPRA)" => [ "880801" ] },
+        good_glycemic_numerator: { "Good Glycemic Control" => [] },
         glycemic_denominator: %w[880803 880801 880804 880802],
         bp_numerator: { "Controlled BP (GPRA)" => [ "880802" ] },
         bp_denominator: %w[880802 880804],
@@ -1055,7 +1053,8 @@ class GoldenMasterRecorderTest < Minitest::Test
   end
 
   def success_report( # rubocop:disable Metrics/ParameterLists
-    glycemic_numerator: { "Poor Glycemic Control (GPRA)" => [], "Good Glycemic Control" => [] },
+    glycemic_numerator: { "Poor Glycemic Control (GPRA)" => [] },
+    good_glycemic_numerator: { "Good Glycemic Control" => [] },
     glycemic_denominator: [],
     bp_numerator: { "Controlled BP (GPRA)" => [] },
     bp_denominator: [],
@@ -1065,12 +1064,17 @@ class GoldenMasterRecorderTest < Minitest::Test
     depression_12_17_denominator: nil,
     name_by_hrn: nil
   )
-    depression_denominator ||= [ default_hrns.fetch(default_dfn_map.fetch("RP801")) ]
-    depression_12_17_denominator ||= [ default_hrns.fetch(default_dfn_map.fetch("RP804")) ]
     name_by_hrn ||= default_name_by_hrn
+    depression_denominator ||= default_denominator_for_parity("RP801", name_by_hrn)
+    depression_12_17_denominator ||= default_denominator_for_parity("RP804", name_by_hrn)
     report = {
       "Diabetes: Glycemic Control" => {
         "numerator" => glycemic_numerator,
+        "denominator" => glycemic_denominator,
+        "exclusion" => {}
+      },
+      "Good Glycemic Control" => {
+        "numerator" => good_glycemic_numerator,
         "denominator" => glycemic_denominator,
         "exclusion" => {}
       },
@@ -1109,26 +1113,25 @@ class GoldenMasterRecorderTest < Minitest::Test
 
   def attach_patients!(report, name_by_hrn:)
     report.each_key do |measure_name|
-      measure = REPORT::MEASURES.find { |item| item.name == measure_name }
+      measure = report_measure_named(measure_name)
       entry = report.fetch(measure_name)
-      entry["patients"] = if measure
-        patients_hash_for_measure(measure, entry, name_by_hrn)
-      else
-        legacy_patients_hash(entry, measure_name, name_by_hrn)
-      end
+      entry["patients"] = patients_hash_for_measure(measure, entry, name_by_hrn)
     end
   end
 
-  def legacy_patients_hash(entry, measure_name, name_by_hrn)
-    code = measure_name == "Depression Screening 12-17" ? "UP" : "UPDM"
-    hrns = []
-    hrns.concat(Array(entry.fetch("denominator")).map(&:to_s))
-    entry.fetch("numerator").each_value { |values| hrns.concat(Array(values).map(&:to_s)) }
-    hrns.uniq.to_h do |hrn|
-      name = name_by_hrn.fetch(hrn)
-      in_denom = Array(entry.fetch("denominator")).map(&:to_s).include?(hrn)
-      [ hrn, { "name" => name, "denominators" => in_denom ? [ code ] : [] } ]
+  def report_measure_named(measure_name)
+    case measure_name
+    when "Good Glycemic Control" then REPORT::GOOD_GLYCEMIC_CONTROL
+    when "Depression Screening 12-17" then REPORT::DEPRESSION_SCREENING_12_17
+    else
+      REPORT::MEASURES.find { |item| item.name == measure_name } ||
+        raise("no REPORT measure for #{measure_name.inspect}")
     end
+  end
+
+  def default_denominator_for_parity(parity_id, name_by_hrn)
+    hrn = default_hrns.fetch(default_dfn_map.fetch(parity_id))
+    name_by_hrn.key?(hrn) ? [ hrn ] : []
   end
 
   def patients_hash_for_measure(measure, entry, name_by_hrn)
@@ -1137,7 +1140,7 @@ class GoldenMasterRecorderTest < Minitest::Test
     hrns.concat(Array(entry.fetch("denominator")).map(&:to_s))
     entry.fetch("numerator").each_value { |values| hrns.concat(Array(values).map(&:to_s)) }
     entry.fetch("exclusion").each_value { |values| hrns.concat(Array(values).map(&:to_s)) }
-    hrns.uniq.to_h do |hrn|
+    hrns.uniq.select { |hrn| name_by_hrn.key?(hrn) }.to_h do |hrn|
       name = name_by_hrn.fetch(hrn)
       in_denom = Array(entry.fetch("denominator")).map(&:to_s).include?(hrn)
       denominators = in_denom ? [ code ] : []

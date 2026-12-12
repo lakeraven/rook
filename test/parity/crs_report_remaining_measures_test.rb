@@ -10,7 +10,7 @@ class CrsReportRemainingMeasuresTest < Minitest::Test
 
   REPORT = ParityHarness::CrsReport
   OUTPUT_ERROR = ParityHarness::CrsReport::OutputError
-  THREE_MEASURES_FIXTURE = File.expand_path("fixtures/crs_npl_three_measures.txt", __dir__)
+  FIVE_MEASURES_FIXTURE = File.expand_path("fixtures/crs_npl_five_measures.txt", __dir__)
   PERIOD = Date.new(2025, 1, 1)..Date.new(2025, 12, 31)
 
   GLYCEMIC_DESCRIPTIONS = {
@@ -46,10 +46,18 @@ class CrsReportRemainingMeasuresTest < Minitest::Test
     indicator: 3,
     denominator_code: "UPDM",
     lists: {
-      numerator: {
-        4 => "Poor Glycemic Control (GPRA)",
-        555 => "Good Glycemic Control"
-      },
+      numerator: { 4 => "Poor Glycemic Control (GPRA)" },
+      denominator: { 2 => "Documented A1c", 3 => "No Documented A1c" },
+      exclusion: {}
+    }
+  )
+
+  EXPECTED_GOOD_GLYCEMIC_CONTROL = REPORT::Measure.new(
+    name: "Good Glycemic Control",
+    indicator: 3,
+    denominator_code: "UPDM",
+    lists: {
+      numerator: { 555 => "Good Glycemic Control" },
       denominator: { 2 => "Documented A1c", 3 => "No Documented A1c" },
       exclusion: {}
     }
@@ -69,17 +77,22 @@ class CrsReportRemainingMeasuresTest < Minitest::Test
     }
   )
 
-  def test_glycemic_control_constant_includes_good_and_poor_numerator_lists
+  def test_glycemic_control_constant_matches_main_poor_numerator_only
     assert_equal EXPECTED_GLYCEMIC_CONTROL, REPORT::GLYCEMIC_CONTROL
+  end
+
+  def test_good_glycemic_control_constant_matches_twin_lists
+    assert_equal EXPECTED_GOOD_GLYCEMIC_CONTROL, REPORT::GOOD_GLYCEMIC_CONTROL
   end
 
   def test_depression_screening_12_17_constant_matches_twin_lists
     assert_equal EXPECTED_DEPRESSION_SCREENING_12_17, REPORT::DEPRESSION_SCREENING_12_17
   end
 
-  def test_measures_lists_glycemic_bp_depression_18_and_12_17_in_order
+  def test_measures_lists_all_five_in_order
     expected = [
       REPORT::GLYCEMIC_CONTROL,
+      REPORT::GOOD_GLYCEMIC_CONTROL,
       REPORT::BP_CONTROL,
       REPORT::DEPRESSION_SCREENING,
       REPORT::DEPRESSION_SCREENING_12_17
@@ -109,11 +122,44 @@ class CrsReportRemainingMeasuresTest < Minitest::Test
 
     refute_nil queued, "queue_patient_lists must be called"
     lists = queued.fetch(:lists)
-    assert_equal({ 3 => [ 4, 555, 2, 3 ], 171 => [ 364, 365 ], 26 => [ 40, 41, 238, 244 ] }, lists)
+    assert_equal({ 3 => [ 4, 2, 3, 555 ], 171 => [ 364, 365 ], 26 => [ 40, 41, 238, 244 ] }, lists)
 
     gets_iens = twin.calls_to(:gets_entry).map { |call| call.kwargs.fetch(:iens).to_s }
-    assert_equal %w[4, 555, 2, 3, 364, 365, 40, 41, 238, 244,].sort, gets_iens.sort
+    assert_equal %w[4, 2, 3, 555, 364, 365, 40, 41, 238, 244,].sort, gets_iens.sort
     assert_equal gets_iens.size, gets_iens.uniq.size
+  end
+
+  def test_run_with_default_measures_queues_all_indicator_lists_and_parses_fixture
+    ParityHarness::RpcDoubles.rpms_rpc!
+    require "rpms_rpc/api/crs"
+
+    twin = FakeTwin.new
+    queued = nil
+    period = PERIOD
+    report = REPORT.new(twin)
+    fixture_lines = five_measures_fixture_lines
+
+    result = with_five_measures_run_stubs(
+      twin,
+      report_output: ->(*) { fixture_lines },
+      queue: lambda { |**kwargs|
+        queued = kwargs
+        { report_ien: 42, raw: "" }
+      }
+    ) do
+      report.run(period: period)
+    end
+
+    refute_nil queued, "queue_patient_lists must be called"
+    lists = queued.fetch(:lists)
+    assert_equal({ 3 => [ 4, 2, 3, 555 ], 171 => [ 364, 365 ], 26 => [ 40, 41, 238, 244 ] }, lists)
+    expected = REPORT.parse(
+      fixture_lines,
+      measures: REPORT::MEASURES,
+      descriptions: FIVE_MEASURES_DESCRIPTIONS,
+      period: period
+    )
+    assert_equal expected, result
   end
 
   def test_run_rejects_duplicate_measure_instances
@@ -133,15 +179,13 @@ class CrsReportRemainingMeasuresTest < Minitest::Test
   def test_parse_five_measures_fixture_separates_glycemic_numerators_and_depression_age_cohorts
     result = parse_five_measures(five_measures_fixture_lines)
 
-    glycemic = result.fetch("Diabetes: Glycemic Control")
-    assert_equal(
-      {
-        "Poor Glycemic Control (GPRA)" => [ "990072" ],
-        "Good Glycemic Control" => [ "990071" ]
-      },
-      glycemic.fetch("numerator")
-    )
-    assert_equal %w[990071 990072], glycemic.fetch("denominator").sort
+    poor = result.fetch("Diabetes: Glycemic Control")
+    assert_equal({ "Poor Glycemic Control (GPRA)" => [ "990072" ] }, poor.fetch("numerator"))
+    assert_equal %w[990071 990072], poor.fetch("denominator").sort
+
+    good = result.fetch("Good Glycemic Control")
+    assert_equal({ "Good Glycemic Control" => [ "990071" ] }, good.fetch("numerator"))
+    assert_equal %w[990071 990072], good.fetch("denominator").sort
 
     adult = result.fetch("Depression Screening")
     assert_equal({ "Documented Depression Screening (18+ UP) (GPRA)" => [ "990061" ] }, adult.fetch("numerator"))
@@ -160,95 +204,20 @@ class CrsReportRemainingMeasuresTest < Minitest::Test
 
   private
 
-  def three_measures_fixture_lines = File.readlines(THREE_MEASURES_FIXTURE, chomp: true)
+  def five_measures_fixture_lines = File.readlines(FIVE_MEASURES_FIXTURE, chomp: true)
 
-  def parse_five_measures(lines, measures: default_four_measures, period: PERIOD)
+  def parse_five_measures(lines, measures: default_five_measures, period: PERIOD)
     REPORT.parse(lines, measures: measures, descriptions: FIVE_MEASURES_DESCRIPTIONS, period: period)
   end
 
-  def default_four_measures
+  def default_five_measures
     [
       REPORT::GLYCEMIC_CONTROL,
+      REPORT::GOOD_GLYCEMIC_CONTROL,
       REPORT::BP_CONTROL,
       REPORT::DEPRESSION_SCREENING,
       REPORT::DEPRESSION_SCREENING_12_17
     ]
-  end
-
-  def five_measures_fixture_lines
-    lines = three_measures_fixture_lines.dup
-
-    documented_idx = lines.index { |line| line == "List of diabetic patients with a documented A1c." }
-    flunk("fixture missing documented A1c list") if documented_idx.nil?
-
-    total_idx = lines.index.with_index { |line, idx|
-      idx > documented_idx && line == "Total # of patients on list: 0"
-    }
-    flunk("fixture missing total on documented A1c list") if total_idx.nil?
-
-    patient_good = "PARITY,SYNTHGLYGOOD     990071 UNKNOWN       F   54  03/03/70 09/10/25  09/10/25"
-    patient_poor = "PARITY,SYNTHGLYPOOR     990072 UNKNOWN       M   59  04/04/65 02/10/25  02/10/25"
-    evidence = "UPDM                          "
-    lines.slice!(total_idx)
-    lines.insert(total_idx, patient_poor, evidence, patient_good, evidence)
-
-    poor_idx = lines.index { |line| line.start_with?("List of diabetic patients with poor Glycemic control") }
-    flunk("fixture missing poor glycemic list") if poor_idx.nil?
-
-    poor_total_idx = lines.index.with_index { |line, idx|
-      idx > poor_idx && line == "Total # of patients on list: 0"
-    }
-    lines.slice!(poor_total_idx)
-    lines.insert(poor_total_idx, patient_poor, evidence)
-
-    good_list_page = list_page(
-      description: "List of diabetic patients with good Glycemic control (A1c less than (<) 8).",
-      patients: [ [ patient_good, evidence ] ]
-    )
-    lines.insert(poor_idx, *good_list_page)
-
-    teen_patient = "PARITY,SYNTHTEENSCRN     990081 UNKNOWN       F   15  06/06/10 04/02/25  04/02/25"
-    teen_evidence = "UP                            SCREEN: 04/02/25 Meas PHQ9"
-    teen_pages = [
-      list_page(
-        description: DEPRESSION_12_17_DESCRIPTIONS.fetch(238),
-        patients: [ [ teen_patient, teen_evidence ] ]
-      ),
-      list_page(
-        description: DEPRESSION_12_17_DESCRIPTIONS.fetch(244),
-        patients: []
-      )
-    ].flatten
-    lines.concat(teen_pages)
-
-    lines
-  end
-
-  def list_page(description:, patients:)
-    header = [
-      "\f",
-      "                       ***** SENSITIVE INFORMATION *****",
-      "   SM                              Dec 07, 2026   Section 2 of 2, Page 99",
-      "",
-      "                  ***  IHS 2025 GPRA/GPRAMA Patient List  ***",
-      "                             CRS 2025, Version 25.1",
-      "                                DEMO IHS CLINIC",
-      "                  Report Period: Jan 01, 2025 to Dec 31, 2025",
-      "                                  All Patients",
-      "",
-      "--------------------------------------------------------------------------------",
-      description,
-      "",
-      "UP=User Pop; AC=Active Clinical; UPDM=User Pop Diabetic; AD=Active Diabetic;",
-      "AAD=Active Adult Diabetic; PREG=Pregnant Female; IMM=Active IMM Pkg Pt; ",
-      "CHD=Active Coronary Heart Disease; HR=High Risk Patient",
-      "PATIENT NAME            HRN    COMMUNITY     SEX AGE DOB      LAST MEDI-  LAST ",
-      " DENOMINATOR                  NUMERATOR                       CAL VISIT   VISIT",
-      "--------------------------------------------------------------------------------"
-    ]
-    body = patients.flat_map { |row, ev| [ row, ev ] }
-    footer = patients.empty? ? [ "Total # of patients on list: 0", "" ] : [ "", "" ]
-    header + body + footer
   end
 
   def with_five_measures_run_stubs(twin, site_parameters: nil, queue: nil, wait: nil, report_output: nil, gets: nil)

@@ -21,7 +21,7 @@ module HarnessGoldenMasterCompleteWorld
   FULL_MEASURE_LABELS = {
     [ "Diabetes: Glycemic Control", "Poor Glycemic Control (GPRA)" ] =>
       "Poor Glycemic Control",
-    [ "Diabetes: Glycemic Control", "Good Glycemic Control" ] =>
+    [ "Good Glycemic Control", "Good Glycemic Control" ] =>
       "Good Glycemic Control",
     [ "Controlling High Blood Pressure - Million Hearts", "Controlled BP (GPRA)" ] =>
       "Controlling High Blood Pressure",
@@ -70,7 +70,7 @@ end
 
 Given("an implemented measure with no CRS patient list mapped") do
   @golden_unmap_label = "Good Glycemic Control"
-  pair = [ "Diabetes: Glycemic Control", "Good Glycemic Control" ]
+  pair = [ "Good Glycemic Control", "Good Glycemic Control" ]
   @golden_measure_labels = HarnessGoldenMasterCompleteWorld::FULL_MEASURE_LABELS.reject { |key, _| key == pair }
 
   @golden_dir = Dir.mktmpdir("rook-golden-complete-offline-")
@@ -148,15 +148,16 @@ class HarnessGoldenCompleteReport
   end
 
   def run(period:)
+    hrn_rp804 = @hrns.values.last
     HarnessGoldenMasterCompleteWorld::REPORT::MEASURES.each_with_object({}) do |measure, acc|
       numerator = measure.lists.fetch(:numerator).values.to_h { |name| [ name, [] ] }
-      hrn_rp804 = @hrns.values.last
       case measure.name
-      when "Diabetes: Glycemic Control"
+      when "Good Glycemic Control"
         numerator["Good Glycemic Control"] = [ hrn_rp804 ]
         denominator = @all_hrns.dup
       when "Depression Screening 12-17"
-        numerator.values.each { |_name, list| list.replace([ hrn_rp804 ]) }
+        list_name = measure.lists.fetch(:numerator).values.first
+        numerator[list_name] = [ hrn_rp804 ]
         denominator = [ hrn_rp804 ]
       when "Depression Screening"
         denominator = [ @hrns.values.first ]

@@ -35,7 +35,7 @@ class GoldenMasterRecorderCompletenessTest < Minitest::Test
   FULL_MEASURE_LABELS = {
     [ "Diabetes: Glycemic Control", "Poor Glycemic Control (GPRA)" ] =>
       "Poor Glycemic Control",
-    [ "Diabetes: Glycemic Control", "Good Glycemic Control" ] =>
+    [ "Good Glycemic Control", "Good Glycemic Control" ] =>
       "Good Glycemic Control",
     [ "Controlling High Blood Pressure - Million Hearts", "Controlled BP (GPRA)" ] =>
       "Controlling High Blood Pressure",
@@ -93,7 +93,7 @@ class GoldenMasterRecorderCompletenessTest < Minitest::Test
 
   def test_measure_labels_rejects_unknown_parity_label
     labels = FULL_MEASURE_LABELS.merge(
-      [ "Diabetes: Glycemic Control", "Good Glycemic Control" ] => "Not A Real Measure"
+      [ "Good Glycemic Control", "Good Glycemic Control" ] => "Not A Real Measure"
     )
     error = assert_raises(ERROR) { build_recorder(measure_labels: labels) }
     assert_includes error.message, "Not A Real Measure"
@@ -104,16 +104,16 @@ class GoldenMasterRecorderCompletenessTest < Minitest::Test
     labels = FULL_MEASURE_LABELS.merge(
       [ "No Such CRS Measure", "Good Glycemic Control" ] => "Good Glycemic Control"
     )
-    labels.delete([ "Diabetes: Glycemic Control", "Good Glycemic Control" ])
+    labels.delete([ "Good Glycemic Control", "Good Glycemic Control" ])
     error = assert_raises(ERROR) { build_recorder(measure_labels: labels) }
     assert_includes error.message, "No Such CRS Measure"
   end
 
   def test_measure_labels_rejects_non_numerator_list_name
     labels = FULL_MEASURE_LABELS.merge(
-      [ "Diabetes: Glycemic Control", "Documented A1c" ] => "Good Glycemic Control"
+      [ "Good Glycemic Control", "Documented A1c" ] => "Good Glycemic Control"
     )
-    labels.delete([ "Diabetes: Glycemic Control", "Good Glycemic Control" ])
+    labels.delete([ "Good Glycemic Control", "Good Glycemic Control" ])
     error = assert_raises(ERROR) { build_recorder(measure_labels: labels) }
     assert_includes error.message, "Documented A1c"
   end
@@ -188,10 +188,12 @@ class GoldenMasterRecorderCompletenessTest < Minitest::Test
     shared_glycemic_denom = default_dfn_map.values.map { |dfn| default_hrns.fetch(dfn) }
     report = {
       "Diabetes: Glycemic Control" => {
-        "numerator" => {
-          "Poor Glycemic Control (GPRA)" => [ hrn_rp801 ],
-          "Good Glycemic Control" => [ hrn_rp802 ]
-        },
+        "numerator" => { "Poor Glycemic Control (GPRA)" => [ hrn_rp801 ] },
+        "denominator" => shared_glycemic_denom,
+        "exclusion" => {}
+      },
+      "Good Glycemic Control" => {
+        "numerator" => { "Good Glycemic Control" => [ hrn_rp802 ] },
         "denominator" => shared_glycemic_denom,
         "exclusion" => {}
       },
