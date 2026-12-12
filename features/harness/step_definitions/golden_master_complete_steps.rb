@@ -18,6 +18,7 @@ module HarnessGoldenMasterCompleteWorld
   POP = ParityHarness::ParityPopulation
   TABLE = ParityHarness::ParityTable
   SEEDABLE_TEMPLATE = HarnessGoldenMasterWorld::SEEDABLE_TEMPLATE
+  SHIPPED_POPULATION = POP::DEFAULT_PATH
   FULL_MEASURE_LABELS = {
     [ "Diabetes: Glycemic Control", "Poor Glycemic Control (GPRA)" ] =>
       "Poor Glycemic Control",
@@ -46,15 +47,12 @@ When("the golden master is recorded on the CRS 26.0 twin") do
 
   @golden_dir = Dir.mktmpdir("rook-golden-complete-live-")
   population_path = File.join(@golden_dir, "population.yml")
-  data = YAML.safe_load_file(HarnessGoldenMasterCompleteWorld::SEEDABLE_TEMPLATE,
+  data = YAML.safe_load_file(HarnessGoldenMasterCompleteWorld::SHIPPED_POPULATION,
     permitted_classes: [ Date ], aliases: false)
   suffix = Array.new(4) { ("A".."Z").to_a.sample }.join
   data.fetch("patients").each do |patient|
     family, given = patient.fetch("name").split(",", 2)
     patient["name"] = "#{family},#{given}#{suffix}"
-  end
-  data.fetch("patients").each do |patient|
-    patient.fetch("visits").each { |visit| visit["clinic"] = "28" }
   end
   File.write(population_path, YAML.dump(data))
   @golden_population_path = population_path
@@ -106,13 +104,24 @@ end
 
 Then(/^it lists membership for "(.*)" and "(.*)"$/) do |first_label, second_label|
   measures = @golden_payload.fetch("measures")
+  committed = JSON.parse(
+    File.read(HarnessGoldenMasterCompleteWorld::TABLE.crs_golden_path(HarnessGoldenMasterCompleteWorld::POP.load))
+  )
+  golden_measures = committed.fetch("measures")
   [ first_label, second_label ].each do |label|
     harness_assert measures.key?(label), "expected #{label.inspect} in golden master measures"
+    harness_assert golden_measures.key?(label),
+      "committed golden master missing #{label.inspect}"
     entry = measures.fetch(label)
+    expected = golden_measures.fetch(label)
     %w[denominator numerator exclusion].each do |field|
       harness_assert entry.fetch(field).is_a?(Array),
         "#{label} #{field} must be a parity-id array (got #{entry.fetch(field).class})"
+      harness_assert expected.fetch(field) == entry.fetch(field),
+        "#{label} #{field} must match committed CRS golden master " \
+        "(expected #{expected.fetch(field).inspect}, got #{entry.fetch(field).inspect})"
     end
+    refute_empty entry.fetch("denominator"), "#{label} denominator must be non-empty on the twin"
   end
 end
 

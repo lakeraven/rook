@@ -603,7 +603,7 @@ class GoldenMasterRecorderTest < Minitest::Test
     )
     error = assert_raises(ERROR) { recorder.record }
     assert_includes error.message, "RP801"
-    assert_includes error.message, "Depression Screening"
+    assert_includes error.message, "Depression Screening RP801"
     refute_file_changed
   end
 
@@ -625,7 +625,7 @@ class GoldenMasterRecorderTest < Minitest::Test
     )
     error = assert_raises(ERROR) { recorder.record }
     assert_includes error.message, "RP801"
-    assert_includes error.message, "Depression Screening"
+    assert_includes error.message, "Depression Screening RP801"
     refute_file_changed
   end
 
@@ -640,7 +640,7 @@ class GoldenMasterRecorderTest < Minitest::Test
       report_for: ->(_twin) { FakeReport.new(hrns: default_hrns, run_result: result) }
     )
     error = assert_raises(ERROR) { recorder.record }
-    assert_includes error.message, "Depression Screening"
+    assert_includes error.message, "Depression Screening has a listed HRN with no patients row"
     refute_file_changed
   end
 
@@ -715,7 +715,7 @@ class GoldenMasterRecorderTest < Minitest::Test
     )
     error = assert_raises(ERROR) { recorder.record }
     assert_includes error.message, "RP801"
-    assert_includes error.message, "Depression Screening"
+    assert_includes error.message, "Depression Screening RP801"
     assert_match(/HRN/i, error.message)
     refute_file_changed
   end

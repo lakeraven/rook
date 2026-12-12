@@ -118,6 +118,75 @@ class GoldenMasterRecorderCompletenessTest < Minitest::Test
     assert_includes error.message, "Documented A1c"
   end
 
+  def test_close_raises_after_successful_write_leaves_recording_incomplete
+    twin = CloseRaisingTwin.new
+    recorder = build_recorder(
+      twin: twin,
+      report_for: ->(_t) { full_fake_report }
+    )
+    error = assert_raises(ERROR) { recorder.record }
+    refute_nil error.message
+    refute recorder.complete?
+    assert_equal TABLE::MEASURES, recorder.incomplete_measures
+    assert_equal 1, twin.close_count
+  end
+
+  def test_second_failed_record_after_success_marks_incomplete
+    twin = ClosableTwin.new
+    runs = 0
+    report_for = lambda do |_t|
+      runs += 1
+      raise StandardError, "report blew up" if runs > 1
+
+      full_fake_report
+    end
+    recorder = build_recorder(twin: twin, report_for: report_for)
+    recorder.record
+    assert recorder.complete?
+
+    assert_raises(ERROR) { recorder.record }
+    refute recorder.complete?
+  end
+
+  def test_measure_labels_rejects_label_mismatch_for_known_pair
+    pair = [ "Good Glycemic Control", "Good Glycemic Control" ]
+    labels = { pair => "Controlling High Blood Pressure" }
+    error = assert_raises(ERROR) { build_recorder(measure_labels: labels) }
+    assert_includes error.message, PREFIX
+    assert_includes error.message, "Good Glycemic Control"
+  end
+
+  def test_measure_labels_rejects_permuted_depression_screening_pairs
+    teen_pair = [
+      "Depression Screening 12-17",
+      "Documented Depression Screening (12-17 UP) (GPRA)"
+    ]
+    adult_pair = [
+      "Depression Screening",
+      "Documented Depression Screening (18+ UP) (GPRA)"
+    ]
+    labels = FULL_MEASURE_LABELS.merge(
+      teen_pair => "Depression Screening 18+",
+      adult_pair => "Depression Screening 12-17"
+    )
+    error = assert_raises(ERROR) { build_recorder(measure_labels: labels) }
+    assert_includes error.message, PREFIX
+    assert_includes error.message, "Depression Screening"
+  end
+
+  def test_measure_labels_copy_is_not_affected_by_later_hash_mutation
+    labels = FULL_MEASURE_LABELS.dup
+    recorder = build_recorder(measure_labels: labels)
+    assert_empty recorder.unmapped_measures
+
+    teen_pair = [
+      "Depression Screening 12-17",
+      "Documented Depression Screening (12-17 UP) (GPRA)"
+    ]
+    labels.delete(teen_pair)
+    assert_empty recorder.unmapped_measures
+  end
+
   def test_complete_false_before_record_and_after_failed_record
     recorder = build_recorder(report_for: ->(_t) { full_fake_report })
     refute recorder.complete?
@@ -215,6 +284,13 @@ class GoldenMasterRecorderCompletenessTest < Minitest::Test
     }
     attach_patients!(report)
     report
+  end
+
+  class CloseRaisingTwin < ClosableTwin
+    def close
+      super
+      raise StandardError, "twin close failed after write"
+    end
   end
 
   def attach_patients!(report)

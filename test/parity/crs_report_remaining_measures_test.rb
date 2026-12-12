@@ -176,6 +176,48 @@ class CrsReportRemainingMeasuresTest < Minitest::Test
     assert_match(/more than once|duplicate/i, error.message)
   end
 
+  def test_parse_rejects_teen_list_descriptions_copied_from_adult_iens
+    descriptions = FIVE_MEASURES_DESCRIPTIONS.merge(
+      238 => DEPRESSION_18_DESCRIPTIONS.fetch(40),
+      244 => DEPRESSION_18_DESCRIPTIONS.fetch(41)
+    )
+    error = assert_raises(OUTPUT_ERROR) do
+      REPORT.parse(
+        five_measures_fixture_lines,
+        measures: default_five_measures,
+        descriptions: descriptions,
+        period: PERIOD
+      )
+    end
+    assert_shared_description_error(
+      error,
+      iens: [ 238, 244 ],
+      names: [
+        "Documented Depression Screening (12-17 UP) (GPRA)",
+        "No Documented Depression Screening (12-17 UP) (GPRA)"
+      ]
+    )
+  end
+
+  def test_parse_rejects_good_glycemic_numerator_description_matching_poor_numerator
+    descriptions = FIVE_MEASURES_DESCRIPTIONS.merge(
+      555 => GLYCEMIC_DESCRIPTIONS.fetch(4)
+    )
+    error = assert_raises(OUTPUT_ERROR) do
+      REPORT.parse(
+        five_measures_fixture_lines,
+        measures: default_five_measures,
+        descriptions: descriptions,
+        period: PERIOD
+      )
+    end
+    assert_shared_description_error(error, iens: [ 4, 555 ], names: [ "Poor Glycemic Control (GPRA)", "Good Glycemic Control" ])
+  end
+
+  def test_parse_accepts_same_description_on_one_ien_listed_under_two_measures
+    parse_five_measures(five_measures_fixture_lines)
+  end
+
   def test_parse_five_measures_fixture_separates_glycemic_numerators_and_depression_age_cohorts
     result = parse_five_measures(five_measures_fixture_lines)
 
@@ -203,6 +245,16 @@ class CrsReportRemainingMeasuresTest < Minitest::Test
   end
 
   private
+
+  def assert_shared_description_error(error, iens:, names:)
+    message = error.message
+    assert(
+      iens.all? { |ien| message.include?(ien.to_s) } ||
+        names.all? { |name| message.include?(name) },
+      "expected message to name list iens #{iens.inspect} or list names #{names.inspect}: #{message}"
+    )
+    assert_match(/shared/i, message, "expected shared-description detail: #{message}")
+  end
 
   def five_measures_fixture_lines = File.readlines(FIVE_MEASURES_FIXTURE, chomp: true)
 
