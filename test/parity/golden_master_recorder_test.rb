@@ -34,11 +34,7 @@ class GoldenMasterRecorderTest < Minitest::Test
   BGP_BUILD_WITH_NEWLINE = "IHS CLINICAL REPORTING 26.0\nx"
   WRONG_CRS_MSG = ->(version) { "#{PREFIX}: twin runs CRS #{version}, harness targets 26.0" }
   CRS_TOP_KEYS = TABLE::CRS_TOP_KEYS
-  MAPPED_MEASURES = [
-    "Poor Glycemic Control",
-    "Controlling High Blood Pressure",
-    "Depression Screening 18+"
-  ].freeze
+  MAPPED_MEASURES = ParityHarness::ParityTable::MEASURES.freeze
 
   def setup
     @saved_env = TWIN_ENV_KEYS.to_h { |key| [ key, ENV.delete(key) ] }
@@ -103,12 +99,17 @@ class GoldenMasterRecorderTest < Minitest::Test
     report = FakeReport.new(
       hrns: seeder.dfn_hrns,
       run_result: success_report(
-        glycemic_numerator: { "Poor Glycemic Control (GPRA)" => [ "880801" ] },
+        glycemic_numerator: {
+          "Poor Glycemic Control (GPRA)" => [ "880801" ],
+          "Good Glycemic Control" => []
+        },
         glycemic_denominator: %w[880803 880801 880804 880802],
         bp_numerator: { "Controlled BP (GPRA)" => [ "880802" ] },
         bp_denominator: %w[880802 880804],
         depression_numerator: { "Documented Depression Screening (18+ UP) (GPRA)" => [] },
         depression_denominator: %w[880801],
+        depression_12_17_numerator: { "Documented Depression Screening (12-17 UP) (GPRA)" => [] },
+        depression_12_17_denominator: %w[880804],
         name_by_hrn: name_by_hrn
       )
     )
@@ -150,13 +151,22 @@ class GoldenMasterRecorderTest < Minitest::Test
     assert_equal POP.load(@population_path).content_hash, payload.fetch("population_hash")
     assert_equal({ "start" => "2025-01-01", "end" => "2025-12-31" }, payload.fetch("period"))
     assert_equal MAPPED_MEASURES.sort, payload.fetch("measures").keys.sort
-    refute payload.fetch("measures").key?("Good Glycemic Control")
-    refute payload.fetch("measures").key?("Depression Screening 12-17")
 
     glycemic = payload.dig("measures", "Poor Glycemic Control")
     assert_equal %w[RP801], glycemic.fetch("numerator")
     assert_equal %w[RP801 RP802 RP803 RP804], glycemic.fetch("denominator")
     assert_equal [], glycemic.fetch("exclusion")
+
+    good_glycemic = payload.dig("measures", "Good Glycemic Control")
+    refute_nil good_glycemic
+    assert_equal glycemic.fetch("denominator"), good_glycemic.fetch("denominator")
+
+    teen = payload.dig("measures", "Depression Screening 12-17")
+    refute_nil teen
+    assert_equal [], teen.fetch("numerator")
+    assert_equal %w[RP804], teen.fetch("denominator")
+
+    assert recorder.complete?
 
     bp = payload.dig("measures", "Controlling High Blood Pressure")
     assert_equal %w[RP802], bp.fetch("numerator")
@@ -214,6 +224,16 @@ class GoldenMasterRecorderTest < Minitest::Test
     assert_equal(
       [ "Controlling High Blood Pressure", "Poor Glycemic Control" ],
       recorder.omitted_measures
+    )
+    refute recorder.complete?
+    assert_equal(
+      [
+        "Controlling High Blood Pressure",
+        "Depression Screening 12-17",
+        "Good Glycemic Control",
+        "Poor Glycemic Control"
+      ].sort,
+      recorder.incomplete_measures.sort
     )
     TABLE.load_golden_master(path, population: POP.load(@population_path))
   end
@@ -1035,15 +1055,18 @@ class GoldenMasterRecorderTest < Minitest::Test
   end
 
   def success_report( # rubocop:disable Metrics/ParameterLists
-    glycemic_numerator: { "Poor Glycemic Control (GPRA)" => [] },
+    glycemic_numerator: { "Poor Glycemic Control (GPRA)" => [], "Good Glycemic Control" => [] },
     glycemic_denominator: [],
     bp_numerator: { "Controlled BP (GPRA)" => [] },
     bp_denominator: [],
     depression_numerator: { "Documented Depression Screening (18+ UP) (GPRA)" => [] },
     depression_denominator: nil,
+    depression_12_17_numerator: { "Documented Depression Screening (12-17 UP) (GPRA)" => [] },
+    depression_12_17_denominator: nil,
     name_by_hrn: nil
   )
     depression_denominator ||= [ default_hrns.fetch(default_dfn_map.fetch("RP801")) ]
+    depression_12_17_denominator ||= [ default_hrns.fetch(default_dfn_map.fetch("RP804")) ]
     name_by_hrn ||= default_name_by_hrn
     report = {
       "Diabetes: Glycemic Control" => {
@@ -1059,6 +1082,11 @@ class GoldenMasterRecorderTest < Minitest::Test
       "Depression Screening" => {
         "numerator" => depression_numerator,
         "denominator" => depression_denominator,
+        "exclusion" => {}
+      },
+      "Depression Screening 12-17" => {
+        "numerator" => depression_12_17_numerator,
+        "denominator" => depression_12_17_denominator,
         "exclusion" => {}
       }
     }
@@ -1080,9 +1108,26 @@ class GoldenMasterRecorderTest < Minitest::Test
   end
 
   def attach_patients!(report, name_by_hrn:)
-    REPORT::MEASURES.each do |measure|
-      entry = report.fetch(measure.name)
-      entry["patients"] = patients_hash_for_measure(measure, entry, name_by_hrn)
+    report.each_key do |measure_name|
+      measure = REPORT::MEASURES.find { |item| item.name == measure_name }
+      entry = report.fetch(measure_name)
+      entry["patients"] = if measure
+        patients_hash_for_measure(measure, entry, name_by_hrn)
+      else
+        legacy_patients_hash(entry, measure_name, name_by_hrn)
+      end
+    end
+  end
+
+  def legacy_patients_hash(entry, measure_name, name_by_hrn)
+    code = measure_name == "Depression Screening 12-17" ? "UP" : "UPDM"
+    hrns = []
+    hrns.concat(Array(entry.fetch("denominator")).map(&:to_s))
+    entry.fetch("numerator").each_value { |values| hrns.concat(Array(values).map(&:to_s)) }
+    hrns.uniq.to_h do |hrn|
+      name = name_by_hrn.fetch(hrn)
+      in_denom = Array(entry.fetch("denominator")).map(&:to_s).include?(hrn)
+      [ hrn, { "name" => name, "denominators" => in_denom ? [ code ] : [] } ]
     end
   end
 

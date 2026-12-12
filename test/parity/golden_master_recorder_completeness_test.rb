@@ -1,0 +1,237 @@
+# frozen_string_literal: true
+
+require "test_helper"
+require "fileutils"
+require "json"
+require_relative "../../features/parity/support/crs_report"
+require_relative "../../features/parity/support/golden_master_recorder"
+require_relative "../../features/parity/support/parity_population"
+require_relative "../../features/parity/support/parity_table"
+require_relative "../../features/parity/support/seed_renderer"
+require_relative "golden_master_recorder_test"
+
+class GoldenMasterRecorderCompletenessTest < Minitest::Test
+  RECORDER = ParityHarness::GoldenMasterRecorder
+  ERROR = RECORDER::Error
+  PREFIX = RECORDER::PREFIX
+  REPORT = ParityHarness::CrsReport
+  POP = ParityHarness::ParityPopulation
+  TABLE = ParityHarness::ParityTable
+  RENDERER = ParityHarness::SeedRenderer
+  SEEDABLE_PATH = GoldenMasterRecorderTest::SEEDABLE_PATH
+  TWIN_IMAGE = GoldenMasterRecorderTest::TWIN_IMAGE
+  BGP_BUILD = GoldenMasterRecorderTest::BGP_BUILD
+  ClosableTwin = GoldenMasterRecorderTest::ClosableTwin
+  FakeReport = GoldenMasterRecorderTest::FakeReport
+  ReplaySeeder = GoldenMasterRecorderTest::ReplaySeeder
+
+  ALL_FIVE_LABELS = [
+    "Poor Glycemic Control",
+    "Good Glycemic Control",
+    "Controlling High Blood Pressure",
+    "Depression Screening 12-17",
+    "Depression Screening 18+"
+  ].freeze
+  FULL_MEASURE_LABELS = {
+    [ "Diabetes: Glycemic Control", "Poor Glycemic Control (GPRA)" ] =>
+      "Poor Glycemic Control",
+    [ "Diabetes: Glycemic Control", "Good Glycemic Control" ] =>
+      "Good Glycemic Control",
+    [ "Controlling High Blood Pressure - Million Hearts", "Controlled BP (GPRA)" ] =>
+      "Controlling High Blood Pressure",
+    [ "Depression Screening 12-17", "Documented Depression Screening (12-17 UP) (GPRA)" ] =>
+      "Depression Screening 12-17",
+    [ "Depression Screening", "Documented Depression Screening (18+ UP) (GPRA)" ] =>
+      "Depression Screening 18+"
+  }.freeze
+
+  def setup
+    @out_dir = Dir.mktmpdir("rook-golden-complete-")
+    @population_path = File.join(@out_dir, "population.yml")
+    FileUtils.cp(SEEDABLE_PATH, @population_path)
+    @population = POP.load(@population_path)
+    @period = @population.period
+  end
+
+  def teardown
+    FileUtils.remove_entry(@out_dir) if @out_dir && Dir.exist?(@out_dir)
+  end
+
+  def test_recording_with_all_five_mapped_is_complete_and_writes_each_measure
+    recorder = build_recorder(report_for: ->(_t) { full_fake_report })
+    refute recorder.complete?
+
+    path = recorder.record
+    payload = JSON.parse(File.read(path))
+    assert_equal ALL_FIVE_LABELS.sort, payload.fetch("measures").keys.sort
+    refute_empty payload.dig("measures", "Good Glycemic Control", "denominator")
+    refute_empty payload.dig("measures", "Depression Screening 12-17", "denominator")
+
+    poor_denom = payload.dig("measures", "Poor Glycemic Control", "denominator")
+    good_denom = payload.dig("measures", "Good Glycemic Control", "denominator")
+    assert_equal poor_denom, good_denom
+
+    assert recorder.complete?
+    assert_empty recorder.unmapped_measures
+    assert_empty recorder.incomplete_measures
+  end
+
+  def test_measure_labels_without_depression_12_17_leaves_recording_incomplete
+    labels = FULL_MEASURE_LABELS.reject { |_pair, label| label == "Depression Screening 12-17" }
+    recorder = build_recorder(
+      measure_labels: labels,
+      report_for: ->(_t) { full_fake_report }
+    )
+    assert_equal [ "Depression Screening 12-17" ], recorder.unmapped_measures
+
+    path = recorder.record
+    payload = JSON.parse(File.read(path))
+    refute payload.fetch("measures").key?("Depression Screening 12-17")
+    assert_includes recorder.incomplete_measures, "Depression Screening 12-17"
+    refute recorder.complete?
+  end
+
+  def test_measure_labels_rejects_unknown_parity_label
+    labels = FULL_MEASURE_LABELS.merge(
+      [ "Diabetes: Glycemic Control", "Good Glycemic Control" ] => "Not A Real Measure"
+    )
+    error = assert_raises(ERROR) { build_recorder(measure_labels: labels) }
+    assert_includes error.message, "Not A Real Measure"
+    assert_includes error.message, PREFIX
+  end
+
+  def test_measure_labels_rejects_unknown_crs_measure_name
+    labels = FULL_MEASURE_LABELS.merge(
+      [ "No Such CRS Measure", "Good Glycemic Control" ] => "Good Glycemic Control"
+    )
+    labels.delete([ "Diabetes: Glycemic Control", "Good Glycemic Control" ])
+    error = assert_raises(ERROR) { build_recorder(measure_labels: labels) }
+    assert_includes error.message, "No Such CRS Measure"
+  end
+
+  def test_measure_labels_rejects_non_numerator_list_name
+    labels = FULL_MEASURE_LABELS.merge(
+      [ "Diabetes: Glycemic Control", "Documented A1c" ] => "Good Glycemic Control"
+    )
+    labels.delete([ "Diabetes: Glycemic Control", "Good Glycemic Control" ])
+    error = assert_raises(ERROR) { build_recorder(measure_labels: labels) }
+    assert_includes error.message, "Documented A1c"
+  end
+
+  def test_complete_false_before_record_and_after_failed_record
+    recorder = build_recorder(report_for: ->(_t) { full_fake_report })
+    refute recorder.complete?
+    assert_equal TABLE::MEASURES, recorder.incomplete_measures
+
+    twin = ClosableTwin.new
+    failing = build_recorder(
+      twin: twin,
+      bgp_build_for: ->(_t) { nil }
+    )
+    refute failing.complete?
+    assert_raises(ERROR) { failing.record }
+    refute failing.complete?
+  end
+
+  private
+
+  def build_recorder(twin: nil, measure_labels: FULL_MEASURE_LABELS, report_for: nil, bgp_build_for: nil)
+    twin ||= ClosableTwin.new
+    args = {
+      population_path: @population_path,
+      out_dir: @out_dir,
+      twin_image: TWIN_IMAGE,
+      twin_source: -> { twin },
+      site_setup: ->(_t) { },
+      seeder_for: ->(_t) { ReplaySeeder.new(default_dfn_map) },
+      report_for: report_for || ->(_t) { FakeReport.new(hrns: default_hrns, run_result: five_measure_success_report) },
+      bgp_build_for: bgp_build_for || ->(_t) { BGP_BUILD },
+      measure_labels: measure_labels
+    }
+    RECORDER.new(**args)
+  end
+
+  def full_fake_report
+    FakeReport.new(hrns: default_hrns, run_result: five_measure_success_report)
+  end
+
+  def default_dfn_map
+    {
+      "RP801" => 11_801,
+      "RP802" => 11_802,
+      "RP803" => 11_803,
+      "RP804" => 11_804
+    }
+  end
+
+  def default_hrns
+    default_dfn_map.values.to_h { |dfn| [ dfn, format("%06d", dfn) ] }
+  end
+
+  def printed_name_for_parity(parity_id)
+    patient = @population.patients.find { |entry| entry.parity_id == parity_id }
+    raise "missing parity id #{parity_id}" unless patient
+
+    patient.name[0, 23].strip
+  end
+
+  def default_name_by_hrn
+    default_dfn_map.to_h do |parity_id, dfn|
+      [ default_hrns.fetch(dfn), printed_name_for_parity(parity_id) ]
+    end
+  end
+
+  def five_measure_success_report
+    hrn_rp801 = default_hrns.fetch(11_801)
+    hrn_rp802 = default_hrns.fetch(11_802)
+    hrn_rp804 = default_hrns.fetch(11_804)
+    shared_glycemic_denom = default_dfn_map.values.map { |dfn| default_hrns.fetch(dfn) }
+    report = {
+      "Diabetes: Glycemic Control" => {
+        "numerator" => {
+          "Poor Glycemic Control (GPRA)" => [ hrn_rp801 ],
+          "Good Glycemic Control" => [ hrn_rp802 ]
+        },
+        "denominator" => shared_glycemic_denom,
+        "exclusion" => {}
+      },
+      "Controlling High Blood Pressure - Million Hearts" => {
+        "numerator" => { "Controlled BP (GPRA)" => [ hrn_rp802 ] },
+        "denominator" => [ hrn_rp802, hrn_rp804 ],
+        "exclusion" => {}
+      },
+      "Depression Screening" => {
+        "numerator" => { "Documented Depression Screening (18+ UP) (GPRA)" => [] },
+        "denominator" => [ hrn_rp801 ],
+        "exclusion" => {}
+      },
+      "Depression Screening 12-17" => {
+        "numerator" => { "Documented Depression Screening (12-17 UP) (GPRA)" => [ hrn_rp804 ] },
+        "denominator" => [ hrn_rp804 ],
+        "exclusion" => {}
+      }
+    }
+    attach_patients!(report)
+    report
+  end
+
+  def attach_patients!(report)
+    name_by_hrn = default_name_by_hrn
+    report.each do |name, entry|
+      code = case name
+      when "Depression Screening", "Depression Screening 12-17" then "UP"
+      when "Controlling High Blood Pressure - Million Hearts" then "HTN PT"
+      else "UPDM"
+      end
+      hrns = []
+      hrns.concat(Array(entry.fetch("denominator")).map(&:to_s))
+      entry.fetch("numerator").each_value { |values| hrns.concat(Array(values).map(&:to_s)) }
+      entry.fetch("exclusion").each_value { |values| hrns.concat(Array(values).map(&:to_s)) }
+      entry["patients"] = hrns.uniq.to_h do |hrn|
+        printed = name_by_hrn.fetch(hrn)
+        in_denom = Array(entry.fetch("denominator")).map(&:to_s).include?(hrn)
+        [ hrn, { "name" => printed, "denominators" => in_denom ? [ code ] : [] } ]
+      end
+    end
+  end
+end
