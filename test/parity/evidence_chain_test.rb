@@ -697,7 +697,7 @@ class EvidenceChainTest < Minitest::Test
     omitted_header = if omitted.empty?
       "none"
     else
-      "#{omitted.join(", ")} (owner names)"
+      "#{omitted.join(", ")} #{EvidenceChain::OMITTED_REASON}"
     end
     header = build_extract_header(
       dir,
@@ -1257,6 +1257,25 @@ class EvidenceChainTest < Minitest::Test
       header = header.lines.map do |line|
         if line.start_with?("Omitted lines:")
           "Omitted lines: 466 (Example Person, Example Program)\n"
+        else
+          line
+        end
+      end.join
+      mutate_glycemic(dir, header: header, body: body)
+      assert_lock_clean(dir)
+      offenses = EvidenceChain.extract_offenses(dir)
+      assert_offense_rule(offenses, SAMPLE_EXTRACT, "reason")
+    end
+  end
+
+  # Isolation: comma-free owner label in Omitted lines parenthetical is still wrong reason.
+  def test_glycemic_omitted_reason_comma_free_label_relocked
+    with_v26_copy do |dir|
+      original = File.read(glycemic_path(dir))
+      header, body = original.split("\n\n", 2)
+      header = header.lines.map do |line|
+        if line.start_with?("Omitted lines:")
+          "Omitted lines: 466 (Example Person)\n"
         else
           line
         end
