@@ -18,7 +18,7 @@ class CrsGpraReportDemoTest < Minitest::Test
     assert_path_exists DEMO, "expected examples/crs_gpra_report_demo.rb"
   end
 
-  def test_rpms_stdout_fixture_set_line_measures_not_verified_and_html_banner
+  def test_rpms_stdout_fixture_set_line_measures_match_crs_and_html_banner
     assert_path_exists DEMO, "expected examples/crs_gpra_report_demo.rb"
     Dir.mktmpdir do |tmpdir|
       html_path = File.join(tmpdir, "crs_gpra_report.html")
@@ -30,18 +30,19 @@ class CrsGpraReportDemoTest < Minitest::Test
       assert_equal "Fixture set: rpms", out.lines.map(&:chomp).find { |l| l.start_with?("Fixture set:") }
 
       banner = renderer_constants::BANNER
-      not_verified = renderer_constants::NOT_VERIFIED
+      matches = renderer_constants::MATCHES
       assert_includes out, banner
-      measure_lines = out.lines.select { |l| l.match?(/\d+\s+\d+/) && l.include?(not_verified) }
-      assert_equal 5, measure_lines.size, "expected five measure lines ending with not verified"
+      measure_lines = out.lines.select { |l| l.match?(/\d+\s+\d+/) && l.include?(matches) }
+      assert_equal 5, measure_lines.size, "expected five measure lines with matches CRS status"
       measure_lines.each do |line|
-        assert line.rstrip.end_with?(not_verified), "measure line did not end with not verified: #{line.inspect}"
+        assert line.rstrip.end_with?(matches),
+          "measure line did not end with matches CRS status: #{line.inspect}"
       end
 
       html = File.read(html_path, encoding: "UTF-8")
       refute_empty html
       assert_includes html, CGI.escapeHTML(banner)
-      assert_includes html, CGI.escapeHTML(not_verified)
+      assert_includes html, CGI.escapeHTML(matches)
     end
   end
 

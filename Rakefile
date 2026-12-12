@@ -93,6 +93,10 @@ namespace :parity do
       golden.omitted_measures.each do |label|
         puts "left out #{label}: no seeded patient in its CRS denominator"
       end
+      golden.unmapped_measures.each do |label|
+        puts "incomplete: #{label} has no CRS patient list mapped"
+      end
+      puts "complete: #{golden.complete? ? "yes" : "no"}"
     rescue recorder::Error => error
       abort error.message
     end

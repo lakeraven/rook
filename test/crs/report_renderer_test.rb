@@ -11,7 +11,7 @@ class CrsReportRendererTest < Minitest::Test
   def setup
     flunk("missing rook/crs/report_renderer") unless report_renderer_available?
     @report, @sources, @period, @root, @resources = load_rpms_report
-    @renderer = renderer_for(@report, @sources, committed_parity_table)
+    @renderer = renderer_for(@report, @sources, incomplete_parity_table)
   end
 
   def teardown
@@ -88,7 +88,7 @@ class CrsReportRendererTest < Minitest::Test
     end
   end
 
-  def test_each_measure_row_shows_counts_rate_and_not_verified_with_committed_table
+  def test_each_measure_row_shows_counts_rate_and_not_verified_with_incomplete_table
     text = @renderer.to_text
     html = @renderer.to_html
     assert_equal 5, @report.results.size
@@ -403,9 +403,20 @@ class CrsReportRendererTest < Minitest::Test
     end
   end
 
-  def test_committed_table_on_disk_reads_not_verified_for_every_measure
+  def test_committed_table_on_disk_reads_matches_for_every_measure_on_rpms
     renderer = renderer_for(@report, @sources, committed_parity_table)
-    assert_all_measures_not_verified(renderer)
+    text = renderer.to_text
+    html = renderer.to_html
+    @report.results.each do |result|
+      title = result.measure.title
+      assert_measure_matches(text, html, title, result)
+    end
+  end
+
+  def test_committed_table_epic_fixture_reads_not_verified_for_all_measures
+    epic_report, epic_sources, _period, @extra_root, = load_platform_report("epic")
+    renderer = renderer_for(epic_report, epic_sources, committed_parity_table)
+    assert_all_measures_not_verified(renderer, report: epic_report)
   end
 
   def test_no_a1c_section_lists_patient_ids_and_names_from_patient_list
@@ -434,7 +445,7 @@ class CrsReportRendererTest < Minitest::Test
     assert report.on_patient_list?("rpms-zzescape", "diabetic patients without a documented A1c")
     list = report.patient_list("diabetic patients without a documented A1c")
     assert list.any? { |p| p.id == "rpms-zzescape" }
-    renderer = renderer_for(report, @sources, committed_parity_table)
+    renderer = renderer_for(report, @sources, incomplete_parity_table)
     html = renderer.to_html
     refute_includes html, "<script>"
     assert_includes html, "&lt;script&gt;"
@@ -446,7 +457,7 @@ class CrsReportRendererTest < Minitest::Test
   def test_injected_control_characters_in_patient_name_do_not_forge_measure_line
     resources = resources_with_rp015_injection_name(@resources)
     report = Rook::Crs::NationalGpraReport.new(resources: resources, period: @period)
-    renderer = renderer_for(report, @sources, committed_parity_table)
+    renderer = renderer_for(report, @sources, incomplete_parity_table)
     text = renderer.to_text
     refute text.lines.any? { |line| line.start_with?("Injected") },
       "newline in name forged a fake measure status line"
@@ -459,7 +470,7 @@ class CrsReportRendererTest < Minitest::Test
     base = @sources.first
     messy_id = "rpms-primary\nInjected"
     source = Rook::SourceDescriptor.new(id: messy_id, platform: base.platform, channel: base.channel)
-    renderer = renderer_for(@report, [ source ], committed_parity_table)
+    renderer = renderer_for(@report, [ source ], incomplete_parity_table)
     text = renderer.to_text
     html = renderer.to_html
     refute text.lines.any? { |line| line.start_with?("Injected") }
@@ -485,7 +496,7 @@ class CrsReportRendererTest < Minitest::Test
     dep12 = report.results.find { |r| r.measure.title == DEP12_TITLE }
     refute_nil dep12
     assert_equal 0, dep12.denominator
-    renderer = renderer_for(report, @sources, committed_parity_table)
+    renderer = renderer_for(report, @sources, incomplete_parity_table)
     text = renderer.to_text
     html = renderer.to_html
     line = text_measure_row(text, DEP12_TITLE)
