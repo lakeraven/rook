@@ -110,6 +110,18 @@ class EvidenceLockTest < Minitest::Test
     end
   end
 
+  def test_v25_superseded_lockfile_pins_spec_and_m_source
+    sha = v25_lock["spec_source"]["sha256"]
+    assert_match(/\A[0-9a-f]{64}\z/, sha)
+    refute_empty v25_lock["m_source"]["routines"]
+    v25_lock["extracts"].each_key do |name|
+      head = File.read(File.join(EVIDENCE_V25_DIR, "spec", name)).lines.first(5).join
+      assert_match(/EVIDENCE EXTRACT/, head, "#{name} missing provenance header")
+      assert_includes head, sha,
+                      "#{name} provenance must cite the locked source checksum"
+    end
+  end
+
   def test_v25_history_extracts_still_match_lock
     v25_lock["extracts"].each do |name, sha|
       path = File.join(EVIDENCE_V25_DIR, "spec", name)

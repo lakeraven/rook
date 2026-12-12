@@ -40,18 +40,24 @@ After do
 end
 
 When("the evidence lint runs") do
-  lock_path = File.join(EvidenceChainHarnessWorld::EVIDENCE_V26_DIR, "evidence.lock.json")
+  v26_dir = EvidenceChainHarnessWorld::EVIDENCE_V26_DIR
+  lock_path = File.join(v26_dir, "evidence.lock.json")
   @v26_lock = JSON.parse(File.read(lock_path))
   paths = EvidenceChainHarnessWorld.dossier_paths + EvidenceChainHarnessWorld.parity_feature_paths
   harness_assert paths.any?, "expected dossiers and parity features to lint"
   @evidence_citation_paths = paths
   @evidence_citation_offenses = EvidenceChain.citation_offenses(paths, lock: @v26_lock)
+  @evidence_real_lock_offenses = EvidenceChain.lock_offenses(v26_dir)
+  @evidence_real_extract_offenses = EvidenceChain.extract_offenses(v26_dir)
 end
 
 Then(%r{\Aevery parity feature and dossier cites an extract under evidence/crs-v26\z}) do
-  offenses = @evidence_citation_offenses || []
-  harness_assert offenses.empty?,
-                  "evidence citation lint must be clean:\n#{offenses.join("\n")}"
+  citation = @evidence_citation_offenses || []
+  lock = @evidence_real_lock_offenses || []
+  extract = @evidence_real_extract_offenses || []
+  combined = citation + lock + extract
+  harness_assert combined.empty?,
+                  "evidence lint must be clean:\n#{combined.join("\n")}"
   (@evidence_citation_paths || []).each do |path|
     body = File.read(path)
     harness_assert body.match?(%r{evidence/crs-v26/spec/[\w-]+\.txt}),
@@ -76,11 +82,14 @@ When(%r{\Aevidence_lock_test\.rb runs\z}) do
   harness_assert @evidence_tmp_v26, "tmp v26 evidence tree missing"
   v26_copy = File.join(@evidence_tmp_v26, "crs-v26")
   @evidence_lock_offenses = EvidenceChain.lock_offenses(v26_copy)
+  @evidence_extract_offenses = EvidenceChain.extract_offenses(v26_copy)
 end
 
 Then("it fails naming the extract") do
-  offenses = @evidence_lock_offenses || []
+  lock = @evidence_lock_offenses || []
+  extract = @evidence_extract_offenses || []
+  offenses = lock + extract
   name = @unpinned_extract_name || "extract"
   harness_assert offenses.any? { |msg| msg.include?(name) },
-                  "lock lint must name #{name}:\n#{offenses.join("\n")}"
+                  "evidence lint must name #{name}:\n#{offenses.join("\n")}"
 end
