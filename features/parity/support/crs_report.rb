@@ -19,7 +19,11 @@ module ParityHarness
 
     # One implemented measure. lists: role => { list ien => list name }.
     # Roles are :numerator, :denominator (the lists that together cover the
-    # denominator), and :exclusion.
+    # denominator), and :exclusion. A Measure's name is CRS's indicator
+    # heading, except where one CRS indicator carries a second scored list
+    # with its own parity label (Good Glycemic Control; the 12-17 cohort
+    # with its own denominator). That one is its own Measure with a
+    # distinct name, queued under the same indicator.
     Measure = Data.define(:name, :indicator, :denominator_code, :lists)
 
     GLYCEMIC_CONTROL = Measure.new(
@@ -32,8 +36,16 @@ module ParityHarness
         exclusion: {}.freeze
       }.freeze
     )
-    # Names are CRS's own indicator names. The patient list prints that
-    # same text as the measure heading.
+    GOOD_GLYCEMIC_CONTROL = Measure.new(
+      name: "Good Glycemic Control",
+      indicator: 3,
+      denominator_code: "UPDM",
+      lists: {
+        numerator: { 555 => "Good Glycemic Control" }.freeze,
+        denominator: { 2 => "Documented A1c", 3 => "No Documented A1c" }.freeze,
+        exclusion: {}.freeze
+      }.freeze
+    )
     BP_CONTROL = Measure.new(
       name: "Controlling High Blood Pressure - Million Hearts",
       indicator: 171,
@@ -60,7 +72,23 @@ module ParityHarness
         exclusion: {}.freeze
       }.freeze
     )
-    MEASURES = [ GLYCEMIC_CONTROL, BP_CONTROL, DEPRESSION_SCREENING ].freeze
+    DEPRESSION_SCREENING_12_17 = Measure.new(
+      name: "Depression Screening 12-17",
+      indicator: 26,
+      denominator_code: "UP",
+      lists: {
+        numerator: { 238 => "Documented Depression Screening (12-17 UP) (GPRA)" }.freeze,
+        denominator: {
+          238 => "Documented Depression Screening (12-17 UP) (GPRA)",
+          244 => "No Documented Depression Screening (12-17 UP) (GPRA)"
+        }.freeze,
+        exclusion: {}.freeze
+      }.freeze
+    )
+    MEASURES = [
+      GLYCEMIC_CONTROL, GOOD_GLYCEMIC_CONTROL, BP_CONTROL, DEPRESSION_SCREENING,
+      DEPRESSION_SCREENING_12_17
+    ].freeze
 
     TAXONOMY_NAME = "ZZROOK PARITY COMMUNITIES"
     TAXONOMY_DESCRIPTION = "synthetic parity community taxonomy"
@@ -303,14 +331,19 @@ module ParityHarness
       %i[numerator denominator exclusion].flat_map { |role| measure.lists.fetch(role).keys }.uniq
     end
 
+    # Measures that share an indicator are one queued list: iens in measure
+    # order, duplicates dropped. The same measure name twice is an error.
     def queue_lists(taxonomy, name, measures, period)
       lists = {}
+      seen_names = {}
       measures.each do |measure|
         iens = list_iens(measure)
         raise ArgumentError, "#{measure.name} names no patient list" if iens.empty?
-        raise ArgumentError, "indicator #{measure.indicator} is given more than once" if lists.key?(measure.indicator)
+        raise ArgumentError, "#{measure.name} is given more than once" if seen_names[measure.name]
 
-        lists[measure.indicator] = iens
+        seen_names[measure.name] = true
+        prior = lists[measure.indicator]
+        lists[measure.indicator] = prior ? (prior + iens).uniq : iens
       end
       RpmsRpc::Crs.queue_patient_lists(
         community_taxonomy: taxonomy.fetch(:ien),

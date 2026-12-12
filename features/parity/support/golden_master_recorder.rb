@@ -42,6 +42,15 @@ module ParityHarness
   # mapped measure whose denominator is empty is left out of measures.
   # omitted_measures is those labels, sorted, after the last successful
   # record. Recording raises when every mapped measure would be left out.
+  # new takes measure_labels (default MEASURE_LABELS) and checks that hash
+  # with assert_measure_labels!. The recorder uses it wherever it used
+  # MEASURE_LABELS. unmapped_measures is the ParityTable::MEASURES labels
+  # the hash does not map, in that order. incomplete_measures is every
+  # ParityTable::MEASURES label before record and after a failed record,
+  # and after a successful record the unmapped labels plus
+  # omitted_measures, in ParityTable::MEASURES order. complete? is true
+  # only after a successful record that wrote every ParityTable::MEASURES
+  # label. record resets that state when it starts.
   # Report health record numbers become those parity ids; an HRN that is
   # not a seeded patient is dropped. Read-back runs on each CRS measure
   # before that mapping. Per measure, a patients row is read back only
@@ -70,16 +79,20 @@ module ParityHarness
     MEASURE_LABELS = {
       [ "Diabetes: Glycemic Control", "Poor Glycemic Control (GPRA)" ] =>
         "Poor Glycemic Control",
+      [ "Good Glycemic Control", "Good Glycemic Control" ] =>
+        "Good Glycemic Control",
       [ "Controlling High Blood Pressure - Million Hearts", "Controlled BP (GPRA)" ] =>
         "Controlling High Blood Pressure",
+      [ "Depression Screening 12-17", "Documented Depression Screening (12-17 UP) (GPRA)" ] =>
+        "Depression Screening 12-17",
       [ "Depression Screening", "Documented Depression Screening (18+ UP) (GPRA)" ] =>
         "Depression Screening 18+"
     }.freeze
     private_constant :CRS_NAME_WIDTH
 
-    def self.assert_measure_labels!
+    def self.assert_measure_labels!(labels)
       seen = {}
-      MEASURE_LABELS.each do |(crs_name, list_name), label|
+      labels.each do |(crs_name, list_name), label|
         raise Error, "#{PREFIX}: #{label} is mapped more than once" if seen[label]
 
         seen[label] = true
@@ -96,7 +109,7 @@ module ParityHarness
         raise Error, "#{PREFIX}: #{crs_name} list #{list_name} is not a numerator list"
       end
     end
-    assert_measure_labels!
+    assert_measure_labels!(MEASURE_LABELS)
 
     # File name is the literal stem "crs-v26-" plus the inclusive bounds,
     # never a name derived from the period year. The stem is
@@ -118,8 +131,11 @@ module ParityHarness
     attr_reader :omitted_measures
 
     def initialize(population_path:, out_dir:, twin_image:, twin_source: nil,
-      site_setup: nil, seeder_for: nil, report_for: nil, bgp_build_for: nil)
-      @omitted_measures = []
+      site_setup: nil, seeder_for: nil, report_for: nil, bgp_build_for: nil,
+      measure_labels: MEASURE_LABELS)
+      self.class.assert_measure_labels!(measure_labels)
+      @measure_labels = measure_labels
+      reset_recording!
       @population_path = population_path
       @out_dir = out_dir
       @twin_image = twin_image
@@ -133,7 +149,29 @@ module ParityHarness
       @bgp_build_for = bgp_build_for || ->(twin) { read_bgp_build(twin) }
     end
 
+    def unmapped_measures
+      mapped = @measure_labels.values
+      ParityTable::MEASURES.reject { |label| mapped.include?(label) }
+    end
+
+    # Before a successful record, and after a failed one, every parity
+    # label is incomplete. Afterwards, unmapped labels and labels left out
+    # for an empty denominator, in ParityTable::MEASURES order.
+    def incomplete_measures
+      return ParityTable::MEASURES unless @recorded
+
+      missing = unmapped_measures + @omitted_measures
+      ParityTable::MEASURES.select { |label| missing.include?(label) }
+    end
+
+    def complete?
+      @recorded && incomplete_measures.empty?
+    end
+
     def record
+      # A failed record, or one not finished, is not complete. Reset before
+      # any check so a previous success cannot linger.
+      reset_recording!
       # missing_variables opens no socket. Printed names are refused right
       # after render, and sign-on waits until then, so a bad population
       # never touches the twin.
@@ -166,6 +204,11 @@ module ParityHarness
     end
 
     private
+
+    def reset_recording!
+      @omitted_measures = []
+      @recorded = false
+    end
 
     def check_twin_env!
       missing = CrsTwin.missing_variables
@@ -204,6 +247,7 @@ module ParityHarness
       path = self.class.path_for(population.period, dir: @out_dir)
       atomic_write(path, body, population)
       @omitted_measures = omitted
+      @recorded = true
       path
     end
 
@@ -451,7 +495,7 @@ module ParityHarness
     # A mapped row with an empty denominator is left out. None remaining
     # means no seeded patient is in a denominator this file records.
     def parity_measures(crs_measures)
-      rows = MEASURE_LABELS.to_h do |(crs_name, list_name), label|
+      rows = @measure_labels.to_h do |(crs_name, list_name), label|
         [ label, parity_row(crs_measures, crs_name, list_name) ]
       end
       require_seeded_denominator!(rows)
