@@ -7,7 +7,7 @@ to what seems reasonable. Two evidence sources, one rule for conflicts:
 - **The prose spec** — the published CRS measure-definition documents (public IHS
   documents). Extracted per-measure text lives under `evidence/crs-v26/spec/` with
   provenance headers; checksums pinned in `evidence/crs-v26/evidence.lock.json`.
-  `evidence/crs-v25/` is superseded history.
+  `evidence/crs-v25/` (superseded) is superseded history.
 - **The BGP M source** — what CRS actually computes; the parity oracle (#99) runs it.
   Cited by routine + label, pinned by checksum to a named baseline and BGP build in
   the lockfile. **Where prose and M disagree, M wins** and the disagreement is
@@ -32,7 +32,7 @@ re-verified by the parity rig, which has the workspace checkout.
 Version note: the encoding targets **CRS 26.0**, the release the CRS twin is meant
 to run. The golden-master recorder refuses any twin that does not report 26.0, and
 no live read of the twin's release is committed yet. The pinned evidence under
-`evidence/crs-v25/` stays as history, superseded by 26.0. It was extracted from the
+`evidence/crs-v25/` (superseded) stays as history, superseded by 26.0. It was extracted from the
 v25 documents and the BGP v25.1 Build 98 M source (superseded by CRS 26.0). The
 dossier CRS 26.0 delta sections compare v25.0 → v26.0 directly: no logic change
 in the encoded measures. M routines are not re-pinned; citations still resolve

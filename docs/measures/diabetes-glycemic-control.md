@@ -10,7 +10,7 @@
 
 Compared with the superseded v25.0 extract `evidence/crs-v25/spec/diabetes-glycemic-control.txt` (superseded). Current text: `evidence/crs-v26/spec/diabetes-glycemic-control.txt`.
 
-Denominator 1 and numerator 2 change their marker from "GPRA:" to "GPRAMA:" (v26 lines 472 and 479). The annual target changes from "GPRA 2025 Target ... 12.5%" to "GPRA 2026 Target ... 12.1%" (lines 524-525). The owner and contact changed (not carried: no real people in this repository).
+Denominator 1 and numerator 2 change their marker from "GPRA:" to "GPRAMA:" (v26 lines 472 and 479). The annual target changes from "GPRA 2025 Target ... 12.5%" to "GPRA 2026 Target ... 12.1%" (lines 524-525). The owner and contact changed (not carried into extracts).
 
 No change to the denominator logic, the four numerators, the A1c selection rule, the diabetes code set ([SURVEILLANCE DIABETES], PXRM DIABETES) or the A1c code lists ([BGP HGBA1C CPTS] CPTs, [BGP HGBA1C LOINC CODES] LOINCs).
 

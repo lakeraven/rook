@@ -13,9 +13,9 @@
   },
   "m_source_note": "M routines are not re-pinned for CRS 26.0; BGPX*.m citations resolve against ../crs-v25/evidence.lock.json (BGP v25.1 Build 98, superseded).",
   "extracts": {
-    "controlling-high-blood-pressure.txt": "2fbb396997e84a84b4ea5c4b836d46edd8c8eaf0370c150844e566b8b97a36b8",
-    "depression-screening.txt": "e5fde7d766be7a88a8c73383dc12ea3fc889e46cda983e661472b93797d3f87f",
-    "diabetes-glycemic-control.txt": "e0cee0fa3661ff9cb65ff67430a2ab662dec68b9f7a5759107be71c11408b5dd",
-    "populations.txt": "92ca5bda6f8d777cdaac723932e1514a5d83b4dc9b3b0ed718bc2299ef5b4e66"
+    "controlling-high-blood-pressure.txt": "1c0a01dae623169a9e1a82a2792a49743859c3804eaf640c23adb6cd4a7b9f87",
+    "depression-screening.txt": "e525a671102c87748c0860eaa699649404abb6ecf9527f642e85e256332d4105",
+    "diabetes-glycemic-control.txt": "e03077b3a76eed8211b0d43ca7e7037216acb168cd063e73dc2c5e9c989afb7a",
+    "populations.txt": "9d8b1830f61cb713fece70ff0c16cfa085e6495638a2a5b8cbe1ad922c1ba745"
   }
 }

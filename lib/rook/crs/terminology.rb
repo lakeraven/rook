@@ -3,7 +3,8 @@
 module Rook
   module Crs
     # Code sets the trio measures reference. Targets CRS 26.0; hand-seeded from
-    # the v25 evidence. 26.0 code-list updates are not applied. Keyed by the BGP
+    # the v25 evidence. The CRS 26.0 text changes no code list for the encoded
+    # measures (see the dossiers' CRS 26.0 delta). Keyed by the BGP
     # taxonomy name each encodes (the join key to the published spec and the M
     # source — see docs/measures/). INTERIM, limited to what the trio needs; the
     # taxonomy extraction pipeline (#83–#85) replaces these with full ValueSets
