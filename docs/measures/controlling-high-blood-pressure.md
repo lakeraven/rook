@@ -2,7 +2,7 @@
 
 - Spec: `evidence/crs-v26/spec/controlling-high-blood-pressure.txt`
 - M: `BGPXD22.m` (`BPCPT`), `BGPXD21A.m` (`BPCPTD`), mean-BP logic reached from
-  `BGPXD2.m` (`DMBP`, `MEANBP`) for the diabetic-BP variant; BGP v25.1 Build 98 (v25 evidence, superseded by CRS 26.0)
+  `BGPXD2.m` (`DMBP`, `MEANBP`) for the diabetic-BP variant; BGP v25.1 Build 98 (`evidence/crs-v25/evidence.lock.json`; v25 evidence, superseded by CRS 26.0)
 - Taxonomies: `[BGP HYPERTENSION DXS]`, `[BGP ESRD CPTS]`, `[BGP ESRD PMS DXS]`,
   `[BGP ESRD PROCS]`, pregnancy ICD-10 set (→ #83–#85)
 

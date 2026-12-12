@@ -1,7 +1,7 @@
 # CRS-faithful executable spec (rook#2 translation, rook#99 parity).
 # Evidence: docs/measures/diabetes-glycemic-control.md
 #   spec: docs/measures/evidence/crs-v26/spec/diabetes-glycemic-control.txt (§2.1.2)
-#   M:    BGPXD2.m (DMGC, HGBA1C) @ BGP v25.1 Build 98 — see evidence.lock.json (v25 evidence, superseded by CRS 26.0)
+#   M:    BGPXD2.m (DMGC, HGBA1C) @ BGP v25.1 Build 98 — see evidence/crs-v25/evidence.lock.json (v25 evidence, superseded by CRS 26.0)
 #   populations: docs/measures/evidence/crs-v26/spec/populations.txt (User Pop Diabetic)
 #   vocabulary: features/parity/VOCABULARY.md (canonical seed facts)
 # These scenarios encode CRS semantics — deliberately NOT the UDS/eCQM shape

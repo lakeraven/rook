@@ -3,7 +3,7 @@
 #   spec: docs/measures/evidence/crs-v26/spec/depression-screening.txt (§2.5.4)
 #   M:    BGP0D25 (CRS 26.0 Build 18) tag IA — BGPAGEB = $$AGE^AUPNPAT(DFN,BGPBDATE),
 #         $$AGE^AUPNPAT3 = whole days / 365.25; BGPXD25.m, BGPXD27.m, BGPXPC11.m @
-#         BGP v25.1 Build 98 (v25 evidence, superseded by CRS 26.0)
+#         BGP v25.1 Build 98 (evidence/crs-v25/evidence.lock.json; v25 evidence, superseded by CRS 26.0)
 #   populations: docs/measures/evidence/crs-v26/spec/populations.txt (User Population)
 #   vocabulary: features/parity/VOCABULARY.md (canonical seed facts)
 @crs-v26

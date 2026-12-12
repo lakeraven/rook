@@ -22,7 +22,7 @@ Part of the population base for every denominator (source lines 312–318 in the
 - DEMO patients are excluded: anyone named “DEMO,PATIENT”, and anyone in the RPMS Demo/Test Patient Search Template, is left out of all denominators.
 - Except as noted, patient age is calculated as of the beginning of the Report Period.
 
-**DIVERGENCE FLAG — Rook does not apply the DEMO exclusion.** The rule was not in the superseded v25 extract `evidence/crs-v25/spec/populations.txt` (superseded), so it was never encoded. It is an open item, not a v25→v26 delta. No seeded or fixture patient is named DEMO,PATIENT at this commit (checked by search), so parity results are unaffected today.
+**DIVERGENCE FLAG — Rook does not apply the DEMO exclusion.** The rule was not in the superseded v25 extract `evidence/crs-v25/spec/populations.txt` (superseded; `evidence/crs-v25/evidence.lock.json`), so it was never encoded. It is an open item, not a v25→v26 delta. No seeded or fixture patient is named DEMO,PATIENT at this commit (checked by search), so parity results are unaffected today.
 
 ## Active Clinical Population (National GPRA/GPRAMA)
 

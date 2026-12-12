@@ -1,7 +1,7 @@
 # Depression Screening (CRS 26.0; §2.5.4)
 
 - Spec: `evidence/crs-v26/spec/depression-screening.txt`
-- M: `BGPXD25.m`, `BGPXD27.m`, `BGPXPC11.m`; BGP v25.1 Build 98 (v25 evidence, superseded by CRS 26.0)
+- M: `BGPXD25.m`, `BGPXD27.m`, `BGPXPC11.m`; BGP v25.1 Build 98 (`evidence/crs-v25/evidence.lock.json`; v25 evidence, superseded by CRS 26.0)
 - Taxonomies: `[BGP DEPRESSION SCRN DXS]`, `[BGP DEPRESSION SCREEN CPTS]`,
   `[BGP MOOD DISORDERS]` (→ #83–#85)
 

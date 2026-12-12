@@ -17,12 +17,15 @@ module EvidenceChain
   SECTION_NUMBER = /\A(\d+(?:\.\d+)*)/
   V26_EXTRACT = %r{evidence/crs-v26/spec/([\w-]+\.txt)(?![\w.-])}
   # Path tokens: crs plus an optional hyphen (ASCII, underscore, or U+2010–U+2013) plus v25,
-  # and a GPRAMeasures V25x basename. Each must be followed by (superseded).
+  # and a GPRAMeasures V25x basename. A line may contain a match only under a
+  # "## CRS 26.0 delta" heading, or when that same line contains
+  # evidence/crs-v25/evidence.lock.json. Every other match is an offense.
   V25_PATH = /crs[-_\u2010-\u2013]?v25|GPRAMeasures\s*V25\d/i
-  V25_TOKEN_REST = /[\w.\/-]*/
-  SUPERSEDED_TAIL = /\A`?\s*\(superseded\)/
-  # Prose release mentions are allowed only on a line that contains the word "superseded".
+  # Prose tokens: v25, v25.N, CRS 25.N, Version 25.N, and "in the v25 documents".
+  # Same allowance as V25_PATH. Every other match is an offense, one per match.
   V25_PROSE = /\bv25(?:\.\d+)?\b|\bCRS\s+25\.\d|\bVersion\s+25\.\d|(?i:in the v25 documents)/
+  DELTA_HEADING = "## CRS 26.0 delta"
+  V25_LOCK_CITE = "evidence/crs-v25/evidence.lock.json"
   OMITTED_REASON = "(owner and contact names are not carried into extracts)"
   OMITTED_NONE = /\Anone(?:\s*\([^)]*\))?\z/
   OMITTED_LIST = /\A[1-9]\d*(?:\s*,\s*[1-9]\d*)*(?:\s*\([^)]*\))?\z/
@@ -777,38 +780,38 @@ module EvidenceChain
     offenses << "#{name}: own extract #{required} is not cited"
   end
 
+  # A "## CRS 26.0 delta" heading (trailing whitespace ignored) opens a region on the
+  # following lines. The region runs up to, but not including, the next line that
+  # starts a level-1 or level-2 heading (`# ` or `## `). `###` and deeper stay inside.
   def v25_citation_offenses(name, text, offenses)
+    in_delta = false
     text.each_line.with_index(1) do |line, lineno|
-      v25_path_offenses(name, line, lineno, offenses)
-      v25_prose_offenses(name, line, lineno, offenses)
+      in_delta = false if in_delta && closes_v25_delta?(line)
+      v25_line_offenses(name, line, lineno, offenses) unless v25_line_allowed?(line, in_delta)
+      in_delta = true if line.rstrip == DELTA_HEADING
     end
   end
 
-  def v25_path_offenses(name, line, lineno, offenses)
-    cursor = 0
-    while (match = line.match(V25_PATH, cursor))
-      token_end = v25_token_end(line, match.end(0))
-      after = line[token_end..]
-      unless after.match?(SUPERSEDED_TAIL)
-        offenses << "#{name}:#{lineno} cites v25 as current: #{line[match.begin(0)...token_end]}"
-      end
-      cursor = token_end
+  def v25_line_allowed?(line, in_delta)
+    in_delta || line.include?(V25_LOCK_CITE)
+  end
+
+  def closes_v25_delta?(line)
+    line.start_with?("# ", "## ")
+  end
+
+  def v25_line_offenses(name, line, lineno, offenses)
+    [ V25_PATH, V25_PROSE ].each do |pattern|
+      append_v25_matches(name, line, lineno, pattern, offenses)
     end
   end
 
-  def v25_prose_offenses(name, line, lineno, offenses)
-    return if line.match?(/\bsuperseded\b/i)
-
+  def append_v25_matches(name, line, lineno, pattern, offenses)
     cursor = 0
-    while (match = line.match(V25_PROSE, cursor))
+    while (match = line.match(pattern, cursor))
       offenses << "#{name}:#{lineno} cites v25 as current: #{match[0]}"
       cursor = match.end(0)
     end
-  end
-
-  def v25_token_end(line, from)
-    rest = line.match(V25_TOKEN_REST, from)
-    rest ? rest.end(0) : from
   end
 
   def parent_segment_offenses(name, text, offenses)
