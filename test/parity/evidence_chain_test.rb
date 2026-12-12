@@ -19,6 +19,8 @@ class EvidenceChainTest < Minitest::Test
   }.freeze
   CRS_V25 = "crs-v" + "25" # keep literals off scan lines without (superseded)
   GPRA_PDF_V25 = "GPRAMeasuresV" + "250" # ditto for v25 PDF basename in citations
+  GPRA_PDF_V251 = "GPRAMeasuresV" + "251"
+  CRS_NB_HYPHEN_V25 = "crs\u2011v#{25}" # non-breaking hyphen spelling (not a scan needle line)
 
   def v26_lock
     @v26_lock ||= JSON.parse(File.read(File.join(EVIDENCE_V26_DIR, "evidence.lock.json")))
@@ -66,6 +68,10 @@ class EvidenceChainTest < Minitest::Test
     lock = JSON.parse(File.read(lock_path(dir)))
     seed_sections_map!(lock)
     lock
+  end
+
+  def read_lock_raw(dir)
+    JSON.parse(File.read(lock_path(dir)))
   end
 
   def seed_sections_map!(lock)
@@ -302,13 +308,11 @@ class EvidenceChainTest < Minitest::Test
   def test_citation_cites_v25_populations_without_superseded
     body = <<~MD
       See evidence/crs-v#{25}/spec/populations.txt
-      Current evidence/crs-v26/spec/populations.txt
+      evidence/crs-v26/spec/populations.txt
     MD
     with_tmp_citation_file("tmp-dossier.md", body) do |path|
       offenses = EvidenceChain.citation_offenses([ path ], lock: v26_lock)
-      assert_offense_names(offenses, "tmp-dossier.md")
-      assert offenses.any? { |msg| msg.include?("v25") || msg.include?("crs-v" + "25") }, # superseded history naming
-             "expected offense to name v25 as current, got:\n#{offenses.join("\n")}"
+      assert_offense_rule(offenses, "tmp-dossier.md", "current")
     end
   end
 
@@ -329,10 +333,10 @@ class EvidenceChainTest < Minitest::Test
 
   def test_citation_v25_superseded_plus_valid_v26_is_clean
     body = <<~MD
-      Old evidence/crs-v25/spec/populations.txt (superseded)
+      Old evidence/crs-v#{25}/spec/populations.txt (superseded)
       Current evidence/crs-v26/spec/populations.txt
     MD
-    with_tmp_citation_file("tmp-dossier.md", body) do |path|
+    with_tmp_citation_file("populations.md", body) do |path|
       offenses = EvidenceChain.citation_offenses([ path ], lock: v26_lock)
       assert_empty offenses, offenses.join("\n")
     end
@@ -341,14 +345,14 @@ class EvidenceChainTest < Minitest::Test
   def test_citation_names_v26_extract_not_in_lock
     with_tmp_citation_file("tmp-dossier.md", "See evidence/crs-v26/spec/not-in-lock.txt\n") do |path|
       offenses = EvidenceChain.citation_offenses([ path ], lock: v26_lock)
-      assert_offense_names(offenses, "tmp-dossier.md")
+      assert_offense_rule(offenses, "tmp-dossier.md", "unlocked")
     end
   end
 
   def test_citation_missing_any_v26_extract
     with_tmp_citation_file("tmp-dossier.md", "No evidence citation here.\n") do |path|
       offenses = EvidenceChain.citation_offenses([ path ], lock: v26_lock)
-      assert_offense_names(offenses, "tmp-dossier.md")
+      assert_offense_rule(offenses, "tmp-dossier.md", "cites no")
     end
   end
 
@@ -615,7 +619,7 @@ class EvidenceChainTest < Minitest::Test
     MD
     with_tmp_citation_file("tmp-dossier.md", body) do |path|
       offenses = EvidenceChain.citation_offenses([ path ], lock: v26_lock)
-      assert_offense_names(offenses, "tmp-dossier.md")
+      assert_offense_rule(offenses, "tmp-dossier.md", "current")
     end
   end
 
@@ -626,7 +630,7 @@ class EvidenceChainTest < Minitest::Test
     MD
     with_tmp_citation_file("tmp-dossier.md", body) do |path|
       offenses = EvidenceChain.citation_offenses([ path ], lock: v26_lock)
-      assert_offense_names(offenses, "tmp-dossier.md")
+      assert_offense_rule(offenses, "tmp-dossier.md", "current")
     end
   end
 
@@ -637,9 +641,7 @@ class EvidenceChainTest < Minitest::Test
     MD
     with_tmp_citation_file("tmp-dossier.md", body) do |path|
       offenses = EvidenceChain.citation_offenses([ path ], lock: v26_lock)
-      assert_offense_names(offenses, "tmp-dossier.md")
-      assert offenses.any? { |msg| msg.include?("..") },
-             "expected parent-directory segment offense, got:\n#{offenses.join("\n")}"
+      assert_offense_rule(offenses, "tmp-dossier.md", "..")
     end
   end
 
@@ -683,7 +685,7 @@ class EvidenceChainTest < Minitest::Test
     body = "evidence/crs-v26/spec/populations.txt.orig\n"
     with_tmp_citation_file("tmp-dossier.md", body) do |path|
       offenses = EvidenceChain.citation_offenses([ path ], lock: v26_lock)
-      assert_offense_names(offenses, "tmp-dossier.md")
+      assert_offense_rule(offenses, "tmp-dossier.md", "cites no")
     end
   end
 
@@ -728,8 +730,8 @@ class EvidenceChainTest < Minitest::Test
     end
   end
 
-  # --- Round 3 rule 2: section end at line 524 (2.1.2.6) ---
-  # Isolation: removing `check_section_end` turns this red.
+  # --- Round 3 rule 2: section end stops before 2.1.2.6 (subsection at line 524) ---
+  # Isolation: removing the `check_section_end` subsection guard turns this red.
   def test_glycemic_section_end_at_line_524
     with_v26_copy do |dir|
       first = 463
@@ -746,7 +748,8 @@ class EvidenceChainTest < Minitest::Test
       mutate_glycemic(dir, header: header, body: body)
       assert_lock_clean(dir)
       offenses = EvidenceChain.extract_offenses(dir)
-      assert_offense_rule(offenses, SAMPLE_EXTRACT, "524")
+      assert offenses.any? { |msg| msg.include?("524") && msg.include?("subsection") },
+             "expected subsection offense at line 524, got:\n#{offenses.join("\n")}"
       refute offenses.any? { |msg| msg.include?("body does not match rendering") },
              "expected section-end offense, not body mismatch:\n#{offenses.join("\n")}"
     end
@@ -1029,6 +1032,328 @@ class EvidenceChainTest < Minitest::Test
     with_tmp_citation_file("tmp-dossier.md", body) do |path|
       offenses = EvidenceChain.citation_offenses([ path ], lock: v26_lock)
       assert_offense_rule(offenses, "tmp-dossier.md", "v25")
+    end
+  end
+
+  # --- Round 4: own-extract stem (no tmp-* dossier exemption) ---
+  def test_citation_tmp_notes_own_extract_not_cited
+    body = "evidence/crs-v26/spec/populations.txt\n"
+    with_tmp_citation_file("tmp-notes.md", body) do |path|
+      offenses = EvidenceChain.citation_offenses([ path ], lock: v26_lock)
+      assert_offense_rule(offenses, "tmp-notes.md", "own extract")
+    end
+  end
+
+  # Isolation: `check_section_end` truncation branch (next line not a section heading).
+  def test_glycemic_section_truncated_at_line_530
+    with_v26_copy do |dir|
+      first = 463
+      last = 530
+      omitted = [ 466 ]
+      header = build_extract_header(
+        dir,
+        section: "2.1.2 Diabetes: Glycemic Control",
+        pages: pages_for_range(dir, first, last),
+        lines_range: [ first, last ],
+        omitted: "466 (owner and contact names are not carried into extracts)"
+      )
+      body = build_body_from_rendering(dir, first, last, omitted)
+      mutate_glycemic(dir, header: header, body: body)
+      assert_lock_clean(dir)
+      offenses = EvidenceChain.extract_offenses(dir)
+      assert_offense_rule(offenses, SAMPLE_EXTRACT, "next section heading")
+    end
+  end
+
+  # Isolation: Lines range ceiling against the rendering file.
+  def test_glycemic_lines_extend_past_rendering_file_end
+    with_v26_copy do |dir|
+      original = File.read(glycemic_path(dir))
+      header, body = original.split("\n\n", 2)
+      header = header.lines.map do |line|
+        line.start_with?("Lines:") ? "Lines: 463-999999\n" : line
+      end.join
+      mutate_glycemic(dir, header: header, body: body)
+      assert_lock_clean(dir)
+      offenses = EvidenceChain.extract_offenses(dir)
+      assert_offense_rule(offenses, SAMPLE_EXTRACT, "outside")
+    end
+  end
+
+  # Isolation: PROVENANCE published-PDF sha256 row requirement.
+  def test_provenance_missing_published_pdf_sha256_row
+    with_v26_copy do |dir|
+      path = File.join(dir, "source", "PROVENANCE.md")
+      text = File.read(path)
+      section = EvidenceChain.markdown_section(text, EvidenceChain::PDF_HEADING)
+      flunk "PDF provenance section missing" if section.nil?
+
+      pdf_row = section.lines.find { |line| line.match?(EvidenceChain::SHA256_ROW) }
+      flunk "PDF sha256 row missing in fixture" if pdf_row.nil?
+
+      File.write(path, text.sub(pdf_row, ""))
+      offenses = EvidenceChain.lock_offenses(dir)
+      assert_offense_rule(offenses, "PROVENANCE.md", "published PDF")
+    end
+  end
+
+  # Isolation: PROVENANCE text-rendering sha256 row requirement.
+  def test_provenance_missing_text_rendering_sha256_row
+    with_v26_copy do |dir|
+      path = File.join(dir, "source", "PROVENANCE.md")
+      text = File.read(path)
+      rows = text.scan(EvidenceChain::SHA256_ROW)
+      flunk "PROVENANCE needs two sha256 rows" if rows.size < 2
+
+      hits = 0
+      text = text.gsub(EvidenceChain::SHA256_ROW) do
+        hits += 1
+        hits == 2 ? "" : $&
+      end
+      File.write(path, text)
+      offenses = EvidenceChain.lock_offenses(dir)
+      assert_offense_rule(offenses, "PROVENANCE.md", "text rendering")
+    end
+  end
+
+  # Isolation: strict nine-line extract header (no free text before the blank line).
+  def test_glycemic_free_text_line_before_header_body_separator
+    with_v26_copy do |dir|
+      original = File.read(glycemic_path(dir))
+      header, body = original.split("\n\n", 2)
+      header = "#{header.rstrip}\nArchive: probe line\n"
+      mutate_glycemic(dir, header: header, body: body)
+      assert_lock_clean(dir)
+      offenses = EvidenceChain.extract_offenses(dir)
+      assert_offense_rule(offenses, SAMPLE_EXTRACT, "header is not followed")
+    end
+  end
+
+  # Isolation: Text rendering path in the extract header must match the lock.
+  def test_glycemic_header_text_rendering_file_other_than_lock
+    with_v26_copy do |dir|
+      original = File.read(glycemic_path(dir))
+      header, body = original.split("\n\n", 2)
+      header = header.lines.map do |line|
+        line.start_with?("Text rendering:") ? "Text rendering: source/Other.txt\n" : line
+      end.join
+      mutate_glycemic(dir, header: header, body: body)
+      assert_lock_clean(dir)
+      offenses = EvidenceChain.extract_offenses(dir)
+      assert_offense_rule(offenses, SAMPLE_EXTRACT, "header line 4")
+    end
+  end
+
+  # Isolation: lock must include a sections map.
+  def test_lock_entire_sections_key_absent
+    with_v26_copy do |dir|
+      lock = read_lock_raw(dir)
+      lock.delete("sections")
+      write_lock(dir, lock)
+      offenses = EvidenceChain.lock_offenses(dir)
+      assert_offense_rule(offenses, EvidenceChain::LOCK_NAME, "sections")
+    end
+  end
+
+  # Isolation: each sections entry must be a non-empty String array.
+  def test_lock_sections_entry_string_instead_of_array
+    with_v26_copy do |dir|
+      lock = read_lock(dir)
+      lock["sections"]["populations.txt"] = "1.2.1"
+      write_lock(dir, lock)
+      offenses = EvidenceChain.lock_offenses(dir)
+      assert_offense_rule(offenses, EvidenceChain::LOCK_NAME, "sections")
+    end
+  end
+
+  # Isolation: omitted line numbers must fall inside Lines.
+  def test_glycemic_omitted_line_number_outside_declared_range
+    with_v26_copy do |dir|
+      original = File.read(glycemic_path(dir))
+      header, = original.split("\n\n", 2)
+      first, last = lines_range_from_header(header)
+      omitted = [ 466, 9999 ]
+      header = header.lines.map do |line|
+        if line.start_with?("Omitted lines:")
+          "Omitted lines: 466, 9999 (owner and contact names are not carried into extracts)\n"
+        else
+          line
+        end
+      end.join
+      body = build_body_from_rendering(dir, first, last, omitted)
+      mutate_glycemic(dir, header: header, body: body)
+      assert_lock_clean(dir)
+      offenses = EvidenceChain.extract_offenses(dir)
+      assert_offense_rule(offenses, SAMPLE_EXTRACT, "outside")
+    end
+  end
+
+  # Isolation: extract must not run through the last rendering line without a following section.
+  def test_tmp_breastfeeding_extract_through_rendering_eof
+    with_v26_copy do |dir|
+      basename = "tmp-breastfeeding-tail.txt"
+      first = 4059
+      last = rendering_lines(dir).size
+      omitted = [ 4066 ]
+      header = build_extract_header(
+        dir,
+        section: "2.8.1 Breastfeeding Rates",
+        pages: pages_for_range(dir, first, last),
+        lines_range: [ first, last ],
+        omitted: "4066 (owner and contact names are not carried into extracts)"
+      )
+      body = build_body_from_rendering(dir, first, last, omitted)
+      install_extract(dir, basename, header, body, [ "2.8.1" ])
+      assert_lock_clean(dir)
+      offenses = EvidenceChain.extract_offenses(dir)
+      assert_offense_rule(offenses, basename, "missing")
+    end
+  end
+
+  # Isolation: extracts must be valid UTF-8 text.
+  def test_glycemic_extract_invalid_utf8_bytes
+    with_v26_copy do |dir|
+      path = glycemic_path(dir)
+      File.binwrite(path, File.binread(path) + "\xFF".b)
+      relock_extract(dir, SAMPLE_EXTRACT)
+      offenses = EvidenceChain.extract_offenses(dir)
+      assert_offense_rule(offenses, SAMPLE_EXTRACT, "unreadable")
+    end
+  end
+
+  # Isolation: dossier citation lint must reject invalid UTF-8.
+  def test_citation_file_invalid_utf8_bytes
+    with_tmp_citation_file("tmp-notes.md", "evidence/crs-v26/spec/populations.txt\n\xff\n") do |path|
+      offenses = EvidenceChain.citation_offenses([ path ], lock: v26_lock)
+      assert_offense_rule(offenses, "tmp-notes.md", "unreadable")
+    end
+  end
+
+  # Isolation: lock extract keys must be plain basenames under spec/.
+  def test_lock_extract_key_parent_segment_outside_spec
+    with_v26_copy do |dir|
+      lock = read_lock(dir)
+      lock["extracts"]["../outside.txt"] = "0" * 64
+      write_lock(dir, lock)
+      offenses = EvidenceChain.lock_offenses(dir)
+      assert_offense_rule(offenses, "outside.txt", "plain basename")
+    end
+  end
+
+  # Isolation: spec/ must not contain empty subdirectories.
+  def test_lock_empty_subdirectory_under_spec
+    with_v26_copy do |dir|
+      FileUtils.mkdir_p(File.join(dir, "spec", "empty-probe-dir"))
+      offenses = EvidenceChain.lock_offenses(dir)
+      assert_offense_rule(offenses, "empty-probe-dir", "not a regular file")
+    end
+  end
+
+  # Isolation: Omitted lines parenthetical reason is fixed copy.
+  def test_glycemic_omitted_reason_not_owner_contact_phrase
+    with_v26_copy do |dir|
+      original = File.read(glycemic_path(dir))
+      header, body = original.split("\n\n", 2)
+      header = header.lines.map do |line|
+        if line.start_with?("Omitted lines:")
+          "Omitted lines: 466 (Example Person, Example Program)\n"
+        else
+          line
+        end
+      end.join
+      mutate_glycemic(dir, header: header, body: body)
+      assert_lock_clean(dir)
+      offenses = EvidenceChain.extract_offenses(dir)
+      assert_offense_rule(offenses, SAMPLE_EXTRACT, "reason")
+    end
+  end
+
+  # Isolation: spec_source.url must match PROVENANCE.md URL row.
+  def test_lock_spec_source_url_differs_from_provenance
+    with_v26_copy do |dir|
+      lock = read_lock(dir)
+      lock["spec_source"]["url"] = lock["spec_source"]["url"].sub("crsv26", "crsv25")
+      write_lock(dir, lock)
+      offenses = EvidenceChain.lock_offenses(dir)
+      assert_offense_rule(offenses, EvidenceChain::LOCK_NAME, "url")
+    end
+  end
+
+  # --- Round 4: broader v25-as-current citation lint ---
+  def test_citation_gpra_pdf_v251_without_superseded
+    body = <<~MD
+      #{GPRA_PDF_V251}.pdf (current definitions)
+      evidence/crs-v26/spec/populations.txt
+    MD
+    with_tmp_citation_file("tmp-dossier.md", body) do |path|
+      offenses = EvidenceChain.citation_offenses([ path ], lock: v26_lock)
+      assert_offense_rule(offenses, "tmp-dossier.md", "current")
+    end
+  end
+
+  def test_citation_crs_underscore_v25_path_without_superseded
+    body = <<~MD
+      evidence/crs_v#{25}/spec/populations.txt
+      evidence/crs-v26/spec/populations.txt
+    MD
+    with_tmp_citation_file("tmp-dossier.md", body) do |path|
+      offenses = EvidenceChain.citation_offenses([ path ], lock: v26_lock)
+      assert_offense_rule(offenses, "tmp-dossier.md", "current")
+    end
+  end
+
+  def test_citation_crs_nb_hyphen_v25_path_without_superseded
+    body = <<~MD
+      evidence/#{CRS_NB_HYPHEN_V25}/spec/populations.txt
+      evidence/crs-v26/spec/populations.txt
+    MD
+    with_tmp_citation_file("tmp-dossier.md", body) do |path|
+      offenses = EvidenceChain.citation_offenses([ path ], lock: v26_lock)
+      assert_offense_rule(offenses, "tmp-dossier.md", "current")
+    end
+  end
+
+  def test_citation_crs_version_25_prose_without_superseded
+    body = <<~MD
+      Current spec: CRS Version 25.0, November 2024.
+      evidence/crs-v26/spec/populations.txt
+    MD
+    with_tmp_citation_file("tmp-dossier.md", body) do |path|
+      offenses = EvidenceChain.citation_offenses([ path ], lock: v26_lock)
+      assert_offense_rule(offenses, "tmp-dossier.md", "current")
+    end
+  end
+
+  def test_citation_title_parenthetical_v25_documents_without_superseded
+    body = <<~MD
+      # Measure (CRS 26.0; §1.2.2–1.2.3 in the v25 documents)
+      evidence/crs-v26/spec/populations.txt
+    MD
+    with_tmp_citation_file("tmp-dossier.md", body) do |path|
+      offenses = EvidenceChain.citation_offenses([ path ], lock: v26_lock)
+      assert_offense_rule(offenses, "tmp-dossier.md", "current")
+    end
+  end
+
+  def test_citation_compared_with_superseded_v25_extract_is_clean
+    body = <<~MD
+      Compared with the superseded v25.0 extract evidence/crs-v#{25}/spec/populations.txt (superseded).
+      evidence/crs-v26/spec/populations.txt
+    MD
+    with_tmp_citation_file("populations.md", body) do |path|
+      offenses = EvidenceChain.citation_offenses([ path ], lock: v26_lock)
+      assert_empty offenses, offenses.join("\n")
+    end
+  end
+
+  def test_citation_bgp_v25_evidence_line_superseded_by_crs_is_clean
+    body = <<~MD
+      BGP v25.1 Build 98 (v25 evidence, superseded by CRS 26.0)
+      evidence/crs-v26/spec/diabetes-glycemic-control.txt
+    MD
+    with_tmp_citation_file("diabetes-glycemic-control.md", body) do |path|
+      offenses = EvidenceChain.citation_offenses([ path ], lock: v26_lock)
+      assert_empty offenses, offenses.join("\n")
     end
   end
 end

@@ -195,11 +195,12 @@ class EvidenceLockTest < Minitest::Test
     assert_equal v25_lock["extracts"].keys.sort, on_disk.sort
   end
 
-  def test_every_dossier_has_crs_26_delta_citing_v26_extract
+  def test_every_dossier_has_crs_26_delta_citing_own_v26_extract
     refute_empty dossier_paths
     dossier_paths.each do |path|
       body = File.read(path)
       basename = File.basename(path)
+      own_extract = "#{File.basename(basename, ".md")}.txt"
       lines = body.lines
       delta_heading = lines.find { |l| l.chomp == "## CRS 26.0 delta" }
       assert delta_heading, "#{basename} must include a ## CRS 26.0 delta heading"
@@ -211,9 +212,25 @@ class EvidenceLockTest < Minitest::Test
       else
         rest
       end
-      assert_match(%r{evidence/crs-v26/spec/[\w-]+\.txt}, delta_text,
-                   "#{basename} CRS 26.0 delta must cite a v26 spec extract")
+      assert_match(%r{evidence/crs-v26/spec/#{Regexp.escape(own_extract)}}, delta_text,
+                   "#{basename} CRS 26.0 delta must cite its own v26 extract #{own_extract}")
     end
+  end
+
+  def test_measures_rb_does_not_label_poor_glycemic_with_gpra_prefix
+    path = File.expand_path("../../lib/rook/crs/measures.rb", __dir__)
+    body = File.read(path)
+    refute_includes body, "GPRA: Poor Glycemic Control",
+                    "lib/rook/crs/measures.rb must not use GPRA: Poor Glycemic Control"
+  end
+
+  def test_glycemic_parity_feature_description_uses_gprama_denominator
+    path = File.join(FEATURES_DIR, "diabetes_glycemic_control.feature")
+    body = File.read(path)
+    assert_match(/GPRAMA.*denominator/i, body,
+                 "diabetes_glycemic_control.feature description must name the GPRAMA denominator")
+    refute_match(/The GPRA denominator/i, body,
+                 "glycemic feature must not label the denominator with GPRA:")
   end
 
   def test_glycemic_dossier_delta_records_v25_to_v26_target_change
