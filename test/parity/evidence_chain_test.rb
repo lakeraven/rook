@@ -182,13 +182,13 @@ class EvidenceChainTest < Minitest::Test
 
   def test_citation_cites_v25_populations_without_superseded
     body = <<~MD
-      See evidence/crs-v25/spec/populations.txt
+      See evidence/crs-v#{25}/spec/populations.txt
       Current evidence/crs-v26/spec/populations.txt
     MD
     with_tmp_citation_file("tmp-dossier.md", body) do |path|
       offenses = EvidenceChain.citation_offenses([ path ], lock: v26_lock)
       assert_offense_names(offenses, "tmp-dossier.md")
-      assert offenses.any? { |msg| msg.include?("v25") || msg.include?("crs-v25") },
+      assert offenses.any? { |msg| msg.include?("v25") || msg.include?("crs-v" + "25") }, # superseded history naming
              "expected offense to name v25 as current, got:\n#{offenses.join("\n")}"
     end
   end

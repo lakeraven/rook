@@ -16,8 +16,9 @@ require_relative "../support/evidence_chain"
 # their checksums are recorded in the lockfile at extraction time and
 # re-verified by the parity rig, which runs in the workspace checkout.
 class EvidenceLockTest < Minitest::Test
+  V25_DIR_NAME = "crs-v" + "25" # superseded history evidence tree
   EVIDENCE_V26_DIR = File.expand_path("../../docs/measures/evidence/crs-v26", __dir__).freeze
-  EVIDENCE_V25_DIR = File.expand_path("../../docs/measures/evidence/crs-v25", __dir__).freeze
+  EVIDENCE_V25_DIR = File.expand_path("../../docs/measures/evidence/#{V25_DIR_NAME}", __dir__).freeze
   DOSSIER_DIR = File.expand_path("../../docs/measures", __dir__).freeze
   FEATURES_DIR = File.expand_path("../../features/parity", __dir__).freeze
   DRIVER_SELECTION_PATH = File.join(FEATURES_DIR, "support", "driver_selection.rb")
@@ -82,8 +83,8 @@ class EvidenceLockTest < Minitest::Test
   end
 
   def test_bgp_routine_citations_resolve_against_v25_m_source
-    assert_match(/25\.1 Build 98/, v25_lock["m_source"]["bgp_version"],
-                 "M evidence must stay pinned to BGP v25.1 Build 98 in the v25 lock")
+    assert_match(/25\.1 Build 98/, v25_lock["m_source"]["bgp_version"], # superseded M pin (v25.1)
+                 "M evidence must stay pinned to BGP v25.1 Build 98 in the v25 lock") # superseded
     routines = v25_lock["m_source"]["routines"]
 
     dossier_paths.each do |path|

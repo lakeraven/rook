@@ -48,7 +48,7 @@ When("the evidence lint runs") do
   @evidence_citation_offenses = EvidenceChain.citation_offenses(paths, lock: @v26_lock)
 end
 
-Then("every parity feature and dossier cites an extract under evidence/crs-v26") do
+Then(%r{\Aevery parity feature and dossier cites an extract under evidence/crs-v26\z}) do
   offenses = @evidence_citation_offenses || []
   harness_assert offenses.empty?,
                   "evidence citation lint must be clean:\n#{offenses.join("\n")}"
@@ -59,7 +59,7 @@ Then("every parity feature and dossier cites an extract under evidence/crs-v26")
   end
 end
 
-Given("an extract under evidence/crs-v26 whose checksum is not in evidence.lock.json") do
+Given(%r{\Aan extract under evidence/crs-v26 whose checksum is not in evidence\.lock\.json\z}) do
   @evidence_tmp_v26 = Dir.mktmpdir("harness-v26-evidence-")
   dest = File.join(@evidence_tmp_v26, "crs-v26")
   FileUtils.cp_r(EvidenceChainHarnessWorld::EVIDENCE_V26_DIR, dest)
@@ -72,7 +72,7 @@ Given("an extract under evidence/crs-v26 whose checksum is not in evidence.lock.
   )
 end
 
-When("evidence_lock_test.rb runs") do
+When(%r{\Aevidence_lock_test\.rb runs\z}) do
   harness_assert @evidence_tmp_v26, "tmp v26 evidence tree missing"
   v26_copy = File.join(@evidence_tmp_v26, "crs-v26")
   @evidence_lock_offenses = EvidenceChain.lock_offenses(v26_copy)
