@@ -83,7 +83,7 @@ Parity renders one synthetic population six ways and compares each rendering wit
 - Cucumber features under `features/parity/` exercise the same measures (diabetes glycemic control, controlling high blood pressure, depression screening).
 - A difference in a cell is recorded with a cause in `features/parity/mismatch_causes.yml`.
 
-The golden master committed today is the CRS 26.0 recording `features/parity/golden/crs-v26-2025-01-01_2025-12-31.json`, recorded from the twin by `rake parity:record_golden`. The BGP build is `IHS CLINICAL REPORTING 26.0`. It records three of the five measures: Poor Glycemic Control, Controlling High Blood Pressure, and Depression Screening 18+. The hand-written fixture `features/parity/golden_master/fixture.yml` still exists and is used by tests only.
+The golden master committed today is the CRS 26.0 recording `features/parity/golden/crs-v26-2025-01-01_2025-12-31.json`, recorded from the twin by `rake parity:record_golden`. The BGP build is `IHS CLINICAL REPORTING 26.0`. It records all five measures: Poor Glycemic Control, Good Glycemic Control, Controlling High Blood Pressure, Depression Screening 12-17, and Depression Screening 18+. The hand-written fixture `features/parity/golden_master/fixture.yml` still exists and is used by tests only.
 
 The population is synthetic, and the RPMS twin used for a live run is synthetic. `CLAUDE.md` lists every variable the live tests need. The twin is disposable and holds only synthetic patients.
 
