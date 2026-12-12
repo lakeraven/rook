@@ -106,6 +106,17 @@ class EvidenceChainTest < Minitest::Test
            "expected offense naming #{basename} to mention #{distinctive}, got:\n#{offenses.join("\n")}"
   end
 
+  def v25_citation_offenses_only(offenses, basename)
+    offenses.select { |msg| msg.start_with?("#{basename}:") && msg.include?("cites v25") }
+  end
+
+  def assert_v25_offense_on_line(offenses, basename, lineno)
+    prefix = "#{basename}:#{lineno} "
+    matching = offenses.select { |msg| msg.start_with?(prefix) && msg.include?("cites v25") }
+    assert_equal 1, matching.size,
+                 "expected exactly one v25 offense on line #{lineno}, got:\n#{offenses.join("\n")}"
+  end
+
   def glycemic_header_template(dir)
     File.read(glycemic_path(dir)).split("\n\n", 2).first.lines.map(&:chomp)
   end
@@ -1595,6 +1606,221 @@ class EvidenceChainTest < Minitest::Test
                    "expected exactly one source-heading offense for populations.txt, got:\n#{offenses.join("\n")}"
       assert_equal 1, offenses.size,
                    "expected no other extract offenses, got:\n#{offenses.join("\n")}"
+    end
+  end
+
+  # --- Round 6: v25 lock path must be a whole path token ---
+  # Isolation: bare evidence.lock.json is not the v25 lock path allowance.
+  def test_citation_v25_prose_with_bare_evidence_lock_json_is_offense
+    body = <<~MD
+      BGP #{V251} Build 98 evidence.lock.json
+      evidence/crs-v26/spec/populations.txt
+    MD
+    with_tmp_citation_file("populations.md", body) do |path|
+      offenses = EvidenceChain.citation_offenses([ path ], lock: v26_lock)
+      assert_offense_rule(offenses, "populations.md", "current")
+    end
+  end
+
+  # Isolation: the v26 evidence.lock.json path does not excuse v25 prose.
+  def test_citation_v25_prose_with_v26_lock_path_is_offense
+    body = <<~MD
+      BGP #{V251} Build 98 evidence/crs-v#{26}/evidence.lock.json
+      evidence/crs-v26/spec/populations.txt
+    MD
+    with_tmp_citation_file("populations.md", body) do |path|
+      offenses = EvidenceChain.citation_offenses([ path ], lock: v26_lock)
+      assert_offense_rule(offenses, "populations.md", "current")
+    end
+  end
+
+  # Isolation: truncated lock path without .json suffix is not a whole token.
+  def test_citation_v25_prose_with_truncated_lock_path_is_offense
+    body = <<~MD
+      BGP #{V251} Build 98 evidence/#{CRS_V25}/evidence.lock
+      evidence/crs-v26/spec/populations.txt
+    MD
+    with_tmp_citation_file("populations.md", body) do |path|
+      offenses = EvidenceChain.citation_offenses([ path ], lock: v26_lock)
+      assert_offense_rule(offenses, "populations.md", "current")
+    end
+  end
+
+  # Isolation: lock path token must not continue after .json (e.g. .bak).
+  def test_citation_v25_prose_with_lock_path_bak_suffix_is_offense
+    body = <<~MD
+      BGP #{V251} Build 98 #{V25_EVIDENCE_LOCK}.bak
+      evidence/crs-v26/spec/populations.txt
+    MD
+    with_tmp_citation_file("populations.md", body) do |path|
+      offenses = EvidenceChain.citation_offenses([ path ], lock: v26_lock)
+      assert_offense_rule(offenses, "populations.md", "current")
+    end
+  end
+
+  # Isolation: lock path must not start mid-word (prefix before evidence/).
+  def test_citation_v25_prose_with_midword_lock_path_prefix_is_offense
+    body = <<~MD
+      BGP #{V251} Build 98 not-#{V25_EVIDENCE_LOCK}
+      evidence/crs-v26/spec/populations.txt
+    MD
+    with_tmp_citation_file("populations.md", body) do |path|
+      offenses = EvidenceChain.citation_offenses([ path ], lock: v26_lock)
+      assert_offense_rule(offenses, "populations.md", "current")
+    end
+  end
+
+  # Isolation: exact v25 lock path in backticks excuses v25 prose on the line.
+  def test_citation_v25_prose_with_backticked_lock_path_is_clean
+    body = <<~MD
+      `#{V25_EVIDENCE_LOCK}` BGP #{V251} Build 98
+      evidence/crs-v26/spec/populations.txt
+    MD
+    with_tmp_citation_file("populations.md", body) do |path|
+      offenses = EvidenceChain.citation_offenses([ path ], lock: v26_lock)
+      assert_empty offenses, offenses.join("\n")
+    end
+  end
+
+  # Isolation: lock path followed by statement punctuation is still a whole token.
+  def test_citation_v25_prose_with_lock_path_before_semicolon_is_clean
+    body = <<~MD
+      See #{V25_EVIDENCE_LOCK}; BGP #{V251} Build 98
+      evidence/crs-v26/spec/populations.txt
+    MD
+    with_tmp_citation_file("populations.md", body) do |path|
+      offenses = EvidenceChain.citation_offenses([ path ], lock: v26_lock)
+      assert_empty offenses, offenses.join("\n")
+    end
+  end
+
+  def test_citation_v25_prose_with_lock_path_before_close_paren_is_clean
+    body = <<~MD
+      (#{V25_EVIDENCE_LOCK}) BGP #{V251} Build 98
+      evidence/crs-v26/spec/populations.txt
+    MD
+    with_tmp_citation_file("populations.md", body) do |path|
+      offenses = EvidenceChain.citation_offenses([ path ], lock: v26_lock)
+      assert_empty offenses, offenses.join("\n")
+    end
+  end
+
+  def test_citation_v25_prose_with_lock_path_at_sentence_end_is_clean
+    body = <<~MD
+      Pin #{V25_EVIDENCE_LOCK}. BGP #{V251} Build 98
+      evidence/crs-v26/spec/populations.txt
+    MD
+    with_tmp_citation_file("populations.md", body) do |path|
+      offenses = EvidenceChain.citation_offenses([ path ], lock: v26_lock)
+      assert_empty offenses, offenses.join("\n")
+    end
+  end
+
+  # Isolation: repo-root-relative docs/measures lock path counts as the v25 lock cite.
+  def test_citation_v25_prose_with_docs_measures_lock_path_is_clean
+    body = <<~MD
+      BGP #{V251} Build 98 docs/measures/#{V25_EVIDENCE_LOCK}
+      evidence/crs-v26/spec/populations.txt
+    MD
+    with_tmp_citation_file("populations.md", body) do |path|
+      offenses = EvidenceChain.citation_offenses([ path ], lock: v26_lock)
+      assert_empty offenses, offenses.join("\n")
+    end
+  end
+
+  # --- Round 6: closing `# ` / `## ` headings are outside the delta region ---
+  # Isolation: v25 on the closing level-2 heading line is still an offense (line 4).
+  def test_citation_v25_on_delta_closing_h2_heading_line_is_offense
+    body = <<~MD
+      evidence/crs-v26/spec/populations.txt
+      ## CRS 26.0 delta
+      note
+      ## #{V251} history
+    MD
+    with_tmp_citation_file("populations.md", body) do |path|
+      offenses = EvidenceChain.citation_offenses([ path ], lock: v26_lock)
+      assert_v25_offense_on_line(offenses, "populations.md", 4)
+    end
+  end
+
+  # Isolation: v25 on the closing level-1 heading line is still an offense (line 4).
+  def test_citation_v25_on_delta_closing_h1_heading_line_is_offense
+    body = <<~MD
+      evidence/crs-v26/spec/populations.txt
+      ## CRS 26.0 delta
+      note
+      # CRS 25.0 appendix
+    MD
+    with_tmp_citation_file("populations.md", body) do |path|
+      offenses = EvidenceChain.citation_offenses([ path ], lock: v26_lock)
+      assert_v25_offense_on_line(offenses, "populations.md", 4)
+    end
+  end
+
+  # --- Round 6: delta heading must match exactly (aside from trailing whitespace) ---
+  # Isolation: wrong-case delta heading does not open a region.
+  def test_citation_v25_after_wrong_case_delta_heading_is_offense
+    body = <<~MD
+      evidence/crs-v26/spec/populations.txt
+      ## crs 26.0 DELTA
+      BGP #{V251} Build 98
+    MD
+    with_tmp_citation_file("populations.md", body) do |path|
+      offenses = EvidenceChain.citation_offenses([ path ], lock: v26_lock)
+      assert_offense_rule(offenses, "populations.md", "current")
+    end
+  end
+
+  # Isolation: indented delta heading does not open a region.
+  def test_citation_v25_after_indented_delta_heading_is_offense
+    body = <<~MD
+      evidence/crs-v26/spec/populations.txt
+        ## CRS 26.0 delta
+      BGP #{V251} Build 98
+    MD
+    with_tmp_citation_file("populations.md", body) do |path|
+      offenses = EvidenceChain.citation_offenses([ path ], lock: v26_lock)
+      assert_offense_rule(offenses, "populations.md", "current")
+    end
+  end
+
+  # Isolation: trailing whitespace on the delta heading still opens a region.
+  def test_citation_v25_after_delta_heading_with_trailing_spaces_is_clean
+    body = <<~MD
+      evidence/crs-v26/spec/populations.txt
+      ## CRS 26.0 delta  
+      BGP #{V251} Build 98
+    MD
+    with_tmp_citation_file("populations.md", body) do |path|
+      offenses = EvidenceChain.citation_offenses([ path ], lock: v26_lock)
+      assert_empty offenses, offenses.join("\n")
+    end
+  end
+
+  # --- Round 6: one v25 offense per regex match on the line ---
+  # Isolation: a single CRS 25.0 prose token yields exactly one offense.
+  def test_citation_single_crs_25_prose_token_yields_one_offense
+    body = <<~MD
+      CRS 25.0 is current.
+      evidence/crs-v26/spec/populations.txt
+    MD
+    with_tmp_citation_file("populations.md", body) do |path|
+      offenses = EvidenceChain.citation_offenses([ path ], lock: v26_lock)
+      v25_only = v25_citation_offenses_only(offenses, "populations.md")
+      assert_equal 1, v25_only.size, "expected one v25 offense, got:\n#{offenses.join("\n")}"
+    end
+  end
+
+  # Isolation: separate CRS 25.0 and Version 25.1 tokens yield two offenses.
+  def test_citation_two_distinct_v25_prose_tokens_yield_two_offenses
+    body = <<~MD
+      CRS 25.0 and later Version 25.1 definitions are current.
+      evidence/crs-v26/spec/populations.txt
+    MD
+    with_tmp_citation_file("populations.md", body) do |path|
+      offenses = EvidenceChain.citation_offenses([ path ], lock: v26_lock)
+      v25_only = v25_citation_offenses_only(offenses, "populations.md")
+      assert_equal 2, v25_only.size, "expected two v25 offenses, got:\n#{offenses.join("\n")}"
     end
   end
 end
