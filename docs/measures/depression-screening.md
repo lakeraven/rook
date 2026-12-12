@@ -31,11 +31,12 @@ BGP0D25 tag IA on the CRS 26.0 twin
 `I BGPACTUP,BGPAGEB>17 S BGPD5=1` (GPRA 18+), with
 `BGPAGEB=$$AGE^AUPNPAT(DFN,BGPBDATE)`.
 
-The CRS 26.0 text states no age date for this measure (same as the superseded
-v25.0 extract). The period start is corroborated by the Depression Screening
-logic section of `test/parity/fixtures/crs_npl_three_measures.txt` line 396
-("Age is calculated at beginning of the Report Period") and the day-count by
-the routine source.
+§1.2.1 (`evidence/crs-v26/spec/populations.txt`, source lines 317–318) states
+that, except as noted, patient age is calculated as of the beginning of the
+Report Period. §2.5.4 notes no exception. The period start is corroborated by
+the Depression Screening logic section of
+`test/parity/fixtures/crs_npl_three_measures.txt` line 396 ("Age is calculated
+at beginning of the Report Period") and the day-count by the routine source.
 
 ## Denominators
 

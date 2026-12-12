@@ -7,7 +7,8 @@ to what seems reasonable. Two evidence sources, one rule for conflicts:
 - **The prose spec** — the published CRS measure-definition documents (public IHS
   documents). Extracted per-measure text lives under `evidence/crs-v26/spec/` with
   provenance headers; checksums pinned in `evidence/crs-v26/evidence.lock.json`.
-  `evidence/crs-v25/` (superseded) is superseded history.
+  Extract `Pages:` are PDF page indexes (form-feed count in the rendering), not printed folios.
+  `evidence/crs-v25/` (superseded) is kept as history.
 - **The BGP M source** — what CRS actually computes; the parity oracle (#99) runs it.
   Cited by routine + label, pinned by checksum to a named baseline and BGP build in
   the lockfile. **Where prose and M disagree, M wins** and the disagreement is

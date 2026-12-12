@@ -5,6 +5,7 @@
 - Taxonomies: `[SURVEILLANCE DIABETES]`, `PXRM DIABETES` (SNOMED, Problem List
   only), `[BGP HGBA1C CPTS]`, `[BGP HGBA1C LOINC CODES]`, site-populated
   `DM AUDIT HGB A1C TAX` (→ #83–#85)
+- Denominator and poor-control numerator are labeled GPRAMA in the v26 text.
 
 ## CRS 26.0 delta
 
@@ -18,9 +19,9 @@ Rook logic change: none. Rook encodes no target and no GPRA/GPRAMA marker; the m
 
 The comparison is v25.0 → v26.0 directly, so it also covers anything v25.1 changed; the M source is still BGP v25.1 Build 98 (superseded) and is not re-checked for 26.0.
 
-## Denominator (GPRA)
+## Denominator (GPRAMA)
 
-**User Pop Diabetic**: User Population patients with
+**GPRAMA: User Pop Diabetic**: User Population patients with
 
 1. diabetes diagnosed **prior to** the Report Period — first DM POV in V POV or a
    Problem List entry (status not Deleted) with date of onset / date entered before
@@ -38,7 +39,7 @@ qualifier on the Active Clinical base) for other measures — see `populations.m
 ## Numerators
 
 1. A1c documented during the Report Period.
-2. **GPRA: Poor control — A1c > 9.**
+2. **GPRAMA: Poor control — A1c > 9.**
 3. A1c ≥ 7 and < 8.
 4. Good control — A1c < 8.
 

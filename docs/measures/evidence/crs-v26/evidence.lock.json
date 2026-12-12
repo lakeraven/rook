@@ -16,6 +16,22 @@
     "controlling-high-blood-pressure.txt": "1c0a01dae623169a9e1a82a2792a49743859c3804eaf640c23adb6cd4a7b9f87",
     "depression-screening.txt": "e525a671102c87748c0860eaa699649404abb6ecf9527f642e85e256332d4105",
     "diabetes-glycemic-control.txt": "e03077b3a76eed8211b0d43ca7e7037216acb168cd063e73dc2c5e9c989afb7a",
-    "populations.txt": "9d8b1830f61cb713fece70ff0c16cfa085e6495638a2a5b8cbe1ad922c1ba745"
+    "populations.txt": "e8a1bc82229086d956fe0f9c01a61d5cefbb92cc74c3dc4c37429efe58fa96d8"
+  },
+  "sections": {
+    "controlling-high-blood-pressure.txt": [
+      "2.6.2"
+    ],
+    "depression-screening.txt": [
+      "2.5.4"
+    ],
+    "diabetes-glycemic-control.txt": [
+      "2.1.2"
+    ],
+    "populations.txt": [
+      "1.2.1",
+      "1.2.2",
+      "1.2.3"
+    ]
   }
 }

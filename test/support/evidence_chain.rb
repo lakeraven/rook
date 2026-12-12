@@ -16,11 +16,12 @@ module EvidenceChain
   HEADING_NUMBER = /\A(\d+(?:\.\d+)*)\s+\S/
   SECTION_NUMBER = /\A(\d+(?:\.\d+)*)/
   V26_EXTRACT = %r{evidence/crs-v26/spec/([\w-]+\.txt)(?![\w.-])}
-  V25_PATH = %r{evidence/crs-v25/[^\s`]*}
+  V25_MENTION = /crs-v25|GPRAMeasuresV250/i # superseded history token
+  V25_TOKEN_REST = /[\w.\/-]*/
   SUPERSEDED_TAIL = /\A`?\s*\(superseded\)/
   OMITTED_NONE = /\Anone(?:\s*\([^)]*\))?\z/
   OMITTED_LIST = /\A[1-9]\d*(?:\s*,\s*[1-9]\d*)*(?:\s*\([^)]*\))?\z/
-  PDF_HEADING = "## The published PDF"
+  PDF_HEADING = "## The published PDF (not committed)"
   TEXT_HEADING = "## The committed text rendering"
   LOCK_NAME = "evidence.lock.json"
   HEADER_LINES = 9
@@ -37,6 +38,8 @@ module EvidenceChain
     pdf_sha, text_sha = provenance_sha256s(evidence_dir, offenses)
     check_locked_pdf_sha(spec_source, pdf_sha, offenses)
     check_text_rendering(evidence_dir, spec_source, text_sha, offenses)
+    check_provenance_identity(evidence_dir, spec_source, offenses)
+    check_sections_map(lock, extracts, offenses)
     check_extract_pins(evidence_dir, extracts, offenses) unless extracts.nil?
     offenses
   end
@@ -54,6 +57,7 @@ module EvidenceChain
       return offenses
     end
 
+    sections = lock["sections"]
     extracts.each_key do |name|
       unless plain_basename?(name)
         offenses << "#{File.basename(name.to_s)}: extract key is not a plain basename"
@@ -61,14 +65,17 @@ module EvidenceChain
       end
 
       path = File.join(evidence_dir, "spec", name)
-      offenses.concat(one_extract_offenses(path, name, fields, source_lines))
+      offenses.concat(one_extract_offenses(path, name, fields, source_lines, sections))
     end
     offenses
   end
 
   def citation_offenses(paths, lock:)
+    list = Array(paths)
+    return [ "nothing to lint" ] if list.empty?
+
     extracts = lock.is_a?(Hash) && lock["extracts"].is_a?(Hash) ? lock["extracts"] : {}
-    Array(paths).flat_map { |path| citation_file_offenses(path, extracts) }
+    list.flat_map { |path| citation_file_offenses(path, extracts) }
   end
 
   def parse_lock(path, offenses)
@@ -151,10 +158,11 @@ module EvidenceChain
   end
 
   # Section body runs from the heading line up to the next line that begins
-  # with "## " (the heading line itself is not part of the body).
+  # with "## " (the heading line itself is not part of the body). The heading
+  # line must equal `heading` exactly.
   def markdown_section(text, heading)
     lines = text.each_line.map(&:chomp)
-    index = lines.index { |line| line.start_with?(heading) }
+    index = lines.index { |line| line == heading }
     return nil if index.nil?
 
     body = []
@@ -177,6 +185,71 @@ module EvidenceChain
     return if spec_source["sha256"] == pdf_sha
 
     offenses << "#{LOCK_NAME}: spec_source.sha256 does not match PROVENANCE.md"
+  end
+
+  def check_provenance_identity(evidence_dir, spec_source, offenses)
+    return if spec_source.nil?
+
+    text = read_utf8(File.join(evidence_dir, "source", "PROVENANCE.md"))
+    return if text.nil?
+
+    section = markdown_section(text, PDF_HEADING)
+    return if section.nil?
+
+    check_provenance_title(spec_source, table_cell(section, "Title"), offenses)
+    check_provenance_pages(spec_source, table_cell(section, "Pages"), offenses)
+    check_provenance_file(spec_source, table_cell(section, "URL"), offenses)
+  end
+
+  def table_cell(section, label)
+    section.each_line do |line|
+      next unless line.start_with?("| #{label} |")
+
+      return line.split("|", 4)[2].to_s.strip
+    end
+    nil
+  end
+
+  def check_provenance_title(spec_source, title, offenses)
+    return if !title.nil? && spec_source["title"] == title
+
+    offenses << "#{LOCK_NAME}: spec_source.title does not match PROVENANCE.md"
+  end
+
+  def check_provenance_pages(spec_source, pages, offenses)
+    parsed = integer_pages(pages)
+    return if !parsed.nil? && spec_source["pages"] == parsed
+
+    offenses << "#{LOCK_NAME}: spec_source.pages does not match PROVENANCE.md"
+  end
+
+  def integer_pages(pages)
+    return nil unless pages.is_a?(String) && pages.match?(/\A[1-9]\d*\z/)
+
+    Integer(pages)
+  end
+
+  def check_provenance_file(spec_source, url, offenses)
+    base = url.nil? || url.empty? ? nil : File.basename(url)
+    return if !base.nil? && spec_source["file"] == base
+
+    offenses << "#{LOCK_NAME}: spec_source.file does not match PROVENANCE.md"
+  end
+
+  def check_sections_map(lock, extracts, offenses)
+    sections = lock["sections"]
+    unless sections.is_a?(Hash)
+      offenses << "#{LOCK_NAME}: missing sections"
+      return
+    end
+    return unless extracts.is_a?(Hash)
+
+    extracts.each_key do |name|
+      entry = sections[name]
+      next if entry.is_a?(Array) && !entry.empty? && entry.all?(String)
+
+      offenses << "#{LOCK_NAME}: sections missing #{name}"
+    end
   end
 
   def check_text_rendering(evidence_dir, spec_source, provenance_sha, offenses)
@@ -303,7 +376,7 @@ module EvidenceChain
     end
   end
 
-  def one_extract_offenses(path, name, fields, source_lines)
+  def one_extract_offenses(path, name, fields, source_lines, sections)
     text = read_utf8(path)
     return [ "#{name}: missing or unreadable" ] if text.nil?
 
@@ -316,8 +389,20 @@ module EvidenceChain
     end
     parsed = header_fields(header.to_s)
     check_header_sha(name, parsed, fields[:spec_sha], fields[:text_sha], offenses)
+    sections_header_offenses(name, parsed[:section], sections, offenses)
     range_offenses(name, parsed, body, source_lines, offenses)
     offenses
+  end
+
+  def sections_header_offenses(name, section, sections, offenses)
+    return unless sections.is_a?(Hash) && sections.key?(name)
+
+    expected = sections[name]
+    return unless expected.is_a?(Array)
+
+    return if section_numbers(section.to_s) == expected
+
+    offenses << "#{name}: Section numbers do not match sections"
   end
 
   def strict_header_offenses(name, text, fields)
@@ -445,28 +530,47 @@ module EvidenceChain
   end
 
   def omitted_offenses(name, omitted, first, last, source_lines, offenses)
+    block = owner_block_lines(source_lines, first, last)
     omitted.each do |line_no|
       if line_no < first || line_no > last
         offenses << "#{name}: omitted line #{line_no} is outside Lines #{first}-#{last}"
         next
       end
+      next if block.include?(line_no)
 
-      previous = line_no > 1 ? source_lines[line_no - 2] : nil
-      next if previous&.match?(OWNER_CONTACT)
-
-      offenses << "#{name}: omitted line #{line_no} is not the line after an Owner and Contact heading"
+      offenses << "#{name}: omitted line #{line_no} is not in an Owner and Contact block"
     end
   end
 
   def owner_omission_offenses(name, omitted, first, last, source_lines, offenses)
-    (first..last).each do |line_no|
-      next unless source_lines[line_no - 1].match?(OWNER_CONTACT)
+    owner_block_lines(source_lines, first, last).each do |line_no|
+      next if omitted.include?(line_no)
 
-      name_line = line_no + 1
-      next if omitted.include?(name_line)
-
-      offenses << "#{name}: line #{name_line} after an Owner and Contact heading is not in Omitted lines"
+      offenses << "#{name}: line #{line_no} in an Owner and Contact block is not in Omitted lines"
     end
+  end
+
+  # Lines after an Owner and Contact heading, up to but not including the
+  # first empty line or heading line, that fall inside Lines a..b.
+  def owner_block_lines(source_lines, first, last)
+    lines = []
+    source_lines.each_with_index do |line, index|
+      next unless line.match?(OWNER_CONTACT)
+
+      cursor = index + 2
+      while cursor <= source_lines.size
+        text = source_lines[cursor - 1]
+        break if owner_block_boundary?(text)
+
+        lines << cursor if cursor >= first && cursor <= last
+        cursor += 1
+      end
+    end
+    lines
+  end
+
+  def owner_block_boundary?(text)
+    text.nil? || text.strip.empty? || text.match?(NEXT_SECTION)
   end
 
   def section_bound_offenses(name, section, first, last, body, source_lines, offenses)
@@ -485,8 +589,10 @@ module EvidenceChain
     unless start_line.match?(/\A#{Regexp.escape(numbers[0])}\s/)
       offenses << "#{name}: source line #{first} does not start with section #{numbers[0]}"
     end
-    if numbers.size > 1 && !body_has_section_heading?(body, numbers[1])
-      offenses << "#{name}: section #{numbers[1]} heading is not in the body"
+    numbers[1..].each do |number|
+      next if body_has_section_heading?(body, number)
+
+      offenses << "#{name}: section #{number} heading is not in the body"
     end
     section_title_offenses(name, section, first, last, source_lines, offenses)
     section_overrun_offenses(name, numbers, body, offenses)
@@ -494,12 +600,14 @@ module EvidenceChain
   end
 
   def section_title_offenses(name, section, first, last, source_lines, offenses)
-    parts = section.split(/\s*;\s*/, 2)
-    if parts.size == 2 && parts.all? { |part| part.match?(SECTION_NUMBER) }
+    parts = section_parts(section)
+    if parts.size > 1 && parts.all? { |part| part.match?(SECTION_NUMBER) }
       unless collapse_whitespace(source_lines[first - 1]) == parts[0]
         offenses << "#{name}: Section does not match the source heading"
       end
-      unless heading_text_in_range?(source_lines, first, last, parts[1])
+      parts[1..].each do |part|
+        next if heading_text_in_range?(source_lines, first, last, part)
+
         offenses << "#{name}: Section does not match the source heading"
       end
       return
@@ -555,15 +663,18 @@ module EvidenceChain
     end
   end
 
+  def section_parts(section)
+    section.to_s.split(/\s*;\s*/)
+  end
+
   def section_numbers(section)
-    parts = section.split(/\s*;\s*/, 2)
-    if parts.size == 2
-      first = parts[0][SECTION_NUMBER, 1]
-      second = parts[1][SECTION_NUMBER, 1]
-      return [ first, second ] if first && second
+    parts = section_parts(section)
+    if parts.size > 1
+      numbers = parts.map { |part| part[SECTION_NUMBER, 1] }
+      return numbers if numbers.all?
     end
 
-    number = section[SECTION_NUMBER, 1]
+    number = section.to_s[SECTION_NUMBER, 1]
     number ? [ number ] : []
   end
 
@@ -638,23 +749,30 @@ module EvidenceChain
 
   def stem_citation_offenses(name, cited, extracts, offenses)
     required = "#{File.basename(name, '.*').tr('_', '-')}.txt"
-    return unless extracts.key?(required)
-    return if cited.include?(required)
+    return if extracts.key?(required) && cited.include?(required)
+    # Citation-shape probes are not measure files and have no own extract.
+    return if !extracts.key?(required) && File.basename(name).start_with?("tmp-")
 
-    offenses << "#{name}: must cite #{required}"
+    offenses << "#{name}: own extract #{required} is not cited"
   end
 
   def v25_citation_offenses(name, text, offenses)
     text.each_line.with_index(1) do |line, lineno|
       cursor = 0
-      while (match = line.match(V25_PATH, cursor))
-        after = line[match.end(0)..]
+      while (match = line.match(V25_MENTION, cursor))
+        token_end = v25_token_end(line, match.end(0))
+        after = line[token_end..]
         unless after.match?(SUPERSEDED_TAIL)
-          offenses << "#{name}:#{lineno} cites v25 as current: #{match[0]}"
+          offenses << "#{name}:#{lineno} cites v25 as current: #{line[match.begin(0)...token_end]}"
         end
-        cursor = match.end(0)
+        cursor = token_end
       end
     end
+  end
+
+  def v25_token_end(line, from)
+    rest = line.match(V25_TOKEN_REST, from)
+    rest ? rest.end(0) : from
   end
 
   def parent_segment_offenses(name, text, offenses)
