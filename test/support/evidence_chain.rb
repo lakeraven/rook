@@ -18,14 +18,26 @@ module EvidenceChain
   V26_EXTRACT = %r{evidence/crs-v26/spec/([\w-]+\.txt)(?![\w.-])}
   # Path tokens: crs plus an optional hyphen (ASCII, underscore, or U+2010–U+2013) plus v25,
   # and a GPRAMeasures V25x basename. A line may contain a match only under a
-  # "## CRS 26.0 delta" heading, or when that same line contains
-  # evidence/crs-v25/evidence.lock.json. Every other match is an offense.
+  # "## CRS 26.0 delta" heading, or when that same line contains the v25 lock
+  # path as a whole path token (V25_LOCK_TOKEN). Each V25_PATH match and each
+  # V25_PROSE match is its own offense, so an evidence/crs-v25/ path also
+  # yields a v25 prose offense.
   V25_PATH = /crs[-_\u2010-\u2013]?v25|GPRAMeasures\s*V25\d/i
   # Prose tokens: v25, v25.N, CRS 25.N, Version 25.N, and "in the v25 documents".
-  # Same allowance as V25_PATH. Every other match is an offense, one per match.
+  # Same allowance as V25_PATH. Each V25_PROSE match is its own offense, in
+  # addition to each V25_PATH match, so an evidence/crs-v25/ path also yields
+  # a v25 prose offense.
   V25_PROSE = /\bv25(?:\.\d+)?\b|\bCRS\s+25\.\d|\bVersion\s+25\.\d|(?i:in the v25 documents)/
   DELTA_HEADING = "## CRS 26.0 delta"
   V25_LOCK_CITE = "evidence/crs-v25/evidence.lock.json"
+  # Whole-path token for V25_LOCK_CITE (ASCII hyphen, exact case). It may be
+  # preceded by start of line, a non-path character, or a directory prefix
+  # ending in `/` (`docs/measures/evidence/...` counts; `not-evidence/...` does
+  # not). Path characters are letters, digits, `_`, `.`, `-`, and `/`. After
+  # `.json`, a path character continues the token (`.json.bak` and `.jsonx` do
+  # not count). A sentence `.` before whitespace or end of line does not, and
+  # neither do `;`, `)`, `,`, or a backtick.
+  V25_LOCK_TOKEN = %r{(?<![\w.-])#{Regexp.escape(V25_LOCK_CITE)}(?![\w/-]|\.(?=\S))}
   OMITTED_REASON = "(owner and contact names are not carried into extracts)"
   OMITTED_NONE = /\Anone(?:\s*\([^)]*\))?\z/
   OMITTED_LIST = /\A[1-9]\d*(?:\s*,\s*[1-9]\d*)*(?:\s*\([^)]*\))?\z/
@@ -793,7 +805,7 @@ module EvidenceChain
   end
 
   def v25_line_allowed?(line, in_delta)
-    in_delta || line.include?(V25_LOCK_CITE)
+    in_delta || line.match?(V25_LOCK_TOKEN)
   end
 
   def closes_v25_delta?(line)

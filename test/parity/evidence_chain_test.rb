@@ -1788,7 +1788,7 @@ class EvidenceChainTest < Minitest::Test
   def test_citation_v25_after_delta_heading_with_trailing_spaces_is_clean
     body = <<~MD
       evidence/crs-v26/spec/populations.txt
-      ## CRS 26.0 delta  
+      ## CRS 26.0 delta#{'  '}
       BGP #{V251} Build 98
     MD
     with_tmp_citation_file("populations.md", body) do |path|
