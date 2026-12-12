@@ -103,7 +103,9 @@ hash and page.
    reads a committed text rendering of the PDF (`pdftotext -layout`, one form
    feed per page, pinned tool version), pinned by its own sha256 and by the
    sha256 of the PDF it was rendered from. The rendering is text, not a
-   binary, so it can be committed and reviewed, and extraction runs anywhere
+   binary, so it can be committed and reviewed. Staff names and contacts in
+   it are replaced by a fixed marker in a recorded, deterministic step, so
+   the committed text names no person, and extraction runs anywhere
    without network access to the issuer. Producing the rendering is the only
    step that needs the PDF, and anyone with the PDF can reproduce it and check
    both hashes. The extractor refuses a rendering whose hash does not match,
