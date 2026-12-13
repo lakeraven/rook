@@ -14,7 +14,10 @@ module Rook
     # a lab or procedure system whose codes are not all that kind's required
     # URI, a lab value column that is not decimal, a lab unit column that is
     # not plain text or that names the patient, date, code, system, or value
-    # column, or an encounter key column that is not text or date).
+    # column, or an encounter key column that is not text or date; with a
+    # blood_pressure entry, a missing encounter, an encounter class other than
+    # AMB, VR, IMP, SS or OBSENC, or a systolic, diastolic or unit column that
+    # another entry also names).
     class InvalidMappingError < StandardError; end
 
     # A declared, versioned YAML mapping from a tabular report extract to FHIR
@@ -65,6 +68,10 @@ module Rook
       ENCOUNTER_STATUSES = %w[finished in-progress].freeze
       # v3-ActCode encounter class values. Case-sensitive.
       ENCOUNTER_CLASSES = %w[AMB EMER FLD HH IMP ACUTE NONAC OBSENC PRENC SS VR].freeze
+      # Encounter classes a blood_pressure mapping may carry: the engine judges
+      # a reading by its visit's class for IMP, SS and OBSENC, and the
+      # ambulatory classes are the visits it counts.
+      BLOOD_PRESSURE_ENCOUNTER_CLASSES = %w[AMB VR IMP SS OBSENC].freeze
       CODE_URI_PREFIXES = %w[http:// https:// urn:].freeze
       EDGE_WHITESPACE = /\A[[:space:]]|[[:space:]]\z/
       # Unicode Other: control, format, surrogate, private use, unassigned.
@@ -129,8 +136,8 @@ module Rook
         @code_columns.include?(name)
       end
 
-      # A lab +unit+ column. Its cells follow the same visible-ASCII rule as
-      # a code column.
+      # A lab or blood_pressure +unit+ column. Its cells follow the same
+      # visible-ASCII rule as a code column.
       def unit_column?(name)
         @unit_columns.include?(name)
       end
@@ -329,9 +336,38 @@ module Rook
         unless reading.patient == encounter.patient
           raise InvalidMappingError, "blood_pressure patient must match the encounter patient column"
         end
-        return if reading.date == encounter.date
+        unless reading.date == encounter.date
+          raise InvalidMappingError, "blood_pressure date must match the encounter date column"
+        end
 
-        raise InvalidMappingError, "blood_pressure date must match the encounter date column"
+        require_judgeable_encounter_class(encounter)
+        require_exclusive_blood_pressure_columns(resources, reading)
+      end
+
+      # The engine excludes a reading by its visit's class for these classes
+      # only, so any other class would let a reading through unjudged.
+      def require_judgeable_encounter_class(encounter)
+        return if BLOOD_PRESSURE_ENCOUNTER_CLASSES.include?(encounter.class_code)
+
+        raise InvalidMappingError,
+          "encounter class #{encounter.class_code} cannot carry blood_pressure; " \
+          "the class must be one of #{BLOOD_PRESSURE_ENCOUNTER_CLASSES.join(' ')}"
+      end
+
+      # The systolic, diastolic and unit columns belong to the blood_pressure
+      # entry. Patient and date stay shared with the encounter.
+      def require_exclusive_blood_pressure_columns(resources, reading)
+        owned = [ reading.systolic, reading.diastolic, reading.unit ]
+        resources.each do |resource|
+          next if resource.equal?(reading)
+
+          named = [ resource.code, resource.system, resource.value, resource.unit, *resource.key ].compact
+          clash = (named & owned).first
+          next unless clash
+
+          raise InvalidMappingError,
+            "#{resource.kind} cannot name column #{clash}: it belongs to the blood_pressure entry"
+        end
       end
 
       def parse_resource(entry)
@@ -590,7 +626,7 @@ module Rook
         name
       end
 
-      # Text, and no codes map. Used for a lab unit.
+      # Text, and no codes map. Used for a lab or blood_pressure unit.
       def plain_text_ref(entry, key)
         name = column_name(entry, key)
         column = declared_column(name, key)

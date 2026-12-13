@@ -53,13 +53,26 @@ module Rook
     # and code within that kind) rejects the extract, names the later row, and
     # sets +column+ to the code column. The message contains +duplicate+.
     #
+    # A +blood_pressure+ row becomes a vital-signs Observation (LOINC 85354-9,
+    # systolic and diastolic components in mm[Hg]) that references its
+    # visit's Encounter. Its unit cell must be exactly mm[Hg], both readings
+    # must be positive, and the systolic must be numerically above the
+    # diastolic. A reading repeated on one visit (same key values, equal
+    # systolic and diastolic) rejects the extract as a duplicate blood
+    # pressure and sets +column+ to the systolic column; a different reading
+    # on the same visit is kept.
+    #
     # Resource ids are the SHA-256 hex digest of length-prefixed parts: the
     # source id and the mapping name, then the key values for an Encounter,
     # plus the system URI and code for a Condition. A lab id continues with
     # +lab+, patient, date, system URI, and code. A procedure id continues
-    # with +procedure+ and those same four values. Value and unit are not part
-    # of the id. The mapping version is not part of the id. The digest is 64
-    # hex characters, so the id never contains raw cell text.
+    # with +procedure+ and those same four values. A blood pressure id
+    # continues with +blood_pressure+, the key values, and the canonical
+    # systolic and diastolic. Value and unit are not part of a lab id. The
+    # mapping version is not part of any id. The digest is 64 hex characters,
+    # so an id never contains raw cell text. Because the source id is part of
+    # an Encounter id, two extracts describing one visit mint two Encounters;
+    # Rook::Ingest.load refuses that (DuplicateVisitError).
     #
     # A bad column or cell raises ExtractRejectedError naming the extract
     # basename, the column, and "row N" (data rows are 1-based; the header is
@@ -74,7 +87,7 @@ module Rook
     # the code column and the message does not include the cell text. That
     # check also runs before any resource is built. A cell that contains +\p{C}+
     # (control, format, private use, unassigned, surrogate) is rejected. A
-    # column used as a resource code, and a lab unit column, must be visible
+    # column used as a resource code, and a lab or blood pressure unit column, must be visible
     # ASCII (+[\x21-\x7E]+). A cell in an
     # encounter key column may contain U+0020 and no other whitespace, and
     # must be NFC. An extra or
@@ -334,8 +347,8 @@ module Rook
         end
       end
 
-      # The unit cell must be exactly mm[Hg] and both readings positive. The
-      # message never echoes the cell.
+      # The unit cell must be exactly mm[Hg], both readings positive, and the
+      # systolic above the diastolic. The message never echoes the cell.
       def reject_invalid_blood_pressure(values, row_number)
         @mapping.resources.each do |spec|
           next unless spec.kind == "blood_pressure"
@@ -356,6 +369,13 @@ module Rook
               row: row_number
             )
           end
+          next if values.fetch(spec.systolic) > values.fetch(spec.diastolic)
+
+          raise reject(
+            "#{@extract}: column #{spec.systolic} row #{row_number} is not above column #{spec.diastolic}",
+            column: spec.systolic,
+            row: row_number
+          )
         end
       end
 

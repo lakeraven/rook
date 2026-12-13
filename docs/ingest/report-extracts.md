@@ -153,11 +153,26 @@ Five kinds are supported:
   (diastolic), each with a `valueQuantity` of `{ value, unit: "mm[Hg]",
   system: "http://unitsofmeasure.org", code: "mm[Hg]" }`. It carries no
   top-level value, no `issued`, and no `dataAbsentReason`. Several different
-  readings on one visit all load against that visit's one Encounter. The
-  Encounter's `class` comes from the mapping, so a blood-pressure extract
-  must be scoped to the setting that class declares. The engine's ER-clinic
-  exclusion needs a clinic code, and the extract encounter does not carry
-  one.
+  readings on one visit all load against that visit's one Encounter.
+
+  With a `blood_pressure` entry, three more rules apply, in any entry order.
+  The `encounter` entry's `class` must be one of `AMB`, `VR`, `IMP`, `SS`,
+  `OBSENC`; the engine excludes a reading by its visit's class for `IMP`,
+  `SS` and `OBSENC` only, so any other class would let a reading through
+  unjudged. The message names the class and `blood_pressure`. The
+  `systolic`, `diastolic` and `unit` columns belong to the blood pressure
+  entry: no other entry may name them as a lab value, unit, code or system,
+  a procedure or diagnosis code or system, or an encounter key column. The
+  message names the column and `blood_pressure`. `patient` and `date` stay
+  shared. Mapping `class` is a literal for the whole extract, and the
+  engine's ER-clinic exclusion needs a clinic code the extract Encounter
+  does not carry, so an extract that mixes ER clinic visits under `AMB`
+  cannot be detected. Keep ER clinic visits out of the extract.
+
+  A mapping that mixes `blood_pressure` with other kinds is one row per
+  reading: the encounter, diagnosis, lab and procedure on that row repeat
+  with each reading. Repeating an identical reading on one visit rejects as
+  a duplicate blood pressure.
 
 A column that no resource field copies is still required in the file and is
 still validated. The reference mapping's `department_code` is part of the
@@ -231,7 +246,13 @@ Any failure raises and discards the extract.
   follow-ups on #193.
 - A blood pressure `unit` cell that is not exactly `mm[Hg]`. The message
   says `column <name> row N is not mm[Hg]` and does not include the cell
-  text. The unit cell must also be visible ASCII, like a lab unit.
+  text. A unit cell with a space or a character outside visible ASCII, like
+  a lab unit, is caught first by the unit check and says `is not a unit`.
+- A blood pressure row whose `systolic` is not numerically above its
+  `diastolic` (swapped, equal, or equal by value such as `90.0` and `90`).
+  The message says `column <systolic> row N is not above column
+  <diastolic>`, `column` is the systolic column, and the message carries no
+  cell text. The check runs before any resource is yielded.
 - A blood pressure `systolic` or `diastolic` cell that is not greater than
   zero (`0`, `-0.0`, negatives). The message says `column <name> row N is
   not a positive result`.
@@ -312,6 +333,20 @@ and source always produce the same Encounter id, including when rows are
 reordered. The same patient, date, system URI, code, mapping name, and
 source always produce the same lab or procedure id, including when rows are
 reordered. A different source id produces a different id.
+
+## One visit, one extract
+
+A report-extract Encounter id is per source: it is built from the source id,
+so the same visit in two extracts would load as two Encounters and count as
+two visits. `Rook::Ingest.load` therefore raises `DuplicateVisitError` when
+two different `:report_extract` feeds each yield an Encounter with the same
+patient and the same start date. The message names both source ids and
+contains `same visit`; it never names the patient. Put the blood pressure
+columns on the visit extract's mapping instead of loading a second extract
+for the same visits. One feed with several Encounters on one patient and
+date (different keys) is fine, and feeds on other channels are not checked.
+A primary FHIR feed plus a report extract carrying the same visit is not
+detected; that overlap is out of scope for this rule.
 
 ## Not yet supported
 

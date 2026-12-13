@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- A `blood_pressure` report-extract kind loads vitals rows as vital-signs Observations (LOINC 85354-9 with systolic and diastolic components in mm[Hg]) that reference their visit's Encounter, with `etc/report_mappings/vitals.yml` and a sample extract. Patient, other vitals and survey kinds remain follow-ups on #193.
+- A `blood_pressure` report-extract kind loads vitals rows as vital-signs Observations (LOINC 85354-9 with systolic and diastolic components in mm[Hg]) that reference their visit's Encounter, with `etc/report_mappings/vitals.yml` and a sample extract. A blood_pressure mapping must use an AMB, VR, IMP, SS or OBSENC encounter class and keep its systolic, diastolic and unit columns to itself, a row whose systolic is not above its diastolic is rejected, and `Rook::Ingest.load` raises `DuplicateVisitError` when two report extracts carry the same visit. Patient, other vitals and survey kinds remain follow-ups on #193.
 
 - `Rook::SiteProfile` maps a non-RPMS site's department, location, or encounter-type codes onto the IHS clinic code and encounter class at the ingest seam. In Hospital stays undetermined until that contract gap closes.
 
