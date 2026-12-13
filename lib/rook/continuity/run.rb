@@ -12,6 +12,7 @@ module Rook
     class Run
       POPULATIONS = %w[denominator numerator exclusion].freeze
       REQUIRED_POPULATIONS = %w[denominator numerator].freeze
+      EXPLAINED_BY = "explained_by"
       # Fact key to the reason code a differing recorded value explains.
       # A fact that is missing or null on either side never explains a move.
       REASON_CODES = {
@@ -50,14 +51,40 @@ module Rook
         @document = document
         @source = document&.[]("source")
         @period = document&.[]("period")
-        @measures = document&.[]("measures")
+        @measures = populations_of(document&.[]("measures"))
+        @explained_by = explained_by_of(document&.[]("measures"))
         @patients = document&.[]("patients")
         freeze
       end
       private_class_method :new
 
+      def self.from_gpra(resources:, period:, source:, patient_key:)
+        GpraRunBuilder.build(resources: resources, period: period, source: source, patient_key: patient_key)
+      end
+
       def readable?
         @reason.nil?
+      end
+
+      # The plain JSON-shaped document (String keys) Run.from_h accepts. An
+      # unreadable run carries only its reason.
+      def to_h
+        return { "readable" => false, "reason" => @reason } unless readable?
+
+        plain_copy(@document)
+      end
+
+      def to_json(*)
+        JSON.generate(to_h)
+      end
+
+      # Population => the fact keys it reads. A measure that does not say
+      # reads every fact in each population it reports (REASON_CODES order);
+      # nil for an unreadable run or an unknown label.
+      def explained_by(label)
+        return nil unless measure?(label)
+
+        @explained_by.fetch(label)
       end
 
       def measure_labels
@@ -157,7 +184,7 @@ module Rook
         def measure_failure(measure)
           return "measure value is not an object" unless measure.is_a?(Hash)
 
-          unknown = measure.keys - POPULATIONS
+          unknown = measure.keys - POPULATIONS - [ EXPLAINED_BY ]
           return "unknown population key" unless unknown.empty?
 
           REQUIRED_POPULATIONS.each do |name|
@@ -170,6 +197,30 @@ module Rook
             failure = population_failure(measure[name])
             return failure if failure
           end
+          measure.key?(EXPLAINED_BY) ? explained_by_failure(measure[EXPLAINED_BY], measure) : nil
+        end
+
+        # explained_by maps each reported population to the facts it reads.
+        def explained_by_failure(listed, measure)
+          return "explained_by is not an object" unless listed.is_a?(Hash)
+
+          listed.each do |name, facts|
+            unless name.is_a?(String) && POPULATIONS.include?(name) && measure.key?(name)
+              return "explained_by names a population the measure does not report"
+            end
+
+            failure = explained_facts_failure(facts)
+            return failure if failure
+          end
+          nil
+        end
+
+        def explained_facts_failure(facts)
+          unless facts.is_a?(Array) && facts.all?(String) && (facts - REASON_CODES.keys).empty?
+            return "explained_by is not an array of fact keys"
+          end
+          return "duplicate fact key in explained_by" if facts.uniq.size != facts.size
+
           nil
         end
 
@@ -239,7 +290,14 @@ module Rook
 
               populations[name] = measure[name].map { |key| key.dup.freeze }.freeze
             end
+            populations[EXPLAINED_BY] = freeze_explained_by(measure[EXPLAINED_BY]) if measure.key?(EXPLAINED_BY)
             copy[copied_key(label)] = populations.freeze
+          end.freeze
+        end
+
+        def freeze_explained_by(listed)
+          listed.to_h do |name, facts|
+            [ name.dup.freeze, facts.map { |fact| fact.dup.freeze }.freeze ]
           end.freeze
         end
 
@@ -258,6 +316,27 @@ module Rook
       end
 
       private
+
+      # The measures without their explained_by lists: only populations.
+      def populations_of(measures)
+        measures&.transform_values { |body| body.except(EXPLAINED_BY) }
+      end
+
+      def explained_by_of(measures)
+        all = REASON_CODES.keys.freeze
+        measures&.transform_values do |body|
+          body[EXPLAINED_BY] || body.slice(*POPULATIONS).transform_values { all }.freeze
+        end
+      end
+
+      def plain_copy(object)
+        case object
+        when Hash then object.to_h { |key, value| [ key.dup, plain_copy(value) ] }
+        when Array then object.map { |value| plain_copy(value) }
+        when String then object.dup
+        else object
+        end
+      end
 
       def measure_body(label)
         return nil unless readable?

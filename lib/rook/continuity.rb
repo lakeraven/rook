@@ -2,6 +2,7 @@
 
 require_relative "continuity/run"
 require_relative "continuity/comparison"
+require_relative "continuity/gpra_run_builder"
 
 module Rook
   # Compares two recorded runs of the same measures so a migration can be
