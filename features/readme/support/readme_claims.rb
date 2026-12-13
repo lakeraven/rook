@@ -2,6 +2,14 @@
 
 module ReadmeHarness
   # Machine-checks README.md measure claims against a parity table hash (rook#151).
+  #
+  # Threat model (rook#207): this guards against an honest overclaim by a
+  # maintainer. Markup crafted to hide a claim is out of scope.
+  #
+  # Known limit: a measure named only in a link destination (for example
+  # `[this one](#controlling-high-blood-pressure)`) followed by a claim word
+  # split by markup may not be read as a claim of that measure by the
+  # per-section check.
   class ReadmeClaims
     HEADING_MATCHES = "## Matches CRS"
     HEADING_BUILT = "## Built, not yet shown to match CRS"
@@ -436,12 +444,19 @@ module ReadmeHarness
     LIST_ITEM_LINE = /\A\s*(?:[-*+]|\d+[.)])(?:\s|\z)/
     LINK_FULL = /!?\[([^\]]*)\]\(([^)]*)\)/
 
-    # Markup becomes spaces, link destinations and titles stay as text.
-    def claim_text(text)
-      out = decode_html_entities(text).gsub(LINK_FULL) do
+    # Links become their text plus destination and title, entities decoded.
+    def expand_links(text)
+      decode_html_entities(text).gsub(LINK_FULL) do
         dest = ::Regexp.last_match(2).gsub(/%20|-/, " ")
         " #{::Regexp.last_match(1)} #{dest} "
       end
+    end
+
+    # Markup becomes spaces, link destinations and titles stay as text. This
+    # decides which measures are named; the claim word and CRS are tested on
+    # markup-deleted text as well (see check_section_claim).
+    def claim_text(text)
+      out = expand_links(text)
       out = out.gsub("%20", " ").gsub(/[*_`\\\[\]()"'‘’“”]/, " ")
       out.gsub(/\p{Cf}/, "").gsub(/[\t\s ]+/, " ").strip
     end
@@ -494,8 +509,14 @@ module ReadmeHarness
     end
 
     def check_section_claim(title, lines)
-      remaining = claim_text(lines.join("\n")).gsub(/#{Regexp.escape(NOT_YET_PHRASE)}/i, " ")
-      return unless remaining.match?(CLAIM_PREFIX) && remaining.match?(CRS_WORD)
+      # The claim word and CRS are tested on markup-deleted text (normalize_text)
+      # as well as on claim_text, so "ma*tch*es" and "C*RS*" are still seen;
+      # word boundaries stay.
+      not_yet = /#{Regexp.escape(NOT_YET_PHRASE)}/i
+      joined = lines.join("\n")
+      deleted = normalize_text(expand_links(joined)).gsub(not_yet, " ")
+      remaining = claim_text(joined).gsub(not_yet, " ")
+      return unless deleted.match?(CLAIM_PREFIX) && "#{deleted}\n#{remaining}".match?(CRS_WORD)
 
       named = named_measures(remaining)
       return if named.empty? && lines.none? { |line| line.match?(LIST_ITEM_LINE) }
