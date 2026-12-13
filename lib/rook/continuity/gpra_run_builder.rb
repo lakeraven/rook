@@ -313,15 +313,17 @@ module Rook
         end
       end
 
-      # true when the evaluation has an A1c candidate in the period (the same
-      # rule Population uses); else false when a laboratory result dated in the
-      # period carries a code outside the LOINC system, which a taxonomy
-      # mapping could turn into one; nil otherwise.
+      # nil when the patient has any unmapped lab: a laboratory-category
+      # Observation whose first coding is outside the LOINC system, whatever
+      # its date, since a taxonomy mapping could turn it into an A1c. Else true
+      # when the evaluation has an A1c candidate in the period (the same rule
+      # Population uses); nil otherwise. Never false. Every lab date is read
+      # and the A1c check always runs, so an unreadable date is a DataProblem
+      # even when an unmapped lab already decides the fact.
       def lab_in_taxonomy(record)
-        return true if a1c_documented?(record)
-
-        unmapped = record.observations.any? { |observation| unmapped_lab?(record, observation) }
-        unmapped ? false : nil
+        unmapped = record.observations.count { |observation| unmapped_lab?(record, observation) }.positive?
+        a1c = a1c_documented?(record)
+        a1c && !unmapped ? true : nil
       end
 
       def a1c_documented?(record)
@@ -333,9 +335,7 @@ module Rook
       def unmapped_lab?(record, observation)
         return false unless laboratory?(observation)
 
-        date = lab_date(record, observation)
-        return false if date.nil? || !@period.cover?(date)
-
+        lab_date(record, observation)
         first_coding(dict(observation["code"])["coding"])["system"] != T::LOINC
       end
 
