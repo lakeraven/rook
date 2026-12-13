@@ -1,0 +1,114 @@
+# frozen_string_literal: true
+
+# Steps for features/harness/source_contact_omission.feature (rook#245).
+# Every name in the synthetic extract is invented.
+
+require "digest"
+require "fileutils"
+require "tmpdir"
+require_relative "../../../test/support/contact_omission"
+
+module SourceContactOmissionWorld
+  REPO_ROOT = File.expand_path("../../..", __dir__).freeze
+  EVIDENCE_DIR = File.join(REPO_ROOT, "docs/measures/evidence").freeze
+  SOURCE_DIR = File.join(EVIDENCE_DIR, "crs-v26/source").freeze
+  RENDERING = File.join(SOURCE_DIR, "GPRAMeasuresV260.txt").freeze
+  PROVENANCE = File.join(SOURCE_DIR, "PROVENANCE.md").freeze
+  PDF_HEADING = "## The published PDF (not committed)"
+  TEXT_HEADING = "## The committed text rendering"
+  SHA256_ROW = /^\|\s*sha256\s*\|\s*`([0-9a-f]{64})`\s*\|/
+  PDF_ENV = "ROOK_CRS_V26_PDF"
+  NO_PDF_MESSAGE = "the CRS v26 PDF is not available (set #{PDF_ENV} to its path): a skip is not a pass".freeze
+  SLIPPED_EXTRACT = "spec/slipped-owner.txt"
+  SLIPPED_LINE = 5
+
+  def contact_assert(condition, message)
+    raise "harness assertion failed: #{message}" unless condition
+  end
+
+  def provenance_sha256(heading)
+    lines = File.read(PROVENANCE).lines
+    start = lines.index { |line| line.strip == heading }
+    contact_assert start, "PROVENANCE.md must have the heading #{heading.inspect}"
+    section = lines[(start + 1)..].take_while { |line| !line.start_with?("## ") }.join
+    match = section.match(SHA256_ROW)
+    contact_assert match, "PROVENANCE.md #{heading.inspect} must have a sha256 row"
+    match[1]
+  end
+end
+
+World(SourceContactOmissionWorld)
+
+Before do
+  @contact_tmp = nil
+end
+
+After do
+  FileUtils.rm_rf(@contact_tmp) if @contact_tmp
+end
+
+When(%r{\Athe name lint runs over docs/measures/evidence\z}) do
+  @contact_offenses = ContactOmission.offenses(SourceContactOmissionWorld::EVIDENCE_DIR)
+end
+
+Then("no line is an Owner or Contact line other than the omission marker") do
+  contact_assert @contact_offenses.empty?,
+                 "name lint must be clean:\n#{@contact_offenses.join("\n")}"
+  rendering = File.read(SourceContactOmissionWorld::RENDERING)
+  contact_assert rendering.include?(ContactOmission::MARKER),
+                 "GPRAMeasuresV260.txt must carry the omission marker"
+  contact_assert ContactOmission.omit(rendering) == rendering,
+                 "GPRAMeasuresV260.txt must be a fixed point of the omission step"
+end
+
+Given(%r{\Athe PDF whose sha256 is recorded in PROVENANCE\.md\z}) do
+  pdf = ENV[SourceContactOmissionWorld::PDF_ENV].to_s
+  skip_this_scenario(SourceContactOmissionWorld::NO_PDF_MESSAGE) if pdf.empty?
+  contact_assert File.file?(pdf) && File.readable?(pdf),
+                 "#{SourceContactOmissionWorld::PDF_ENV} is set but does not name a readable file"
+  recorded = provenance_sha256(SourceContactOmissionWorld::PDF_HEADING)
+  contact_assert Digest::SHA256.file(pdf).hexdigest == recorded,
+                 "the PDF is not the one recorded in PROVENANCE.md"
+  @contact_pdf = pdf
+end
+
+When("pdftotext and the omission step run") do
+  @contact_rendered = ContactOmission.render(@contact_pdf)
+end
+
+Then("the result's sha256 equals the one recorded") do
+  actual = Digest::SHA256.hexdigest(@contact_rendered)
+  recorded = provenance_sha256(SourceContactOmissionWorld::TEXT_HEADING)
+  contact_assert actual == recorded,
+                 "re-rendered sha256 #{actual} does not equal the recorded #{recorded}"
+  committed = Digest::SHA256.file(SourceContactOmissionWorld::RENDERING).hexdigest
+  contact_assert actual == committed,
+                 "re-rendered sha256 #{actual} does not equal the committed file's #{committed}"
+end
+
+Given("an extract with an Owner line that names a person") do
+  @contact_tmp = Dir.mktmpdir("harness-contact-omission-")
+  path = File.join(@contact_tmp, SourceContactOmissionWorld::SLIPPED_EXTRACT)
+  FileUtils.mkdir_p(File.dirname(path))
+  File.write(path, <<~EXTRACT)
+    [EVIDENCE EXTRACT — do not edit by hand]
+
+    2.1.2     Diabetes: Synthetic Measure
+    2.1.2.1   Owner and Contact
+              Program X: Jordan Sample, MPH
+
+    2.1.2.2   National Reporting
+  EXTRACT
+end
+
+When("the name lint runs") do
+  contact_assert @contact_tmp, "tmp extract tree missing"
+  @contact_offenses = ContactOmission.offenses(@contact_tmp)
+end
+
+Then("it fails naming the file and line") do
+  offenses = @contact_offenses || []
+  prefix = "#{SourceContactOmissionWorld::SLIPPED_EXTRACT}:#{SourceContactOmissionWorld::SLIPPED_LINE}: "
+  contact_assert offenses.any? { |msg| msg.start_with?(prefix) },
+                 "name lint must name #{prefix.strip}\n#{offenses.join("\n")}"
+end
