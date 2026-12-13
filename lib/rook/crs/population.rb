@@ -136,15 +136,17 @@ module Rook
       DEMO_PATIENT_NAME = "DEMO,PATIENT"
 
       # DEMO status for the §1.2.1 exclusion (populations.md):
-      # - :demo when the chosen Patient.name entry reads DEMO,PATIENT in strict
-      #   form (#name_demo_status; wins over the flag), or the DPST flag is exactly one Hash entry with
+      # - :demo when the chosen Patient.name entry is current and reads only
+      #   DEMO,PATIENT in strict form (#name_demo_status; wins over the flag),
+      #   or the DPST flag is exactly one Hash entry with
       #   valueBoolean true and no other value[x];
       # - :not_demo when that single flag entry has valueBoolean false and every
       #   name entry is readable and ordinary;
       # - :unreadable otherwise: extension not an Array, flag absent, repeated or
       #   carrying another value[x], valueBoolean not a real boolean, or a name
-      #   that is malformed or absent, strictly DEMO,PATIENT on an entry that is
-      #   not chosen, or loosely DEMO PATIENT on any entry. Never raises.
+      #   that is malformed or absent, strictly DEMO,PATIENT anywhere that does
+      #   not make the patient DEMO, or loosely DEMO PATIENT on any entry.
+      #   Never raises.
       def demo_status
         name_status = name_demo_status
         return :demo if name_status == :demo
@@ -371,12 +373,13 @@ module Rook
       end
 
       # The DEMO name rule over Patient.name:
-      # - :demo when a candidate of the chosen entry (#chosen_name_entry, the
-      #   one #name uses) is, in strict form (#strict_name), exactly
-      #   DEMO,PATIENT;
+      # - :demo when the chosen entry (#chosen_name_entry, the one #name uses)
+      #   is current and every candidate it gives is, in strict form
+      #   (#strict_name), exactly DEMO,PATIENT (#chosen_entry_reads_demo?);
       # - :unreadable when name is not an Array, any entry is malformed
-      #   (#name_candidates), no entry gives a candidate, a candidate of any
-      #   other entry is strictly DEMO,PATIENT, or a candidate of any entry
+      #   (#name_candidates), no entry gives a candidate, any other strict
+      #   DEMO,PATIENT candidate remains (a chosen entry that is not current or
+      #   disagrees with itself, or another entry), or a candidate of any entry
       #   loosely reads DEMO PATIENT (#loose_demo_name?). How CRS matches the
       #   name is unverified, so these fail closed;
       # - :ordinary otherwise.
@@ -384,9 +387,7 @@ module Rook
         entries = @patient["name"]
         return :unreadable unless entries.is_a?(Array)
 
-        chosen = chosen_name_entry
-        chosen_candidates = chosen && name_candidates(chosen)
-        return :demo if chosen_candidates&.any? { |strict, _| strict == DEMO_PATIENT_NAME }
+        return :demo if chosen_entry_reads_demo?(chosen_name_entry)
 
         per_entry = entries.map { |entry| name_candidates(entry) }
         return :unreadable if per_entry.include?(nil)
@@ -396,6 +397,30 @@ module Rook
         return :unreadable if candidates.any? { |strict, raw| strict == DEMO_PATIENT_NAME || loose_demo_name?(raw) }
 
         :ordinary
+      end
+
+      # True when the chosen entry is current (#current_name_entry?) and every
+      # candidate it gives is strictly DEMO,PATIENT. An entry whose text and
+      # parts disagree, or one that is not current, never decides DEMO here.
+      def chosen_entry_reads_demo?(chosen)
+        return false unless chosen && current_name_entry?(chosen)
+
+        candidates = name_candidates(chosen)
+        return false if candidates.nil? || candidates.empty?
+
+        candidates.all? { |strict, _| strict == DEMO_PATIENT_NAME }
+      end
+
+      # A name entry is current when its use is not "old" and it carries no
+      # period.end (any value, even one in the future or unparseable). A period
+      # that is present but not a Hash is not current (fails closed).
+      def current_name_entry?(entry)
+        return false if entry["use"] == "old"
+
+        period = entry["period"]
+        return true if period.nil?
+
+        period.is_a?(Hash) && period["end"].nil?
       end
 
       # Candidates of one Patient.name entry as [strict, raw] pairs: its text,

@@ -69,7 +69,7 @@ module Rook
         noun = count == 1 ? "patient" : "patients"
         [ "DEMO status unreadable for #{count} #{noun} in a denominator (CRS §1.2.1): " \
           "they are counted as before; " \
-          "the adapter must supply the rpms-demo-patient extension" ]
+          "each needs a current, usable name and exactly one rpms-demo-patient flag" ]
       end
 
       # One MeasureReport-backed result per distinct measure.
