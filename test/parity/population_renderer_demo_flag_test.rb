@@ -66,12 +66,27 @@ class PopulationRendererDemoFlagTest < Minitest::Test
     assert_equal [], report.incomplete_reasons
   end
 
-  def test_epic_report_from_the_shipped_population_is_not_complete
-    report = report_for("epic")
+  # DPST is an RPMS template, so every epic Patient reads :unreadable. Only
+  # those in a denominator count against the report (CRS 26.0 §1.2.1).
+  def test_epic_report_counts_only_unreadable_patients_in_a_denominator
+    Dir.mktmpdir do |root|
+      resources = Rook::Ingest.load(*@renderer.render("epic", root: root))
+      patients = Rook::Crs::Population.new(resources).patients
+      report = Rook::Crs::NationalGpraReport.new(resources: resources, period: @population.period)
 
-    assert_equal false, report.complete?
-    assert_operator report.demo_status_unreadable_count, :>, 0
-    refute_empty report.incomplete_reasons
+      assert_equal @population.parity_ids.size, patients.size
+      assert_equal [ :unreadable ], patients.map(&:demo_status).uniq
+
+      labels = Rook::Crs::NationalGpraReport::MEASURES.keys
+      refute_empty labels
+      counted = patients.count do |patient|
+        labels.any? { |label| report.in_denominator?(patient.id, label) }
+      end
+
+      assert_equal counted, report.demo_status_unreadable_count
+      assert_equal counted.zero?, report.complete?
+      assert_equal counted.zero?, report.incomplete_reasons.empty?
+    end
   end
 
   private
