@@ -3,6 +3,7 @@
 require "date"
 
 require "rook/crs/terminology"
+require "rook/site_profile"
 
 module Rook
   module Crs
@@ -63,13 +64,33 @@ module Rook
         @conditions = []
         @observations = []
         @procedures = []
+        @undetermined = false
       end
 
       # Cancelled / entered-in-error visits never count (CRS does not count
-      # cancelled visits; mapping requires real visits only).
+      # cancelled visits; mapping requires real visits only). They do not
+      # make the patient undetermined either.
       def add_encounter(r)
-        @encounters << r unless %w[cancelled entered-in-error].include?(r["status"])
+        return if %w[cancelled entered-in-error].include?(r["status"])
+
+        @encounters << r
+        @undetermined = true if undetermined_encounter?(r)
       end
+
+      # True when a counted Encounter carries the site profile's undetermined
+      # marker: its clinic or class could not be derived, so the patient is
+      # neither in nor out of any measure and is held out of all of them.
+      def undetermined?
+        @undetermined == true
+      end
+      def undetermined_encounter?(encounter)
+        extensions = encounter["extension"]
+        extensions.is_a?(Array) && extensions.any? do |entry|
+          entry.is_a?(Hash) && entry["url"] == Rook::SiteProfile::UNDETERMINED_EXTENSION
+        end
+      end
+      private :undetermined_encounter?
+
       def add_condition(r) = @conditions << r
       def add_observation(r) = @observations << r
       def add_procedure(r) = @procedures << r

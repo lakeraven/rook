@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "rook/reporting_period"
+require "rook/site_profile"
 require "rook/crs/population"
 require "rook/crs/measures"
 
@@ -13,6 +14,15 @@ module Rook
     # results (the native output every projection — #98 flat file included —
     # reads from), and exposes per-patient population membership, which is what
     # the parity harness (#99) diffs patient-by-patient against real CRS.
+    #
+    # Built from +resources:+, or from +site_profile:+ (a
+    # Rook::SiteProfile::Application, whose resources are evaluated and whose
+    # version and undetermined rows the report then carries); exactly one.
+    # A patient with an Encounter the site profile could not determine
+    # (cancelled and entered-in-error Encounters aside) is held out of every
+    # denominator, numerator, membership, patient list and result count, on
+    # either path: neither in nor out. #patient_records still holds every
+    # patient.
     #
     # Membership labels match features/parity/VOCABULARY.md.
     class NationalGpraReport
@@ -36,18 +46,44 @@ module Rook
         "Diabetes: Glycemic Control" => "Poor Glycemic Control"
       }.freeze
 
-      def initialize(resources:, period:)
-        @population = Population.new(resources)
+      def initialize(period:, resources: nil, site_profile: nil)
+        if resources.nil? == site_profile.nil?
+          raise ArgumentError, "give exactly one of resources: or site_profile:"
+        end
+        unless site_profile.nil? || site_profile.is_a?(Rook::SiteProfile::Application)
+          raise ArgumentError, "site_profile: must be a Rook::SiteProfile::Application, " \
+                               "got #{site_profile.class}"
+        end
+
+        @site_profile = site_profile
+        @population = Population.new(site_profile ? site_profile.resources : resources)
         @period = ReportingPeriod.wrap(period)
         @measures = MEASURES.transform_values(&:call)
       end
 
       attr_reader :period
 
+      # The site profile version the resources were mapped under, or nil
+      # when the report was not built through a profile.
+      def site_profile_version
+        @site_profile&.version
+      end
+
+      # The profile's undetermined Encounter rows, or [] without a profile.
+      def undetermined_encounters
+        @site_profile ? @site_profile.undetermined : []
+      end
+
+      # Ids (Strings, resource order) of the patients held out of every
+      # measure for an undetermined Encounter.
+      def undetermined_patients
+        @undetermined_patients ||= @population.patients.select(&:undetermined?).map(&:id)
+      end
+
       # One MeasureReport-backed result per distinct measure.
       def results
         @results ||= @measures.values.uniq(&:id).map do |measure|
-          measure.evaluate(@population.patients, @period)
+          measure.evaluate(determined_patients, @period)
         end
       end
 
@@ -59,9 +95,10 @@ module Rook
         end
       end
 
-      # Per-patient records the evaluation runs over (PatientRecord objects,
-      # in resource order). Read-only access for callers that derive further
-      # facts from the same resource set.
+      # Per-patient records of EVERY patient, held-out ones included (the
+      # measures run over the determined ones only), as PatientRecord
+      # objects in resource order. Read-only access for callers that derive
+      # further facts from the same resource set.
       def patient_records
         @population.patients
       end
@@ -90,7 +127,7 @@ module Rook
         case name
         when "diabetic patients without a documented A1c"
           measure = @measures.fetch("Poor Glycemic Control")
-          measure.denominator(@population.patients, @period)
+          measure.denominator(determined_patients, @period)
                  .reject { |patient| patient.a1c_documented?(@period) }
         else
           raise ArgumentError, "unknown patient list: #{name.inspect}"
@@ -102,6 +139,10 @@ module Rook
       end
 
       private
+
+      def determined_patients
+        @determined_patients ||= @population.patients.reject(&:undetermined?)
+      end
 
       def parity_labels_by_measure_id
         @parity_labels_by_measure_id ||= MEASURES.each_key.with_object({}) do |key, labels|
@@ -117,8 +158,8 @@ module Rook
         end
         patients =
           case population_kind
-          when :denominator then measure.denominator(@population.patients, @period)
-          when :numerator then measure.numerator(@population.patients, @period)
+          when :denominator then measure.denominator(determined_patients, @period)
+          when :numerator then measure.numerator(determined_patients, @period)
           end
         patients.map(&:id)
       end
