@@ -18,8 +18,13 @@ module ReadmeHarness
     PROSE_FORBIDDEN_START = /\A(?:>|\||<|\[|-|\*|\+|#|=|_|~|```)/
     HTML_ENTITY = /&(?:#\d+|#x[0-9a-fA-F]+|[a-zA-Z]+);/
 
-    # #148 adds the recorded-CRS source name here when the generator accepts it.
-    CRS_SOURCES = [].freeze
+    # The golden master source the generator writes for a CRS recording.
+    CRS_SOURCES = %w[crs].freeze
+    # rook#207: a claim names the recording the table was compared against.
+    PROVENANCE_KEYS = %w[crs_version bgp_build twin_image].freeze
+    MATCHES_CRS = "matches CRS"
+    CLAIM_BULLET =
+      /\A(?<name>.+?) \(CRS (?<crs_version>.+?), BGP build (?<bgp_build>.+?), twin image (?<twin_image>.+)\)\z/
     NEVER_CRS_SOURCES = %w[fixture].freeze
     # Mirrors ParityHarness::PopulationRenderer::PLATFORMS.
     PLATFORMS = %w[rpms epic greenway ecw nextgen cerner].freeze
@@ -73,6 +78,12 @@ module ReadmeHarness
       new(readme_text, table_hash, crs_sources: crs_sources).run
     end
 
+    # The measures a release may claim as matching CRS, in table order. This is
+    # the one definition of "proven"; README validation uses it too.
+    def self.proven_measures(table_hash, crs_sources:)
+      new("", table_hash, crs_sources: crs_sources).proven_measures
+    end
+
     def initialize(readme_text, table_hash, crs_sources: [])
       @readme = readme_text
       @table = table_hash
@@ -94,7 +105,8 @@ module ReadmeHarness
       built_body = section_body(HEADING_BUILT)
       designed_body = section_body(HEADING_DESIGNED)
 
-      matches_measures = bullet_names(matches_body)
+      claims = bullet_names(matches_body).map { |text| parse_claim(text) }
+      matches_measures = claims.map { |claim| claim.fetch(:name) }
       built_measures = bullet_names(built_body)
       designed_bullets = bullet_names(designed_body)
 
@@ -102,9 +114,17 @@ module ReadmeHarness
       check_designed_bullet_prefixes(designed_bullets)
       check_designed_section_presence(designed_bullets)
       check_measure_partition(matches_measures, built_measures)
-      matches_measures.each { |name| check_claimed_measure(name) }
+      check_proven_measures_listed(matches_measures)
+      claims.each do |claim|
+        check_claimed_measure(claim.fetch(:name))
+        check_claim_provenance(claim)
+      end
 
       result
+    end
+
+    def proven_measures
+      table_measures.uniq.select { |name| claim_blockers(name).empty? }
     end
 
     private
@@ -432,101 +452,165 @@ module ReadmeHarness
       end
     end
 
-    def check_claimed_measure(name)
-      row = measure_row(name)
-      unless row
-        @matches_errors << "README claims #{name.inspect} matches CRS but it is not in the parity table"
+    def parse_claim(text)
+      match = text.match(CLAIM_BULLET)
+      return { name: text, provenance: nil } unless match
+
+      { name: match[:name], provenance: PROVENANCE_KEYS.to_h { |key| [ key, match[key] ] } }
+    end
+
+    def golden_value(key)
+      value = @table.dig("golden_master", key)
+      value.nil? || value.to_s.strip.empty? ? nil : value.to_s
+    end
+
+    # An empty Matches CRS list while the table proves a measure under-reports
+    # the release, so it fails. A partly filled list is held to the per-bullet
+    # checks only: a proven measure may still sit under Built.
+    def check_proven_measures_listed(matches_measures)
+      return unless matches_measures.empty?
+
+      proven_measures.each do |name|
+        @matches_errors << "parity table proves #{name.inspect} matches CRS but README does not list it " \
+                           "under Matches CRS"
+      end
+    end
+
+    def check_claim_provenance(claim)
+      name = claim.fetch(:name)
+      return unless measure_row(name)
+
+      provenance = claim.fetch(:provenance)
+      if provenance.nil?
+        @matches_errors << "README claims #{name.inspect} matches CRS but names no CRS version, BGP build " \
+                           "and twin image: (CRS #{golden_value("crs_version").inspect}, " \
+                           "BGP build #{golden_value("bgp_build").inspect}, " \
+                           "twin image #{golden_value("twin_image").inspect})"
         return
       end
 
+      PROVENANCE_KEYS.each do |key|
+        expected = golden_value(key)
+        next if expected.nil? || provenance.fetch(key) == expected
+
+        @matches_errors << "README claims #{name.inspect} matches CRS but #{key} #{provenance.fetch(key).inspect} " \
+                           "must equal the parity table's #{expected.inspect}"
+      end
+    end
+
+    def check_claimed_measure(name)
+      if measure_row(name)
+        claim_blockers(name).each { |reason| @matches_errors << "README claims #{name.inspect} matches CRS but #{reason}" }
+      else
+        @matches_errors << "README claims #{name.inspect} matches CRS but it is not in the parity table"
+      end
+    end
+
+    # Why the table does not prove a measure; empty when it does.
+    def claim_blockers(name)
+      row = measure_row(name)
+      return [ "it is not in the parity table" ] unless row
+
+      blockers = []
+
       source = @table.dig("golden_master", "source")
       if source.nil? || source.to_s.empty?
-        @matches_errors << "README claims #{name.inspect} matches CRS but golden_master.source is missing"
+        blockers << "golden_master.source is missing"
       elsif !@crs_sources.include?(source.to_s)
-        @matches_errors << "README claims #{name.inspect} matches CRS but golden_master.source #{source.inspect} " \
+        blockers << "golden_master.source #{source.inspect} " \
                            "is not an accepted CRS source"
       elsif NEVER_CRS_SOURCES.include?(source.to_s)
-        @matches_errors << "README claims #{name.inspect} matches CRS but golden_master.source #{source.inspect} " \
+        blockers << "golden_master.source #{source.inspect} " \
                            "is never an accepted CRS source"
       end
 
       unless @table.fetch("complete") == true
-        @matches_errors << "README claims #{name.inspect} matches CRS but the parity table is not complete"
+        blockers << "the parity table is not complete"
       end
 
       incomplete_reasons = @table.fetch("incomplete_reasons")
       unless incomplete_reasons.is_a?(Array) && incomplete_reasons.empty?
-        @matches_errors << "README claims #{name.inspect} matches CRS but parity table incomplete_reasons " \
+        blockers << "parity table incomplete_reasons " \
                             "must be an empty Array"
       end
 
       table_platforms = @table.fetch("platforms")
       unless table_platforms == PLATFORMS
-        @matches_errors << "README claims #{name.inspect} matches CRS but parity table platforms must equal " \
+        blockers << "parity table platforms must equal " \
                            "#{PLATFORMS.inspect}"
+      end
+
+      if row["crs_parity"] != MATCHES_CRS
+        blockers << "crs_parity is #{row["crs_parity"].inspect}, not #{MATCHES_CRS.inspect}"
+      end
+
+      PROVENANCE_KEYS.each do |key|
+        blockers << "golden_master.#{key} is missing" if golden_value(key).nil?
       end
 
       golden = row["golden"]
       if golden.nil?
-        @matches_errors << "README claims #{name.inspect} matches CRS but golden counts are missing"
+        blockers << "golden counts are missing"
       else
         %w[numerator denominator].each do |key|
           if golden[key].nil?
-            @matches_errors << "README claims #{name.inspect} matches CRS but golden #{key} is missing"
+            blockers << "golden #{key} is missing"
           end
         end
       end
 
       cells = row.fetch("cells")
       unless cells.keys.sort == PLATFORMS.sort
-        @matches_errors << "README claims #{name.inspect} matches CRS but measure cells must include exactly " \
+        blockers << "measure cells must include exactly " \
                            "#{PLATFORMS.inspect}"
       end
 
       PLATFORMS.each do |platform|
         cell = cells[platform]
         unless cell
-          @matches_errors << "README claims #{name.inspect} matches CRS but #{platform} cell is missing"
+          blockers << "#{platform} cell is missing"
           next
         end
 
         status = cell.fetch("status")
         unless status == "determined"
-          @matches_errors << "README claims #{name.inspect} matches CRS but #{platform} status is #{status.inspect}"
+          blockers << "#{platform} status is #{status.inspect}"
         end
 
         mismatches = cell["mismatches"]
         unless mismatches.is_a?(Array)
-          @matches_errors << "README claims #{name.inspect} matches CRS but #{platform} mismatches must be an Array"
+          blockers << "#{platform} mismatches must be an Array"
           next
         end
 
         mismatch_count = cell["mismatch_count"]
         unless mismatch_count.is_a?(Integer) && mismatch_count == mismatches.size
-          @matches_errors << "README claims #{name.inspect} matches CRS but #{platform} mismatch_count must equal " \
+          blockers << "#{platform} mismatch_count must equal " \
                              "mismatches.size (got mismatch_count=#{mismatch_count.inspect}, " \
                              "mismatches.size=#{mismatches.size})"
         end
 
         unless mismatch_count.is_a?(Integer) && mismatch_count.zero? && mismatches.empty?
-          @matches_errors << "README claims #{name.inspect} matches CRS but #{platform} must have no mismatches"
+          blockers << "#{platform} must have no mismatches"
         end
 
         next unless status == "determined" && golden
 
         golden_exclusion = golden["exclusion"]
         if cell["exclusion"] != golden_exclusion
-          @matches_errors << "README claims #{name.inspect} matches CRS but #{platform} exclusion " \
+          blockers << "#{platform} exclusion " \
                              "#{cell["exclusion"].inspect} must match golden #{golden_exclusion.inspect}"
         end
 
         %w[numerator denominator].each do |key|
           next unless golden[key].nil? || cell[key] != golden[key]
 
-          @matches_errors << "README claims #{name.inspect} matches CRS but #{platform} #{key} " \
+          blockers << "#{platform} #{key} " \
                              "#{cell[key].inspect} must match golden #{golden[key].inspect}"
         end
       end
+
+      blockers
     end
   end
 end
