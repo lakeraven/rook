@@ -62,8 +62,9 @@ class DemoPatientExclusionTest < Minitest::Test
     assert_equal :not_demo, status(extension: [ demo_ext(false) ])
   end
 
-  # Whether BGP matches the DEMO name exactly or by prefix is unverified, so
-  # a near-match fails closed: never :not_demo.
+  # How BGP matches the DEMO name is unverified, so a name that reads as
+  # DEMO PATIENT without being exactly DEMO,PATIENT fails closed: never
+  # :not_demo.
   def test_unreadable_when_a_name_only_starts_with_demo_patient
     [ "DEMO,PATIENTS", "DEMO,PATIENT A", "DEMO,PATIENT TWO", "demo, patients" ].each do |text|
       assert_equal :unreadable, status(name_text: text, extension: [ demo_ext(false) ]), "name #{text.inspect}"
@@ -81,8 +82,61 @@ class DemoPatientExclusionTest < Minitest::Test
     assert_equal :unreadable, name_status(names)
   end
 
-  def test_not_demo_when_a_name_merely_contains_demo_patient
-    assert_equal :not_demo, status(name_text: "ZZDEMO,PATIENT", extension: [ demo_ext(false) ])
+  # Loose form: NFKC, format and control characters removed, full upcase,
+  # letters only. A candidate whose loose form contains DEMOPATIENT or
+  # PATIENTDEMO, without being a strict DEMO,PATIENT on the chosen entry, is
+  # unreadable.
+  LOOSE_DEMO_TEXTS = [
+    "ZZDEMO,PATIENT", "TEST DEMO,PATIENT", "DEMO,PATIENT A", "DEMO PATIENT", "DEMO;PATIENT",
+    "​DEMO,PATIENT", "﻿DEMO,PATIENT", "DEMO,​PATIENT", "DEMO，PATIENT",
+    "Patient Demo", "demo,patıent", "\u0000DEMO,PATIENT", "DEMO,PATIENT\u0000",
+    "ＤＥＭＯ,ＰＡＴＩＥＮＴ"
+  ].freeze
+
+  def test_unreadable_when_a_name_text_loosely_reads_demo_patient
+    LOOSE_DEMO_TEXTS.each do |text|
+      assert_equal :unreadable, status(name_text: text, extension: [ demo_ext(false) ]), "name #{text.inspect}"
+    end
+  end
+
+  def test_unreadable_when_name_parts_loosely_read_demo_patient
+    assert_equal :unreadable, name_status([ { "family" => "DEMO,", "given" => [ "PATIENT" ] } ])
+    assert_equal :unreadable, name_status([ { "family" => "ZZDEMO", "given" => [ "PATIENT" ] } ])
+  end
+
+  def test_unreadable_when_an_entry_other_than_the_chosen_one_loosely_reads_demo_patient
+    [ "ZZDEMO,PATIENT", "DEMO PATIENT", "Patient Demo", "​DEMO,PATIENT" ].each do |text|
+      names = [ { "use" => "official", "text" => F::ORDINARY_NAME }, { "use" => "usual", "text" => text } ]
+      assert_equal :unreadable, name_status(names), "second entry #{text.inspect}"
+    end
+  end
+
+  def test_demo_flag_true_wins_over_a_loose_demo_name
+    LOOSE_DEMO_TEXTS.each do |text|
+      assert_equal :demo, status(name_text: text, extension: [ demo_ext(true) ]), "name #{text.inspect}"
+    end
+  end
+
+  def test_not_demo_when_a_name_does_not_loosely_read_demo_patient
+    [ "TESTFAMILY,ALPHA", "DEMOLITION,PATRICK" ].each do |text|
+      assert_equal :not_demo, status(name_text: text, extension: [ demo_ext(false) ]), "name #{text.inspect}"
+    end
+  end
+
+  # Strict form: ASCII-only upcase, so a dotless i is not an I.
+  def test_strict_demo_name_upcases_ascii_letters_only
+    assert_equal :demo, status(name_text: "demo,patient", extension: [ demo_ext(false) ])
+    assert_equal :unreadable, status(name_text: "demo,patıent", extension: [ demo_ext(false) ])
+    assert_equal :unreadable, name_status([ { "family" => "demo", "given" => [ "patıent" ] } ])
+  end
+
+  # Strict form strips ASCII spaces only: a NUL at either end is kept.
+  def test_strict_demo_name_does_not_strip_a_nul
+    assert_equal :demo, status(name_text: " DEMO,PATIENT ", extension: [ demo_ext(false) ])
+    [ "\u0000DEMO,PATIENT", "DEMO,PATIENT\u0000", "DEMO,PATIENT \u0000" ].each do |text|
+      assert_equal :unreadable, status(name_text: text, extension: [ demo_ext(false) ]), "name #{text.inspect}"
+    end
+    assert_equal :unreadable, name_status([ { "family" => "DEMO", "given" => [ "PATIENT\u0000" ] } ])
   end
 
   def test_demo_name_match_ignores_case_and_whitespace
@@ -104,30 +158,76 @@ class DemoPatientExclusionTest < Minitest::Test
     assert_equal :demo, name_status(names)
   end
 
+  def test_unreadable_when_only_a_reversed_text_reads_patient_demo
+    assert_equal :unreadable, name_status([ { "text" => "Patient Demo" } ])
+    assert_equal :unreadable, name_status([ { "text" => "PATIENT,DEMO" } ])
+  end
+
   def test_demo_when_text_matches_although_name_parts_differ
     names = [ { "text" => "DEMO,PATIENT", "family" => "TESTFAMILY", "given" => [ "ALPHA" ] } ]
     assert_equal :demo, name_status(names)
   end
 
-  def test_demo_when_a_usual_entry_matches_beside_an_official_ordinary_one
+  # Only the chosen entry (the one #name uses) can make the patient DEMO. A
+  # strict DEMO,PATIENT on any other entry fails closed.
+  def test_unreadable_when_a_usual_entry_matches_beside_an_official_ordinary_one
     names = [
       { "use" => "official", "family" => "TESTFAMILY", "given" => [ "ALPHA" ] },
       { "use" => "usual", "family" => "DEMO", "given" => [ "PATIENT" ] }
+    ]
+    assert_equal :unreadable, name_status(names)
+    assert_equal :unreadable, name_status(names.reverse)
+  end
+
+  def test_unreadable_when_only_a_later_entry_that_is_not_chosen_matches
+    names = [ { "text" => F::ORDINARY_NAME }, { "use" => "old", "text" => "demo, patient" } ]
+    assert_equal :unreadable, name_status(names)
+    official = [ { "use" => "official", "text" => F::ORDINARY_NAME }, { "use" => "old", "text" => "DEMO,PATIENT" } ]
+    assert_equal :unreadable, name_status(official)
+    assert_equal :unreadable, name_status(official.reverse)
+  end
+
+  def test_unreadable_when_a_second_official_entry_matches
+    names = [ { "use" => "official", "text" => F::ORDINARY_NAME }, { "use" => "official", "text" => "DEMO,PATIENT" } ]
+    assert_equal :unreadable, name_status(names)
+    assert_equal :demo, name_status(names.reverse)
+  end
+
+  def test_demo_flag_true_wins_over_a_demo_name_on_an_entry_that_is_not_chosen
+    names = [ { "use" => "official", "text" => F::ORDINARY_NAME }, { "use" => "usual", "text" => "DEMO,PATIENT" } ]
+    record = record_for("name" => names, "extension" => [ demo_ext(true) ])
+    assert_equal :demo, demo_status_of(record)
+  end
+
+  def test_demo_when_the_official_entry_matches_beside_an_ordinary_one
+    names = [
+      { "use" => "usual", "text" => F::ORDINARY_NAME },
+      { "use" => "official", "family" => "DEMO", "given" => [ "PATIENT" ] }
     ]
     assert_equal :demo, name_status(names)
     assert_equal :demo, name_status(names.reverse)
   end
 
-  def test_demo_when_any_later_entry_text_matches
-    names = [ { "text" => F::ORDINARY_NAME }, { "use" => "old", "text" => "demo, patient" } ]
+  # With no official entry the first Hash entry is the chosen one.
+  def test_demo_when_a_first_entry_that_is_not_official_matches
+    assert_equal :demo, name_status([ { "use" => "usual", "family" => "DEMO", "given" => [ "PATIENT" ] } ])
+    assert_equal :demo, name_status([ { "use" => "old", "text" => "demo, patient" } ])
+    names = [ { "use" => "usual", "text" => "DEMO,PATIENT" }, { "use" => "old", "text" => F::ORDINARY_NAME } ]
     assert_equal :demo, name_status(names)
   end
 
-  def test_demo_name_wins_over_a_near_match_or_malformed_entry
-    near = [ { "text" => "DEMO,PATIENT TWO" }, { "text" => "DEMO,PATIENT" } ]
+  def test_chosen_demo_name_wins_over_a_loose_match_or_malformed_entry
+    near = [ { "text" => "DEMO,PATIENT" }, { "text" => "DEMO,PATIENT TWO" } ]
     assert_equal :demo, name_status(near)
-    malformed = [ { "family" => "TESTFAMILY", "given" => "ALPHA" }, { "text" => "DEMO,PATIENT" } ]
+    malformed = [ { "text" => "DEMO,PATIENT" }, { "family" => "TESTFAMILY", "given" => "ALPHA" } ]
     assert_equal :demo, name_status(malformed)
+  end
+
+  def test_unreadable_when_the_demo_name_follows_a_chosen_near_match_or_malformed_entry
+    near = [ { "text" => "DEMO,PATIENT TWO" }, { "text" => "DEMO,PATIENT" } ]
+    assert_equal :unreadable, name_status(near)
+    malformed = [ { "family" => "TESTFAMILY", "given" => "ALPHA" }, { "text" => "DEMO,PATIENT" } ]
+    assert_equal :unreadable, name_status(malformed)
   end
 
   def test_not_demo_when_every_name_entry_is_ordinary
@@ -171,9 +271,14 @@ class DemoPatientExclusionTest < Minitest::Test
     assert_equal :unreadable, name_status([ { "family" => "TESTFAMILY", "given" => [ "AL\xFFPHA" ] } ])
   end
 
-  def test_invalid_utf8_beside_a_demo_name_is_demo
-    names = [ { "text" => "TESTFAMILY,\xFFALPHA" }, { "family" => "DEMO", "given" => [ "PATIENT" ] } ]
+  def test_chosen_demo_name_beside_invalid_utf8_is_demo
+    names = [ { "family" => "DEMO", "given" => [ "PATIENT" ] }, { "text" => "TESTFAMILY,\xFFALPHA" } ]
     assert_equal :demo, name_status(names)
+  end
+
+  def test_demo_name_after_a_chosen_invalid_utf8_entry_is_unreadable
+    names = [ { "text" => "TESTFAMILY,\xFFALPHA" }, { "family" => "DEMO", "given" => [ "PATIENT" ] } ]
+    assert_equal :unreadable, name_status(names)
   end
 
   def test_not_demo_ignores_other_extensions_and_non_hash_entries

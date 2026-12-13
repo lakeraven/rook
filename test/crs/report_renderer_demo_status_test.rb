@@ -32,6 +32,18 @@ class CrsReportRendererDemoStatusTest < Minitest::Test
     def incomplete_reasons = @reasons
   end
 
+  # A report that says it is incomplete and gives this value as its reasons.
+  class IncompleteReportWithoutReasons < SimpleDelegator
+    def initialize(report, reasons)
+      super(report)
+      @reasons = reasons
+    end
+
+    def complete? = false
+
+    def incomplete_reasons = @reasons
+  end
+
   def setup
     flunk("missing rook/crs/report_renderer") unless report_renderer_available?
     @sources = [ Rook::SourceDescriptor.new(id: "demo-status-rpms-fhir", platform: "rpms", channel: :primary_fhir) ]
@@ -110,6 +122,49 @@ class CrsReportRendererDemoStatusTest < Minitest::Test
     assert_html_states(renderer.to_html, @report.incomplete_reasons)
   end
 
+  # An incomplete report that gives no reason is still incomplete: nothing
+  # reads MATCHES, and the reader is told once that no reason was given.
+  def test_incomplete_report_without_reasons_reads_not_verified_for_every_measure
+    [ [], nil ].each do |reasons|
+      text, html = render_without_reasons(reasons)
+
+      refute_empty verifiable_results, "fixture bug: no measure would otherwise read MATCHES"
+      @report.results.each do |result|
+        assert_measure_not_verified(text, html, result.measure.title, result)
+      end
+      refute_includes text, matches_status, "reasons #{reasons.inspect}"
+      refute_includes html, CGI.escapeHTML(matches_status), "reasons #{reasons.inspect}"
+    end
+  end
+
+  def test_incomplete_report_without_reasons_text_carries_one_incomplete_line
+    [ [], nil ].each do |reasons|
+      text, = render_without_reasons(reasons)
+      lines = text.lines.map(&:chomp).select { |line| line.start_with?(PREFIX) }
+
+      assert_equal 1, lines.size, "reasons #{reasons.inspect}: #{PREFIX.inspect} lines of to_text: #{lines.inspect}"
+      refute_empty lines.first.delete_prefix(PREFIX).strip, "the #{PREFIX.inspect} line says nothing"
+    end
+  end
+
+  def test_incomplete_report_without_reasons_html_carries_one_incomplete_paragraph
+    [ [], nil ].each do |reasons|
+      _, html = render_without_reasons(reasons)
+      paragraphs = html.scan(%r{<p[^>]*>(.*?)</p>}m).flatten.select { |body| body.start_with?(PREFIX) }
+
+      assert_equal 1, paragraphs.size, "reasons #{reasons.inspect}: #{PREFIX.inspect} paragraphs of to_html"
+      refute_empty paragraphs.first.delete_prefix(PREFIX).strip, "the #{PREFIX.inspect} paragraph says nothing"
+    end
+  end
+
+  def test_incomplete_report_without_reasons_says_the_same_in_text_and_html
+    text, html = render_without_reasons([])
+    line = text.lines.map(&:chomp).find { |candidate| candidate.start_with?(PREFIX) }
+
+    refute_nil line, "to_text has no line starting #{PREFIX.inspect}"
+    assert_includes html, CGI.escapeHTML(line)
+  end
+
   private
 
   def complete_resources
@@ -128,6 +183,14 @@ class CrsReportRendererDemoStatusTest < Minitest::Test
   def render(resources)
     build_report(resources)
     renderer = renderer_for(@report, @sources, verified_table)
+    [ renderer.to_text, renderer.to_html ]
+  end
+
+  # Complete resources and a verified table, so only the double's own
+  # complete? and incomplete_reasons keep the measures from reading MATCHES.
+  def render_without_reasons(reasons)
+    build_report(complete_resources)
+    renderer = renderer_for(IncompleteReportWithoutReasons.new(@report, reasons), @sources, verified_table)
     [ renderer.to_text, renderer.to_html ]
   end
 
