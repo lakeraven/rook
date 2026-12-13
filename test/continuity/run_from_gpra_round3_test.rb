@@ -5,9 +5,9 @@ require "rook/continuity"
 require "date"
 require_relative "gpra_resources"
 
-# rook#141, second slice, third review round. lab_in_taxonomy is false only
-# when a lab exists that a taxonomy mapping could turn into the A1c the
-# evaluation looks for; clinic_mapped reads the unmapped signature only on an
+# rook#141, second slice, third review round. lab_in_taxonomy is unknown
+# whenever the patient has a lab that is not mapped to the taxonomy (the
+# decision on PR #250), and never false; clinic_mapped reads the unmapped signature only on an
 # encounter dated in the look-back window; every value the evaluation reads is
 # held to its shape; and a resource is counted once, under a resourceType.
 # Synthetic patients only.
@@ -112,14 +112,15 @@ class Rook::Continuity::RunFromGpraRound3Test < Minitest::Test
     assert_equal [ true ], [ fact(build(patient("pt-001"), a1c_first), "lab_in_taxonomy") ]
   end
 
-  def test_a_recognised_candidate_outweighs_an_unmapped_lab
+  def test_an_unmapped_lab_outweighs_a_recognised_candidate
     unmapped = lab("pt-001", id: "lab-local", system: LOCAL_LAB_SYSTEM, code: "LAB-X")
     uncategorised_a1c = lab("pt-001", id: "lab-a1c").except("category")
 
-    assert_equal [ true ], [ fact(build(patient("pt-001"), unmapped, uncategorised_a1c), "lab_in_taxonomy") ]
+    assert_equal [ true ], [ fact(build(patient("pt-001"), uncategorised_a1c), "lab_in_taxonomy") ]
+    assert_equal [ nil ], [ fact(build(patient("pt-001"), unmapped, uncategorised_a1c), "lab_in_taxonomy") ]
   end
 
-  # -- lab_in_taxonomy: an unmapped lab is one a mapping could still fix ------
+  # -- lab_in_taxonomy: an unmapped lab makes the fact unknown ---------------
 
   # A LOINC code that is not an A1c is a standard code for something else: no
   # taxonomy mapping would make it the A1c the evaluation looks for.
@@ -176,8 +177,8 @@ class Rook::Continuity::RunFromGpraRound3Test < Minitest::Test
     assert_equal 1, result["unexplained_count"]
   end
 
-  # The gate's reproduction: an undated lab could not be the A1c the
-  # evaluation looks for even if its code were mapped.
+  # The gate's reproduction: an undated local lab leaves the fact unknown,
+  # so it explains nothing.
   def test_an_undated_local_lab_beside_a_deleted_a1c_is_unexplained
     undated_local = lab("pt-001", id: "lab-local", system: LOCAL_LAB_SYSTEM, code: "LAB-A1C", date: nil)
     before = build(diabetic("pt-001", a1c: 6.5))
@@ -194,80 +195,88 @@ class Rook::Continuity::RunFromGpraRound3Test < Minitest::Test
     assert_equal 1, result["unexplained_count"]
   end
 
-  def test_an_a1c_recoded_to_a_local_system_still_explains_leaving_the_numerator
+  # The decision: the recoded A1c is a lab that is not mapped to the taxonomy,
+  # so the fact is unknown after and the leave is reported as unexplained.
+  def test_an_a1c_recoded_to_a_local_system_leaves_the_numerator_unexplained
     before = build(diabetic("pt-001", a1c: 7.1))
     after = build(
       diabetic("pt-001", a1c: 7.1, lab_system: SYNTHETIC_LAB_SYSTEM, lab_code: "4548-4"), source: "epic-after"
     )
 
     assert_equal true, fact(before, "lab_in_taxonomy")
-    assert_equal [ false ], [ fact(after, "lab_in_taxonomy") ]
+    assert_equal [ nil ], [ fact(after, "lab_in_taxonomy") ]
+    assert_equal %w[pt-001], before.population(GOOD, "numerator")
+    assert_equal [], after.population(GOOD, "numerator")
 
     result = Rook::Continuity.compare(before, after).to_h
 
-    assert_equal(
-      [ left("numerator").merge(
-        "explained" => true, "reasons" => [ "lab code not in the taxonomy" ],
-        "differing_facts" => { "lab_in_taxonomy" => { "before" => true, "after" => false } }
-      ) ],
-      differences(result, GOOD)
-    )
-    assert_equal 0, result["unexplained_count"]
+    assert_equal [ left("numerator").merge(UNEXPLAINED) ], differences(result, GOOD)
+    assert_equal 1, result["unexplained_count"]
   end
 
   # Unmapped is decided by the FIRST coding, as the evaluation reads a lab.
+  # Beside an A1c the evaluation recognises, a mapped lab leaves the fact true
+  # and an unmapped one makes it unknown.
   def test_an_unmapped_lab_is_one_whose_first_coding_is_absent_or_not_loinc
     local = { "system" => LOCAL_LAB_SYSTEM, "code" => "X1" }
     glucose = { "system" => T::LOINC, "code" => GLUCOSE }
+    a1c = lab("pt-001", id: "lab-a1c")
     {
-      "local system" => [ { "coding" => [ local ] }, false ],
-      "local first, LOINC second" => [ { "coding" => [ local, glucose ] }, false ],
-      "LOINC first, local second" => [ { "coding" => [ glucose, local ] }, nil ],
-      "a coding without a system" => [ { "coding" => [ { "code" => GLUCOSE } ] }, false ],
-      "LOINC without a code" => [ { "coding" => [ { "system" => T::LOINC } ] }, nil ],
-      "no coding" => [ { "text" => "glucose" }, false ],
-      "an empty coding list" => [ { "coding" => [] }, false ]
+      "local system" => [ { "coding" => [ local ] }, nil ],
+      "local first, LOINC second" => [ { "coding" => [ local, glucose ] }, nil ],
+      "LOINC first, local second" => [ { "coding" => [ glucose, local ] }, true ],
+      "a coding without a system" => [ { "coding" => [ { "code" => GLUCOSE } ] }, nil ],
+      "LOINC without a code" => [ { "coding" => [ { "system" => T::LOINC } ] }, true ],
+      "no coding" => [ { "text" => "glucose" }, nil ],
+      "an empty coding list" => [ { "coding" => [] }, nil ]
     }.each do |name, (code, expected)|
-      run = build(patient("pt-001"), encounter("pt-001"), lab("pt-001", value: 101).merge("code" => code))
+      other = lab("pt-001", value: 101).merge("code" => code)
+      alone = build(patient("pt-001"), encounter("pt-001"), other)
+      beside = build(patient("pt-001"), encounter("pt-001"), other, a1c)
 
-      assert run.readable?, "#{name}: #{run.reason.inspect}"
-      assert_equal [ expected ], [ fact(run, "lab_in_taxonomy") ], name
+      assert alone.readable?, "#{name}: #{alone.reason.inspect}"
+      assert beside.readable?, "#{name}: #{beside.reason.inspect}"
+      assert_equal [ nil ], [ fact(alone, "lab_in_taxonomy") ], name
+      assert_equal [ expected ], [ fact(beside, "lab_in_taxonomy") ], name
     end
-    without_code = build(patient("pt-001"), lab("pt-001").except("code"))
+    without_code = lab("pt-001").except("code")
 
-    assert_equal [ false ], [ fact(without_code, "lab_in_taxonomy") ]
+    assert_equal [ nil ], [ fact(build(patient("pt-001"), without_code), "lab_in_taxonomy") ]
+    assert_equal [ nil ], [ fact(build(patient("pt-001"), without_code, a1c), "lab_in_taxonomy") ]
   end
 
   def test_an_unmapped_lab_carries_a_laboratory_category
     local = lab("pt-001", system: LOCAL_LAB_SYSTEM, code: "LAB-X")
     wrong_system = [ { "coding" => [ { "system" => LOCAL_LAB_SYSTEM, "code" => "laboratory" } ] } ]
+    a1c = lab("pt-001", id: "lab-a1c")
 
-    assert_equal [ false ], [ fact(build(patient("pt-001"), local), "lab_in_taxonomy") ]
+    assert_equal [ nil ], [ fact(build(patient("pt-001"), local, a1c), "lab_in_taxonomy") ]
+    assert_equal [ true ], [ fact(build(patient("pt-001"), local.except("category"), a1c), "lab_in_taxonomy") ]
+    assert_equal [ true ], [ fact(build(patient("pt-001"), local.merge("category" => wrong_system), a1c), "lab_in_taxonomy") ]
+    assert_nil fact(build(patient("pt-001"), local), "lab_in_taxonomy")
     assert_nil fact(build(patient("pt-001"), local.except("category")), "lab_in_taxonomy")
     assert_nil fact(build(patient("pt-001"), local.merge("category" => wrong_system)), "lab_in_taxonomy")
   end
 
-  def test_an_unmapped_lab_is_dated_in_the_period
-    {
-      PERIOD.first - 1 => nil,
-      PERIOD.first => false,
-      PERIOD.last => false,
-      PERIOD.last + 1 => nil,
-      nil => nil
-    }.each do |date, expected|
-      run = build(patient("pt-001"), lab("pt-001", system: LOCAL_LAB_SYSTEM, code: "LAB-X", date: date))
+  def test_an_unmapped_lab_makes_the_fact_unknown_whatever_its_date
+    a1c = lab("pt-001", id: "lab-a1c")
+    [ PERIOD.first - 1, PERIOD.first, PERIOD.last, PERIOD.last + 1, nil ].each do |date|
+      local = lab("pt-001", system: LOCAL_LAB_SYSTEM, code: "LAB-X", date: date)
 
-      assert_equal [ expected ], [ fact(run, "lab_in_taxonomy") ], date.inspect
+      assert_equal [ nil ], [ fact(build(patient("pt-001"), local), "lab_in_taxonomy") ], date.inspect
+      assert_equal [ nil ], [ fact(build(patient("pt-001"), local, a1c), "lab_in_taxonomy") ], date.inspect
     end
   end
 
-  def test_an_undated_unmapped_lab_never_counts_beside_other_labs
+  def test_an_undated_unmapped_lab_makes_the_fact_unknown_beside_other_labs
     undated_local = lab("pt-001", id: "lab-local", system: LOCAL_LAB_SYSTEM, code: "LAB-X", date: nil)
     glucose = lab("pt-001", id: "lab-glucose", code: GLUCOSE, value: 101)
     undated_a1c = lab("pt-001", id: "lab-a1c", date: nil)
+    a1c = lab("pt-001", id: "lab-a1c")
 
     assert_nil fact(build(patient("pt-001"), undated_local, glucose), "lab_in_taxonomy")
     assert_nil fact(build(patient("pt-001"), undated_local, undated_a1c), "lab_in_taxonomy")
+    assert_equal [ nil ], [ fact(build(patient("pt-001"), undated_local, glucose, a1c), "lab_in_taxonomy") ]
   end
 
   # -- clinic_mapped: the unmapped signature needs a date in the window ------

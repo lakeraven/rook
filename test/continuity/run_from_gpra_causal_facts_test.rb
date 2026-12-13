@@ -109,7 +109,9 @@ class Rook::Continuity::RunFromGpraCausalFactsTest < Minitest::Test
     assert_equal 2, result["unexplained_count"]
   end
 
-  def test_an_a1c_recoded_to_a_local_code_beside_other_labs_explains_leaving_the_numerator
+  # The decision on PR #250: the recoded A1c is a lab that is not mapped to
+  # the taxonomy, so the fact is unknown after and the leave is unexplained.
+  def test_an_a1c_recoded_to_a_local_code_beside_other_labs_leaves_the_numerator_unexplained
     glucose = lab("pt-001", id: "lab-glucose", code: "2345-7", value: 101)
     before = build(diabetic("pt-001", a1c: 7.1), glucose)
     after = build(
@@ -117,14 +119,14 @@ class Rook::Continuity::RunFromGpraCausalFactsTest < Minitest::Test
     )
 
     assert_equal true, fact(before, "lab_in_taxonomy")
-    assert_equal false, fact(after, "lab_in_taxonomy")
-    assert_equal(
-      [ left("numerator").merge(
-        "explained" => true, "reasons" => [ "lab code not in the taxonomy" ],
-        "differing_facts" => { "lab_in_taxonomy" => { "before" => true, "after" => false } }
-      ) ],
-      differences(Rook::Continuity.compare(before, after).to_h, GOOD)
-    )
+    assert_equal [ nil ], [ fact(after, "lab_in_taxonomy") ]
+    assert_equal %w[pt-001], before.population(GOOD, "numerator")
+    assert_equal [], after.population(GOOD, "numerator")
+
+    result = Rook::Continuity.compare(before, after).to_h
+
+    assert_equal [ left("numerator").merge(UNEXPLAINED) ], differences(result, GOOD)
+    assert_equal 1, result["unexplained_count"]
   end
 
   def test_lab_in_taxonomy_is_true_for_an_a1c_cpt_in_the_period
@@ -167,23 +169,25 @@ class Rook::Continuity::RunFromGpraCausalFactsTest < Minitest::Test
     assert_nil fact(run, "lab_in_taxonomy")
   end
 
-  def test_lab_in_taxonomy_is_true_for_an_a1c_cpt_beside_an_unrecognised_lab
+  # An unmapped lab wins over an A1c CPT; a mapped lab (an undated A1c LOINC)
+  # leaves the CPT's true standing.
+  def test_lab_in_taxonomy_is_unknown_for_an_a1c_cpt_beside_an_unrecognised_lab
     local = lab("pt-001", system: LOCAL_LAB_SYSTEM, code: "LAB-A1C")
     undated_a1c = lab("pt-001", id: "lab-undated", date: nil)
 
-    assert_equal true, fact(build(patient("pt-001"), local, a1c_procedure("pt-001")), "lab_in_taxonomy")
+    assert_equal [ nil ], [ fact(build(patient("pt-001"), local, a1c_procedure("pt-001")), "lab_in_taxonomy") ]
     assert_equal true, fact(build(patient("pt-001"), undated_a1c, a1c_procedure("pt-001")), "lab_in_taxonomy")
   end
 
-  def test_lab_in_taxonomy_is_false_for_an_unrecognised_lab_beside_an_a1c_cpt_outside_the_period
+  def test_lab_in_taxonomy_is_unknown_for_an_unrecognised_lab_beside_an_a1c_cpt_outside_the_period
     local = lab("pt-001", system: LOCAL_LAB_SYSTEM, code: "LAB-A1C")
     run = build(patient("pt-001"), local, a1c_procedure("pt-001", date: PERIOD.first - 1))
 
-    assert_equal false, fact(run, "lab_in_taxonomy")
+    assert_equal [ nil ], [ fact(run, "lab_in_taxonomy") ]
   end
 
-  # true only for a candidate the evaluation can use; false only when a lab
-  # was resulted that the taxonomy does not recognise; otherwise unknown.
+  # true only for a candidate the evaluation can use, and only when no lab of
+  # the patient is unmapped; otherwise unknown. Never false.
   def test_lab_in_taxonomy_is_nil_for_only_recognised_but_undated_labs
     undated = [ lab("pt-001", id: "lab-a", date: nil), lab("pt-001", id: "lab-b", code: "17856-6", date: nil) ]
     run = build(diabetic("pt-001", a1c: 7.1).reject { |resource| resource["resourceType"] == "Observation" }, undated)
@@ -211,8 +215,9 @@ class Rook::Continuity::RunFromGpraCausalFactsTest < Minitest::Test
 
   # The patient is no longer diabetic on the problem list AND their A1c was
   # recoded locally. A lab code cannot move a denominator, so that leave is
-  # unexplained; the numerator reads labs, so its leave is explained.
-  def test_a_lab_code_explains_the_glycemic_numerator_move_but_not_the_denominator_move
+  # unexplained; the numerator reads labs, but the recoded lab makes the fact
+  # unknown (the decision on PR #250), so its leave is unexplained too.
+  def test_a_locally_recoded_a1c_explains_neither_the_glycemic_numerator_nor_the_denominator_move
     before = build(diabetic("pt-001", a1c: 7.1))
     after = build(
       diabetic("pt-001", a1c: 7.1, lab_system: LOCAL_LAB_SYSTEM, lab_code: "LAB-A1C")
@@ -221,7 +226,7 @@ class Rook::Continuity::RunFromGpraCausalFactsTest < Minitest::Test
     )
 
     assert_equal true, fact(before, "lab_in_taxonomy")
-    assert_equal false, fact(after, "lab_in_taxonomy")
+    assert_equal [ nil ], [ fact(after, "lab_in_taxonomy") ]
     assert_equal %w[pt-001], before.population(GOOD, "denominator")
     assert_equal %w[pt-001], before.population(GOOD, "numerator")
     assert_equal [], after.population(GOOD, "denominator")
@@ -230,19 +235,13 @@ class Rook::Continuity::RunFromGpraCausalFactsTest < Minitest::Test
 
     assert_equal "determined", result["status"]
     assert_equal(
-      [
-        left("denominator").merge(UNEXPLAINED),
-        left("numerator").merge(
-          "explained" => true, "reasons" => [ "lab code not in the taxonomy" ],
-          "differing_facts" => { "lab_in_taxonomy" => { "before" => true, "after" => false } }
-        )
-      ],
+      [ left("denominator").merge(UNEXPLAINED), left("numerator").merge(UNEXPLAINED) ],
       differences(result, GOOD)
     )
     assert_equal [ left("denominator").merge(UNEXPLAINED) ], differences(result, POOR)
     assert_equal [], differences(result, DEP18)
     assert_equal 3, result["difference_count"]
-    assert_equal 2, result["unexplained_count"]
+    assert_equal 3, result["unexplained_count"]
   end
 
   # -- patient ids -----------------------------------------------------------

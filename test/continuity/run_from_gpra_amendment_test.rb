@@ -95,7 +95,9 @@ class Rook::Continuity::RunFromGpraAmendmentTest < Minitest::Test
     assert_equal 1, result["unexplained_count"]
   end
 
-  def test_a_lab_code_leaving_the_taxonomy_explains_leaving_the_glycemic_numerator
+  # The decision on PR #250: the recoded A1c is a lab that is not mapped to
+  # the taxonomy, so the fact is unknown after and the leave is unexplained.
+  def test_a_lab_code_leaving_the_taxonomy_leaves_the_glycemic_numerator_unexplained
     before = build(diabetic("pt-001", a1c: 7.1))
     after = build(diabetic("pt-001", a1c: 7.1, lab_system: LOCAL_LAB_SYSTEM, lab_code: "LAB-A1C"), source: "epic-after")
 
@@ -103,6 +105,8 @@ class Rook::Continuity::RunFromGpraAmendmentTest < Minitest::Test
     assert_equal ALL_FACTS, after.explained_by(GOOD)["numerator"]
     assert_equal %w[pt-001], before.population(GOOD, "numerator")
     assert_equal [], after.population(GOOD, "numerator")
+    assert_equal true, fact(before, "lab_in_taxonomy")
+    assert_equal [ nil ], [ fact(after, "lab_in_taxonomy") ]
 
     result = Rook::Continuity.compare(before, after).to_h
     rows = result["measures"].find { |row| row["measure"] == GOOD }["differences"]
@@ -110,11 +114,11 @@ class Rook::Continuity::RunFromGpraAmendmentTest < Minitest::Test
     assert_equal(
       [ {
         "patient_key" => "pt-001", "population" => "numerator", "change" => "left",
-        "explained" => true, "reasons" => [ "lab code not in the taxonomy" ],
-        "differing_facts" => { "lab_in_taxonomy" => { "before" => true, "after" => false } }
+        "explained" => false, "reasons" => [], "differing_facts" => {}
       } ],
       rows.select { |row| row["population"] == "numerator" }
     )
+    assert_equal 1, result["unexplained_count"]
     assert_equal [], result["measures"].find { |row| row["measure"] == DEP18 }["differences"]
   end
 

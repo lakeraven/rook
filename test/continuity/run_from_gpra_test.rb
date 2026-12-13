@@ -401,27 +401,29 @@ class Rook::Continuity::RunFromGpraTest < Minitest::Test
     assert_equal true, fact(run, "lab_in_taxonomy")
   end
 
-  def test_lab_in_taxonomy_is_false_for_a_local_lab_code
+  # The decision on rook#141 (PR #250): a lab that is not mapped to the
+  # taxonomy makes the fact unknown for its patient, never true or false.
+  def test_lab_in_taxonomy_is_unknown_for_a_local_lab_code
     run = build(patient("pt-001"), lab("pt-001", system: LOCAL_LAB_SYSTEM, code: "LAB-A1C"))
 
-    assert_equal false, fact(run, "lab_in_taxonomy")
+    assert_equal [ nil ], [ fact(run, "lab_in_taxonomy") ]
   end
 
-  def test_lab_in_taxonomy_is_false_for_an_a1c_code_in_another_system
+  def test_lab_in_taxonomy_is_unknown_for_an_a1c_code_in_another_system
     run = build(patient("pt-001"), lab("pt-001", system: LOCAL_LAB_SYSTEM, code: "4548-4"))
 
-    assert_equal false, fact(run, "lab_in_taxonomy")
+    assert_equal [ nil ], [ fact(run, "lab_in_taxonomy") ]
   end
 
-  def test_lab_in_taxonomy_is_false_for_a_lab_without_a_code
+  def test_lab_in_taxonomy_is_unknown_for_a_lab_without_a_code
     run = build(patient("pt-001"), lab("pt-001").except("code"))
 
-    assert_equal false, fact(run, "lab_in_taxonomy")
+    assert_equal [ nil ], [ fact(run, "lab_in_taxonomy") ]
   end
 
-  # The evaluation has an A1c it recognises, so no other lab the patient had
-  # resulted can change a result.
-  def test_lab_in_taxonomy_is_true_when_one_lab_is_recognised_whatever_else_was_resulted
+  # An unmapped lab wins over the A1c the evaluation recognises, so adding or
+  # removing that A1c cannot flip the fact.
+  def test_lab_in_taxonomy_is_unknown_beside_a_recognised_lab_when_another_lab_is_unmapped
     run = build(
       patient("pt-001"),
       lab("pt-001", id: "lab-a", code: "4548-4"),
@@ -429,17 +431,17 @@ class Rook::Continuity::RunFromGpraTest < Minitest::Test
       lab("pt-001", id: "lab-c", code: "2345-7", value: 101)
     )
 
-    assert_equal true, fact(run, "lab_in_taxonomy")
+    assert_equal [ nil ], [ fact(run, "lab_in_taxonomy") ]
   end
 
-  def test_lab_in_taxonomy_is_false_when_no_lab_is_recognised
+  def test_lab_in_taxonomy_is_unknown_when_no_lab_is_recognised
     run = build(
       patient("pt-001"),
       lab("pt-001", id: "lab-b", system: LOCAL_LAB_SYSTEM, code: "LAB-A1C"),
       lab("pt-001", id: "lab-c", code: "2345-7", value: 101)
     )
 
-    assert_equal false, fact(run, "lab_in_taxonomy")
+    assert_equal [ nil ], [ fact(run, "lab_in_taxonomy") ]
   end
 
   # The evaluation reads a lab by its FIRST code.coding entry
@@ -450,7 +452,7 @@ class Rook::Continuity::RunFromGpraTest < Minitest::Test
     local_first = lab("pt-001").merge("code" => { "coding" => [ local, a1c ] })
     a1c_first = lab("pt-001").merge("code" => { "coding" => [ a1c, local ] })
 
-    assert_equal false, fact(build(patient("pt-001"), local_first), "lab_in_taxonomy")
+    assert_equal [ nil ], [ fact(build(patient("pt-001"), local_first), "lab_in_taxonomy") ]
     assert_equal true, fact(build(patient("pt-001"), a1c_first), "lab_in_taxonomy")
   end
 
@@ -463,7 +465,7 @@ class Rook::Continuity::RunFromGpraTest < Minitest::Test
 
     assert_equal [ "pt-001" ], run.population(GOOD, "denominator")
     assert_equal [], run.population(GOOD, "numerator")
-    assert_equal false, fact(run, "lab_in_taxonomy")
+    assert_equal [ nil ], [ fact(run, "lab_in_taxonomy") ]
   end
 
   def test_lab_in_taxonomy_ignores_observations_that_are_not_laboratory
@@ -473,7 +475,10 @@ class Rook::Continuity::RunFromGpraTest < Minitest::Test
       "category" => [ { "coding" => [ { "system" => LOCAL_LAB_SYSTEM, "code" => "laboratory" } ] } ]
     )
 
+    a1c = lab("pt-001", id: "lab-a1c", code: "4548-4")
+
     assert_nil fact(build(patient("pt-001"), vital, uncategorised, wrong_system), "lab_in_taxonomy")
+    assert_equal true, fact(build(patient("pt-001"), vital, uncategorised, wrong_system, a1c), "lab_in_taxonomy")
   end
 
   def test_lab_in_taxonomy_finds_the_laboratory_category_in_any_concept
@@ -485,39 +490,46 @@ class Rook::Continuity::RunFromGpraTest < Minitest::Test
       ]
     )
 
-    assert_equal [ false ], [ fact(build(patient("pt-001"), categorised), "lab_in_taxonomy") ]
+    a1c = lab("pt-001", id: "lab-a1c", code: "4548-4")
+
+    assert_equal [ nil ], [ fact(build(patient("pt-001"), categorised), "lab_in_taxonomy") ]
+    assert_equal [ nil ], [ fact(build(patient("pt-001"), categorised, a1c), "lab_in_taxonomy") ]
   end
 
-  def test_lab_in_taxonomy_period_boundaries
-    {
-      PERIOD.first - 1 => nil,
-      PERIOD.first => false,
-      PERIOD.last => false,
-      PERIOD.last + 1 => nil
-    }.each do |date, expected|
-      run = build(patient("pt-001"), lab("pt-001", system: LOCAL_LAB_SYSTEM, code: "LAB-A1C", date: date))
+  # An unmapped lab makes the fact unknown whatever its date, alone or beside
+  # an A1c the evaluation recognises in the period.
+  def test_lab_in_taxonomy_is_unknown_for_an_unmapped_lab_on_either_side_of_the_period_boundaries
+    a1c = lab("pt-001", id: "lab-a1c", code: "4548-4")
+    [ PERIOD.first - 1, PERIOD.first, PERIOD.last, PERIOD.last + 1 ].each do |date|
+      local = lab("pt-001", system: LOCAL_LAB_SYSTEM, code: "LAB-A1C", date: date)
 
-      assert_equal [ expected ], [ fact(run, "lab_in_taxonomy") ], date.iso8601
+      assert_equal [ nil ], [ fact(build(patient("pt-001"), local), "lab_in_taxonomy") ], date.iso8601
+      assert_equal [ nil ], [ fact(build(patient("pt-001"), local, a1c), "lab_in_taxonomy") ], date.iso8601
     end
   end
 
-  def test_lab_in_taxonomy_dates_a_lab_by_issued_before_effective
+  def test_lab_in_taxonomy_is_unknown_for_an_unmapped_lab_whatever_its_issued_and_effective_dates
+    a1c = lab("pt-001", id: "lab-a1c", code: "4548-4")
     issued_in = lab("pt-001", system: LOCAL_LAB_SYSTEM, code: "LAB-A1C", date: PERIOD.first - 10, issued: PERIOD.first + 5)
     issued_out = lab("pt-001", system: LOCAL_LAB_SYSTEM, code: "LAB-A1C", date: PERIOD.last - 5, issued: PERIOD.last + 10)
 
-    assert_equal [ false ], [ fact(build(patient("pt-001"), issued_in), "lab_in_taxonomy") ]
-    assert_nil fact(build(patient("pt-001"), issued_out), "lab_in_taxonomy")
+    [ issued_in, issued_out ].each do |local|
+      assert_equal [ nil ], [ fact(build(patient("pt-001"), local), "lab_in_taxonomy") ], local["issued"]
+      assert_equal [ nil ], [ fact(build(patient("pt-001"), local, a1c), "lab_in_taxonomy") ], local["issued"]
+    end
   end
 
-  # An undated lab could not be an A1c candidate even if its code were mapped.
-  def test_lab_in_taxonomy_never_counts_an_undated_unrecognised_lab
+  # An undated unmapped lab is still a lab that is not mapped to the taxonomy.
+  def test_lab_in_taxonomy_is_unknown_for_an_undated_unrecognised_lab
+    a1c = lab("pt-001", id: "lab-a1c", code: "4548-4")
     undated_local = lab("pt-001", system: LOCAL_LAB_SYSTEM, code: "LAB-A1C", date: nil)
 
     assert_equal [ nil ], [ fact(build(patient("pt-001"), undated_local), "lab_in_taxonomy") ]
+    assert_equal [ nil ], [ fact(build(patient("pt-001"), undated_local, a1c), "lab_in_taxonomy") ]
   end
 
   # The evaluation cannot use an A1c without a date, so an undated recognised
-  # lab is not "in the taxonomy" (true), and nothing was coded wrongly (false).
+  # lab is not "in the taxonomy" (true); the fact is unknown.
   def test_lab_in_taxonomy_is_nil_for_only_recognised_but_undated_labs
     undated_a1c = lab("pt-001", id: "lab-a", code: "4548-4", date: nil)
     other_undated_a1c = lab("pt-001", id: "lab-b", code: "17856-6", date: nil)
@@ -532,7 +544,7 @@ class Rook::Continuity::RunFromGpraTest < Minitest::Test
     undated_local = lab("pt-001", id: "lab-b", system: LOCAL_LAB_SYSTEM, code: "LAB-A1C", date: nil)
     dated_a1c = lab("pt-001", id: "lab-b", code: "4548-4")
 
-    assert_equal [ false ], [ fact(build(patient("pt-001"), undated_a1c, local), "lab_in_taxonomy") ]
+    assert_equal [ nil ], [ fact(build(patient("pt-001"), undated_a1c, local), "lab_in_taxonomy") ]
     assert_equal [ nil ], [ fact(build(patient("pt-001"), undated_a1c, undated_local), "lab_in_taxonomy") ]
     assert_equal true, fact(build(patient("pt-001"), undated_a1c, dated_a1c), "lab_in_taxonomy")
   end
@@ -543,24 +555,24 @@ class Rook::Continuity::RunFromGpraTest < Minitest::Test
     end
   end
 
-  def test_lab_in_taxonomy_is_false_when_the_only_recognised_lab_is_outside_the_period
+  def test_lab_in_taxonomy_is_unknown_when_the_only_recognised_lab_is_outside_the_period
     run = build(
       patient("pt-001"),
       lab("pt-001", id: "lab-a", code: "4548-4", date: PERIOD.first - 1),
       lab("pt-001", id: "lab-b", system: LOCAL_LAB_SYSTEM, code: "LAB-A1C")
     )
 
-    assert_equal false, fact(run, "lab_in_taxonomy")
+    assert_equal [ nil ], [ fact(run, "lab_in_taxonomy") ]
   end
 
-  def test_lab_in_taxonomy_ignores_an_unrecognised_lab_outside_the_period
+  def test_lab_in_taxonomy_is_unknown_for_an_unrecognised_lab_outside_the_period_beside_an_a1c
     run = build(
       patient("pt-001"),
       lab("pt-001", id: "lab-a", code: "4548-4"),
       lab("pt-001", id: "lab-b", system: LOCAL_LAB_SYSTEM, code: "LAB-A1C", date: PERIOD.first - 1)
     )
 
-    assert_equal true, fact(run, "lab_in_taxonomy")
+    assert_equal [ nil ], [ fact(run, "lab_in_taxonomy") ]
   end
 
   # -- beneficiary_status ----------------------------------------------------
@@ -805,7 +817,7 @@ class Rook::Continuity::RunFromGpraTest < Minitest::Test
             "visit" => true, "clinic_mapped" => true, "lab_in_taxonomy" => nil, "beneficiary_status" => true
           },
           "pt-002" => {
-            "visit" => false, "clinic_mapped" => false, "lab_in_taxonomy" => false, "beneficiary_status" => false
+            "visit" => false, "clinic_mapped" => false, "lab_in_taxonomy" => nil, "beneficiary_status" => false
           }
         }
       },
@@ -856,7 +868,7 @@ class Rook::Continuity::RunFromGpraTest < Minitest::Test
       assert_equal run.patient_facts(key), copy.patient_facts(key), key
     end
     assert_equal(
-      { "visit" => true, "clinic_mapped" => true, "lab_in_taxonomy" => false, "beneficiary_status" => true },
+      { "visit" => true, "clinic_mapped" => true, "lab_in_taxonomy" => nil, "beneficiary_status" => true },
       copy.patient_facts("pt-001")
     )
     assert_equal run.to_h, copy.to_h
