@@ -1,0 +1,39 @@
+@continuity_gpra
+Feature: Build continuity runs from National GPRA evaluations of FHIR data
+
+  A run is built from each source's FHIR resource set by evaluating the
+  National GPRA report over it. Patients are joined on a shared identifier,
+  not on each system's own resource ids.
+
+  Background:
+    Given synthetic patients only
+    And RPMS-sourced and Epic-sourced FHIR data for the same reporting period
+
+  Scenario: A clinic mapping gap in the FHIR data is explained
+    Given the Epic-sourced FHIR data has 2 patients whose encounters lost their IHS clinic code and class
+    When a run is built from each FHIR data set
+    And the runs are compared
+    Then the affected patients leave the "Depression Screening 18+" denominator
+    And each affected patient's difference is explained and its reasons include "unmapped clinic"
+
+  Scenario: A lost beneficiary status is explained
+    Given the Epic-sourced FHIR data has 1 patient whose beneficiary status was lost
+    When a run is built from each FHIR data set
+    And the runs are compared
+    Then the affected patients leave the "Depression Screening 18+" denominator
+    And each affected patient's difference is explained and its reasons include "absent beneficiary status"
+
+  Scenario: A patient missing from the Epic-sourced data is unexplained
+    Given the Epic-sourced FHIR data has no Patient resource for 1 patient present before
+    When a run is built from each FHIR data set
+    And the runs are compared
+    Then the affected patients leave the "Depression Screening 18+" denominator
+    And each affected patient's difference is unexplained
+    And the unexplained count is 1
+
+  Scenario: Data that cannot be evaluated is not zero
+    Given the Epic-sourced FHIR data has an unparseable date
+    When a run is built from each FHIR data set
+    Then the Epic-sourced run built from the FHIR data is unreadable
+    When the runs are compared
+    Then every measure reads "not determined"

@@ -1,0 +1,312 @@
+[
+  {
+    "resourceType": "Patient",
+    "id": "rpms-1",
+    "identifier": [
+      {
+        "system": "https://example.test/synthetic/patient-key",
+        "value": "pt-001"
+      }
+    ],
+    "gender": "female",
+    "birthDate": "1980-05-05",
+    "extension": [
+      {
+        "url": "https://terminology.lakeraven.com/StructureDefinition/ihs-beneficiary-class",
+        "valueCode": "01"
+      },
+      {
+        "url": "https://terminology.lakeraven.com/StructureDefinition/gpra-community",
+        "valueBoolean": true
+      }
+    ]
+  },
+  {
+    "resourceType": "Encounter",
+    "id": "rpms-enc-1",
+    "status": "finished",
+    "class": {
+      "system": "http://terminology.hl7.org/CodeSystem/v3-ActCode",
+      "code": "AMB"
+    },
+    "type": [
+      {
+        "coding": [
+          {
+            "system": "https://terminology.lakeraven.com/CodeSystem/ihs-clinic-code",
+            "code": "28"
+          }
+        ]
+      }
+    ],
+    "subject": {
+      "reference": "Patient/rpms-1"
+    },
+    "period": {
+      "start": "2025-06-01"
+    }
+  },
+  {
+    "resourceType": "Patient",
+    "id": "rpms-2",
+    "identifier": [
+      {
+        "system": "https://example.test/synthetic/patient-key",
+        "value": "pt-002"
+      }
+    ],
+    "gender": "female",
+    "birthDate": "1980-05-05",
+    "extension": [
+      {
+        "url": "https://terminology.lakeraven.com/StructureDefinition/ihs-beneficiary-class",
+        "valueCode": "01"
+      },
+      {
+        "url": "https://terminology.lakeraven.com/StructureDefinition/gpra-community",
+        "valueBoolean": true
+      }
+    ]
+  },
+  {
+    "resourceType": "Encounter",
+    "id": "rpms-enc-2",
+    "status": "finished",
+    "class": {
+      "system": "http://terminology.hl7.org/CodeSystem/v3-ActCode",
+      "code": "AMB"
+    },
+    "type": [
+      {
+        "coding": [
+          {
+            "system": "https://terminology.lakeraven.com/CodeSystem/ihs-clinic-code",
+            "code": "28"
+          }
+        ]
+      }
+    ],
+    "subject": {
+      "reference": "Patient/rpms-2"
+    },
+    "period": {
+      "start": "2025-06-01"
+    }
+  },
+  {
+    "resourceType": "Patient",
+    "id": "rpms-3",
+    "identifier": [
+      {
+        "system": "https://example.test/synthetic/patient-key",
+        "value": "pt-003"
+      }
+    ],
+    "gender": "female",
+    "birthDate": "1980-05-05",
+    "extension": [
+      {
+        "url": "https://terminology.lakeraven.com/StructureDefinition/ihs-beneficiary-class",
+        "valueCode": "01"
+      },
+      {
+        "url": "https://terminology.lakeraven.com/StructureDefinition/gpra-community",
+        "valueBoolean": true
+      }
+    ]
+  },
+  {
+    "resourceType": "Encounter",
+    "id": "rpms-enc-3",
+    "status": "finished",
+    "class": {
+      "system": "http://terminology.hl7.org/CodeSystem/v3-ActCode",
+      "code": "AMB"
+    },
+    "type": [
+      {
+        "coding": [
+          {
+            "system": "https://terminology.lakeraven.com/CodeSystem/ihs-clinic-code",
+            "code": "28"
+          }
+        ]
+      }
+    ],
+    "subject": {
+      "reference": "Patient/rpms-3"
+    },
+    "period": {
+      "start": "2025-06-01"
+    }
+  },
+  {
+    "resourceType": "Patient",
+    "id": "rpms-4",
+    "identifier": [
+      {
+        "system": "https://example.test/synthetic/patient-key",
+        "value": "pt-004"
+      }
+    ],
+    "gender": "female",
+    "birthDate": "1980-05-05",
+    "extension": [
+      {
+        "url": "https://terminology.lakeraven.com/StructureDefinition/ihs-beneficiary-class",
+        "valueCode": "01"
+      },
+      {
+        "url": "https://terminology.lakeraven.com/StructureDefinition/gpra-community",
+        "valueBoolean": true
+      }
+    ]
+  },
+  {
+    "resourceType": "Encounter",
+    "id": "rpms-enc-4",
+    "status": "finished",
+    "class": {
+      "system": "http://terminology.hl7.org/CodeSystem/v3-ActCode",
+      "code": "AMB"
+    },
+    "type": [
+      {
+        "coding": [
+          {
+            "system": "https://terminology.lakeraven.com/CodeSystem/ihs-clinic-code",
+            "code": "28"
+          }
+        ]
+      }
+    ],
+    "subject": {
+      "reference": "Patient/rpms-4"
+    },
+    "period": {
+      "start": "2025-06-01"
+    }
+  },
+  {
+    "resourceType": "Patient",
+    "id": "rpms-5",
+    "identifier": [
+      {
+        "system": "https://example.test/synthetic/patient-key",
+        "value": "pt-005"
+      }
+    ],
+    "gender": "female",
+    "birthDate": "1980-05-05",
+    "extension": [
+      {
+        "url": "https://terminology.lakeraven.com/StructureDefinition/ihs-beneficiary-class",
+        "valueCode": "01"
+      },
+      {
+        "url": "https://terminology.lakeraven.com/StructureDefinition/gpra-community",
+        "valueBoolean": true
+      }
+    ]
+  },
+  {
+    "resourceType": "Encounter",
+    "id": "rpms-enc-5",
+    "status": "finished",
+    "class": {
+      "system": "http://terminology.hl7.org/CodeSystem/v3-ActCode",
+      "code": "AMB"
+    },
+    "type": [
+      {
+        "coding": [
+          {
+            "system": "https://terminology.lakeraven.com/CodeSystem/ihs-clinic-code",
+            "code": "28"
+          }
+        ]
+      }
+    ],
+    "subject": {
+      "reference": "Patient/rpms-5"
+    },
+    "period": {
+      "start": "2025-06-01"
+    }
+  },
+  {
+    "resourceType": "Patient",
+    "id": "rpms-6",
+    "identifier": [
+      {
+        "system": "https://example.test/synthetic/patient-key",
+        "value": "pt-006"
+      }
+    ],
+    "gender": "female",
+    "birthDate": "1980-05-05",
+    "extension": [
+      {
+        "url": "https://terminology.lakeraven.com/StructureDefinition/ihs-beneficiary-class",
+        "valueCode": "01"
+      },
+      {
+        "url": "https://terminology.lakeraven.com/StructureDefinition/gpra-community",
+        "valueBoolean": false
+      }
+    ]
+  },
+  {
+    "resourceType": "Encounter",
+    "id": "rpms-enc-6",
+    "status": "finished",
+    "class": {
+      "system": "http://terminology.hl7.org/CodeSystem/v3-ActCode",
+      "code": "AMB"
+    },
+    "type": [
+      {
+        "coding": [
+          {
+            "system": "https://terminology.lakeraven.com/CodeSystem/ihs-clinic-code",
+            "code": "28"
+          }
+        ]
+      }
+    ],
+    "subject": {
+      "reference": "Patient/rpms-6"
+    },
+    "period": {
+      "start": "2025-06-01"
+    }
+  },
+  {
+    "resourceType": "Observation",
+    "id": "rpms-phq-1",
+    "status": "final",
+    "category": [
+      {
+        "coding": [
+          {
+            "system": "http://terminology.hl7.org/CodeSystem/observation-category",
+            "code": "survey"
+          }
+        ]
+      }
+    ],
+    "code": {
+      "coding": [
+        {
+          "system": "http://loinc.org",
+          "code": "44261-6"
+        }
+      ]
+    },
+    "subject": {
+      "reference": "Patient/rpms-1"
+    },
+    "effectiveDateTime": "2025-06-01",
+    "valueInteger": 3
+  }
+]
