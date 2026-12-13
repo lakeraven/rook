@@ -25,6 +25,9 @@ module ReadmeHarness
     MATCHES_CRS = "matches CRS"
     CLAIM_BULLET =
       /\A(?<name>.+?) \(CRS (?<crs_version>.+?), BGP build (?<bgp_build>.+?), twin image (?<twin_image>.+)\)\z/
+    NOT_YET_PHRASE = "not yet shown to match CRS"
+    MATCH_WORD = /\bmatch(?:es|ed|ing)?\b/i
+    CRS_WORD = /crs/i
     NEVER_CRS_SOURCES = %w[fixture].freeze
     # Mirrors ParityHarness::PopulationRenderer::PLATFORMS.
     PLATFORMS = %w[rpms epic greenway ecw nextgen cerner].freeze
@@ -99,6 +102,7 @@ module ReadmeHarness
       check_empty_measures
       check_duplicate_table_measures
       check_section_structure
+      check_claims_outside_matches_bullets
       return result if @matches_errors.any?
 
       matches_body = section_body(HEADING_MATCHES)
@@ -376,6 +380,57 @@ module ReadmeHarness
           @matches_errors << "#{label} section has a line the checker does not allow (line #{lineno})"
           prev_nonblank_was_bullet = false
         end
+      end
+    end
+
+    # rook#207: a match claim is only accepted as a bullet under "## Matches CRS".
+    # Anywhere else, a line naming a parity table measure and saying it matches
+    # CRS, a stray "matches CRS" heading, or a provenance-shaped bullet is an error.
+    def check_claims_outside_matches_bullets
+      exempt = {}
+      each_line_in_section(HEADING_MATCHES) do |chomp, lineno|
+        exempt[lineno] = true if chomp.start_with?("- ")
+      end
+      measures = table_measures.uniq
+
+      physical_lines.each do |entry|
+        lineno = entry[:lineno]
+        next if exempt[lineno]
+
+        check_rogue_heading(entry[:chomp], lineno)
+        check_rogue_provenance_bullet(entry[:chomp], lineno)
+        check_outside_match_claim(entry[:chomp], lineno, measures)
+      end
+    end
+
+    def check_rogue_heading(chomp, lineno)
+      return unless chomp.start_with?("## ") && !CANONICAL_HEADINGS.include?(chomp)
+      return unless chomp.match?(/matches crs/i)
+
+      @matches_errors << "README heading #{chomp.inspect} (line #{lineno}) claims a match outside the canonical " \
+                         "#{HEADING_MATCHES.inspect} section"
+    end
+
+    def check_rogue_provenance_bullet(chomp, lineno)
+      return unless chomp.start_with?("- ")
+
+      match = chomp.sub(/\A- /, "").match(CLAIM_BULLET)
+      return unless match
+
+      @matches_errors << "README bullet for #{match[:name].inspect} (line #{lineno}) has claim provenance " \
+                         "outside #{HEADING_MATCHES.inspect}"
+    end
+
+    def check_outside_match_claim(chomp, lineno, measures)
+      remaining = chomp.gsub(NOT_YET_PHRASE, "")
+      return unless remaining.match?(MATCH_WORD) && remaining.match?(CRS_WORD)
+
+      downcased = chomp.downcase
+      measures.each do |name|
+        next unless downcased.include?(name.downcase)
+
+        @matches_errors << "README line #{lineno} claims #{name.inspect} matches CRS outside the bullets " \
+                           "under #{HEADING_MATCHES.inspect}"
       end
     end
 
