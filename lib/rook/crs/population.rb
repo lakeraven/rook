@@ -3,6 +3,7 @@
 require "date"
 
 require "rook/crs/terminology"
+require "rook/site_profile"
 
 module Rook
   module Crs
@@ -14,7 +15,25 @@ module Rook
     # (docs/measures/); anything spec-silent is flagged there, not decided
     # silently here.
     class Population
+      # One trailing +/_history/<vid>+ on a reference (a FHIR versioned reference).
+      HISTORY_SUFFIX = %r{/_history/[^/]+/?\z}
+
+      # The id a reference points at: one trailing +/_history/<vid>+ removed,
+      # then the last non-empty +/+ segment. Nil when the reference is not a
+      # String or has no such segment.
+      def self.reference_id(reference)
+        return nil unless reference.is_a?(String)
+
+        reference.sub(HISTORY_SUFFIX, "").split("/").reject(&:empty?).last
+      end
+
+      # Counted Encounters carrying the undetermined marker whose subject
+      # resolves to no Patient in the set. They cannot be attributed, so any
+      # patient could be affected.
+      attr_reader :unattributed_undetermined_encounters
+
       def initialize(resources)
+        @unattributed_undetermined_encounters = 0
         @records = build_records(resources)
       end
 
@@ -30,24 +49,30 @@ module Rook
 
       def build_records(resources)
         by_type = resources.group_by { |r| r["resourceType"] }
-        records = (by_type["Patient"] || []).to_h do |p|
-          [ p.fetch("id").to_s, PatientRecord.new(p) ]
-        end
+        # A Patient with a blank or nil id gets no record: no reference can
+        # resolve to it, so nothing attaches to it and it joins no membership.
+        patients = (by_type["Patient"] || []).reject { |p| p.fetch("id").to_s.empty? }
+        records = patients.to_h { |p| [ p.fetch("id").to_s, PatientRecord.new(p) ] }
         {
           "Encounter" => :add_encounter, "Condition" => :add_condition,
           "Observation" => :add_observation, "Procedure" => :add_procedure
         }.each do |type, adder|
           (by_type[type] || []).each do |resource|
-            id = subject_id(resource)
-            records[id]&.public_send(adder, resource)
+            record = records[subject_id(resource)]
+            if record
+              record.public_send(adder, resource)
+            elsif type == "Encounter" && PatientRecord.counted_undetermined_encounter?(resource)
+              @unattributed_undetermined_encounters += 1
+            end
           end
         end
         records
       end
 
+      # The patient id a resource refers to (see .reference_id), or nil when
+      # nothing resolves.
       def subject_id(resource)
-        (resource.dig("subject", "reference") || resource.dig("beneficiary", "reference"))
-          .to_s.split("/").last.to_s
+        self.class.reference_id(resource.dig("subject", "reference") || resource.dig("beneficiary", "reference"))
       end
     end
 
@@ -63,13 +88,42 @@ module Rook
         @conditions = []
         @observations = []
         @procedures = []
+        @undetermined = false
       end
 
       # Cancelled / entered-in-error visits never count (CRS does not count
-      # cancelled visits; mapping requires real visits only).
+      # cancelled visits; mapping requires real visits only). They do not
+      # make the patient undetermined either.
       def add_encounter(r)
-        @encounters << r unless %w[cancelled entered-in-error].include?(r["status"])
+        return if %w[cancelled entered-in-error].include?(r["status"])
+
+        @encounters << r
+        @undetermined = true if self.class.undetermined_encounter?(r)
       end
+
+      # True for a counted (not cancelled, not entered-in-error) Encounter
+      # that carries the undetermined marker.
+      def self.counted_undetermined_encounter?(encounter)
+        !%w[cancelled entered-in-error].include?(encounter["status"]) &&
+          undetermined_encounter?(encounter)
+      end
+
+      # True when a counted Encounter carries the site profile's undetermined
+      # marker: its clinic or class could not be derived, so the patient is
+      # neither in nor out of any measure and is held out of all of them.
+      def undetermined?
+        @undetermined == true
+      end
+
+      def self.undetermined_encounter?(encounter)
+        # A lone Hash extension (not an Array) is read too: fail closed.
+        extensions = encounter["extension"]
+        extensions = [ extensions ] if extensions.is_a?(Hash)
+        extensions.is_a?(Array) && extensions.any? do |entry|
+          entry.is_a?(Hash) && entry["url"] == Rook::SiteProfile::UNDETERMINED_EXTENSION
+        end
+      end
+
       def add_condition(r) = @conditions << r
       def add_observation(r) = @observations << r
       def add_procedure(r) = @procedures << r
@@ -287,7 +341,7 @@ module Rook
       end
 
       def bp_excluded_setting?(observation)
-        ref = observation.dig("encounter", "reference").to_s.split("/").last
+        ref = Population.reference_id(observation.dig("encounter", "reference"))
         encounter = encounters.find { |e| e["id"] == ref }
         return false unless encounter
 

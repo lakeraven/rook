@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "rook/reporting_period"
+require "rook/site_profile"
 require "rook/crs/population"
 require "rook/crs/measures"
 
@@ -13,6 +14,23 @@ module Rook
     # results (the native output every projection — #98 flat file included —
     # reads from), and exposes per-patient population membership, which is what
     # the parity harness (#99) diffs patient-by-patient against real CRS.
+    #
+    # Built from +resources:+, or from +site_profile:+ (a
+    # Rook::SiteProfile::Application, whose resources are evaluated and whose
+    # version and undetermined rows the report then carries); exactly one.
+    # A patient with an Encounter the site profile could not determine
+    # (cancelled and entered-in-error Encounters aside) is held out of every
+    # denominator, numerator, membership, patient list and result count, on
+    # either path: neither in nor out. #patient_records still holds every
+    # patient. An undetermined Encounter whose subject is not a Patient in the
+    # set (a reference resolves to the last non-empty +/+ segment, after one
+    # trailing +/_history/<vid>+ is removed) is
+    # counted in #unattributed_undetermined_encounters; while that is above
+    # zero no patient is in or out of anything and every patient is held out.
+    # The profile's version must be a non-empty String with no edge whitespace,
+    # no control (an interior tab, newline or carriage return aside), format,
+    # default-ignorable or blank-filler character, and at least one visible
+    # character (ArgumentError otherwise).
     #
     # Membership labels match features/parity/VOCABULARY.md.
     class NationalGpraReport
@@ -36,18 +54,66 @@ module Rook
         "Diabetes: Glycemic Control" => "Poor Glycemic Control"
       }.freeze
 
-      def initialize(resources:, period:)
-        @population = Population.new(resources)
+      # Never allowed in a version: format, private use, surrogate, unassigned,
+      # separators, default-ignorable characters, blank fillers, and controls
+      # other than tab, newline and carriage return.
+      HIDDEN_VERSION_CHAR = /[\p{Cf}\p{Co}\p{Cs}\p{Cn}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}\u115F\u1160\u3164\uFFA0\u2800\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F]/
+      VISIBLE_VERSION_CHAR = /(?![\p{M}])[[:graph:]]/
+      private_constant :HIDDEN_VERSION_CHAR, :VISIBLE_VERSION_CHAR
+
+      def initialize(period:, resources: nil, site_profile: nil)
+        if resources.nil? == site_profile.nil?
+          raise ArgumentError, "give exactly one of resources: or site_profile:"
+        end
+        unless site_profile.nil? || site_profile.is_a?(Rook::SiteProfile::Application)
+          raise ArgumentError, "site_profile: must be a Rook::SiteProfile::Application, " \
+                               "got #{site_profile.class}"
+        end
+
+        validate_version!(site_profile) if site_profile
+        @site_profile = site_profile
+        @population = Population.new(site_profile ? site_profile.resources : resources)
         @period = ReportingPeriod.wrap(period)
         @measures = MEASURES.transform_values(&:call)
       end
 
       attr_reader :period
 
+      # The site profile version the resources were mapped under, or nil
+      # when the report was not built through a profile.
+      def site_profile_version
+        @site_profile&.version
+      end
+
+      # The profile's undetermined Encounter rows, or [] without a profile.
+      def undetermined_encounters
+        @site_profile ? @site_profile.undetermined : []
+      end
+
+      # Ids (Strings, resource order) of the patients held out of every
+      # measure for an undetermined Encounter.
+      # While #unattributed_undetermined_encounters is above zero, that is
+      # every patient.
+      def undetermined_patients
+        @undetermined_patients ||=
+          if unattributed_undetermined_encounters.positive?
+            @population.patients.map(&:id)
+          else
+            @population.patients.select(&:undetermined?).map(&:id)
+          end
+      end
+
+      # Counted Encounters carrying the undetermined marker whose subject
+      # resolves to no patient in the set. They cannot be attributed, so the
+      # report fails closed: no patient is in or out of any measure.
+      def unattributed_undetermined_encounters
+        @population.unattributed_undetermined_encounters
+      end
+
       # One MeasureReport-backed result per distinct measure.
       def results
         @results ||= @measures.values.uniq(&:id).map do |measure|
-          measure.evaluate(@population.patients, @period)
+          measure.evaluate(determined_patients, @period)
         end
       end
 
@@ -59,9 +125,10 @@ module Rook
         end
       end
 
-      # Per-patient records the evaluation runs over (PatientRecord objects,
-      # in resource order). Read-only access for callers that derive further
-      # facts from the same resource set.
+      # Per-patient records of EVERY patient, held-out ones included (the
+      # measures run over the determined ones only), as PatientRecord
+      # objects in resource order. Read-only access for callers that derive
+      # further facts from the same resource set.
       def patient_records
         @population.patients
       end
@@ -90,7 +157,7 @@ module Rook
         case name
         when "diabetic patients without a documented A1c"
           measure = @measures.fetch("Poor Glycemic Control")
-          measure.denominator(@population.patients, @period)
+          measure.denominator(determined_patients, @period)
                  .reject { |patient| patient.a1c_documented?(@period) }
         else
           raise ArgumentError, "unknown patient list: #{name.inspect}"
@@ -102,6 +169,28 @@ module Rook
       end
 
       private
+
+      # A report must not claim a version a reader cannot see or trust: a
+      # non-empty String, no edge whitespace, no format, private-use,
+      # unassigned, surrogate, line or paragraph separator character. An
+      # interior control character is allowed because the spec
+      # (report_renderer_site_profile_test) pins that the renderer turns it
+      # into a space.
+      def validate_version!(site_profile)
+        version = site_profile.version
+        valid = version.is_a?(String) && version.valid_encoding? && !version.empty? &&
+                !version.match?(/\A[[:space:]]|[[:space:]]\z/) &&
+                !version.match?(HIDDEN_VERSION_CHAR) && version.match?(VISIBLE_VERSION_CHAR)
+        return if valid
+
+        raise ArgumentError, "site_profile version must be a non-empty String with no edge whitespace " \
+                             "or invisible characters"
+      end
+
+      def determined_patients
+        @determined_patients ||=
+          unattributed_undetermined_encounters.positive? ? [] : @population.patients.reject(&:undetermined?)
+      end
 
       def parity_labels_by_measure_id
         @parity_labels_by_measure_id ||= MEASURES.each_key.with_object({}) do |key, labels|
@@ -117,8 +206,8 @@ module Rook
         end
         patients =
           case population_kind
-          when :denominator then measure.denominator(@population.patients, @period)
-          when :numerator then measure.numerator(@population.patients, @period)
+          when :denominator then measure.denominator(determined_patients, @period)
+          when :numerator then measure.numerator(determined_patients, @period)
           end
         patients.map(&:id)
       end
