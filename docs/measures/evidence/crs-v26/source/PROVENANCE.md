@@ -31,7 +31,7 @@ version: stop rather than use it.
 | Pages | 100, separated by form feeds |
 | sha256 | `eb9e00ad82a4847bcbefdb92e46e53f6f36f27fc31bce33c21ce052bf1fdc909` |
 
-Owner and contact names, e-mail addresses and phone numbers are omitted because this repository holds no real people's names or identifiers, even when the source document is public. The sha256 in the table is that of the committed (omitted) file, not of the raw pdftotext output.
+Names, e-mail addresses and phone numbers of measure owners and contacts are omitted because this repository holds no real people's names or identifiers, even when the source document is public. The sha256 in the table is that of the committed (omitted) file, not of the raw pdftotext output.
 
 Evidence extracts for CRS 26.0 cite the PDF's sha256 and the page number. Regenerate the
-rendering only from a PDF whose sha256 matches the value above.
+rendering only from a PDF whose sha256 matches the value in "The published PDF" table above.

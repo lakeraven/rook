@@ -3,6 +3,7 @@
 require "bundler/setup"
 require "bundler/gem_tasks"
 require "rake/testtask"
+require "open3"
 
 Rake::TestTask.new(:test) do |t|
   t.libs << "test"
@@ -110,11 +111,36 @@ module EvidenceTasks
   EVIDENCE_DIR = File.join(ROOT, "docs/measures/evidence")
   SOURCE_DIR = File.join(EVIDENCE_DIR, "crs-v26/source")
   RENDERING = File.join(SOURCE_DIR, "GPRAMeasuresV260.txt")
-  PDF_SHA256_ROW = /^\|\s*sha256\s*\|\s*`([0-9a-f]{64})`\s*\|/
+  PROVENANCE = File.join(SOURCE_DIR, "PROVENANCE.md")
+  PDF_SECTION = "## The published PDF (not committed)"
+  SHA256_ROW = /^\|\s*sha256\s*\|\s*`([0-9a-f]{64})`\s*\|/
+  PDFTOTEXT_ROW = /^\|\s*pdftotext\s*\|\s*(.+?)\s*\|\s*$/
   module_function
 
+  def provenance_section(heading)
+    lines = File.read(PROVENANCE).lines
+    start = lines.index { |line| line.strip == heading }
+    abort "PROVENANCE.md has no section #{heading.inspect}; stop" unless start
+    lines[(start + 1)..].take_while { |line| !line.start_with?("## ") }.join
+  end
+
   def pdf_sha256_recorded
-    File.read(File.join(SOURCE_DIR, "PROVENANCE.md")).match(PDF_SHA256_ROW)[1]
+    row = provenance_section(PDF_SECTION).match(SHA256_ROW)
+    abort "PROVENANCE.md has no sha256 row under #{PDF_SECTION.inspect}; stop" unless row
+    row[1]
+  end
+
+  def pdftotext_recorded
+    row = File.read(PROVENANCE).match(PDFTOTEXT_ROW)
+    abort "PROVENANCE.md has no pdftotext row; stop" unless row
+    row[1]
+  end
+
+  # `pdftotext -v` prints "pdftotext version 24.02.0" on stderr.
+  def pdftotext_installed
+    out, = Open3.capture2e("pdftotext", "-v")
+    abort "pdftotext -v reported no version; stop" unless out.match?(/version\s+\S+/)
+    "poppler #{out[/version\s+(\S+)/, 1]}"
   end
 
   def required_path(name)
@@ -133,6 +159,9 @@ namespace :evidence do
 
     pdf = EvidenceTasks.required_path("PDF")
     abort "PDF sha256 does not match PROVENANCE.md; stop" unless Digest::SHA256.file(pdf).hexdigest == EvidenceTasks.pdf_sha256_recorded
+    installed = EvidenceTasks.pdftotext_installed
+    recorded = EvidenceTasks.pdftotext_recorded
+    abort "pdftotext is #{installed}, PROVENANCE.md records #{recorded}; stop" unless installed == recorded
     File.write(EvidenceTasks::RENDERING, ContactOmission.render(pdf))
   end
 
