@@ -21,6 +21,9 @@ class ReleaseChangelog
   ALLOWED_PHRASE = "not yet shown to match CRS"
   CANONICAL_MEASURES_BULLET =
     /\A- Rook::Crs measures \(built, not yet shown to match CRS\): (?<names>.+)\.\z/
+  PROVENANCE_KEYS = %w[crs_version bgp_build twin_image].freeze
+  PROVENANCE_BULLET =
+    /\A(?<name>.+?) \(CRS (?<crs_version>.+?), BGP build (?<bgp_build>.+?), twin image (?<twin_image>.+)\)\z/
   ROOK_CRS_CONSTANT = /Rook::Crs(?:::[A-Za-z0-9_]+)*/
   HTML_ENTITY = /&(?:#\d+|#x[0-9A-Fa-f]+|\w+);/
   BACKSLASH_ESCAPE = /\\[^\s]/
@@ -46,10 +49,12 @@ class ReleaseChangelog
     text,
     proven_measures:,
     parity_measures:,
+    golden_master: nil,
     current_version: Rook::VERSION
   )
     new(text).validate!(proven_measures: proven_measures,
                         parity_measures: parity_measures,
+                        golden_master: golden_master,
                         current_version: current_version)
   end
 
@@ -57,6 +62,7 @@ class ReleaseChangelog
     path,
     proven_measures:,
     parity_measures:,
+    golden_master: nil,
     current_version: Rook::VERSION
   )
     raise ValidationError, "CHANGELOG.md is missing at repository root" unless File.file?(path)
@@ -65,13 +71,16 @@ class ReleaseChangelog
       File.read(path, encoding: "UTF-8"),
       proven_measures: proven_measures,
       parity_measures: parity_measures,
+      golden_master: golden_master,
       current_version: current_version
     )
   end
 
-  def self.validate_entry!(entry, proven_measures:, parity_measures:, current_version: Rook::VERSION)
+  def self.validate_entry!(entry, proven_measures:, parity_measures:, golden_master: nil,
+    current_version: Rook::VERSION)
     new("").validate_entry!(entry, proven_measures: proven_measures,
                                   parity_measures: parity_measures,
+                                  golden_master: golden_master,
                                   current_version: current_version)
   end
 
@@ -91,7 +100,7 @@ class ReleaseChangelog
     parse.find { |entry| entry.fetch(:version) != "Unreleased" } || parse.first
   end
 
-  def validate!(proven_measures:, parity_measures:, current_version: Rook::VERSION)
+  def validate!(proven_measures:, parity_measures:, golden_master: nil, current_version: Rook::VERSION)
     physical_lines
     check_disallowed_markdown
     check_atx_headings
@@ -103,13 +112,14 @@ class ReleaseChangelog
       validate_entry!(entry,
                       proven_measures: proven_measures,
                       parity_measures: parity_measures,
+                      golden_master: golden_master,
                       current_version: current_version)
     end
     check_preamble_blocks(parity_measures)
     entries
   end
 
-  def validate_entry!(entry, proven_measures:, parity_measures:, current_version:)
+  def validate_entry!(entry, proven_measures:, parity_measures:, current_version:, golden_master: nil)
     proven = proven_measures.uniq
     if proven.size != proven_measures.size
       raise ValidationError, "proven measure list contains duplicates"
@@ -118,13 +128,13 @@ class ReleaseChangelog
     check_entry_subsections(entry)
     check_matches_crs_subsections(entry)
 
-    matches_bullets = bullet_names_in_subsection(entry, MATCHES_CRS_LINE)
+    matches_bullets = bullet_names_in_subsection(entry, MATCHES_CRS_LINE).map { |text| parse_claim(text).fetch(:name) }
     if matches_bullets.size != matches_bullets.uniq.size
       raise ValidationError, "CHANGELOG ### Matches CRS lists duplicate measure names"
     end
 
     validate_matches_crs_subsection(entry, proven_measures: proven, parity_measures: parity_measures,
-                                           current_version: current_version)
+                                           golden_master: golden_master, current_version: current_version)
     check_entry_outside_matches_crs(entry, parity_measures)
     entry
   end
@@ -159,6 +169,9 @@ class ReleaseChangelog
       chomp = entry.chomp
       lineno = entry.lineno
 
+      if chomp.match?(/[^\x00-\x7F]|\p{Cf}/)
+        raise ValidationError, "CHANGELOG must be ASCII: non-ASCII or invisible character (line #{lineno})"
+      end
       if fence_opener?(chomp)
         raise ValidationError, "CHANGELOG must not contain fenced code blocks (line #{lineno})"
       end
@@ -420,10 +433,50 @@ class ReleaseChangelog
     end
   end
 
-  def validate_matches_crs_subsection(entry, proven_measures:, parity_measures:, current_version:)
+  # A bullet is "<Measure> (CRS <v>, BGP build <b>, twin image <i>)". Anything
+  # else is a bare measure name with no provenance.
+  def parse_claim(text)
+    match = text.match(PROVENANCE_BULLET)
+    return { name: text, provenance: nil } unless match
+
+    { name: match[:name], provenance: PROVENANCE_KEYS.to_h { |key| [ key, match[key] ] } }
+  end
+
+  def check_claim_provenance(claim, golden_master)
+    name = claim.fetch(:name)
+    expected = PROVENANCE_KEYS.to_h do |key|
+      value = golden_master.respond_to?(:[]) ? golden_master[key] : nil
+      if value.nil? || value.to_s.strip.empty?
+        raise ValidationError,
+              "CHANGELOG ### Matches CRS claims #{name.inspect} but the parity table golden_master has no #{key}"
+      end
+
+      [ key, value.to_s ]
+    end
+
+    provenance = claim.fetch(:provenance)
+    if provenance.nil?
+      raise ValidationError,
+            "CHANGELOG ### Matches CRS bullet #{name.inspect} must name its recording: " \
+            "(CRS #{expected["crs_version"]}, BGP build #{expected["bgp_build"]}, " \
+            "twin image #{expected["twin_image"]})"
+    end
+
+    PROVENANCE_KEYS.each do |key|
+      next if provenance.fetch(key) == expected.fetch(key)
+
+      raise ValidationError,
+            "CHANGELOG ### Matches CRS bullet #{name.inspect} #{key} #{provenance.fetch(key).inspect} " \
+            "must equal the parity table's #{expected.fetch(key).inspect}"
+    end
+  end
+
+  def validate_matches_crs_subsection(entry, proven_measures:, parity_measures:, current_version:,
+    golden_master: nil)
     proven_set = proven_measures.to_set
     parity_set = parity_measures.to_set
-    matches_bullets = bullet_names_in_subsection(entry, MATCHES_CRS_LINE)
+    claims = bullet_names_in_subsection(entry, MATCHES_CRS_LINE).map { |text| parse_claim(text) }
+    matches_bullets = claims.map { |claim| claim.fetch(:name) }
     version = entry.fetch(:version)
     is_current = version == current_version
 
@@ -437,6 +490,8 @@ class ReleaseChangelog
       raise ValidationError,
             "CHANGELOG ### Matches CRS bullet #{name.inspect} is not in the proven measure set"
     end
+
+    claims.each { |claim| check_claim_provenance(claim, golden_master) }
 
     if is_current && proven_measures.sort != matches_bullets.sort
       raise ValidationError,

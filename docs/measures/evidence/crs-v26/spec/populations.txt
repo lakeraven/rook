@@ -2,7 +2,7 @@
 Source: GPRAMeasuresV260.pdf (IHS Clinical Reporting System (BGP), National GPRA/GPRAMA Report, Performance Measure List and Definitions, Version 26.0, March 2026)
 Source sha256: 3f30ad4409e88c352be53e79082e77cc225f5462a09eaf5aa4441ca84586a4a4
 Text rendering: source/GPRAMeasuresV260.txt
-Text rendering sha256: 7b9abe4bc495c07a4499a6e122bf2661081491db1c67d8495af7baab82ff8376
+Text rendering sha256: eb9e00ad82a4847bcbefdb92e46e53f6f36f27fc31bce33c21ce052bf1fdc909
 Section: 1.2.1 For All Denominators; 1.2.2 Active Clinical Population; 1.2.3 User Population
 Pages: 9-10
 Lines: 312-377

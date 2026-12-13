@@ -11,6 +11,7 @@ Feature: More resource kinds from report extracts
       | kind       | resource    |
       | labs       | Observation |
       | procedures | Procedure   |
+      | vitals     | Observation |
 
   Scenario: A lab row with an unexpected code system is rejected
     Given a "labs" extract whose row 1 has code system "LOCAL-LAB"
