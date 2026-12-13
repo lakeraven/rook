@@ -18,6 +18,12 @@ module Rook
 
       IHS_BENEFICIARY_EXT = "https://terminology.lakeraven.com/StructureDefinition/ihs-beneficiary-class"
       GPRA_COMMUNITY_EXT = "https://terminology.lakeraven.com/StructureDefinition/gpra-community"
+      # DEMO/test patient flag (CRS 26.0 §1.2.1,
+      # docs/measures/evidence/crs-v26/spec/populations.txt): membership in the
+      # RPMS Demo/Test Patient Search Template (DPST), carried as valueBoolean.
+      # The adapter resolves DPST membership; Rook only reads the flag.
+      # Provisional (see docs/measures/fhir-mapping.md).
+      DEMO_PATIENT_EXT = "https://terminology.lakeraven.com/StructureDefinition/rpms-demo-patient"
       CLINIC_CODE_SYSTEM = "https://terminology.lakeraven.com/CodeSystem/ihs-clinic-code"
       MEASUREMENT_TYPE_SYSTEM = "https://terminology.lakeraven.com/CodeSystem/rpms-measurement-type"
       BH_EXAM_SYSTEM = "https://terminology.lakeraven.com/CodeSystem/bh-exam"

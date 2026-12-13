@@ -131,6 +131,29 @@ module Rook
         ext(Terminology::GPRA_COMMUNITY_EXT)&.dig("valueBoolean") == true
       end
 
+      # Exact name CRS 26.0 §1.2.1 excludes from every denominator.
+      DEMO_PATIENT_NAME = "DEMO,PATIENT"
+
+      # DEMO status for the §1.2.1 exclusion (populations.md):
+      # - :demo when #name is exactly "DEMO,PATIENT" (wins over the flag), or
+      #   the DPST flag is exactly one Hash entry with valueBoolean true;
+      # - :not_demo when that single flag entry has valueBoolean false and the
+      #   patient has a usable name;
+      # - :unreadable otherwise: extension not an Array, flag absent or
+      #   repeated, valueBoolean not a real boolean, or no usable name to
+      #   check against "DEMO,PATIENT". Never raises.
+      def demo_status
+        return :demo if name == DEMO_PATIENT_NAME
+
+        flag = demo_flag
+        return :demo if flag == true
+        return :not_demo if flag == false && !name.nil?
+
+        :unreadable
+      end
+
+      def demo? = demo_status == :demo
+
       # -- Population bases (populations.md; spec §1.2.2–1.2.3) --------------
 
       # User Population (National GPRA): seen at least once in the three
@@ -321,6 +344,22 @@ module Rook
         coding.find do |entry|
           entry.is_a?(Hash) && entry["system"] == Terminology::CLINIC_CODE_SYSTEM
         end
+      end
+
+      # The single DPST flag's valueBoolean (true/false), or nil when the
+      # flag cannot be read: extension not an Array, zero or several Hash
+      # entries with the DPST url, or a value that is not a real boolean.
+      def demo_flag
+        extensions = @patient["extension"]
+        return nil unless extensions.is_a?(Array)
+
+        entries = extensions.select do |entry|
+          entry.is_a?(Hash) && entry["url"] == Terminology::DEMO_PATIENT_EXT
+        end
+        return nil unless entries.size == 1
+
+        value = entries.first["valueBoolean"]
+        [ true, false ].include?(value) ? value : nil
       end
 
       def chosen_name_entry

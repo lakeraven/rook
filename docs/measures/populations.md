@@ -11,7 +11,7 @@ For §1.2.2–1.2.3, the core-medical-clinic list reference moves from the FY202
 
 §1.2.1 is newly extracted; the superseded v25 extract `evidence/crs-v25/spec/populations.txt` (superseded) did not carry it, so its v25→v26 delta is unchecked.
 
-Rook logic change: none from the v25→v26 delta (the v25 extract is superseded); the §1.2.1 DEMO exclusion is a separate open divergence (see [For All Denominators (§1.2.1)](#for-all-denominators-121) below).
+Rook logic change: none from the v25→v26 delta (the v25 extract is superseded). The §1.2.1 DEMO exclusion, newly extracted rather than a delta, is now implemented (see [For All Denominators (§1.2.1)](#for-all-denominators-121) below).
 
 The comparison is v25.0 → v26.0 directly, so it also covers anything v25.1 changed; the M source is still BGP v25.1 Build 98 (superseded) and is not re-checked for 26.0.
 
@@ -22,7 +22,15 @@ Part of the population base for every denominator (source lines 312–318 in the
 - DEMO patients are excluded: anyone named “DEMO,PATIENT”, and anyone in the RPMS Demo/Test Patient Search Template, is left out of all denominators.
 - Except as noted, patient age is calculated as of the beginning of the Report Period.
 
-**DIVERGENCE FLAG — Rook does not apply the DEMO exclusion.** The rule was not in the superseded v25 extract `evidence/crs-v25/spec/populations.txt` (superseded; `evidence/crs-v25/evidence.lock.json`), so it was never encoded. It is an open item, not a v25→v26 delta. No seeded or fixture patient is named DEMO,PATIENT at this commit (checked by search), so parity results are unaffected today.
+**DEMO exclusion (implemented).** Source: `evidence/crs-v26/spec/populations.txt`, extract lines 12–15 (source lines 313–316): patients named “DEMO,PATIENT” or included in the RPMS Demo/Test Patient Search Template (DPST) “will be excluded automatically for all denominators.” Rook applies it in `Rook::Crs::NationalGpraReport`: every measure evaluation, membership query and patient list runs over the population with DEMO patients removed. `Rook::Crs::PatientRecord#demo_status` decides each patient:
+
+- **DEMO** when the patient's name (as `PatientRecord#name` builds it) is exactly `DEMO,PATIENT`. The name wins over the DPST flag. Otherwise DEMO when the DPST flag (`Patient.extension` url `https://terminology.lakeraven.com/StructureDefinition/rpms-demo-patient`, see `fhir-mapping.md`) is exactly one entry with `valueBoolean` `true`.
+- **Not DEMO** when that single DPST entry has `valueBoolean` `false` and the patient has a usable name that is not `DEMO,PATIENT`.
+- **Unreadable** otherwise: no DPST entry, more than one (even when they agree), a `valueBoolean` that is not a real boolean (missing, null, `"false"`, `0`), `extension` not an array, or no usable name to compare with `DEMO,PATIENT`.
+
+Unreadable fails closed without guessing: those patients are counted as before (they are not dropped), and the run is marked incomplete. `NationalGpraReport#complete?` is false, `#demo_status_unreadable_count` gives the number of such patients in the whole resource set (inside a denominator or not), and `#incomplete_reasons` states that count and cites §1.2.1.
+
+Open item: the name test is an exact match on `DEMO,PATIENT`. Whether the BGP M routine compares the name exactly or by prefix is not checked against BGP source.
 
 ## Active Clinical Population (National GPRA/GPRAMA)
 

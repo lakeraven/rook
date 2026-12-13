@@ -44,10 +44,32 @@ module Rook
 
       attr_reader :period
 
+      # False when any patient's DEMO status could not be read (CRS 26.0
+      # §1.2.1): those patients are counted as before, so the run is not
+      # proof that every DEMO patient was left out.
+      def complete?
+        incomplete_reasons.empty?
+      end
+
+      # Patients in the resource set (in a denominator or not) whose
+      # PatientRecord#demo_status is :unreadable.
+      def demo_status_unreadable_count
+        demo_statuses.count { |_patient, status| status == :unreadable }
+      end
+
+      def incomplete_reasons
+        count = demo_status_unreadable_count
+        return [] if count.zero?
+
+        noun = count == 1 ? "patient" : "patients"
+        [ "DEMO status unreadable for #{count} #{noun} (CRS §1.2.1): they are counted as before; " \
+          "the adapter must supply the rpms-demo-patient extension" ]
+      end
+
       # One MeasureReport-backed result per distinct measure.
       def results
         @results ||= @measures.values.uniq(&:id).map do |measure|
-          measure.evaluate(@population.patients, @period)
+          measure.evaluate(denominator_base, @period)
         end
       end
 
@@ -74,7 +96,7 @@ module Rook
         case name
         when "diabetic patients without a documented A1c"
           measure = @measures.fetch("Poor Glycemic Control")
-          measure.denominator(@population.patients, @period)
+          measure.denominator(denominator_base, @period)
                  .reject { |patient| patient.a1c_documented?(@period) }
         else
           raise ArgumentError, "unknown patient list: #{name.inspect}"
@@ -86,6 +108,17 @@ module Rook
       end
 
       private
+
+      def demo_statuses
+        @demo_statuses ||= @population.patients.map { |patient| [ patient, patient.demo_status ] }
+      end
+
+      # Every measure, membership query and patient list runs over this:
+      # the population with DEMO patients removed (CRS 26.0 §1.2.1,
+      # docs/measures/populations.md). :unreadable patients stay in.
+      def denominator_base
+        @denominator_base ||= demo_statuses.reject { |_patient, status| status == :demo }.map(&:first)
+      end
 
       def parity_labels_by_measure_id
         @parity_labels_by_measure_id ||= MEASURES.each_key.with_object({}) do |key, labels|
@@ -101,8 +134,8 @@ module Rook
         end
         patients =
           case population_kind
-          when :denominator then measure.denominator(@population.patients, @period)
-          when :numerator then measure.numerator(@population.patients, @period)
+          when :denominator then measure.denominator(denominator_base, @period)
+          when :numerator then measure.numerator(denominator_base, @period)
           end
         patients.map(&:id)
       end
