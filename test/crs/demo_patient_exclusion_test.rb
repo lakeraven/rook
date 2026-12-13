@@ -62,9 +62,118 @@ class DemoPatientExclusionTest < Minitest::Test
     assert_equal :not_demo, status(extension: [ demo_ext(false) ])
   end
 
-  def test_not_demo_requires_the_exact_demo_name_to_be_demo
-    assert_equal :not_demo, status(name_text: "DEMO,PATIENTS", extension: [ demo_ext(false) ])
-    assert_equal :not_demo, status(name_text: "demo,patient", extension: [ demo_ext(false) ])
+  # Whether BGP matches the DEMO name exactly or by prefix is unverified, so
+  # a near-match fails closed: never :not_demo.
+  def test_unreadable_when_a_name_only_starts_with_demo_patient
+    [ "DEMO,PATIENTS", "DEMO,PATIENT A", "DEMO,PATIENT TWO", "demo, patients" ].each do |text|
+      assert_equal :unreadable, status(name_text: text, extension: [ demo_ext(false) ]), "name #{text.inspect}"
+    end
+  end
+
+  def test_unreadable_when_name_parts_only_start_with_demo_patient
+    names = [ { "family" => "DEMO", "given" => [ "PATIENT", "A" ] } ]
+    assert_equal :unreadable, name_status(names)
+    assert_equal :unreadable, name_status([ { "family" => "Demo", "given" => [ "Patients" ] } ])
+  end
+
+  def test_unreadable_when_a_second_name_entry_only_starts_with_demo_patient
+    names = [ { "use" => "official", "text" => F::ORDINARY_NAME }, { "use" => "usual", "text" => "DEMO,PATIENT TWO" } ]
+    assert_equal :unreadable, name_status(names)
+  end
+
+  def test_not_demo_when_a_name_merely_contains_demo_patient
+    assert_equal :not_demo, status(name_text: "ZZDEMO,PATIENT", extension: [ demo_ext(false) ])
+  end
+
+  def test_demo_name_match_ignores_case_and_whitespace
+    [
+      "demo,patient", "Demo,Patient", "DEMO, PATIENT", "DEMO ,PATIENT", "DEMO,PATIENT ", "  demo ,  patient  ",
+      "DEMO, PATIENT", " DEMO,PATIENT ", "DEMO,\tPATIENT", "DEMO, PATIENT"
+    ].each do |text|
+      assert_equal :demo, status(name_text: text, extension: [ demo_ext(false) ]), "name #{text.inspect}"
+    end
+  end
+
+  def test_demo_when_name_parts_match_in_any_case
+    assert_equal :demo, name_status([ { "family" => "Demo", "given" => [ "Patient" ] } ])
+    assert_equal :demo, name_status([ { "family" => " demo ", "given" => [ " patient " ] } ])
+  end
+
+  def test_demo_when_name_parts_match_although_text_differs
+    names = [ { "text" => "PATIENT DEMO", "family" => "DEMO", "given" => [ "PATIENT" ] } ]
+    assert_equal :demo, name_status(names)
+  end
+
+  def test_demo_when_text_matches_although_name_parts_differ
+    names = [ { "text" => "DEMO,PATIENT", "family" => "TESTFAMILY", "given" => [ "ALPHA" ] } ]
+    assert_equal :demo, name_status(names)
+  end
+
+  def test_demo_when_a_usual_entry_matches_beside_an_official_ordinary_one
+    names = [
+      { "use" => "official", "family" => "TESTFAMILY", "given" => [ "ALPHA" ] },
+      { "use" => "usual", "family" => "DEMO", "given" => [ "PATIENT" ] }
+    ]
+    assert_equal :demo, name_status(names)
+    assert_equal :demo, name_status(names.reverse)
+  end
+
+  def test_demo_when_any_later_entry_text_matches
+    names = [ { "text" => F::ORDINARY_NAME }, { "use" => "old", "text" => "demo, patient" } ]
+    assert_equal :demo, name_status(names)
+  end
+
+  def test_demo_name_wins_over_a_near_match_or_malformed_entry
+    near = [ { "text" => "DEMO,PATIENT TWO" }, { "text" => "DEMO,PATIENT" } ]
+    assert_equal :demo, name_status(near)
+    malformed = [ { "family" => "TESTFAMILY", "given" => "ALPHA" }, { "text" => "DEMO,PATIENT" } ]
+    assert_equal :demo, name_status(malformed)
+  end
+
+  def test_not_demo_when_every_name_entry_is_ordinary
+    names = [
+      { "use" => "official", "family" => "TESTFAMILY", "given" => [ "ALPHA", "BETA" ] },
+      { "use" => "usual", "text" => "TESTFAMILY,AL" }
+    ]
+    assert_equal :not_demo, name_status(names)
+  end
+
+  def test_unreadable_when_name_is_not_an_array
+    [ { "text" => F::ORDINARY_NAME }, F::ORDINARY_NAME, 7 ].each do |name|
+      assert_equal :unreadable, name_status(name), "name #{name.inspect}"
+    end
+  end
+
+  def test_unreadable_when_a_name_entry_is_malformed
+    malformed_name_entries.each do |entry|
+      assert_equal :unreadable, name_status([ entry ]), "name entry #{entry.inspect}"
+    end
+  end
+
+  def test_unreadable_when_a_name_entry_other_than_the_chosen_one_is_malformed
+    malformed_name_entries.each do |entry|
+      names = [ { "use" => "official", "text" => F::ORDINARY_NAME }, entry.merge("use" => "usual") ]
+      assert_equal :unreadable, name_status(names), "second name entry #{entry.inspect}"
+    end
+  end
+
+  def test_unreadable_when_no_name_entry_gives_a_candidate
+    [ [], [ {} ], [ { "use" => "official" } ], [ { "text" => "   " } ], [ { "given" => [] } ] ].each do |names|
+      assert_equal :unreadable, name_status(names), "name #{names.inspect}"
+    end
+  end
+
+  def test_invalid_utf8_in_a_name_is_unreadable_and_does_not_raise
+    [ "DEMO,PATIENT\xFF", "TESTFAMILY,\xFFALPHA", "\xC3" ].each do |text|
+      assert_equal :unreadable, name_status([ { "text" => text } ]), "text #{text.inspect}"
+    end
+    assert_equal :unreadable, name_status([ { "family" => "TEST\xFFFAMILY", "given" => [ "ALPHA" ] } ])
+    assert_equal :unreadable, name_status([ { "family" => "TESTFAMILY", "given" => [ "AL\xFFPHA" ] } ])
+  end
+
+  def test_invalid_utf8_beside_a_demo_name_is_demo
+    names = [ { "text" => "TESTFAMILY,\xFFALPHA" }, { "family" => "DEMO", "given" => [ "PATIENT" ] } ]
+    assert_equal :demo, name_status(names)
   end
 
   def test_not_demo_ignores_other_extensions_and_non_hash_entries
@@ -103,6 +212,21 @@ class DemoPatientExclusionTest < Minitest::Test
 
   def test_unreadable_when_value_is_carried_under_another_key
     assert_equal :unreadable, status(extension: [ { "url" => DEMO_URL, "valueString" => "false" } ])
+  end
+
+  # The flag entry carries valueBoolean and no other value[x].
+  def test_unreadable_when_the_flag_entry_also_carries_another_value_key
+    [ false, true ].each do |flag|
+      { "valueString" => "false", "valueCode" => "N", "valueInteger" => 0, "valueDateTime" => nil }.each do |key, value|
+        entry = demo_ext(flag).merge(key => value)
+        assert_equal :unreadable, status(extension: [ entry ]), "flag #{flag} beside #{key}"
+      end
+    end
+  end
+
+  def test_demo_name_wins_over_a_flag_entry_with_another_value_key
+    entry = demo_ext(false).merge("valueString" => "false")
+    assert_equal :demo, status(name_text: "DEMO,PATIENT", extension: [ entry ])
   end
 
   def test_unreadable_when_two_entries_agree_on_false
@@ -235,13 +359,28 @@ class DemoPatientExclusionTest < Minitest::Test
     assert_equal 3, glycemic.denominator, "unreadable patients are not silently excluded"
   end
 
-  def test_unreadable_count_covers_patients_outside_every_denominator
-    bare = { "resourceType" => "Patient", "id" => "P-DEMO-6", "birthDate" => "1970-01-15" }
-    report = report_for([ bare ] + F.qualifying_patient("P-DEMO-10", demo: false))
+  # The count is the patients the unread status can affect: an unreadable
+  # patient in no denominator changes no count.
+  def test_unreadable_patient_outside_every_denominator_neither_counts_nor_marks_the_run_incomplete
+    report = report_for([ bare_patient("P-DEMO-6") ] + F.qualifying_patient("P-DEMO-10", demo: false))
 
+    assert_in_no_denominator(report, "P-DEMO-6")
+    assert_equal true, report.complete?
+    assert_equal 0, report.demo_status_unreadable_count
+    assert_equal [], report.incomplete_reasons
+  end
+
+  def test_unreadable_count_leaves_out_patients_outside_every_denominator
+    report = report_for([ bare_patient("P-DEMO-6") ] + F.qualifying_patient("P-DEMO-2"))
+
+    assert_in_no_denominator(report, "P-DEMO-6")
     assert_equal false, report.complete?
     assert_equal 1, report.demo_status_unreadable_count
-    assert_match(/(?<![\d.])1(?!\.?\d)/, report.incomplete_reasons.first)
+    assert_equal 1, report.incomplete_reasons.size
+    reason = report.incomplete_reasons.first
+    assert_match(/(?<![\d.])1(?!\.?\d)/, reason)
+    assert_includes reason, "DEMO status"
+    assert_includes reason, "§1.2.1"
   end
 
   private
@@ -262,6 +401,35 @@ class DemoPatientExclusionTest < Minitest::Test
     attrs["extension"] = extension unless extension.equal?(F::ABSENT)
     attrs["name"] = [ { "text" => name_text } ] if name_text
     demo_status_of(record_for(**attrs))
+  end
+
+  # DEMO status for a raw Patient.name value beside a readable false flag,
+  # so only the name decides.
+  def name_status(name)
+    demo_status_of(record_for("name" => name, "extension" => [ demo_ext(false) ]))
+  end
+
+  def malformed_name_entries
+    [
+      { "text" => 9, "family" => "TESTFAMILY", "given" => [ "ALPHA" ] },
+      { "text" => [ F::ORDINARY_NAME ] },
+      { "text" => F::ORDINARY_NAME, "family" => 7 },
+      { "family" => [ "TESTFAMILY" ], "given" => [ "ALPHA" ] },
+      { "family" => "TESTFAMILY", "given" => "ALPHA" },
+      { "family" => "DEMO", "given" => "PATIENT" },
+      { "family" => "TESTFAMILY", "given" => [ "ALPHA", 3 ] },
+      { "text" => F::ORDINARY_NAME, "given" => { "0" => "ALPHA" } }
+    ]
+  end
+
+  def bare_patient(id)
+    { "resourceType" => "Patient", "id" => id, "birthDate" => "1970-01-15" }
+  end
+
+  def assert_in_no_denominator(report, id)
+    REPORT::MEASURES.each_key do |label|
+      refute report.in_denominator?(id, label), "fixture bug: #{id} is in the #{label} denominator"
+    end
   end
 
   def demo_status_of(record)
