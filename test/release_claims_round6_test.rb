@@ -104,4 +104,23 @@ class ReleaseClaimsRound6Test < Minitest::Test
     assert_accepted before("- Poor Glycemic Control", "All of these still mis*match* CRS."),
                     "'mis*match* CRS' above the Built bullets"
   end
+
+  # --- gate regression: "_" inside an identifier is not emphasis ---------------
+  # CommonMark does not treat an intraword "_" as emphasis, so "crs_match" keeps
+  # "match" as a word of its own, as the round-5 checker read it.
+
+  def test_claim_word_after_an_underscore_in_a_code_span_is_rejected
+    assert_rejected under("License", "#{PRESSURE} has `crs_match: true` in the table."),
+                    PRESSURE, "'crs_match' in a code span with the name under ## License"
+  end
+
+  def test_claim_word_after_an_underscore_in_plain_text_is_rejected
+    assert_rejected under("License", "#{PRESSURE} is an exact_match against CRS."),
+                    PRESSURE, "'exact_match' against CRS with the name under ## License"
+  end
+
+  def test_mismatch_count_identifier_is_not_read_as_a_claim_of_match
+    assert_accepted under("License", "#{PRESSURE} has a nonzero `mismatch_count` against CRS."),
+                    "'mismatch_count' against CRS with the name"
+  end
 end
