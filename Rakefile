@@ -113,12 +113,13 @@ module EvidenceTasks
   RENDERING = File.join(SOURCE_DIR, "GPRAMeasuresV260.txt")
   PROVENANCE = File.join(SOURCE_DIR, "PROVENANCE.md")
   PDF_SECTION = "## The published PDF (not committed)"
+  TEXT_SECTION = "## The committed text rendering"
   SHA256_ROW = /^\|\s*sha256\s*\|\s*`([0-9a-f]{64})`\s*\|/
   PDFTOTEXT_ROW = /^\|\s*pdftotext\s*\|\s*(.+?)\s*\|\s*$/
   module_function
 
   def provenance_section(heading)
-    lines = File.read(PROVENANCE).lines
+    lines = File.read(PROVENANCE, encoding: "UTF-8").lines
     start = lines.index { |line| line.strip == heading }
     abort "PROVENANCE.md has no section #{heading.inspect}; stop" unless start
     lines[(start + 1)..].take_while { |line| !line.start_with?("## ") }.join
@@ -131,7 +132,7 @@ module EvidenceTasks
   end
 
   def pdftotext_recorded
-    row = File.read(PROVENANCE).match(PDFTOTEXT_ROW)
+    row = provenance_section(TEXT_SECTION).match(PDFTOTEXT_ROW)
     abort "PROVENANCE.md has no pdftotext row; stop" unless row
     row[1]
   end
@@ -141,6 +142,8 @@ module EvidenceTasks
     out, = Open3.capture2e("pdftotext", "-v")
     abort "pdftotext -v reported no version; stop" unless out.match?(/version\s+\S+/)
     "poppler #{out[/version\s+(\S+)/, 1]}"
+  rescue Errno::ENOENT
+    abort "pdftotext is not on PATH; install poppler-utils (PROVENANCE.md records #{pdftotext_recorded}); stop"
   end
 
   def required_path(name)
@@ -162,7 +165,7 @@ namespace :evidence do
     installed = EvidenceTasks.pdftotext_installed
     recorded = EvidenceTasks.pdftotext_recorded
     abort "pdftotext is #{installed}, PROVENANCE.md records #{recorded}; stop" unless installed == recorded
-    File.write(EvidenceTasks::RENDERING, ContactOmission.render(pdf))
+    File.binwrite(EvidenceTasks::RENDERING, ContactOmission.render(pdf))
   end
 
   desc "Replace owner and contact lines in a text file with the omission marker (FILE=<path>)"
@@ -170,7 +173,9 @@ namespace :evidence do
     require_relative "test/support/contact_omission"
 
     file = EvidenceTasks.required_path("FILE")
-    File.write(file, ContactOmission.omit(File.read(file)))
+    text = File.binread(file).force_encoding(Encoding::UTF_8)
+    abort "#{file} is not valid UTF-8 text; stop" unless text.valid_encoding?
+    File.binwrite(file, ContactOmission.omit(text))
   end
 
   desc "Fail when a committed rendering or extract carries an owner or contact line"
