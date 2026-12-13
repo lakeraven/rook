@@ -43,7 +43,8 @@ module Rook
     # values become one Encounter (lineage is the first such row); each row
     # still contributes its Conditions, and each Condition references that
     # Encounter. A repeated Condition (same key, system URI, and code) rejects
-    # the extract and names the later row.
+    # the extract and names the later row (except in a mapping with a
+    # +blood_pressure+ entry, see below).
     #
     # A +lab+ row becomes an Observation: status +final+, category
     # +laboratory+, +effectiveDateTime+, and +valueQuantity+ (value and unit
@@ -53,13 +54,33 @@ module Rook
     # and code within that kind) rejects the extract, names the later row, and
     # sets +column+ to the code column. The message contains +duplicate+.
     #
+    # A +blood_pressure+ row becomes a vital-signs Observation (LOINC 85354-9,
+    # systolic and diastolic components in mm[Hg]) that references its
+    # visit's Encounter. Its unit cell must be exactly mm[Hg], both readings
+    # must be positive, and the systolic must be numerically above the
+    # diastolic. Such extracts are denormalised (a visit with two diagnoses and
+    # one reading repeats the reading), so in a mapping with a +blood_pressure+
+    # entry a later row whose blood pressure (same key values, numerically
+    # equal systolic and diastolic), encounter_diagnosis or procedure has the
+    # same identity as an earlier one adds nothing; the first row's resource
+    # and lineage stand. A repeated lab collapses only when its value
+    # (numerically) and unit are equal; otherwise it rejects as +duplicate+
+    # (later row, +column+ the lab code), even if the same row also repeats a
+    # reading. A different reading on one visit is kept. Mappings without
+    # +blood_pressure+ keep every duplicate rejection. The whole file is still
+    # validated before the first yield.
+    #
     # Resource ids are the SHA-256 hex digest of length-prefixed parts: the
     # source id and the mapping name, then the key values for an Encounter,
     # plus the system URI and code for a Condition. A lab id continues with
     # +lab+, patient, date, system URI, and code. A procedure id continues
-    # with +procedure+ and those same four values. Value and unit are not part
-    # of the id. The mapping version is not part of the id. The digest is 64
-    # hex characters, so the id never contains raw cell text.
+    # with +procedure+ and those same four values. A blood pressure id
+    # continues with +blood_pressure+, the key values, and the canonical
+    # systolic and diastolic. Value and unit are not part of a lab id. The
+    # mapping version is not part of any id. The digest is 64 hex characters,
+    # so an id never contains raw cell text. Because the source id is part of
+    # an Encounter id, two extracts describing one visit mint two Encounters;
+    # Rook::Ingest.load refuses that (DuplicateVisitError).
     #
     # A bad column or cell raises ExtractRejectedError naming the extract
     # basename, the column, and "row N" (data rows are 1-based; the header is
@@ -74,7 +95,7 @@ module Rook
     # the code column and the message does not include the cell text. That
     # check also runs before any resource is built. A cell that contains +\p{C}+
     # (control, format, private use, unassigned, surrogate) is rejected. A
-    # column used as a resource code, and a lab unit column, must be visible
+    # column used as a resource code, and a lab or blood pressure unit column, must be visible
     # ASCII (+[\x21-\x7E]+). A cell in an
     # encounter key column may contain U+0020 and no other whitespace, and
     # must be NFC. An extra or
@@ -93,8 +114,13 @@ module Rook
       # LOINC codes the engine reads in a non-lab role. lib/rook/crs/population.rb
       # matches each by code and does not check category: 85354-9 BP panel,
       # 8480-6 systolic, 8462-4 diastolic, 44261-6 PHQ-9 total, 82810-3
-      # pregnancy status.
+      # pregnancy status. The blood_pressure kind builds the BP codes; the
+      # PHQ-9 and pregnancy kinds are follow-ups on #193.
       NON_LAB_LOINC = %w[85354-9 8480-6 8462-4 44261-6 82810-3].freeze
+      LOINC_SYSTEM = "http://loinc.org"
+      UCUM_SYSTEM = "http://unitsofmeasure.org"
+      BP_PANEL_CODE = "85354-9"
+      BP_UNIT = "mm[Hg]"
       PATIENT_ID_PATTERN = /\A[A-Za-z0-9\-.]{1,64}\z/
       # Sign optional, no leading zero, optional fractional digits. Digit
       # count (ignoring the sign and the decimal point) is capped separately.
@@ -197,6 +223,8 @@ module Rook
           append_coded(resources, seen_coded, spec, row_number, values, "procedure") do
             build_procedure(spec, row_number, values)
           end
+        when "blood_pressure"
+          append_blood_pressure(resources, seen_coded, spec, row_number, values)
         else
           raise InvalidMappingError, "unknown resource kind #{spec.kind.inspect}"
         end
@@ -213,10 +241,17 @@ module Rook
       # One duplicate rule for every coded kind. +noun+ keeps the existing
       # condition message ("duplicate condition") and names lab and procedure
       # the same way. Identity is per kind, so kinds do not collide.
+      #
+      # When the mapping has a blood_pressure entry the rows are denormalised,
+      # so a repeated diagnosis, procedure or lab (equal value and unit) adds
+      # nothing and the first row's resource stands. A repeated lab whose
+      # value or unit differs still rejects.
       def append_coded(resources, seen, spec, row_number, values, noun)
         identity = coded_identity(spec, values)
         bucket = (seen[spec.kind] ||= {})
-        if bucket[identity]
+        if bucket.key?(identity)
+          return if collapsible_repeat?(spec, values, bucket[identity])
+
           raise reject(
             "#{@extract}: row #{row_number} is a duplicate #{noun}",
             column: spec.code,
@@ -224,8 +259,52 @@ module Rook
           )
         end
 
-        bucket[identity] = row_number
+        bucket[identity] = [ row_number, lab_result(spec, values) ]
         resources << yield
+      end
+
+      def collapsible_repeat?(spec, values, first)
+        return false unless blood_pressure_mapping?
+
+        spec.kind != "lab" || first.last == lab_result(spec, values)
+      end
+
+      # Numeric equality, so 7 and 7.0 are one value.
+      def lab_result(spec, values)
+        return nil unless spec.kind == "lab"
+
+        [ values.fetch(spec.value), values.fetch(spec.unit) ]
+      end
+
+      def blood_pressure_mapping?
+        return @blood_pressure_mapping if defined?(@blood_pressure_mapping)
+
+        @blood_pressure_mapping = @mapping.resources.any? { |spec| spec.kind == "blood_pressure" }
+      end
+
+      # A reading repeated on one visit (same key values, numerically equal
+      # systolic and diastolic) adds nothing; the first row's Observation and
+      # lineage stand. Different readings on one visit are all kept.
+      def append_blood_pressure(resources, seen, spec, row_number, values)
+        identity = blood_pressure_identity(spec, values)
+        bucket = (seen[spec.kind] ||= {})
+        return if bucket[identity]
+
+        bucket[identity] = row_number
+        resources << build_blood_pressure(spec, row_number, values)
+      end
+
+      def blood_pressure_identity(spec, values)
+        [
+          *key_values(encounter_spec, values),
+          canonical_number(values.fetch(spec.systolic)),
+          canonical_number(values.fetch(spec.diastolic))
+        ].freeze
+      end
+
+      # 128 and 128.0 are one number.
+      def canonical_number(number)
+        number == number.to_i ? number.to_i.to_s : number.to_s
       end
 
       def coded_identity(spec, values)
@@ -257,6 +336,7 @@ module Rook
           values = validate_row(names, cells, row_number)
           reject_non_lab_loinc(values, row_number)
           reject_non_positive_lab_values(values, row_number)
+          reject_invalid_blood_pressure(values, row_number)
           [ row_number, values ]
         end
       end
@@ -290,6 +370,38 @@ module Rook
           raise reject(
             "#{@extract}: column #{name} row #{row_number} is not a positive result",
             column: name,
+            row: row_number
+          )
+        end
+      end
+
+      # The unit cell must be exactly mm[Hg], both readings positive, and the
+      # systolic above the diastolic. The message never echoes the cell.
+      def reject_invalid_blood_pressure(values, row_number)
+        @mapping.resources.each do |spec|
+          next unless spec.kind == "blood_pressure"
+
+          unless values.fetch(spec.unit) == BP_UNIT
+            raise reject(
+              "#{@extract}: column #{spec.unit} row #{row_number} is not #{BP_UNIT}",
+              column: spec.unit,
+              row: row_number
+            )
+          end
+          [ spec.systolic, spec.diastolic ].each do |name|
+            next unless values.fetch(name) <= 0
+
+            raise reject(
+              "#{@extract}: column #{name} row #{row_number} is not a positive result",
+              column: name,
+              row: row_number
+            )
+          end
+          next if values.fetch(spec.systolic) > values.fetch(spec.diastolic)
+
+          raise reject(
+            "#{@extract}: column #{spec.systolic} row #{row_number} is not above column #{spec.diastolic}",
+            column: spec.systolic,
             row: row_number
           )
         end
@@ -563,6 +675,35 @@ module Rook
           "subject" => { "reference" => "Patient/#{patient}" },
           "performedDateTime" => date,
           "meta" => meta(row_number)
+        }
+      end
+
+      def build_blood_pressure(spec, row_number, values)
+        patient = values.fetch(spec.patient)
+        date = values.fetch(spec.date)
+        {
+          "resourceType" => "Observation",
+          "id" => content_id([ "blood_pressure", *blood_pressure_identity(spec, values) ]),
+          "status" => "final",
+          "category" => [
+            { "coding" => [ { "system" => OBSERVATION_CATEGORY_SYSTEM, "code" => "vital-signs" } ] }
+          ],
+          "code" => { "coding" => [ { "system" => LOINC_SYSTEM, "code" => BP_PANEL_CODE } ] },
+          "subject" => { "reference" => "Patient/#{patient}" },
+          "effectiveDateTime" => date,
+          "encounter" => { "reference" => "Encounter/#{content_id(key_values(encounter_spec, values))}" },
+          "component" => [
+            bp_component("8480-6", values.fetch(spec.systolic)),
+            bp_component("8462-4", values.fetch(spec.diastolic))
+          ],
+          "meta" => meta(row_number)
+        }
+      end
+
+      def bp_component(loinc, value)
+        {
+          "code" => { "coding" => [ { "system" => LOINC_SYSTEM, "code" => loinc } ] },
+          "valueQuantity" => { "value" => value, "unit" => BP_UNIT, "system" => UCUM_SYSTEM, "code" => BP_UNIT }
         }
       end
 
