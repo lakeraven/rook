@@ -420,8 +420,7 @@ module ReadmeHarness
         check_rogue_provenance_bullet(entry[:chomp], lineno)
       end
 
-      measures = table_measures.uniq
-      logical_blocks(exempt).each { |block| check_outside_match_claim(block, measures) }
+      logical_blocks(exempt).each { |block| check_outside_match_claim(block) }
     end
 
     # rook#207 round 3: any HTML entity anywhere in the README is an error.
@@ -447,13 +446,20 @@ module ReadmeHarness
       out.gsub(/\p{Cf}/, "").gsub(/[\t\s ]+/, " ").strip
     end
 
-    def normalized_measures
-      @normalized_measures ||= table_measures.uniq.to_h { |name| [ name, claim_text(name).downcase ] }
+    # Entities decoded, then only lowercase letters and digits kept, so no markup,
+    # punctuation or line break can split a name.
+    def squash(text)
+      decode_html_entities(text).downcase.gsub(/[^a-z0-9]/, "")
     end
 
+    def squashed_measures
+      @squashed_measures ||= table_measures.uniq.to_h { |name| [ name, squash(name) ] }
+    end
+
+    # The one predicate for "this text names a measure": over-matching is fine.
     def named_measures(text)
-      downcased = text.downcase
-      normalized_measures.select { |_, norm| downcased.include?(norm) }.keys
+      squashed = squash(text)
+      squashed_measures.select { |_, norm| !norm.empty? && squashed.include?(norm) }.keys
     end
 
     # (title, lines) per section: "## " to the next "# " or "## ".
@@ -481,14 +487,10 @@ module ReadmeHarness
     end
 
     def check_matches_prose_names_no_measure(title, lines)
-      lines.each do |line|
-        next if line.strip.empty? || canonical_bullet?(line)
+      named = named_measures(lines.reject { |line| canonical_bullet?(line) }.join("\n"))
+      return if named.empty?
 
-        named = named_measures(claim_text(line))
-        next if named.empty?
-
-        @matches_errors << "#{title.inspect} names #{named.map(&:inspect).join(", ")} outside its bullets"
-      end
+      @matches_errors << "#{title.inspect} names #{named.map(&:inspect).join(", ")} outside its bullets"
     end
 
     def check_section_claim(title, lines)
@@ -572,12 +574,11 @@ module ReadmeHarness
                          "outside #{HEADING_MATCHES.inspect}"
     end
 
-    def check_outside_match_claim(block, measures)
+    def check_outside_match_claim(block)
       remaining = block[:text].gsub(/#{Regexp.escape(NOT_YET_PHRASE)}/i, "")
       return unless remaining.match?(CLAIM_WORD) && remaining.match?(CRS_WORD)
 
-      downcased = block[:text].downcase
-      named = measures.select { |name| downcased.include?(name.downcase) }
+      named = named_measures(block[:text])
       return if named.empty? && !block[:bullet]
 
       subject = named.empty? ? "a list" : named.map(&:inspect).join(", ")
