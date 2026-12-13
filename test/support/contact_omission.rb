@@ -17,16 +17,32 @@ require "set"
 #   heading's own, or for an unnumbered Owner and Contact heading a bare number
 #   line up to three lines above it) only at a heading of no greater depth whose
 #   number is greater. Without one, at the first section heading.
-# - An unnumbered heading must be the whole line, or be followed by a colon or
-#   two spaces; prose that merely starts like a heading opens no region.
+# - Only a dotted section number (SECTION_NUMBER) makes a heading numbered. A
+#   heading behind a bare integer is treated as unnumbered; behind any other
+#   number (`2.100.1`) it is no heading at all, and the line is an offense.
+# - An unnumbered heading must be the whole line, or be followed by a colon, two
+#   spaces, or dot leaders and a page number; prose that merely starts like a
+#   heading opens no region. A heading whose rest is exactly dot leaders and a
+#   page number (after NFKC, so Unicode ellipses count) is an accepted heading,
+#   kept as it is, and opens a region like any other. There is no general
+#   table-of-contents exemption: any other line with leaders is judged normally.
 # - Omit replaces every region line that is not blank, not page furniture and not
 #   already the marker. Text after the words of a heading is replaced as well.
-# - Page furniture is matched on the whole line, never on a prefix.
+# - Page furniture is matched on the whole line, never on a prefix. A whole line
+#   that is a lower-case roman numeral (`iii`) is a page number, so a table of
+#   contents entry for Contact Information leaves the committed rendering alone.
 #
 # `offenses` is the fail-closed lint: every region line that is not the marker,
-# headings carrying text, owner or contact labels it does not recognise, e-mail
-# addresses and phone numbers anywhere, and every entry it cannot read as text
-# (empty, not UTF-8, a symlink, a FIFO, an empty directory).
+# headings carrying text, e-mail addresses and phone numbers anywhere, every
+# entry it cannot read as text (empty, not UTF-8, a symlink, a FIFO, an empty
+# directory), and, outside a region, every line whose core holds one of
+# OWNER_OR_CONTACT_WORDS as a whole word (any letter case). Exempt are the
+# marker, an accepted heading, page furniture, and the reviewed fixed phrases of
+# the committed tree (ALLOWED_PHRASES: the `Omitted lines: ... (owner and contact
+# names are not carried into extracts)` header and the two committed sentences of
+# PROVENANCE.md; the tokens `evidence:omit_contacts` and `contact_omission.rb`
+# hold the words only inside longer words). The phrases are stripped and what is
+# left is checked again, so extra owner or contact text added to one is flagged.
 #
 # Known, accepted limit: a name placed after a section heading that directly
 # follows an owner heading cannot be told from that subsection's title.
@@ -40,11 +56,18 @@ module ContactOmission
     (?:(?<owner>owners?[[:space:]]*(?:and|&|/)[[:space:]]*contacts?)|contact[[:space:]]+information)
     (?<rest>.*)\z}xi
   UNNUMBERED_HEADING_REST = /\A(?::| {2,}\S)/
-  TABLE_OF_CONTENTS = /\.{4,}[[:space:]]*\d+\z/
-  OWNER_LINE = /\A(?:#{NUMBER}[[:space:]]*)?
-    (?:owners?\b|owned[[:space:]]+by\b|measure[[:space:]]+(?:owner|steward)|point[[:space:]]+of[[:space:]]+contact)/xi
-  LABEL_WORD = /\A(?:owners?|contacts?|stewards?|poc)\z/i
-  LABEL_WORDS = 4
+  DOT_LEADERS = /\A[[:space:]]*\.{4,}[[:space:]]*\d+\z/
+  OWNER_OR_CONTACT_WORDS = %w[owner owners owned ownership contact contacts contacted steward stewards stewardship
+                              poc lead leads responsible prepared author authors authored].freeze
+  OWNER_OR_CONTACT_WORD = /\b(?:#{OWNER_OR_CONTACT_WORDS.join('|')})\b/i
+  ALLOWED_PHRASES = Regexp.union(
+    /\AOmitted lines: (?:none|\d+(?:, \d+)*) \(owner and contact names are not carried into extracts\)\z/,
+    "| Omission step | `rake evidence:render_v26 PDF=GPRAMeasuresV260.pdf` (`test/support/contact_omission.rb`) " \
+    "replaces every Owner and Contact and Contact Information line with the marker `[owner and contact omitted]`, " \
+    "one marker per line, so line and page structure are unchanged |",
+    "Names, e-mail addresses and phone numbers of measure owners and contacts are omitted because this repository " \
+    "holds no real people's names or identifiers, even when the source document is public."
+  )
   PAGE_TITLES = [ "Performance Measure Topics and Definitions", "CRS 2026 National GPRA/GPRAMA Report",
                   "Contact Information", "Table of Contents", "Acronyms" ].freeze
   FURNITURE = %r{\A(?:
@@ -55,6 +78,7 @@ module ContactOmission
     | Version\ \d+\.\d+
     | (?:#{Date::MONTHNAMES.compact.join('|')})\ \d{4}
     | \d{1,3}
+    | [ivx]{1,5}
   )\z}x
   LINE = /[^\r\n]*(?:\r\n|\r|\n)|[^\r\n]+/
   LINE_ENDING = /(?:\r\n|\r|\n)\z/
@@ -117,18 +141,22 @@ module ContactOmission
   def marker_line(line) = "#{line[LEADING_SPACE]}#{MARKER}#{line[LINE_ENDING]}"
 
   # The MatchData of an owner or contact heading on a core line, or nil. A
-  # numbered heading may carry text; an unnumbered one is a heading only when
-  # nothing, the marker, a colon or two spaces follow the heading words.
+  # section-numbered heading may carry text; any other is a heading only when
+  # nothing, the marker, a colon, two spaces or dot leaders and a page number
+  # follow the heading words. A number that is neither a section number nor a
+  # bare integer makes no heading.
   def heading(core)
     found = HEADING.match(core)
-    return if found.nil? || found[:rest].match?(TABLE_OF_CONTENTS)
+    return if found.nil? || !(found[:number].nil? || section_number?(found[:number]) || found[:number].match?(/\A\d+\z/))
 
-    found if found[:number] || heading_text_ok?(found[:rest]) || found[:rest].match?(UNNUMBERED_HEADING_REST)
+    found if section_number?(found[:number]) || heading_text_ok?(found[:rest]) || found[:rest].match?(UNNUMBERED_HEADING_REST)
   end
+
+  def section_number?(number) = number.to_s.match?(BARE_SECTION_NUMBER)
 
   def heading_text_ok?(rest)
     rest = rest.strip
-    rest.empty? || rest.sub(/\A:?[[:space:]]*/, "") == MARKER
+    rest.empty? || rest.match?(DOT_LEADERS) || rest.sub(/\A:?[[:space:]]*/, "") == MARKER
   end
 
   # The heading words stay; text after them is replaced by the marker.
@@ -167,7 +195,7 @@ module ContactOmission
   # The heading's own number, or for an unnumbered owner heading the nearest
   # bare section number within the three lines above it.
   def owner_number(cores, index, found)
-    return found[:number].split(".").map(&:to_i) if found[:number]
+    return found[:number].split(".").map(&:to_i) if section_number?(found[:number])
     return unless found[:owner]
 
     above = cores[[ index - 3, 0 ].max...index].reverse.find { |core| core.match?(BARE_SECTION_NUMBER) }
@@ -217,16 +245,9 @@ module ContactOmission
   end
 
   def unrecognised?(core)
-    return false if furniture?(core) || core.match?(TABLE_OF_CONTENTS)
+    return false if furniture?(core)
 
-    core.match?(OWNER_LINE) || short_label?(core)
-  end
-
-  # At most four words before the first colon (or in the whole line) and one of
-  # them names an owner, contact, steward or point of contact.
-  def short_label?(core)
-    words = core.split(":", 2).first.to_s.split
-    words.size <= LABEL_WORDS && words.any? { |word| word.gsub(/\A\W+|\W+\z/, "").match?(LABEL_WORD) }
+    core.gsub(ALLOWED_PHRASES, "").match?(OWNER_OR_CONTACT_WORD)
   end
 
   def pattern_reason(core)
