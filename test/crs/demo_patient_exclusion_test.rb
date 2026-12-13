@@ -247,7 +247,7 @@ class DemoPatientExclusionTest < Minitest::Test
   def test_unreadable_when_a_second_official_entry_matches
     names = [ { "use" => "official", "text" => F::ORDINARY_NAME }, { "use" => "official", "text" => "DEMO,PATIENT" } ]
     assert_equal :unreadable, name_status(names)
-    assert_equal :demo, name_status(names.reverse)
+    assert_equal :unreadable, name_status(names.reverse)
   end
 
   def test_demo_flag_true_wins_over_a_demo_name_on_an_entry_that_is_not_chosen
@@ -265,13 +265,16 @@ class DemoPatientExclusionTest < Minitest::Test
     assert_equal :demo, name_status(names.reverse)
   end
 
-  # With no official entry the first Hash entry is the chosen one; it must be
-  # current to make the patient DEMO.
+  # With no official entry the first Hash entry is the chosen one; its use must
+  # be absent or usual, and it must be current, to make the patient DEMO.
   def test_demo_when_a_first_entry_that_is_not_official_matches
     assert_equal :demo, name_status([ { "use" => "usual", "family" => "DEMO", "given" => [ "PATIENT" ] } ])
-    assert_equal :demo, name_status([ { "use" => "nickname", "text" => "demo, patient" } ])
     names = [ { "use" => "usual", "text" => "DEMO,PATIENT" }, { "use" => "old", "text" => F::ORDINARY_NAME } ]
     assert_equal :demo, name_status(names)
+  end
+
+  def test_unreadable_when_a_first_entry_with_use_nickname_matches
+    assert_equal :unreadable, name_status([ { "use" => "nickname", "text" => "demo, patient" } ])
   end
 
   def test_chosen_demo_name_wins_over_a_loose_match_or_malformed_entry
