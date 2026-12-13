@@ -56,8 +56,24 @@ module Rook
       end
       private_class_method :new
 
+      def self.from_gpra(resources:, period:, source:, patient_key:)
+        GpraRunBuilder.build(resources: resources, period: period, source: source, patient_key: patient_key)
+      end
+
       def readable?
         @reason.nil?
+      end
+
+      # The plain JSON-shaped document (String keys) Run.from_h accepts. An
+      # unreadable run carries only its reason.
+      def to_h
+        return { "readable" => false, "reason" => @reason } unless readable?
+
+        plain_copy(@document)
+      end
+
+      def to_json(*)
+        JSON.generate(to_h)
       end
 
       def measure_labels
@@ -258,6 +274,15 @@ module Rook
       end
 
       private
+
+      def plain_copy(object)
+        case object
+        when Hash then object.to_h { |key, value| [ key.dup, plain_copy(value) ] }
+        when Array then object.map { |value| plain_copy(value) }
+        when String then object.dup
+        else object
+        end
+      end
 
       def measure_body(label)
         return nil unless readable?
