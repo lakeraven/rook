@@ -249,7 +249,7 @@ class ContactOmissionTest < Minitest::Test
     assert_empty offenses_for("spec/x.txt" => output)
   end
 
-  # The crs-v25 plain (non-layout) extract shape: the name sits after a blank
+  # The superseded plain (non-layout) extract shape: the name sits after a blank
   # line, a page-furniture remnant and another blank line.
   def v25_remnant_shape(owner_line)
     text("2.1.2.1", "", "Owner and Contact", "", "Version 25.0", "", owner_line, "2.1.2.2", "",

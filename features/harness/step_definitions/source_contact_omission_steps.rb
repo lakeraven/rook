@@ -108,7 +108,7 @@ Given("an extract with an Owner line that names a person") do
   EXTRACT
 end
 
-# The crs-v25 plain-extract shape: heading, blank, page-furniture remnant, blank, name, bare section number.
+# The superseded plain (non-layout) extract shape: heading, blank, page-furniture remnant, blank, name, bare section number.
 Given("an extract with an Owner name after a blank line and a page remnant") do
   @contact_expected = [ SourceContactOmissionWorld::REMNANT_EXTRACT, SourceContactOmissionWorld::REMNANT_LINE ]
   write_synthetic_extract(SourceContactOmissionWorld::REMNANT_EXTRACT, <<~EXTRACT)
