@@ -21,6 +21,15 @@ module SourceContactOmissionWorld
   NO_PDF_MESSAGE = "the CRS v26 PDF is not available (set #{PDF_ENV} to its path): a skip is not a pass".freeze
   SLIPPED_EXTRACT = "spec/slipped-owner.txt"
   SLIPPED_LINE = 5
+  REMNANT_EXTRACT = "spec/slipped-after-remnant.txt"
+  REMNANT_LINE = 9
+
+  def write_synthetic_extract(relative, body)
+    @contact_tmp = Dir.mktmpdir("harness-contact-omission-")
+    path = File.join(@contact_tmp, relative)
+    FileUtils.mkdir_p(File.dirname(path))
+    File.write(path, body)
+  end
 
   def contact_assert(condition, message)
     raise "harness assertion failed: #{message}" unless condition
@@ -87,10 +96,8 @@ Then("the result's sha256 equals the one recorded") do
 end
 
 Given("an extract with an Owner line that names a person") do
-  @contact_tmp = Dir.mktmpdir("harness-contact-omission-")
-  path = File.join(@contact_tmp, SourceContactOmissionWorld::SLIPPED_EXTRACT)
-  FileUtils.mkdir_p(File.dirname(path))
-  File.write(path, <<~EXTRACT)
+  @contact_expected = [ SourceContactOmissionWorld::SLIPPED_EXTRACT, SourceContactOmissionWorld::SLIPPED_LINE ]
+  write_synthetic_extract(SourceContactOmissionWorld::SLIPPED_EXTRACT, <<~EXTRACT)
     [EVIDENCE EXTRACT — do not edit by hand]
 
     2.1.2     Diabetes: Synthetic Measure
@@ -101,6 +108,25 @@ Given("an extract with an Owner line that names a person") do
   EXTRACT
 end
 
+# The crs-v25 plain-extract shape: heading, blank, page-furniture remnant, blank, name, bare section number.
+Given("an extract with an Owner name after a blank line and a page remnant") do
+  @contact_expected = [ SourceContactOmissionWorld::REMNANT_EXTRACT, SourceContactOmissionWorld::REMNANT_LINE ]
+  write_synthetic_extract(SourceContactOmissionWorld::REMNANT_EXTRACT, <<~EXTRACT)
+    [EVIDENCE EXTRACT — do not edit by hand]
+
+    2.1.2.1
+
+    Owner and Contact
+
+    Version 25.0
+
+    Program X: Jordan Sample, MPH
+    2.1.2.2
+
+    National Reporting
+  EXTRACT
+end
+
 When("the name lint runs") do
   contact_assert @contact_tmp, "tmp extract tree missing"
   @contact_offenses = ContactOmission.offenses(@contact_tmp)
@@ -108,7 +134,7 @@ end
 
 Then("it fails naming the file and line") do
   offenses = @contact_offenses || []
-  prefix = "#{SourceContactOmissionWorld::SLIPPED_EXTRACT}:#{SourceContactOmissionWorld::SLIPPED_LINE}: "
+  prefix = "#{@contact_expected.join(':')}: "
   contact_assert offenses.any? { |msg| msg.start_with?(prefix) },
                  "name lint must name #{prefix.strip}\n#{offenses.join("\n")}"
 end
