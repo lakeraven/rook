@@ -102,3 +102,54 @@ namespace :parity do
     end
   end
 end
+
+# Contact omission for committed CRS renderings and extracts (rook#245). The
+# support file is required inside the tasks so listing tasks does not load it.
+module EvidenceTasks
+  ROOT = File.expand_path(__dir__)
+  EVIDENCE_DIR = File.join(ROOT, "docs/measures/evidence")
+  SOURCE_DIR = File.join(EVIDENCE_DIR, "crs-v26/source")
+  RENDERING = File.join(SOURCE_DIR, "GPRAMeasuresV260.txt")
+  PDF_SHA256_ROW = /^\|\s*sha256\s*\|\s*`([0-9a-f]{64})`\s*\|/
+  module_function
+
+  def pdf_sha256_recorded
+    File.read(File.join(SOURCE_DIR, "PROVENANCE.md")).match(PDF_SHA256_ROW)[1]
+  end
+
+  def required_path(name)
+    path = ENV.fetch(name, "")
+    abort "#{name}=<path> is required" if path.empty?
+    abort "#{name} does not name a file: #{path}" unless File.file?(path)
+    path
+  end
+end
+
+namespace :evidence do
+  desc "Render the CRS v26 PDF with pdftotext and omit owner and contact lines (PDF=<path>)"
+  task :render_v26 do
+    require "digest"
+    require_relative "test/support/contact_omission"
+
+    pdf = EvidenceTasks.required_path("PDF")
+    abort "PDF sha256 does not match PROVENANCE.md; stop" unless Digest::SHA256.file(pdf).hexdigest == EvidenceTasks.pdf_sha256_recorded
+    File.write(EvidenceTasks::RENDERING, ContactOmission.render(pdf))
+  end
+
+  desc "Replace owner and contact lines in a text file with the omission marker (FILE=<path>)"
+  task :omit_contacts do
+    require_relative "test/support/contact_omission"
+
+    file = EvidenceTasks.required_path("FILE")
+    File.write(file, ContactOmission.omit(File.read(file)))
+  end
+
+  desc "Fail when a committed rendering or extract carries an owner or contact line"
+  task :contact_lint do
+    require_relative "test/support/contact_omission"
+
+    offenses = ContactOmission.offenses(EvidenceTasks::EVIDENCE_DIR)
+    abort offenses.join("\n") unless offenses.empty?
+    puts "no owner or contact lines under docs/measures/evidence"
+  end
+end
