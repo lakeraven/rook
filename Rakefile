@@ -146,6 +146,31 @@ module EvidenceTasks
     abort "pdftotext is not on PATH; install poppler-utils (PROVENANCE.md records #{pdftotext_recorded}); stop"
   end
 
+  def rendering_sha256_recorded
+    row = provenance_section(TEXT_SECTION).match(SHA256_ROW)
+    abort "PROVENANCE.md has no sha256 row under #{TEXT_SECTION.inspect}; stop" unless row
+    row[1]
+  end
+
+  # Omits, lints the result as if it were the committed file, and only then
+  # writes it. Reports line numbers and the sha256, never text.
+  def write_rendering(raw)
+    omitted = ContactOmission.omit(raw)
+    offenses = ContactOmission.file_offenses(File.basename(RENDERING), omitted)
+    abort "#{offenses.join("\n")}\nthe rendering is not clean; nothing written; stop" unless offenses.empty?
+
+    File.binwrite(RENDERING, omitted)
+    report_rendering(raw, omitted)
+  end
+
+  def report_rendering(raw, omitted)
+    sha256 = Digest::SHA256.hexdigest(omitted)
+    recorded = rendering_sha256_recorded
+    puts "replaced lines: #{ContactOmission.changed_lines(raw, omitted).join(', ')}"
+    puts "rendering sha256: #{sha256}"
+    puts "#{sha256 == recorded ? 'equals' : 'does not equal'} the rendering sha256 recorded in PROVENANCE.md (#{recorded})"
+  end
+
   def required_path(name)
     path = ENV.fetch(name, "")
     abort "#{name}=<path> is required" if path.empty?
@@ -165,7 +190,7 @@ namespace :evidence do
     installed = EvidenceTasks.pdftotext_installed
     recorded = EvidenceTasks.pdftotext_recorded
     abort "pdftotext is #{installed}, PROVENANCE.md records #{recorded}; stop" unless installed == recorded
-    File.binwrite(EvidenceTasks::RENDERING, ContactOmission.render(pdf))
+    EvidenceTasks.write_rendering(ContactOmission.pdf_text(pdf))
   end
 
   desc "Replace owner and contact lines in a text file with the omission marker (FILE=<path>)"
