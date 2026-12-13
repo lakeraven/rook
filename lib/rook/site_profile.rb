@@ -24,7 +24,7 @@ module Rook
   # +InvalidProfileError+ raised while building into +InvalidProfileError+
   # naming the file basename. +version+, entry codes, and the system URI
   # reject leading or trailing whitespace; the system URI rejects whitespace
-  # anywhere, and +version+ and entry codes reject +\p{C}+. Tokens are dup'd
+  # anywhere, and +version+ and entry codes reject +\p{C}+, +\p{Zl}+ and +\p{Zp}+. Tokens are dup'd
   # and frozen. The caller's objects are not frozen and are not aliased.
   #
   # +apply+ requires an Array and deep-copies it. An encounter with exactly
@@ -78,8 +78,9 @@ module Rook
     ENTRY_KEYS = %w[code ihs_clinic service_category].freeze
     CODE_URI_PREFIXES = %w[http:// https:// urn:].freeze
     EDGE_WHITESPACE = /\A[[:space:]]|[[:space:]]\z/
-    # Unicode Other: control, format, surrogate, private use, unassigned.
-    OTHER_CHAR = /\p{C}/
+    # Unicode Other (control, format, surrogate, private use, unassigned) and
+    # the line and paragraph separators (Zl, Zp).
+    OTHER_CHAR = /[\p{C}\p{Zl}\p{Zp}]/
     IHS_CLINIC_CODE = /\A[0-9A-Z]{2}\z/
 
     # Sentinel mixed into collected codes. A String site code never collides
@@ -336,7 +337,7 @@ module Rook
     end
 
     # +invisible+ rejects +\p{C}+ (control, format, private use, unassigned,
-    # surrogate). Used for the profile version and entry codes.
+    # surrogate) and the line and paragraph separators. Used for the profile version and entry codes.
     def freeze_token(value, what, invisible: false)
       unless value.is_a?(String) && !value.empty?
         raise InvalidProfileError, "#{what} must be a non-empty string"

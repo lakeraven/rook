@@ -22,7 +22,8 @@ module Rook
     # (cancelled and entered-in-error Encounters aside) is held out of every
     # denominator, numerator, membership, patient list and result count, on
     # either path: neither in nor out. #patient_records still holds every
-    # patient.
+    # patient. The profile's version must be a non-empty String without invisible characters
+    # (ArgumentError otherwise).
     #
     # Membership labels match features/parity/VOCABULARY.md.
     class NationalGpraReport
@@ -55,6 +56,7 @@ module Rook
                                "got #{site_profile.class}"
         end
 
+        validate_version!(site_profile) if site_profile
         @site_profile = site_profile
         @population = Population.new(site_profile ? site_profile.resources : resources)
         @period = ReportingPeriod.wrap(period)
@@ -139,6 +141,22 @@ module Rook
       end
 
       private
+
+      # A report must not claim a version a reader cannot see or trust: a
+      # non-empty String, no edge whitespace, no format, private-use,
+      # unassigned, surrogate, line or paragraph separator character. An
+      # interior control character is allowed because the spec
+      # (report_renderer_site_profile_test) pins that the renderer turns it
+      # into a space.
+      def validate_version!(site_profile)
+        version = site_profile.version
+        valid = version.is_a?(String) && !version.empty? && !version.match?(/\A[[:space:]]|[[:space:]]\z/) &&
+                !version.match?(/[\p{Cf}\p{Co}\p{Cs}\p{Cn}\p{Zl}\p{Zp}]/)
+        return if valid
+
+        raise ArgumentError, "site_profile version must be a non-empty String with no edge whitespace " \
+                             "or invisible characters"
+      end
 
       def determined_patients
         @determined_patients ||= @population.patients.reject(&:undetermined?)

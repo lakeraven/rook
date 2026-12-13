@@ -11,7 +11,8 @@ module Rook
     # and a "Could not determine" section (the undetermined Encounter rows and
     # the held-out patient count) shows when there is a profile or a held-out
     # patient. Verification status is read from the parity table and fails
-    # closed; it is NOT_VERIFIED for every measure while any patient is held out.
+    # closed; it is NOT_VERIFIED for every measure while any patient is held out or any
+    # undetermined Encounter row is listed.
     class ReportRenderer
       BANNER = "Synthetic data. Targets CRS 26.0. Logic for 5 measures is encoded from the previous " \
                "CRS release's specification and not yet updated for 26.0. Compared with a CRS 26.0 recording on " \
@@ -190,13 +191,19 @@ module Rook
       end
 
       def status_text(result)
-        return NOT_VERIFIED if held_out?
+        return NOT_VERIFIED if unverifiable?
 
         @parity.matches?(result) ? MATCHES : NOT_VERIFIED
       end
 
       def version
         @report.site_profile_version
+      end
+
+      # Any undetermined Encounter row or held-out patient: the counts are
+      # not the whole population, so no measure verifies.
+      def unverifiable?
+        held_out? || !@report.undetermined_encounters.empty?
       end
 
       def held_out?
@@ -308,7 +315,7 @@ module Rook
 
       # Data must not be able to insert lines into the text report.
       def plain(value)
-        value.to_s.gsub(/[[:cntrl:]]+/, " ")
+        value.to_s.gsub(/[\p{C}\p{Zl}\p{Zp}]+/, " ")
       end
 
       def css

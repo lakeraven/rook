@@ -592,8 +592,13 @@ module ParityHarness
       end
 
       def rook_by_measure(resources, population, platform)
-        mapping = parity_id_by_fhir_id(resources, population, platform)
         report = Rook::Crs::NationalGpraReport.new(resources: resources, period: population.period)
+        held_out = report.undetermined_patients
+        unless held_out.empty?
+          raise ArgumentError, "#{platform} patients could not be determined by the site profile: #{held_out.join(" ")}"
+        end
+
+        mapping = parity_id_by_fhir_id(resources, population, platform)
         MEASURES.to_h { |label| [ label, membership_sets(report, label, mapping) ] }
       end
 

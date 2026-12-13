@@ -84,7 +84,9 @@ module Rook
         @undetermined == true
       end
       def undetermined_encounter?(encounter)
+        # A lone Hash extension (not an Array) is read too: fail closed.
         extensions = encounter["extension"]
+        extensions = [ extensions ] if extensions.is_a?(Hash)
         extensions.is_a?(Array) && extensions.any? do |entry|
           entry.is_a?(Hash) && entry["url"] == Rook::SiteProfile::UNDETERMINED_EXTENSION
         end

@@ -72,12 +72,6 @@
     "resourceType": "Encounter",
     "id": "epic-enc-b",
     "status": "finished",
-    "extension": [
-      {
-        "url": "https://terminology.lakeraven.com/StructureDefinition/site-profile-undetermined",
-        "valueString": "unmapped"
-      }
-    ],
     "type": [
       {
         "coding": [
@@ -121,12 +115,6 @@
     "resourceType": "Encounter",
     "id": "epic-enc-c",
     "status": "finished",
-    "extension": [
-      {
-        "url": "https://terminology.lakeraven.com/StructureDefinition/site-profile-undetermined",
-        "valueString": "unmapped"
-      }
-    ],
     "type": [
       {
         "coding": [

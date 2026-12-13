@@ -11,6 +11,9 @@ module Rook
     # set: population membership comes from Rook::Crs::NationalGpraReport, the
     # four input facts from the same FHIR resources (rook#141).
     #
+    # A patient the site profile could not determine is in no list, which a
+    # comparison would read as having left: the run is unreadable instead.
+    #
     # Programmer errors raise ArgumentError before any data is read. Data
     # problems return an unreadable run, so a comparison reads "not
     # determined" instead of zero.
@@ -82,6 +85,11 @@ module Rook
         check_references
         keys = patient_keys
         memberships = evaluate
+        held_out = report.undetermined_patients
+        unless held_out.empty?
+          return Run.unreadable("#{held_out.size} patients could not be determined by the site profile")
+        end
+
         Run.from_h(document(keys, memberships))
       rescue DataProblem => error
         Run.unreadable(error.message)

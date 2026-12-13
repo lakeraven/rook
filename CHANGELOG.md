@@ -13,7 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The golden master recorded from the twin covers every implemented measure, and the committed parity table is complete. The recorder reports unmapped and incomplete measures (rook#242).
 
-- `Rook::Crs::NationalGpraReport` accepts `site_profile:` (a `Rook::SiteProfile::Application`) in place of `resources:`, and reports `site_profile_version`, `undetermined_encounters` and `undetermined_patients`. A patient with an undetermined Encounter is held out of every measure, neither in nor out. `ReportRenderer` names the profile version, adds a "Could not determine" section, and reads every measure not verified while any patient is held out (rook#173).
+- `Rook::Crs::NationalGpraReport` accepts `site_profile:` (a `Rook::SiteProfile::Application`) in place of `resources:`, and reports `site_profile_version`, `undetermined_encounters` and `undetermined_patients`. A patient with an undetermined Encounter is held out of every measure, neither in nor out. `ReportRenderer` names the profile version, adds a "Could not determine" section, and reads every measure not verified while any patient is held out or any undetermined Encounter row is listed. A report refuses a profile version that is empty, not a String, or carries whitespace at its edges or invisible characters; `Rook::SiteProfile.load` also rejects line and paragraph separators. A continuity run built from a report with held-out patients is unreadable, so a comparison reads not determined rather than "left" (rook#173).
 
 ### Changed
 
