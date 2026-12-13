@@ -204,7 +204,7 @@ module Rook
       # Any undetermined Encounter row or held-out patient: the counts are
       # not the whole population, so no measure verifies.
       def unverifiable?
-        held_out? || !@report.undetermined_encounters.empty?
+        held_out? || unattributed? || !@report.undetermined_encounters.empty?
       end
 
       def unattributed?
@@ -220,7 +220,7 @@ module Rook
       end
 
       def undetermined_section?
-        !version.nil? || held_out?
+        !version.nil? || held_out? || unattributed?
       end
 
       def version_text

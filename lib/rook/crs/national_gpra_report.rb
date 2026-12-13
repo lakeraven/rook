@@ -23,7 +23,8 @@ module Rook
     # denominator, numerator, membership, patient list and result count, on
     # either path: neither in nor out. #patient_records still holds every
     # patient. An undetermined Encounter whose subject is not a Patient in the
-    # set (a reference is +Patient/<id>+ or +Patient/<id>/_history/<vid>+) is
+    # set (a reference resolves to the last non-empty +/+ segment, after one
+    # trailing +/_history/<vid>+ is removed) is
     # counted in #unattributed_undetermined_encounters; while that is above
     # zero no patient is in or out of anything and every patient is held out.
     # The profile's version must be a non-empty String with no edge whitespace,
@@ -57,7 +58,7 @@ module Rook
       # separators, default-ignorable characters, blank fillers, and controls
       # other than tab, newline and carriage return.
       HIDDEN_VERSION_CHAR = /[\p{Cf}\p{Co}\p{Cs}\p{Cn}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}\u115F\u1160\u3164\uFFA0\u2800\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F]/
-      VISIBLE_VERSION_CHAR = /[[:graph:]]/
+      VISIBLE_VERSION_CHAR = /(?![\p{M}])[[:graph:]]/
       private_constant :HIDDEN_VERSION_CHAR, :VISIBLE_VERSION_CHAR
 
       def initialize(period:, resources: nil, site_profile: nil)

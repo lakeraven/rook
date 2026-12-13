@@ -50,15 +50,16 @@ class CrsSiteProfileReportRound2Test < Minitest::Test
   end
 
   def test_other_reference_shapes_resolve_to_no_patient
-    [ "Group/P-MIX", "Patient/P-MIX/extra", "Patient/", "Patient//_history/1", "P-MIX", "",
-      "Patient/P-MIX/_history/", "Patient/P-MIX/_history/1/x", "ftp://h/Patient/P-MIX", 7 ].each do |reference|
+    # Round 3 returned to the last-segment rule: a bare id and other-type
+    # prefixes resolve, so only references with no usable segment remain here.
+    [ "Patient/P-GONE", "Patient/", "/", "", 7, nil ].each do |reference|
       report = REPORT.new(resources: versioned_application(reference), period: PERIOD)
       assert_equal 3, report.unattributed_undetermined_encounters, reference.inspect
     end
   end
 
   def test_unattributed_undetermined_encounter_holds_every_patient_out
-    report = REPORT.new(resources: versioned_application("Group/P-MIX"), period: PERIOD)
+    report = REPORT.new(resources: versioned_application("Patient/P-GONE"), period: PERIOD)
     every_id = %w[P-MAP P-UND P-NOA1C P-MIX P-CAN P-EIE]
     assert_equal every_id, report.undetermined_patients
     report.memberships.each_value do |sets|

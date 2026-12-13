@@ -15,9 +15,17 @@ module Rook
     # (docs/measures/); anything spec-silent is flagged there, not decided
     # silently here.
     class Population
-      # A Patient reference: +Patient/<id>+ or +Patient/<id>/_history/<vid>+,
-      # optionally behind an absolute http(s) base URL. Nothing else names a patient.
-      PATIENT_REFERENCE = %r{\A(?:https?://[^\s]*/)?Patient/([^/\s]+)(?:/_history/[^/\s]+)?\z}
+      # One trailing +/_history/<vid>+ on a reference (a FHIR versioned reference).
+      HISTORY_SUFFIX = %r{/_history/[^/]+/?\z}
+
+      # The id a reference points at: one trailing +/_history/<vid>+ removed,
+      # then the last non-empty +/+ segment. Nil when the reference is not a
+      # String or has no such segment.
+      def self.reference_id(reference)
+        return nil unless reference.is_a?(String)
+
+        reference.sub(HISTORY_SUFFIX, "").split("/").reject(&:empty?).last
+      end
 
       # Counted Encounters carrying the undetermined marker whose subject
       # resolves to no Patient in the set. They cannot be attributed, so any
@@ -41,9 +49,10 @@ module Rook
 
       def build_records(resources)
         by_type = resources.group_by { |r| r["resourceType"] }
-        records = (by_type["Patient"] || []).to_h do |p|
-          [ p.fetch("id").to_s, PatientRecord.new(p) ]
-        end
+        # A Patient with a blank or nil id gets no record: no reference can
+        # resolve to it, so nothing attaches to it and it joins no membership.
+        patients = (by_type["Patient"] || []).reject { |p| p.fetch("id").to_s.empty? }
+        records = patients.to_h { |p| [ p.fetch("id").to_s, PatientRecord.new(p) ] }
         {
           "Encounter" => :add_encounter, "Condition" => :add_condition,
           "Observation" => :add_observation, "Procedure" => :add_procedure
@@ -60,12 +69,10 @@ module Rook
         records
       end
 
-      # The patient id a resource refers to, or "" (no patient) for any
-      # other reference shape.
+      # The patient id a resource refers to (see .reference_id), or nil when
+      # nothing resolves.
       def subject_id(resource)
-        reference = resource.dig("subject", "reference") || resource.dig("beneficiary", "reference")
-        match = PATIENT_REFERENCE.match(reference) if reference.is_a?(String)
-        match ? match[1] : ""
+        self.class.reference_id(resource.dig("subject", "reference") || resource.dig("beneficiary", "reference"))
       end
     end
 
@@ -334,7 +341,7 @@ module Rook
       end
 
       def bp_excluded_setting?(observation)
-        ref = observation.dig("encounter", "reference").to_s.split("/").last
+        ref = Population.reference_id(observation.dig("encounter", "reference"))
         encounter = encounters.find { |e| e["id"] == ref }
         return false unless encounter
 
