@@ -8,6 +8,9 @@ module Rook
     # Text and HTML for a NationalGpraReport: banner, sources, period, one
     # row per measure, and the list of diabetic patients without a documented
     # A1c. Verification status is read from the parity table and fails closed.
+    # An incomplete report (CRS 26.0 §1.2.1: DEMO status unreadable for a
+    # counted patient) reads NOT_VERIFIED for every measure, whatever the
+    # table says, and states each reason on an "Incomplete: " line.
     class ReportRenderer
       BANNER = "Synthetic data. Targets CRS 26.0. Logic for 5 measures is encoded from the previous " \
                "CRS release's specification and not yet updated for 26.0. Compared with a CRS 26.0 recording on " \
@@ -20,6 +23,7 @@ module Rook
       NO_A1C_LIST = "diabetic patients without a documented A1c"
       NO_A1C_HEADING = "Diabetic patients without a documented A1c"
       NO_NAME = "(no name recorded)"
+      INCOMPLETE_PREFIX = "Incomplete: "
 
       def initialize(report, sources:, parity_table:, provenance: nil)
         @report = report
@@ -34,6 +38,10 @@ module Rook
         lines << ""
         lines << "Period: #{period_start} to #{period_end}"
         lines << ""
+        unless incomplete_reasons.empty?
+          incomplete_reasons.each { |reason| lines << plain(incomplete_text(reason)) }
+          lines << ""
+        end
         @report.results.each { |result| lines << measure_line(result) }
         lines << ""
         lines.concat(patient_list_lines)
@@ -54,6 +62,7 @@ module Rook
           "<h1>#{h "CRS National GPRA Report"}</h1>",
           sources_html,
           "<p>#{h "Period: #{period_start} to #{period_end}"}</p>",
+          *incomplete_html,
           measures_table_html,
           patient_list_html,
           "<footer>",
@@ -179,7 +188,28 @@ module Rook
       end
 
       def status_text(result)
+        return NOT_VERIFIED unless report_complete?
+
         @parity.matches?(result) ? MATCHES : NOT_VERIFIED
+      end
+
+      def report_complete?
+        @report_complete = @report.complete? == true unless defined?(@report_complete)
+        @report_complete
+      end
+
+      # Each reason the report gives for being incomplete; none for a
+      # complete report.
+      def incomplete_reasons
+        @incomplete_reasons ||= report_complete? ? [] : Array(@report.incomplete_reasons).map(&:to_s)
+      end
+
+      def incomplete_text(reason)
+        "#{INCOMPLETE_PREFIX}#{reason}"
+      end
+
+      def incomplete_html
+        incomplete_reasons.map { |reason| "<p class=\"incomplete\">#{h incomplete_text(reason)}</p>" }
       end
 
       def period_start

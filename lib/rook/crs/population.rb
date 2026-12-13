@@ -131,23 +131,26 @@ module Rook
         ext(Terminology::GPRA_COMMUNITY_EXT)&.dig("valueBoolean") == true
       end
 
-      # Exact name CRS 26.0 §1.2.1 excludes from every denominator.
+      # Name CRS 26.0 §1.2.1 excludes from every denominator, compared after
+      # #normalised_name.
       DEMO_PATIENT_NAME = "DEMO,PATIENT"
 
       # DEMO status for the §1.2.1 exclusion (populations.md):
-      # - :demo when #name is exactly "DEMO,PATIENT" (wins over the flag), or
-      #   the DPST flag is exactly one Hash entry with valueBoolean true;
-      # - :not_demo when that single flag entry has valueBoolean false and the
-      #   patient has a usable name;
-      # - :unreadable otherwise: extension not an Array, flag absent or
-      #   repeated, valueBoolean not a real boolean, or no usable name to
-      #   check against "DEMO,PATIENT". Never raises.
+      # - :demo when any Patient.name entry reads DEMO,PATIENT (#name_demo_status;
+      #   wins over the flag), or the DPST flag is exactly one Hash entry with
+      #   valueBoolean true and no other value[x];
+      # - :not_demo when that single flag entry has valueBoolean false and every
+      #   name entry is readable and ordinary;
+      # - :unreadable otherwise: extension not an Array, flag absent, repeated or
+      #   carrying another value[x], valueBoolean not a real boolean, or a name
+      #   that is malformed, absent or a near-match. Never raises.
       def demo_status
-        return :demo if name == DEMO_PATIENT_NAME
+        name_status = name_demo_status
+        return :demo if name_status == :demo
 
         flag = demo_flag
         return :demo if flag == true
-        return :not_demo if flag == false && !name.nil?
+        return :not_demo if flag == false && name_status == :ordinary
 
         :unreadable
       end
@@ -346,9 +349,10 @@ module Rook
         end
       end
 
-      # The single DPST flag's valueBoolean (true/false), or nil when the
-      # flag cannot be read: extension not an Array, zero or several Hash
-      # entries with the DPST url, or a value that is not a real boolean.
+      # The single DPST flag's valueBoolean (true/false), or nil when the flag
+      # cannot be read: extension not an Array, zero or several Hash entries
+      # with the DPST url, a value that is not a real boolean, or the entry also
+      # carrying any other value[x] key.
       def demo_flag
         extensions = @patient["extension"]
         return nil unless extensions.is_a?(Array)
@@ -358,8 +362,69 @@ module Rook
         end
         return nil unless entries.size == 1
 
-        value = entries.first["valueBoolean"]
+        entry = entries.first
+        return nil if entry.each_key.any? { |key| key.to_s.start_with?("value") && key != "valueBoolean" }
+
+        value = entry["valueBoolean"]
         [ true, false ].include?(value) ? value : nil
+      end
+
+      # The DEMO name rule over every entry of Patient.name:
+      # - :demo when any entry's text, or its FAMILY,GIVEN parts, normalise to
+      #   exactly DEMO,PATIENT (wins over every other entry);
+      # - :unreadable when name is not an Array, any entry is malformed
+      #   (#name_candidates), any candidate only starts with DEMO,PATIENT
+      #   (whether CRS matches by prefix is unverified, so a near-match fails
+      #   closed), or no entry gives a candidate;
+      # - :ordinary otherwise.
+      def name_demo_status
+        entries = @patient["name"]
+        return :unreadable unless entries.is_a?(Array)
+
+        per_entry = entries.map { |entry| name_candidates(entry) }
+        candidates = per_entry.compact.flatten
+        return :demo if candidates.include?(DEMO_PATIENT_NAME)
+        return :unreadable if per_entry.include?(nil) || candidates.empty?
+        return :unreadable if candidates.any? { |candidate| candidate.start_with?(DEMO_PATIENT_NAME) }
+
+        :ordinary
+      end
+
+      # Normalised candidates of one Patient.name entry: its text, and its
+      # family and given parts as "FAMILY,GIVEN1 GIVEN2" (or whichever side is
+      # present); blanks give none. Nil when the entry is malformed: not a Hash,
+      # text or family present but not a String, given present but not an
+      # Array of Strings, or any of those strings not valid UTF-8.
+      def name_candidates(entry)
+        return nil unless entry.is_a?(Hash)
+
+        text = normalised_name(entry["text"])
+        family = normalised_name(entry["family"])
+        given = entry["given"]
+        return nil if [ text, family ].include?(:malformed)
+        return nil unless given.nil? || given.is_a?(Array)
+
+        given_parts = Array(given).map { |part| part.nil? ? :malformed : normalised_name(part) }
+        return nil if given_parts.include?(:malformed)
+
+        family = nil if family == ""
+        parts = join_name(family, given_parts.reject(&:empty?))
+        [ text, parts ].compact.reject(&:empty?).map { |candidate| candidate.gsub(/ ?, ?/, ",") }
+      end
+
+      # A name string for the DEMO comparison: upcased, every whitespace run
+      # (NBSP included) one space, stripped. Nil when absent; :malformed when
+      # not a String or not readable as UTF-8.
+      def normalised_name(value)
+        return nil if value.nil?
+        return :malformed unless value.is_a?(String)
+
+        utf8 = value.encode(Encoding::UTF_8)
+        return :malformed unless utf8.valid_encoding?
+
+        utf8.upcase.gsub(/[[:space:]]+/, " ").strip
+      rescue EncodingError
+        :malformed
       end
 
       def chosen_name_entry

@@ -44,17 +44,22 @@ module Rook
 
       attr_reader :period
 
-      # False when any patient's DEMO status could not be read (CRS 26.0
-      # §1.2.1): those patients are counted as before, so the run is not
-      # proof that every DEMO patient was left out.
+      # False when a patient whose DEMO status could not be read (CRS 26.0
+      # §1.2.1) is in a denominator: those patients are counted as before,
+      # so the run is not proof that every DEMO patient was left out.
       def complete?
         incomplete_reasons.empty?
       end
 
-      # Patients in the resource set (in a denominator or not) whose
-      # PatientRecord#demo_status is :unreadable.
+      # Patients whose PatientRecord#demo_status is :unreadable and who are
+      # in at least one denominator of the measures this report runs, those
+      # denominators taken with them included (they are counted as before).
+      # An unreadable patient in no denominator changes no count.
       def demo_status_unreadable_count
-        demo_statuses.count { |_patient, status| status == :unreadable }
+        @demo_status_unreadable_count ||= begin
+          counted = denominator_patient_ids
+          demo_statuses.count { |patient, status| status == :unreadable && counted.include?(patient.id) }
+        end
       end
 
       def incomplete_reasons
@@ -62,7 +67,8 @@ module Rook
         return [] if count.zero?
 
         noun = count == 1 ? "patient" : "patients"
-        [ "DEMO status unreadable for #{count} #{noun} (CRS §1.2.1): they are counted as before; " \
+        [ "DEMO status unreadable for #{count} #{noun} in a denominator (CRS §1.2.1): " \
+          "they are counted as before; " \
           "the adapter must supply the rpms-demo-patient extension" ]
       end
 
@@ -118,6 +124,14 @@ module Rook
       # docs/measures/populations.md). :unreadable patients stay in.
       def denominator_base
         @denominator_base ||= demo_statuses.reject { |_patient, status| status == :demo }.map(&:first)
+      end
+
+      # Ids of every patient in the denominator of any measure this report
+      # runs, over denominator_base.
+      def denominator_patient_ids
+        @measures.values.uniq(&:id).each_with_object(Set.new) do |measure, ids|
+          measure.denominator(denominator_base, @period).each { |patient| ids << patient.id }
+        end
       end
 
       def parity_labels_by_measure_id
