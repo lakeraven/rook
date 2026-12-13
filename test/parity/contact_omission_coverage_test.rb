@@ -44,6 +44,18 @@ class ContactOmissionCoverageTest < Minitest::Test
     assert_includes found, "crs-v27/source/next.txt: not in the omission list"
   end
 
+  # Gate round 2: any file under a covered directory needs an entry.
+  def test_every_file_under_a_covered_directory_needs_an_entry
+    %w[crs-v25/spec/.b.txt crs-v25/spec/b.TXT crs-v25/spec/b.text crs-v25/spec/b crs-v25/spec/sub/b.txt
+       crs-v26/source/b.md crs-v26/source/sub/b.txt CRS-v27/source/b.txt].each do |path|
+      assert_includes offenses({ path => RAW }, {}), "#{path}: not in the omission list", path
+    end
+  end
+
+  def test_provenance_beside_a_rendering_needs_no_entry
+    assert_empty offenses({ "crs-v26/source/PROVENANCE.md" => "Pinned by hash.\n" }, {})
+  end
+
   def test_an_empty_list_does_not_pass_a_committed_name
     refute_empty offenses({ "crs-v25/spec/a.txt" => RAW }, {})
   end
@@ -69,7 +81,7 @@ class ContactOmissionCoverageTest < Minitest::Test
 
   def test_the_committed_list_covers_every_rendering_and_v25_extract
     root = File.dirname(ContactOmission::LIST)
-    covered = Dir.glob(ContactOmission::COVERED, base: root).sort
+    covered = ContactOmission.covered_files(root)
 
     assert_equal covered, ContactOmission.load_list.fetch("files").keys.sort
   end

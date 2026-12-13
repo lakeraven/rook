@@ -20,9 +20,11 @@ module ContactOmission
   MARKER = "[owner and contact omitted]"
   LIST = File.expand_path("../../docs/measures/evidence/contact_omissions.json", __dir__).freeze
   HEX64 = /\A[0-9a-f]{64}\z/
-  # Text files that must have an entry: the source renderings and the v25
-  # extracts. The v26 extracts drop owner lines when they are cut (#214).
-  COVERED = %w[crs-v*/source/*.txt crs-v25/spec/*.txt].freeze
+  # Files that must have an entry: every file, at any depth and of any name,
+  # under a release's source directory or the v25 extracts, but PROVENANCE.md.
+  # The v26 extracts drop owner lines when they are cut (#214).
+  COVERED = %r{\Acrs-v[^/]*/source/|\Acrs-v25/spec/}i  # v25 extracts: superseded history
+  NOT_COVERED = %r{\Acrs-v[^/]*/source/PROVENANCE\.md\z}
   LINE = /[^\r\n]*(?:\r\n|\r|\n)|[^\r\n]+/
   LINE_ENDING = /(?:\r\n|\r|\n)\z/
   LEADING_SPACE = /\A[ \t\f]*/
@@ -201,7 +203,7 @@ module ContactOmission
     rescue Refused => error
       return found << error.message
     end
-    Dir.glob(COVERED, base: root).sort.each do |relative|
+    covered_files(root).each do |relative|
       found << "#{relative}: not in the omission list" unless list["files"].key?(relative)
     end
     list["files"].each do |relative, entry|
@@ -214,6 +216,12 @@ module ContactOmission
       end
     end
     found
+  end
+
+  def covered_files(root)
+    Dir.glob("**/*", File::FNM_DOTMATCH, base: root).sort.select do |relative|
+      relative.match?(COVERED) && !relative.match?(NOT_COVERED) && !File.directory?(File.join(root, relative))
+    end
   end
 
   def entry_offenses(root, relative)

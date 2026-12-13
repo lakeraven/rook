@@ -32,6 +32,8 @@ class CrsReleaseNamesTest < Minitest::Test
     assert SCAN.line_allowed?("`evidence/crs-v25/spec/populations.txt`")
     assert SCAN.line_allowed?('    "crs-v25/spec/populations.txt": {')
     refute SCAN.line_allowed?('"crs-v25-x/spec/populations.txt"')
+    refute SCAN.line_allowed?('require "rook/crs-v25/measures"')
+    refute SCAN.line_allowed?("features/crs-v25/x.feature")
     refute SCAN.line_allowed?("crs-v25-foo")
   end
 
