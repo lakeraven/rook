@@ -23,6 +23,24 @@ require_relative "../support/contact_omission"
 #   line that is not the marker. There is no "run" or "continuation" logic;
 # - the lint may also flag a bare heading line whose region is not clean; these
 #   tests pin the region lines and leave that to the implementation (`flagged`).
+#
+# Amendment 4 on top of that:
+# - core text is also NFKC-normalised (fullwidth letters, NBSP);
+# - the page-title column after `Performance Measure List and Definitions` is
+#   furniture only when it holds exactly one of the known page titles;
+# - a section number is dotted with components of one or two digits, and a
+#   section heading may be indented or carry format characters before it;
+# - a region with an owner number (the heading's own, or a bare number line up to
+#   three lines above an unnumbered heading) ends only at a section heading of
+#   the same or a lesser depth whose number is greater. Without an owner number
+#   it ends at the first section heading;
+# - an unnumbered heading is a heading only when the heading words are the whole
+#   line or are followed by `:` or two or more spaces. Prose opens no region;
+# - the catch-all also knows steward, point of contact, owned by and short labels
+#   holding owner, contact, steward or poc, and it leaves table-of-contents lines;
+# - spaced phone separators, E.164 numbers and Unicode e-mail parts are flagged;
+# - an empty directory under the root is an offense;
+# - `rake evidence:render_v26` lints what it rendered before writing anything.
 class ContactOmissionTest < Minitest::Test
   REPO_ROOT = File.expand_path("../..", __dir__).freeze
   EVIDENCE_DIR = File.join(REPO_ROOT, "docs/measures/evidence").freeze
@@ -34,11 +52,14 @@ class ContactOmissionTest < Minitest::Test
   SHA256_ROW = /^\|\s*sha256\s*\|\s*`([0-9a-f]{64})`\s*\|/
   PDFTOTEXT_ROW = /^\|\s*pdftotext\s*\|\s*(.+?)\s*\|\s*$/
   OWNER_HEADING =
-    %r{\A(?:\d+(?:\.\d+)*[[:space:]]*)?owners?[[:space:]]*(?:and|&|/)[[:space:]]*contacts?(?<rest>.*)\z}i
-  SECTION_HEADING = /\A\d+(?:\.\d+)+(?:[ \t]+\S.*)?\z/
+    %r{\A(?<number>\d+(?:\.\d+)*)?[[:space:]]*owners?[[:space:]]*(?:and|&|/)[[:space:]]*contacts?(?<rest>.*)\z}i
+  SECTION_HEADING = /\A(?<number>\d{1,2}(?:\.\d{1,2})+)(?:[[:space:]]+\S.*)?\z/
+  TABLE_OF_CONTENTS = /\.{4,}[[:space:]]*\d+\z/
+  PAGE_TITLES = [ "Performance Measure Topics and Definitions", "CRS 2026 National GPRA/GPRAMA Report",
+                  "Contact Information", "Table of Contents", "Acronyms" ].freeze
   FURNITURE = %r{\A(?:
     National\ GPRA/GPRAMA\ Report
-    | Performance\ Measure\ List\ and\ Definitions(?:\ {2,}.*)?
+    | Performance\ Measure\ List\ and\ Definitions(?:\ {2,}(?:#{PAGE_TITLES.map { |title| Regexp.escape(title) }.join('|')}))?
     | Performance\ Measure\ Topics\ and\ Definitions
     | IHS\ Clinical\ Reporting\ System(?:\ \(BGP\)|\ {2,}Version\ \d+\.\d+)?
     | Version\ \d+\.\d+
@@ -49,7 +70,8 @@ class ContactOmissionTest < Minitest::Test
   FOOTER = "National GPRA/GPRAMA Report"
   INDENT = " " * 10
   HEADER = "\fIHS Clinical Reporting System#{' ' * 20}Version 26.0".freeze
-  PAGE_BREAK = [ FOOTER, "Performance Measure List and Definitions#{' ' * 20}Synthetic Group", "March 2026",
+  PAGE_TITLE_LINE = "Performance Measure List and Definitions#{' ' * 20}Performance Measure Topics and Definitions".freeze
+  PAGE_BREAK = [ FOOTER, PAGE_TITLE_LINE, "March 2026",
                  "#{' ' * 46}12", HEADER, "" ].freeze
   # The page break of the superseded plain (non-layout) extracts: each column of
   # the footer and header on a line of its own, with a running header.
@@ -60,6 +82,7 @@ class ContactOmissionTest < Minitest::Test
   BOM = "\uFEFF"
   ZWSP = "\u200B"
   SOFT_HYPHEN = "\u00AD"
+  FULLWIDTH_OWNER = "\uFF2F\uFF57\uFF4E\uFF45\uFF52"
   NO_PDF = "the CRS v26 PDF is not available (set ROOK_CRS_V26_PDF to its path): a skip is not a pass"
 
   def text(*lines) = lines.map { |line| "#{line}\n" }.join
@@ -102,14 +125,42 @@ class ContactOmissionTest < Minitest::Test
   def marker_indexes(output) = output.lines.each_index.select { |i| output.lines[i].strip == MARKER }
 
   # Spec-side line classes, independent of ContactOmission.
-  def spec_core(line) = line.delete("\f").gsub(/\p{Cf}/, "").gsub(/\A[[:space:]]+|[[:space:]]+\z/, "")
+  def spec_core(line)
+    line.delete("\f").gsub(/\p{Cf}/, "").unicode_normalize(:nfkc).gsub(/\A[[:space:]]+|[[:space:]]+\z/, "")
+  end
 
   def furniture?(line) = spec_core(line).match?(FURNITURE)
 
-  def section_heading?(line) = line.delete_prefix(BOM).delete_prefix("\f").match?(SECTION_HEADING)
+  # The components of the section number a section heading line starts with, or nil.
+  def section_number(line) = spec_core(line).match(SECTION_HEADING)&.[](:number)&.split(".")&.map(&:to_i)
 
-  # The text after the heading words (nil when the line is not an owner heading).
-  def owner_heading_rest(line) = spec_core(line).match(OWNER_HEADING)&.[](:rest)&.strip
+  # The text after the heading words (nil when the line is not an owner heading:
+  # a table-of-contents line, or an unnumbered line that runs on as prose).
+  def owner_heading_rest(line)
+    found = spec_core(line).match(OWNER_HEADING)
+    return unless found && !found[:rest].match?(TABLE_OF_CONTENTS)
+    return unless found[:number] || found[:rest].empty? || found[:rest].match?(/\A(?::| {2,}\S)/)
+
+    found[:rest].strip
+  end
+
+  # The heading's own number, or the nearest bare section number up to three lines above it.
+  def owner_number(lines, index)
+    own = spec_core(lines[index])[/\A\d+(?:\.\d+)*/]
+    return own.split(".").map(&:to_i) if own
+
+    above = lines[[ index - 3, 0 ].max...index].reverse.find { |line| spec_core(line).match?(/\A\d{1,2}(?:\.\d{1,2})+\z/) }
+    above && section_number(above)
+  end
+
+  # A section heading ends a region with no owner number; with one, only a
+  # heading of the same or a lesser depth whose number is greater does.
+  def ends_region?(line, owner)
+    number = section_number(line)
+    return false unless number
+
+    owner.nil? || (number.size <= owner.size && (number <=> owner) == 1)
+  end
 
   def spec_lines(body) = body.dup.force_encoding(Encoding::UTF_8).scrub.split(/\r\n|\r|\n/)
 
@@ -139,15 +190,19 @@ class ContactOmissionTest < Minitest::Test
 
   # Spec-side check, independent of ContactOmission: the lines (1-based) of
   # Owner and Contact headings that carry text other than the marker, and of
-  # every line in an owner region (up to the next section heading) that is not
-  # blank, not page furniture and not the marker.
+  # every line in an owner region (up to the section heading that ends it) that
+  # is not blank, not page furniture and not the marker.
   def unmarked_owner_region_lines(body)
+    lines = spec_lines(body)
     open = false
-    spec_lines(body).each_with_index.filter_map do |line, index|
-      rest = owner_heading_rest(line)
-      open = !rest.nil? || (open && !section_heading?(line))
-      next (index + 1 unless rest.empty? || rest.sub(/\A:[[:space:]]*/, "") == MARKER) if rest
-
+    owner = nil
+    lines.each_with_index.filter_map do |line, index|
+      if (rest = owner_heading_rest(line))
+        open = true
+        owner = owner_number(lines, index)
+        next (index + 1 unless rest.empty? || rest.sub(/\A:[[:space:]]*/, "") == MARKER)
+      end
+      open &&= !ends_region?(line, owner)
       index + 1 if open && !spec_core(line).empty? && !furniture?(line) && spec_core(line) != MARKER
     end
   end
@@ -268,7 +323,7 @@ class ContactOmissionTest < Minitest::Test
       "2.4.1.1   Owner and Contact",
       "#{INDENT}Program X: Jordan Sample, MPH",
       FOOTER,
-      "Performance Measure List and Definitions                    Synthetic Group",
+      PAGE_TITLE_LINE,
       "March 2026",
       "#{' ' * 46}12",
       HEADER,
@@ -391,12 +446,140 @@ class ContactOmissionTest < Minitest::Test
     assert_empty offenses_for("spec/k.txt" => input)
   end
 
+  # --- amendment 4: where a region ends --------------------------------------
+
+  # Round 3, reproduction 1: a name in the page-title column is not furniture.
+  def test_a_name_in_the_page_title_column_is_omitted_and_flagged
+    assert_region text("2.1.1.1   Owner and Contact", "Performance Measure List and Definitions   Avery Testperson",
+                       "2.1.1.2 X"), [ 2 ]
+  end
+
+  # Round 3, reproduction 2: a line that looks like an earlier section heading.
+  def test_a_lesser_section_number_does_not_end_a_numbered_region
+    assert_region text("2.1.1.1   Owner and Contact", "2.1 Avery Testperson", "Jordan Sample", "2.1.1.2 X"), [ 2, 3 ]
+  end
+
+  def test_a_name_behind_an_earlier_section_number_after_the_marker_is_in_the_region
+    [ [ "2.1.1.1   Owner and Contact" ], [ "2.1.1.1", "", "Owner and Contact" ] ].each do |head|
+      input = text(*head, MARKER, "1.0 Jordan Sample", "2.1.1.2 X")
+      expected = text(*head, MARKER, MARKER, "2.1.1.2 X")
+
+      assert_equal expected, ContactOmission.omit(input), head.inspect
+      assert_equal [ "spec/m.txt:#{head.size + 2}" ], flagged("spec/m.txt" => input), head.inspect
+      assert_empty offenses_for("spec/m.txt" => expected), head.inspect
+    end
+  end
+
+  def test_a_phone_number_is_not_a_section_number_and_ends_no_region
+    assert_region text("Owner and Contact", "555.010.0199", "Jordan Sample", "", "2.1.2.2", "Body text"), [ 2, 3 ]
+    assert_region text("2.1.1.1   Owner and Contact", "555.010.0199", "Jordan Sample", "100.2 Avery Testperson",
+                       "2.1.1.2   Next"), [ 2, 3, 4 ]
+  end
+
+  # With the owner number 2.1.1.1, a section heading ends the region only when
+  # its number is no deeper and is greater, compared component by component as
+  # numbers. Leading whitespace and format characters do not hide a heading.
+  ENDS_THE_2_1_1_1_REGION = [
+    "2.1.1.2 Next", "2.1.1.2", "2.1.1.10   Next", "2.1.2 Next", "2.1.2", "2.2 Next", "2.10 Next", "3.0   Next",
+    "10.1 Next", "   2.1.1.2   Next", "\t2.1.2 Next", "#{ZWSP}2.1.1.2 Next", "\f2.2   Next",
+    "#{NBSP}2.1.1.2#{NBSP}Next", "#{BOM}2.1.1.2 Next", " #{ZWSP} 2.1.1.2"
+  ].freeze
+
+  KEEPS_THE_2_1_1_1_REGION_OPEN = [
+    "2.1 Avery Testperson", "2.1", "1.0 Jordan Sample", "2.1.1 Avery Testperson", "2.1.1.1 Avery Testperson",
+    "2.1.1.0 Avery Testperson", "2.1.0.9 Avery Testperson", "2.0 Avery Testperson", "1.9.9.9 Avery Testperson",
+    "2.1.1.1.1 Avery Testperson", "555.010.0199", "2.1.1.200 Avery Testperson", "2.100 Avery Testperson",
+    "2 Avery Testperson", "2.1.1.2Avery Testperson", "   2.1 Avery Testperson", "#{ZWSP}1.0 Jordan Sample"
+  ].freeze
+
+  def test_a_numbered_region_ends_at_a_greater_section_number_of_no_greater_depth
+    ENDS_THE_2_1_1_1_REGION.each do |line|
+      assert_region text("2.1.1.1   Owner and Contact", "#{INDENT}Avery Testperson", line, "Body text that stays."), [ 2 ],
+                    line.inspect
+    end
+  end
+
+  def test_a_numbered_region_stays_open_at_any_other_numbered_line
+    KEEPS_THE_2_1_1_1_REGION_OPEN.each do |line|
+      assert_region text("2.1.1.1   Owner and Contact", "#{INDENT}Avery Testperson", line, "Jordan Sample, MPH"),
+                    [ 2, 3, 4 ], line.inspect
+    end
+  end
+
+  # The plain extract shape: the section number sits on a line of its own, up
+  # to three lines above the unnumbered heading.
+  def test_an_unnumbered_heading_takes_the_bare_section_number_above_it
+    [ [ "2.1.2.1", "", "Owner and Contact" ], [ "2.1.2.1", "Owner and Contact" ],
+      [ "2.1.2.1", "", "", "Owner and Contact" ] ].each do |head|
+      input = text(*head, "Avery Testperson", "2.1 Jordan Sample", "1.0 Jordan Sample", "2.1.2.2", "", "National Reporting")
+
+      assert_region input, [ 1, 2, 3 ].map { |offset| head.size + offset }, head.inspect
+    end
+  end
+
+  def test_without_an_owner_number_the_region_ends_at_the_first_section_heading
+    [ [ "Owner and Contact" ], [ "2.1.2.1", "", "", "", "Owner and Contact" ],
+      [ "2.1.2.1   Synthetic Measure", "", "Owner and Contact" ] ].each do |head|
+      input = text(*head, "Avery Testperson", "2.1 National Reporting", "Body text that stays.")
+
+      assert_region input, [ head.size + 1 ], head.inspect
+    end
+  end
+
+  # Round 3, reproduction 3: an indented or zero-width-prefixed section heading
+  # ends the region, so the omission wipes no body text after it.
+  def test_an_indented_or_format_prefixed_section_heading_ends_an_unnumbered_region
+    [ "   2.1.2.2   National Reporting", "#{ZWSP}2.1.2.2 National Reporting", "\t2.1.2.2" ].each do |line|
+      assert_region text("Owner and Contact", "Avery Testperson", line, "   Body text that stays.", "More body text."), [ 2 ],
+                    line.inspect
+    end
+  end
+
+  def test_a_contact_information_region_ends_like_an_owner_region
+    assert_region text("3.1   Contact Information", "  Ask Avery Testperson.", "2.5 Jordan Sample", "3.0 Jordan Sample",
+                       "3.2   Next", "Body text that stays."), [ 2, 3, 4 ]
+    assert_region text("Contact Information", "  Ask Avery Testperson.", "   3.2   Next", "Body text that stays."), [ 2 ]
+  end
+
+  # --- amendment 4: prose opens no region -------------------------------------
+
+  def denominators_with(line)
+    text("2.1.1.3 Denominators", "Patients with a synthetic visit in the period. See the note below.", line,
+         "Denominator line one.", "Denominator line two.", "", "2.1.1.4 Numerators", "Numerator line.")
+  end
+
+  # Round 3, reproduction 3: a wrapped line of prose is not a heading, so the
+  # denominator lines after it stay as they are.
+  def test_prose_about_contact_information_opens_no_region_and_is_clean
+    [ "Contact information for the site is kept locally.", "contact information changes are not tracked here.",
+      "Contact information is kept by each site, as the note says: see the local list." ].each do |line|
+      input = denominators_with(line)
+
+      assert_equal input, ContactOmission.omit(input), line
+      assert_empty offenses_for("spec/p.txt" => input), line
+    end
+  end
+
+  # These start like a heading but run on as prose: they open no region and
+  # nothing is wiped. The lint may flag the line itself, never the lines after.
+  def test_unnumbered_prose_that_starts_like_a_heading_opens_no_region
+    [ "Owners and contacts are listed on the site.", "Owner and Contact (see Avery Testperson)",
+      "Owner/Contact - Avery Testperson, RN", "Contact Information (continued)",
+      "Owner and contact names are omitted from this synthetic extract." ].each do |line|
+      input = denominators_with(line)
+
+      assert_equal input, ContactOmission.omit(input), line
+      assert_empty locations(offenses_for("spec/p.txt" => input)) - [ "spec/p.txt:3" ], line
+    end
+  end
+
   # --- page furniture (whole line, never a prefix) --------------------------
 
   FURNITURE_LINES = [
     "National GPRA/GPRAMA Report",
     "Performance Measure List and Definitions",
-    "Performance Measure List and Definitions    Synthetic Group",
+    *PAGE_TITLES.map { |title| "Performance Measure List and Definitions#{' ' * 20}#{title}" },
+    "Performance Measure List and Definitions  Table of Contents",
     "Performance Measure Topics and Definitions",
     "IHS Clinical Reporting System",
     "IHS Clinical Reporting System (BGP)",
@@ -417,6 +600,13 @@ class ContactOmissionTest < Minitest::Test
     "IHS Clinical Reporting System   Avery Testperson",
     "IHS Clinical Reporting System (BGP) Avery Testperson",
     "Performance Measure List and Definitions Avery Testperson",
+    "Performance Measure List and Definitions   Avery Testperson",
+    "Performance Measure List and Definitions#{' ' * 20}Synthetic Group",
+    "Performance Measure List and Definitions   Acronyms Avery Testperson",
+    "Performance Measure List and Definitions   Contact Information   Avery Testperson",
+    "Performance Measure List and Definitions   Avery Testperson   Table of Contents",
+    "Performance Measure List and Definitions   Table of Content",
+    "Performance Measure List and Definitions Acronyms",
     "Performance Measure Topics and Definitions Avery Testperson",
     "Version 25.0 Avery Testperson",
     "Version 25",
@@ -468,7 +658,10 @@ class ContactOmissionTest < Minitest::Test
     "Ow#{ZWSP}ner and Contact",
     "Owner#{ZWSP} and#{ZWSP} Contact",
     "Owner and Con#{SOFT_HYPHEN}tact",
-    "#{ZWSP}2.1.2.1   Owner and Contact#{ZWSP}"
+    "#{ZWSP}2.1.2.1   Owner and Contact#{ZWSP}",
+    "#{FULLWIDTH_OWNER} and Contact",
+    "2.1.2.1   #{FULLWIDTH_OWNER} and Contact",
+    "Owner\u3000and\u3000Contact"
   ].freeze
 
   def test_heading_variants_open_an_owner_region_and_stay_unchanged
@@ -487,15 +680,19 @@ class ContactOmissionTest < Minitest::Test
   end
 
   # Anything after the heading words is trailing text, a lone colon included:
-  # only the marker (after an optional colon) is accepted there.
+  # only the marker (after an optional colon) is accepted there. A numbered
+  # heading may carry any trailing text; an unnumbered one is a heading only
+  # when a colon or two or more spaces follow the heading words.
   TRAILING_TEXT_HEADINGS = {
     "Owner and Contact:" => "Owner and Contact #{MARKER}",
     "2.1.2.1   Owner/Contact :" => "2.1.2.1   Owner/Contact #{MARKER}",
     "Owner and Contact: Avery Testperson" => "Owner and Contact #{MARKER}",
+    "Owner and Contact:Avery Testperson" => "Owner and Contact #{MARKER}",
     "2.1.2.1   Owner and Contact   Jordan Sample" => "2.1.2.1   Owner and Contact #{MARKER}",
-    "  Owner/Contact - Avery Testperson, RN" => "  Owner/Contact #{MARKER}",
-    "OWNERS & CONTACTS\tJordan Sample" => "OWNERS & CONTACTS #{MARKER}",
-    "Owner and Contact (see Avery Testperson)" => "Owner and Contact #{MARKER}"
+    "  Owner/Contact  - Avery Testperson, RN" => "  Owner/Contact #{MARKER}",
+    "OWNERS & CONTACTS   Jordan Sample" => "OWNERS & CONTACTS #{MARKER}",
+    "2.1.2.1 Owner and Contact (see Avery Testperson)" => "2.1.2.1 Owner and Contact #{MARKER}",
+    "2.1.2.1 Owner and Contact Avery Testperson" => "2.1.2.1 Owner and Contact #{MARKER}"
   }.freeze
 
   def test_text_on_the_heading_line_is_an_offense_and_the_omission_rewrites_the_line
@@ -690,7 +887,8 @@ class ContactOmissionTest < Minitest::Test
     "Contact Information:" => "Contact Information #{MARKER}",
     "3.1 contact information:" => "3.1 contact information #{MARKER}",
     "Contact Information   Avery Testperson" => "Contact Information #{MARKER}",
-    "Contact Information (continued)" => "Contact Information #{MARKER}",
+    "3.1 Contact Information (continued)" => "3.1 Contact Information #{MARKER}",
+    "Contact Information:  (continued)" => "Contact Information #{MARKER}",
     "3.1   Contact Information: Avery Testperson" => "3.1   Contact Information #{MARKER}"
   }.freeze
 
@@ -734,7 +932,8 @@ class ContactOmissionTest < Minitest::Test
       text("Owner and Contact", "Avery Testperson, MD", "  Jordan Sample, MPH", "", "Body"),
       text("2.1.2.1   Owner and Contact", "#{INDENT}Program X: Jordan Sample, MPH", FOOTER),
       text("Owner and Contact: Avery Testperson", "", *PLAIN_PAGE_BREAK, "Jordan Sample", "2.1.2.2"),
-      text("Contact Information (continued)", "Avery Testperson", "IHS Clinical Reporting System Jordan Sample") ]
+      text("3.1 Contact Information (continued)", "Avery Testperson", "IHS Clinical Reporting System Jordan Sample"),
+      text("2.1.1.1   Owner and Contact", "2.1 Avery Testperson", "#{PAGE_TITLE_LINE} Jordan Sample", "2.1.1.2 Next") ]
       .each do |input|
       once = ContactOmission.omit(input)
 
@@ -895,7 +1094,29 @@ class ContactOmissionTest < Minitest::Test
     "Contact",
     "contacts",
     "2.1.2.1   Contact:",
-    "Con#{SOFT_HYPHEN}tact: Avery Testperson"
+    "Con#{SOFT_HYPHEN}tact: Avery Testperson",
+    "Measure Contacts",
+    "Contact Info",
+    "Contact Person: Avery Testperson",
+    "Point of Contact: Avery Testperson",
+    "Point of contact Avery Testperson, RN, of the Synthetic Program",
+    "Program Owner: Avery Testperson",
+    "2.1.2.1   Program Owner: Avery Testperson",
+    "Program Ow#{ZWSP}ner: Avery Testperson",
+    "Measure Steward: Avery Testperson",
+    "Measure Steward",
+    "MEASURE STEWARD Avery Testperson, RN, of the Synthetic Program",
+    "Stewards: Avery Testperson",
+    "POC: Avery Testperson",
+    "Program POC",
+    "Site contact: Avery Testperson",
+    "Primary Contact Avery Testperson",
+    "Owned by Avery Testperson, RN, of the Synthetic Program",
+    "owned by: Avery Testperson",
+    "#{FULLWIDTH_OWNER}: Avery Testperson",
+    "Owner and Contact (see Avery Testperson)",
+    "Owner/Contact - Avery Testperson, RN",
+    "Contact Information (continued)"
   ].freeze
 
   NOT_CATCH_ALL_LINES = [
@@ -908,7 +1129,16 @@ class ContactOmissionTest < Minitest::Test
     "Contact Information ............................ 97",
     "Homeowner status is not a CRS field.",
     "provenance: pdftotext | rake evidence:omit_contacts FILE=<path>",
-    "| Omission step | `rake evidence:render_v26 PDF=<path>` |"
+    "| Omission step | `rake evidence:render_v26 PDF=<path>` |",
+    "Numerator: patients whose owner of record changed in the period.",
+    "Each site keeps its own contacts: see the local list.",
+    "Patients in contact with the clinic twice in the period.",
+    "The steward of the synthetic data set is the site.",
+    "Stewardship and ownership are not CRS fields.",
+    "Owner and Contact ......................................... 9",
+    "2.1.1.1 Owner and Contact ............ 9",
+    "2.1.1.1   Owner and Contact ....9",
+    "Measure Owner ............ 12"
   ].freeze
 
   def test_unrecognised_owner_or_contact_lines_are_offenses
@@ -929,6 +1159,25 @@ class ContactOmissionTest < Minitest::Test
 
   def test_prose_that_mentions_owners_and_contacts_is_not_caught
     assert_empty offenses_for("spec/prose.txt" => text(*NOT_CATCH_ALL_LINES))
+  end
+
+  def test_an_unrecognised_label_is_flagged_even_when_a_name_follows_on_the_next_line
+    [ "Measure Contacts", "Contact Info", "Measure Steward", "Point of Contact" ].each do |line|
+      found = locations(offenses_for("spec/f.txt" => text("Body text", line, "Avery Testperson", "2.1.2.2   Next")))
+
+      assert_includes found, "spec/f.txt:2", line
+    end
+  end
+
+  # Round 3, reproduction 6: a table-of-contents line is no heading, opens no
+  # region and is not an offense.
+  def test_an_owner_table_of_contents_line_opens_no_region_and_is_not_an_offense
+    input = text("2.1.1 Synthetic Measure ................. 9", "2.1.1.1 Owner and Contact ............ 9",
+                 "2.1.1.2 National Reporting ........... 9", "Owner and Contact ..................... 9",
+                 "Appendix A: Synthetic Codes ........... 99", "Body text that stays.")
+
+    assert_equal input, ContactOmission.omit(input)
+    assert_empty offenses_for("source/toc.txt" => input)
   end
 
   # --- offenses: which files ------------------------------------------------
@@ -954,6 +1203,33 @@ class ContactOmissionTest < Minitest::Test
     Dir.mktmpdir("contact-omission-empty-") do |root|
       refute_empty ContactOmission.offenses(root)
     end
+  end
+
+  # Round 3, reproduction 7.
+  def test_an_empty_directory_is_an_offense_naming_it
+    with_tree("ok.txt" => text("Body"), "sub/real.txt" => text("Body")) do |root|
+      FileUtils.mkdir_p(File.join(root, "sub/empty"))
+      FileUtils.mkdir_p(File.join(root, ".hidden-empty"))
+      FileUtils.mkdir_p(File.join(root, "outer/inner"))
+      offenses = ContactOmission.offenses(root)
+
+      assert_equal %w[.hidden-empty outer/inner sub/empty], offenses.map { |msg| msg[/\A[^:]+/].chomp("/") }.sort,
+                   offenses.join("\n")
+    end
+  end
+
+  def test_a_root_holding_only_an_empty_directory_is_not_clean
+    Dir.mktmpdir("contact-omission-hollow-") do |root|
+      FileUtils.mkdir_p(File.join(root, "spec"))
+
+      refute_empty ContactOmission.offenses(root)
+    end
+  end
+
+  def test_committed_evidence_has_no_empty_directory
+    empty = Dir.glob("**/*/", File::FNM_DOTMATCH, base: EVIDENCE_DIR).select { |dir| Dir.empty?(File.join(EVIDENCE_DIR, dir)) }
+
+    assert_empty empty
   end
 
   def test_every_file_is_linted_whatever_its_name
@@ -1115,6 +1391,49 @@ class ContactOmissionTest < Minitest::Test
     end
   end
 
+  # Round 3, reproduction 5.
+  SPACED_AND_E164_PHONES = [
+    "555 - 010 - 0199",
+    "555 – 010 – 0199",
+    "(555) 010 - 0199",
+    "+15550100199",
+    "Tel +15550100199",
+    "Tel:+15550100199",
+    "+445550100199",
+    "+123456789012345"
+  ].freeze
+
+  def test_spaced_and_e164_phone_numbers_are_flagged
+    SPACED_AND_E164_PHONES.each do |phone|
+      [ "Call #{phone} today.", phone ].each do |line|
+        found = locations(offenses_for("spec/phones.txt" => text("Measure logic.", line, "Done.")))
+
+        assert_equal [ "spec/phones.txt:2" ], found, line.inspect
+      end
+    end
+  end
+
+  def test_spaced_ranges_and_signed_values_are_not_phone_numbers
+    body = text("Ages 5 - 17 and 18 - 64, doses 100 - 200 - 300 mg, change +12 or +1500 from baseline.",
+                "Codes 250.00 - 250.93, CPT 59000 - 59076, pages 79 - 83, period 2025 - 2026.")
+
+    assert_empty offenses_for("spec/codes.txt" => body)
+  end
+
+  UNICODE_EMAILS = [ "josé@example.org", "ávery.testperson@example.org", "owner@exämple.org",
+                     "owner@example.örg", "josé+crs@mail.example.org" ].freeze
+
+  def test_an_email_address_with_unicode_letters_is_flagged
+    UNICODE_EMAILS.each do |address|
+      [ "Questions go to #{address} today.", address, "Email:#{address}" ].each do |line|
+        offenses = offenses_for("spec/notes.txt" => text("Measure logic.", line, "Done."))
+
+        assert_equal [ "spec/notes.txt:2" ], locations(offenses), line.inspect
+        refute(offenses.any? { |msg| msg.include?("example") }, "offense text must not echo the address")
+      end
+    end
+  end
+
   def test_hashes_code_ranges_and_code_lists_are_not_phone_numbers
     digest = "9f5550100199ab#{'0123456789abcdef' * 3}c4"
     body = text("| sha256 | `#{digest}` |", "sha256 5550100199ab#{'c' * 52}", "\"sha256\": \"#{'d' * 54}5550100199\"",
@@ -1205,11 +1524,21 @@ class ContactOmissionTest < Minitest::Test
   SCRATCH_BODY = "synthetic committed rendering\n"
   SYNTHETIC_PAGE = [ "2.1.2.1   Owner and Contact", "          Program X: Avery Testperson, MD", "",
                      "2.1.2.2   National Reporting", "          NATIONAL — synthetic" ].freeze
+  # Owner lines on lines 12 and 13.
+  LONG_PAGE = [ *Array.new(10) { |i| "Synthetic body line #{i + 1}." }, "2.1.2.1   Owner and Contact",
+                "          Program X: Avery Testperson, MD", "          Jordan Sample, MPH", "",
+                "2.1.2.2   National Reporting" ].freeze
+  LONG_PAGE_OMITTED = LONG_PAGE.dup.tap { |lines| lines[11] = lines[12] = "          #{MARKER}" }.map { |line| "#{line}\n" }.join.freeze
+  # What the omission leaves behind here does not lint clean: an e-mail address
+  # on line 5 and an owner label on line 6, both outside any region.
+  OFFENDING_PAGE = [ "2.1.2.1   Owner and Contact", "          Program X: Avery Testperson, MD", "",
+                     "2.1.2.2   National Reporting", "          Questions go to owner@example.org today.",
+                     "          Program Owner: Jordan Sample" ].freeze
 
   # A scratch tree with its own Rakefile, a synthetic rendering, a synthetic
   # "PDF" and a PROVENANCE.md that records that PDF's sha256, so the tasks never
   # touch the committed rendering. Everything else is linked from the repo.
-  def with_scratch_repo
+  def with_scratch_repo(rendering_sha: nil)
     Dir.mktmpdir("contact-omission-repo-") do |repo|
       (Dir.children(REPO_ROOT) - %w[.git docs tmp Rakefile]).each do |entry|
         File.symlink(File.join(REPO_ROOT, entry), File.join(repo, entry))
@@ -1220,21 +1549,24 @@ class ContactOmissionTest < Minitest::Test
       FileUtils.mkdir_p(File.dirname(File.join(repo, SCRATCH_RENDERING)))
       File.write(File.join(repo, SCRATCH_RENDERING), SCRATCH_BODY)
       head, tail = File.read(PROVENANCE, encoding: "UTF-8").split(PDF_HEADING, 2)
+      tail, text_section = tail.split(TEXT_HEADING, 2)
+      text_section = text_section.sub(/`[0-9a-f]{64}`/, "`#{rendering_sha}`") if rendering_sha
       File.write(File.join(File.dirname(File.join(repo, SCRATCH_RENDERING)), "PROVENANCE.md"),
-                 "#{head}#{PDF_HEADING}#{tail.sub(/`[0-9a-f]{64}`/, "`#{Digest::SHA256.file(pdf).hexdigest}`")}")
+                 "#{head}#{PDF_HEADING}#{tail.sub(/`[0-9a-f]{64}`/, "`#{Digest::SHA256.file(pdf).hexdigest}`")}" \
+                 "#{TEXT_HEADING}#{text_section}")
       yield repo, pdf
     end
   end
 
   # A stand-in pdftotext: reports `version` and prints a synthetic page. With
   # `version` nil the directory is empty, so pdftotext is not on PATH at all.
-  def with_pdftotext(version)
+  def with_pdftotext(version, page = SYNTHETIC_PAGE)
     Dir.mktmpdir("contact-omission-bin-") do |bin|
       if version
         File.write(File.join(bin, "pdftotext"), <<~SH)
           #!/bin/sh
           if [ "$1" = "-v" ]; then echo "pdftotext version #{version}" >&2; exit 0; fi
-          printf '%s\\n' #{SYNTHETIC_PAGE.map { |line| "'#{line}'" }.join(' ')}
+          printf '%s\\n' #{page.map { |line| "'#{line}'" }.join(' ')}
         SH
         File.chmod(0o755, File.join(bin, "pdftotext"))
       end
@@ -1253,10 +1585,10 @@ class ContactOmissionTest < Minitest::Test
     row[1]
   end
 
-  def render_v26_in_scratch(version)
+  def render_v26_in_scratch(version, page: SYNTHETIC_PAGE, rendering_sha: nil)
     committed = Digest::SHA256.file(RENDERING).hexdigest
-    with_scratch_repo do |repo, pdf|
-      out, status = with_pdftotext(version) { |env| rake_in(repo, env, "evidence:render_v26", "PDF=#{pdf}") }
+    with_scratch_repo(rendering_sha: rendering_sha) do |repo, pdf|
+      out, status = with_pdftotext(version, page) { |env| rake_in(repo, env, "evidence:render_v26", "PDF=#{pdf}") }
       yield out, status, File.binread(File.join(repo, SCRATCH_RENDERING))
     end
 
@@ -1269,6 +1601,48 @@ class ContactOmissionTest < Minitest::Test
 
       assert_predicate status, :success?, out
       assert_equal text(*expected).b, rendering
+    end
+  end
+
+  # Round 3, reproduction 8: the task reports what it replaced, by line number only.
+  def test_render_v26_prints_the_replaced_line_numbers_and_the_new_sha256
+    render_v26_in_scratch(recorded_pdftotext[/\S+\z/], page: LONG_PAGE) do |out, status, rendering|
+      sha256 = Digest::SHA256.hexdigest(LONG_PAGE_OMITTED)
+
+      assert_predicate status, :success?, out
+      assert_equal LONG_PAGE_OMITTED.b, rendering
+      assert_includes out, sha256, "the new sha256 is printed"
+      assert_empty %w[12 13] - out.scan(%r{(?<![\w./-])\d+(?![\w./-])}), "each replaced line number is printed as a number of its own"
+      refute_match(/Testperson|Jordan Sample|Program X/, out, "numbers only, never the replaced text")
+    end
+  end
+
+  def test_render_v26_says_whether_the_new_sha256_equals_the_recorded_one
+    differs = /does not (?:equal|match)|not equal|differs|mismatch/i
+    sha256 = Digest::SHA256.hexdigest(LONG_PAGE_OMITTED)
+    render_v26_in_scratch(recorded_pdftotext[/\S+\z/], page: LONG_PAGE, rendering_sha: sha256) do |out, status, _|
+      assert_predicate status, :success?, out
+      assert_match(/PROVENANCE/, out)
+      assert_match(/\b(?:equals|matches|same as)\b/i, out, "says the new sha256 equals the recorded one")
+      refute_match(differs, out)
+    end
+    render_v26_in_scratch(recorded_pdftotext[/\S+\z/], page: LONG_PAGE, rendering_sha: "0" * 64) do |out, status, _|
+      assert_predicate status, :success?, out
+      assert_match(/PROVENANCE/, out)
+      assert_match(differs, out, "says the new sha256 does not equal the recorded one")
+    end
+  end
+
+  # Round 3, reproduction 8: the rendered text is linted as if it were the
+  # committed file, and nothing is written when it is not clean.
+  def test_render_v26_writes_nothing_when_the_rendered_text_does_not_lint_clean
+    render_v26_in_scratch(recorded_pdftotext[/\S+\z/], page: OFFENDING_PAGE) do |out, status, rendering|
+      refute_predicate status, :success?, "render_v26 must abort when the rendered text has an offense"
+      assert_equal SCRATCH_BODY.b, rendering, "nothing written"
+      assert_match(/GPRAMeasuresV260\.txt:5: /, out)
+      assert_match(/GPRAMeasuresV260\.txt:6: /, out)
+      refute_match(/Testperson|Jordan Sample|example\.org/, out, "offenses name file and line, never the text")
+      refute_match(/rake aborted!|Errno::|\.rb:\d+:in /, out, "a clear message, not a crash with a backtrace")
     end
   end
 

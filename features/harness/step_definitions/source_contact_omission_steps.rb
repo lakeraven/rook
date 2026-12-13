@@ -25,6 +25,8 @@ module SourceContactOmissionWorld
   REMNANT_LINE = 9
   SECOND_NAME_EXTRACT = "spec/second-name.txt"
   SECOND_NAME_LINE = 8
+  PAGE_TITLE_EXTRACT = "spec/name-in-page-title-column.txt"
+  PAGE_TITLE_LINE = 7
 
   def write_synthetic_extract(relative, body)
     @contact_tmp = Dir.mktmpdir("harness-contact-omission-")
@@ -144,6 +146,22 @@ Given("an extract with a second Owner name after a blank line") do
     2.1.2.2
 
     National Reporting
+  EXTRACT
+end
+
+# Only a known page title is page furniture in the column after the document title.
+Given("an extract with an Owner name in the page-title column") do
+  @contact_expected = [ SourceContactOmissionWorld::PAGE_TITLE_EXTRACT, SourceContactOmissionWorld::PAGE_TITLE_LINE ]
+  write_synthetic_extract(SourceContactOmissionWorld::PAGE_TITLE_EXTRACT, <<~EXTRACT)
+    [EVIDENCE EXTRACT — do not edit by hand]
+
+    2.1.1     Diabetes: Synthetic Measure
+    2.1.1.1   Owner and Contact
+              [owner and contact omitted]
+    National GPRA/GPRAMA Report
+    Performance Measure List and Definitions   Avery Testperson
+    March 2026
+    2.1.1.2   National Reporting
   EXTRACT
 end
 
