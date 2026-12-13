@@ -136,8 +136,10 @@ module Rook
       DEMO_PATIENT_NAME = "DEMO,PATIENT"
 
       # DEMO status for the §1.2.1 exclusion (populations.md):
-      # - :demo when the chosen Patient.name entry is current and reads only
-      #   DEMO,PATIENT in strict form (#name_demo_status; wins over the flag),
+      # - :demo when the chosen Patient.name entry is decisive (use absent,
+      #   "official" or "usual"; current, with no period.end and any start on
+      #   or before today; the only official entry when official) and reads
+      #   only DEMO,PATIENT in strict form (#name_demo_status; wins over the flag),
       #   or the DPST flag is exactly one Hash entry with
       #   valueBoolean true and no other value[x];
       # - :not_demo when that single flag entry has valueBoolean false and every
@@ -374,11 +376,13 @@ module Rook
 
       # The DEMO name rule over Patient.name:
       # - :demo when the chosen entry (#chosen_name_entry, the one #name uses)
-      #   is current and every candidate it gives is, in strict form
+      #   is decisive (#decisive_name_entry?: use absent, "official" or
+      #   "usual"; current; the only official entry when official) and every
+      #   candidate it gives is, in strict form
       #   (#strict_name), exactly DEMO,PATIENT (#chosen_entry_reads_demo?);
       # - :unreadable when name is not an Array, any entry is malformed
       #   (#name_candidates), no entry gives a candidate, any other strict
-      #   DEMO,PATIENT candidate remains (a chosen entry that is not current or
+      #   DEMO,PATIENT candidate remains (a chosen entry that is not decisive or
       #   disagrees with itself, or another entry), or a candidate of any entry
       #   loosely reads DEMO PATIENT (#loose_demo_name?). How CRS matches the
       #   name is unverified, so these fail closed;
@@ -399,11 +403,11 @@ module Rook
         :ordinary
       end
 
-      # True when the chosen entry is current (#current_name_entry?) and every
-      # candidate it gives is strictly DEMO,PATIENT. An entry whose text and
-      # parts disagree, or one that is not current, never decides DEMO here.
+      # True when the chosen entry is decisive (#decisive_name_entry?) and
+      # every candidate it gives is strictly DEMO,PATIENT. An entry whose text
+      # and parts disagree, or one that is not decisive, never decides DEMO here.
       def chosen_entry_reads_demo?(chosen)
-        return false unless chosen && current_name_entry?(chosen)
+        return false unless chosen && decisive_name_entry?(chosen)
 
         candidates = name_candidates(chosen)
         return false if candidates.nil? || candidates.empty?
@@ -411,16 +415,40 @@ module Rook
         candidates.all? { |strict, _| strict == DEMO_PATIENT_NAME }
       end
 
-      # A name entry is current when its use is not "old" and it carries no
-      # period.end (any value, even one in the future or unparseable). A period
-      # that is present but not a Hash is not current (fails closed).
-      def current_name_entry?(entry)
-        return false if entry["use"] == "old"
+      # Uses under which the chosen entry may decide DEMO (nil: unlabelled).
+      DECISIVE_NAME_USES = [ nil, "official", "usual" ].freeze
 
+      # The chosen entry may decide DEMO only when its use is absent or exactly
+      # "official" or "usual", it is current (#current_name_entry?), and, when
+      # official, no other Hash entry of Patient.name is also official
+      # (two official entries are ambiguous). Anything else fails closed.
+      def decisive_name_entry?(entry)
+        use = entry["use"]
+        return false unless DECISIVE_NAME_USES.include?(use)
+        return false unless current_name_entry?(entry)
+        return true unless use == "official"
+
+        @patient["name"].count { |other| other.is_a?(Hash) && other["use"] == "official" } == 1
+      end
+
+      # A name entry is current when its period is absent, or a Hash with no
+      # "end" whose "start" is absent or a String that parses as a FHIR date or
+      # dateTime (the date part, via Date.parse) on or before Date.today. A
+      # period that is not a Hash, any "end" (even a future or unparseable
+      # one), a non-String start, or a start that does not parse is not
+      # current (fails closed). Never raises.
+      def current_name_entry?(entry)
         period = entry["period"]
         return true if period.nil?
+        return false unless period.is_a?(Hash) && period["end"].nil?
 
-        period.is_a?(Hash) && period["end"].nil?
+        start = period["start"]
+        return true if start.nil?
+        return false unless start.is_a?(String)
+
+        Date.parse(start[0, 10]) <= Date.today
+      rescue StandardError
+        false
       end
 
       # Candidates of one Patient.name entry as [strict, raw] pairs: its text,
