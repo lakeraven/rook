@@ -9,7 +9,8 @@ module Rook
     # Builds CRS-faithful patient records from ingest-seam FHIR resources
     # (hashes, per docs/measures/fhir-mapping.md) and answers the population
     # questions the measures ask. Targets CRS 26.0; encoded from the v25
-    # evidence. The 26.0 delta is not applied. Semantics carry dossier citations
+    # evidence. The 26.0 text delta changes no encoded rule (see the dossiers'
+    # CRS 26.0 delta). M evidence is still v25.1 (superseded). Semantics carry dossier citations
     # (docs/measures/); anything spec-silent is flagged there, not decided
     # silently here.
     class Population

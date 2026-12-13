@@ -1,10 +1,20 @@
-# Controlling High Blood Pressure — Million Hearts (CRS 26.0; §2.6.2 in the v25 documents)
+# Controlling High Blood Pressure — Million Hearts (CRS 26.0; §2.6.2)
 
-- Spec: `evidence/crs-v25/spec/controlling-high-blood-pressure.txt`
+- Spec: `evidence/crs-v26/spec/controlling-high-blood-pressure.txt`
 - M: `BGPXD22.m` (`BPCPT`), `BGPXD21A.m` (`BPCPTD`), mean-BP logic reached from
-  `BGPXD2.m` (`DMBP`, `MEANBP`) for the diabetic-BP variant; BGP v25.1 Build 98 (v25 evidence, superseded by CRS 26.0)
+  `BGPXD2.m` (`DMBP`, `MEANBP`) for the diabetic-BP variant; BGP v25.1 Build 98 (`evidence/crs-v25/evidence.lock.json`; v25 evidence, superseded by CRS 26.0)
 - Taxonomies: `[BGP HYPERTENSION DXS]`, `[BGP ESRD CPTS]`, `[BGP ESRD PMS DXS]`,
   `[BGP ESRD PROCS]`, pregnancy ICD-10 set (→ #83–#85)
+
+## CRS 26.0 delta
+
+Compared with the superseded v25.0 extract `evidence/crs-v25/spec/controlling-high-blood-pressure.txt` (superseded). Current text: `evidence/crs-v26/spec/controlling-high-blood-pressure.txt`.
+
+Only the target year changes (GPRA 2025 → 2026). The rate stays 48.2%. No other change.
+
+Rook logic change: none.
+
+The comparison is v25.0 → v26.0 directly, so it also covers anything v25.1 changed; the M source is still BGP v25.1 Build 98 (superseded) and is not re-checked for 26.0.
 
 ## Denominator (GPRA — NQF 0018)
 

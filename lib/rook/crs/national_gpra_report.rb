@@ -8,7 +8,8 @@ module Rook
   module Crs
     # The CRS-faithful National GPRA report over an ingest-seam resource set:
     # evaluates the encoded measures (targets CRS 26.0; encoded from the v25
-    # evidence; the 26.0 delta is not applied), keeps MeasureReport-backed
+    # evidence; the 26.0 text delta changes no encoded rule — see the dossiers'
+    # CRS 26.0 delta; M evidence is still v25.1, superseded), keeps MeasureReport-backed
     # results (the native output every projection — #98 flat file included —
     # reads from), and exposes per-patient population membership, which is what
     # the parity harness (#99) diffs patient-by-patient against real CRS.

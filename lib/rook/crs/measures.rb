@@ -6,12 +6,14 @@ require "rook/crs/terminology"
 module Rook
   module Crs
     # Targets CRS 26.0. GPRA measure logic over Crs::PatientRecord objects is
-    # encoded from the v25 evidence (superseded). The 26.0 delta is not applied.
+    # encoded from the v25 evidence (superseded). The 26.0 text delta changes no
+    # encoded rule (see the dossiers' CRS 26.0 delta). M evidence is still
+    # v25.1 (superseded).
     # Each class encodes its dossier (docs/measures/) — spec §-references and
     # M-verified rules — and is exercised by the parity features
     # (features/parity/) that the #99 harness also runs against real CRS.
     module Measures
-      # Shared GPRA denominator: User Pop Diabetic (§2.1.2.3; dossier
+      # §2.1.2.3 denominator — GPRAMA: User Pop Diabetic (dossier
       # diabetes-glycemic-control.md). NO age band.
       module UserPopDiabetic
         def in_denominator?(patient, period)
@@ -23,7 +25,7 @@ module Rook
         end
       end
 
-      # GPRA: Poor Glycemic Control — A1c > 9 (§2.1.2.4 numerator 2).
+      # §2.1.2.4 numerator 2 — GPRAMA: Poor control: A1c greater (>) than 9.
       # M-verified: a patient with NO resulted A1c is NOT in this numerator
       # (HGBA1C^BGPXD2 returns not-done; opposite of the UDS/eCQM
       # convention). CPT 3046F counts as > 9.

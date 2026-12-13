@@ -1,14 +1,27 @@
-# Diabetes: Glycemic Control (CRS 26.0; §2.1.2 in the v25 documents)
+# Diabetes: Glycemic Control (CRS 26.0; §2.1.2)
 
-- Spec: `evidence/crs-v25/spec/diabetes-glycemic-control.txt`
-- M: `BGPXD2.m` (labels `DMGC`, `HGBA1C`), helpers `BGPXDU.m`; BGP v25.1 Build 98 (v25 evidence, superseded by CRS 26.0)
+- Spec: `evidence/crs-v26/spec/diabetes-glycemic-control.txt`
+- M: `BGPXD2.m` (labels `DMGC`, `HGBA1C`), helpers `BGPXDU.m`; BGP v25.1 Build 98 (`evidence/crs-v25/evidence.lock.json`; v25 evidence, superseded by CRS 26.0)
 - Taxonomies: `[SURVEILLANCE DIABETES]`, `PXRM DIABETES` (SNOMED, Problem List
   only), `[BGP HGBA1C CPTS]`, `[BGP HGBA1C LOINC CODES]`, site-populated
   `DM AUDIT HGB A1C TAX` (→ #83–#85)
+- Denominator and poor-control numerator are labeled GPRAMA in the v26 text.
 
-## Denominator (GPRA)
+## CRS 26.0 delta
 
-**User Pop Diabetic**: User Population patients with
+Compared with the superseded v25.0 extract `evidence/crs-v25/spec/diabetes-glycemic-control.txt` (superseded). Current text: `evidence/crs-v26/spec/diabetes-glycemic-control.txt`.
+
+Denominator 1 and numerator 2 change their marker from "GPRA:" to "GPRAMA:" (v26 lines 472 and 479). The annual target changes from "GPRA 2025 Target ... 12.5%" to "GPRA 2026 Target ... 12.1%" (lines 524-525). The owner and contact changed (not carried into extracts).
+
+No change to the denominator logic, the four numerators, the A1c selection rule, the diabetes code set ([SURVEILLANCE DIABETES], PXRM DIABETES) or the A1c code lists ([BGP HGBA1C CPTS] CPTs, [BGP HGBA1C LOINC CODES] LOINCs).
+
+Rook logic change: none. Rook encodes no target and no GPRA/GPRAMA marker; the measure id and title carry neither.
+
+The comparison is v25.0 → v26.0 directly, so it also covers anything v25.1 changed; the M source is still BGP v25.1 Build 98 (superseded) and is not re-checked for 26.0.
+
+## Denominator (GPRAMA)
+
+**GPRAMA: User Pop Diabetic**: User Population patients with
 
 1. diabetes diagnosed **prior to** the Report Period — first DM POV in V POV or a
    Problem List entry (status not Deleted) with date of onset / date entered before
@@ -26,7 +39,7 @@ qualifier on the Active Clinical base) for other measures — see `populations.m
 ## Numerators
 
 1. A1c documented during the Report Period.
-2. **GPRA: Poor control — A1c > 9.**
+2. **GPRAMA: Poor control — A1c > 9.**
 3. A1c ≥ 7 and < 8.
 4. Good control — A1c < 8.
 
