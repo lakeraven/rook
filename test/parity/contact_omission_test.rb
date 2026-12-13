@@ -41,6 +41,18 @@ require_relative "../support/contact_omission"
 # - spaced phone separators, E.164 numbers and Unicode e-mail parts are flagged;
 # - an empty directory under the root is an offense;
 # - `rake evidence:render_v26` lints what it rendered before writing anything.
+#
+# Round 5 on top of that (fail closed: when the lint cannot tell, it reports):
+# - only a dotted section number makes a heading "numbered". A heading behind a
+#   bare integer is treated like an unnumbered one: a heading only when
+#   heading-shaped, and its region ends at the first section heading;
+# - there is no general table-of-contents exemption. Only an owner or contact
+#   heading (optionally section-numbered) followed by dot leaders and a page
+#   number is exempt, and it is a heading: it opens a region like any other;
+# - spec decision: outside a region, any line whose core text holds one of
+#   OWNER_OR_CONTACT_WORDS as a whole word is an offense, unless it is the
+#   marker, an accepted heading, page furniture or one of the reviewed fixed
+#   phrases of the committed tree (ALLOW_LISTED_LINES).
 class ContactOmissionTest < Minitest::Test
   REPO_ROOT = File.expand_path("../..", __dir__).freeze
   EVIDENCE_DIR = File.join(REPO_ROOT, "docs/measures/evidence").freeze
@@ -54,7 +66,8 @@ class ContactOmissionTest < Minitest::Test
   OWNER_HEADING =
     %r{\A(?<number>\d+(?:\.\d+)*)?[[:space:]]*owners?[[:space:]]*(?:and|&|/)[[:space:]]*contacts?(?<rest>.*)\z}i
   SECTION_HEADING = /\A(?<number>\d{1,2}(?:\.\d{1,2})+)(?:[[:space:]]+\S.*)?\z/
-  TABLE_OF_CONTENTS = /\.{4,}[[:space:]]*\d+\z/
+  DOT_LEADERS = /\A[[:space:]]*\.{4,}[[:space:]]*\d+\z/
+  SECTION_NUMBER_ONLY = /\A\d{1,2}(?:\.\d{1,2})+\z/
   PAGE_TITLES = [ "Performance Measure Topics and Definitions", "CRS 2026 National GPRA/GPRAMA Report",
                   "Contact Information", "Table of Contents", "Acronyms" ].freeze
   FURNITURE = %r{\A(?:
@@ -135,18 +148,22 @@ class ContactOmissionTest < Minitest::Test
   def section_number(line) = spec_core(line).match(SECTION_HEADING)&.[](:number)&.split(".")&.map(&:to_i)
 
   # The text after the heading words (nil when the line is not an owner heading:
-  # a table-of-contents line, or an unnumbered line that runs on as prose).
+  # a line that runs on as prose and is not numbered with a section number).
+  # Round 5: dot leaders and a page number after the heading words are no text,
+  # and only a dotted section number makes a heading numbered.
   def owner_heading_rest(line)
     found = spec_core(line).match(OWNER_HEADING)
-    return unless found && !found[:rest].match?(TABLE_OF_CONTENTS)
-    return unless found[:number] || found[:rest].empty? || found[:rest].match?(/\A(?::| {2,}\S)/)
+    return unless found
+    return "" if found[:rest].match?(DOT_LEADERS)
+    return unless found[:number].to_s.match?(SECTION_NUMBER_ONLY) || found[:rest].empty? ||
+                  found[:rest].match?(/\A(?::| {2,}\S)/)
 
     found[:rest].strip
   end
 
-  # The heading's own number, or the nearest bare section number up to three lines above it.
+  # The heading's own section number, or the nearest bare section number up to three lines above it.
   def owner_number(lines, index)
-    own = spec_core(lines[index])[/\A\d+(?:\.\d+)*/]
+    own = spec_core(lines[index])[/\A\d{1,2}(?:\.\d{1,2})+(?![\d.])/]
     return own.split(".").map(&:to_i) if own
 
     above = lines[[ index - 3, 0 ].max...index].reverse.find { |line| spec_core(line).match?(/\A\d{1,2}(?:\.\d{1,2})+\z/) }
@@ -550,13 +567,66 @@ class ContactOmissionTest < Minitest::Test
 
   # Round 3, reproduction 3: a wrapped line of prose is not a heading, so the
   # denominator lines after it stay as they are.
-  def test_prose_about_contact_information_opens_no_region_and_is_clean
+  # Round 5, finding 3: the lint flags the prose line itself, and only that line.
+  def test_prose_about_contact_information_opens_no_region_and_is_flagged
     [ "Contact information for the site is kept locally.", "contact information changes are not tracked here.",
       "Contact information is kept by each site, as the note says: see the local list." ].each do |line|
       input = denominators_with(line)
 
       assert_equal input, ContactOmission.omit(input), line
-      assert_empty offenses_for("spec/p.txt" => input), line
+      assert_equal [ "spec/p.txt:3" ], locations(offenses_for("spec/p.txt" => input)), line
+    end
+  end
+
+  # --- round 5, finding 1: a bare integer is not a heading number -------------
+
+  # Round 5, finding 1 (test A): prose behind a bare integer opens no region, so
+  # nothing after it is wiped; the lint flags the prose line and no later line.
+  def test_prose_behind_a_bare_integer_opens_no_region_and_only_that_line_is_flagged
+    [ "2 contact information sessions per year are offered.", "2 Owner and Contact Avery Testperson",
+      "12 Contact Information (continued)" ].each do |line|
+      input = denominators_with(line)
+
+      assert_equal input, ContactOmission.omit(input), line
+      assert_equal [ "spec/p.txt:3" ], locations(offenses_for("spec/p.txt" => input)), line
+    end
+  end
+
+  # Round 5, finding 1 (test B): a heading behind a bare integer has no number to
+  # compare, so its region ends at the first section heading.
+  def test_a_heading_behind_a_bare_integer_ends_its_region_at_the_first_section_heading
+    input = text("2 Owner and Contact", "#{INDENT}Avery Testperson", "2.1.2.2   National Reporting",
+                 "#{INDENT}NATIONAL (included in the synthetic report)", "More body text that stays.")
+    expected = text("2 Owner and Contact", "#{INDENT}#{MARKER}", "2.1.2.2   National Reporting",
+                    "#{INDENT}NATIONAL (included in the synthetic report)", "More body text that stays.")
+
+    assert_equal expected, ContactOmission.omit(input)
+    assert_region input, [ 2 ]
+    assert_region text("3 Contact Information", "  Ask Avery Testperson.", "1.1   Synthetic Section", "Body text that stays."),
+                  [ 2 ]
+  end
+
+  # Round 5, finding 1: the bare section number above an unnumbered owner heading
+  # still supplies the number when the heading sits behind a bare integer.
+  def test_a_heading_behind_a_bare_integer_takes_the_bare_section_number_above_it
+    input = text("2.1.2.1", "2 Owner and Contact", "Avery Testperson", "2.1 Jordan Sample", "2.1.2.2", "",
+                 "National Reporting")
+
+    assert_region input, [ 3, 4 ]
+  end
+
+  # Round 5, finding 1 (test C): a number that is no section number (a part of
+  # three digits) cannot be compared, so the heading is not a clean heading: the
+  # lint flags it, and no region runs past the next section heading because of it.
+  def test_a_heading_behind_a_number_that_is_no_section_number_is_flagged_and_wipes_nothing_later
+    [ "2.100.1 Owner and Contact", "2.1.1.200   Owner and Contact", "100.2 Contact Information" ].each do |heading|
+      input = text(heading, "Avery Testperson", "2.1.2.2   National Reporting", "Body text that stays.",
+                   "More body text.")
+      found = locations(offenses_for("spec/n.txt" => input))
+
+      assert_includes found, "spec/n.txt:1", heading
+      assert_empty found - %w[spec/n.txt:1 spec/n.txt:2], heading
+      assert_equal input.lines[2..], ContactOmission.omit(input).lines[2..], heading
     end
   end
 
@@ -841,9 +911,25 @@ class ContactOmissionTest < Minitest::Test
     assert_equal input.lines[3], output.lines[3]
   end
 
-  def test_a_table_of_contents_line_opens_no_region_and_is_not_an_offense
-    input = text("Acronym List ..................... 95", "Contact Information ............... 97",
-                 "4.1   Contact Information .... 97", "Appendix A: Synthetic Codes ....... 99")
+  # Round 5, finding 2: a Contact Information table-of-contents line is a
+  # heading. Unnumbered, its region runs to the first section heading; the
+  # section-numbered table-of-contents entry that ends it is kept.
+  def test_a_contact_information_table_of_contents_heading_opens_a_region
+    assert_region text("Acronym List ..................... 95", "Contact Information ............... 97",
+                       "Appendix A: Synthetic Codes ....... 99", "4.1   Synthetic Section .... 101",
+                       "Body text that stays."), [ 3 ]
+    assert_region text("4.1   Contact Information .... 97", "Appendix A: Synthetic Codes ....... 99",
+                       "3.9   Avery Testperson", "4.2   Synthetic Section .... 101", "Body text that stays."), [ 2, 3 ]
+  end
+
+  # Round 5, finding 2: the shape of the committed rendering. Only blank lines
+  # and page furniture stand between the table-of-contents heading and the
+  # section heading that ends its region, so nothing changes and the lint is clean.
+  def test_a_contact_information_table_of_contents_heading_before_page_furniture_is_clean
+    input = text("Acronyms................................ 94", "Contact Information ........ 97", "", "", FOOTER,
+                 "Performance Measure List and Definitions#{' ' * 20}Table of Contents", "March 2026", "#{' ' * 46}3",
+                 "IHS Clinical Reporting System#{' ' * 20}Version 26.0", "", "", "1.0       Synthetic Report", "",
+                 "1.1       Synthetic Measures", "#{INDENT}Body text that stays.")
 
     assert_equal input, ContactOmission.omit(input)
     assert_empty offenses_for("source/toc.txt" => input)
@@ -1067,11 +1153,29 @@ class ContactOmissionTest < Minitest::Test
                     spec/unnumbered-title.txt:3], flagged(files)
   end
 
-  def test_prose_that_mentions_owner_and_contact_passes
-    assert_empty offenses_for("notes.md" => text("The Owner and Contact entry of each measure names a program.", ""))
+  # Round 5, finding 3
+  def test_prose_that_mentions_owner_and_contact_is_flagged
+    input = text("The Owner and Contact entry of each measure names a program.", "")
+
+    assert_equal [ "notes.md:1" ], locations(offenses_for("notes.md" => input))
+    assert_equal input, ContactOmission.omit(input)
   end
 
   # --- offenses: the catch-all for unrecognised owner and contact lines ------
+
+  # Round 5, finding 3: prose that mentions an owner or contact word. It opens no
+  # region, and the lint flags the line (moved here from NOT_CATCH_ALL_LINES).
+  PROSE_LINES = [
+    "The Owner and Contact entry of each measure names a program.",
+    "The measure owner is named in the published document.",
+    "Contact the Synthetic Help Desk with questions.",
+    "Contacts are recorded in the published document.",
+    "Numerator: patients whose owner of record changed in the period.",
+    "Each site keeps its own contacts: see the local list.",
+    "Patients in contact with the clinic twice in the period.",
+    "The steward of the synthetic data set is the site.",
+    "Stewardship and ownership are not CRS fields."
+  ].freeze
 
   CATCH_ALL_LINES = [
     "Measure Owner and Contact",
@@ -1116,30 +1220,57 @@ class ContactOmissionTest < Minitest::Test
     "#{FULLWIDTH_OWNER}: Avery Testperson",
     "Owner and Contact (see Avery Testperson)",
     "Owner/Contact - Avery Testperson, RN",
-    "Contact Information (continued)"
+    "Contact Information (continued)",
+    # Round 5, finding 2: dot leaders and a page number exempt nothing but an exact heading.
+    "Measure Owner ............ 12",
+    "Owner: Avery Testperson ..... 9",
+    "Owner and Contact Avery Testperson ..... 9",
+    "Contact Information for Avery Testperson ..... 97",
+    # Round 5, finding 3: names introduced by prose or longer labels.
+    "Contact Information Avery Testperson",
+    "Contact information for this measure:",
+    "Point-of-Contact: Avery Testperson",
+    "Contact-Info: Avery Testperson",
+    "Measure Lead: Avery Testperson",
+    "Responsible Party: Avery Testperson",
+    "Prepared by Avery Testperson",
+    "Data steward is Avery Testperson",
+    "Authored by Avery Testperson",
+    "Owner and Contact - Avery Testperson",
+    *PROSE_LINES
   ].freeze
 
-  NOT_CATCH_ALL_LINES = [
-    "Omitted lines: 3413 (owner and contact names are not carried into extracts)",
-    "The Owner and Contact entry of each measure names a program.",
-    "The measure owner is named in the published document.",
-    "Contact the Synthetic Help Desk with questions.",
-    "Contacts are recorded in the published document.",
-    "Contactless visits count toward the synthetic denominator.",
-    "Contact Information ............................ 97",
-    "Homeowner status is not a CRS field.",
-    "provenance: pdftotext | rake evidence:omit_contacts FILE=<path>",
-    "| Omission step | `rake evidence:render_v26 PDF=<path>` |",
-    "Numerator: patients whose owner of record changed in the period.",
-    "Each site keeps its own contacts: see the local list.",
-    "Patients in contact with the clinic twice in the period.",
-    "The steward of the synthetic data set is the site.",
-    "Stewardship and ownership are not CRS fields.",
+  # Round 5, finding 2: exactly an owner or contact heading, dot leaders and a page number.
+  TABLE_OF_CONTENTS_HEADINGS = [
     "Owner and Contact ......................................... 9",
     "2.1.1.1 Owner and Contact ............ 9",
     "2.1.1.1   Owner and Contact ....9",
-    "Measure Owner ............ 12"
+    "Contact Information ............................ 97"
   ].freeze
+
+  # Round 5, findings 2 and 3: the prose lines moved to PROSE_LINES, `Measure
+  # Owner ............ 12` moved to CATCH_ALL_LINES.
+  NOT_CATCH_ALL_LINES = [
+    "Omitted lines: 3413 (owner and contact names are not carried into extracts)",
+    "Contactless visits count toward the synthetic denominator.",
+    "Homeowner status is not a CRS field.",
+    "provenance: pdftotext | rake evidence:omit_contacts FILE=<path>",
+    "| Omission step | `rake evidence:render_v26 PDF=<path>` |",
+    *TABLE_OF_CONTENTS_HEADINGS
+  ].freeze
+
+  # Round 5, finding 3: the words that make a line outside a region an offense,
+  # as whole words in any letter case.
+  OWNER_OR_CONTACT_WORDS = %w[owner owners owned ownership contact contacts contacted steward stewards stewardship
+                              POC lead leads responsible prepared author authors authored].freeze
+
+  # Round 5, finding 3: the reviewed fixed phrases of the committed evidence tree.
+  OMITTED_LINES_HEADERS = [
+    "Omitted lines: 3413 (owner and contact names are not carried into extracts)",
+    "Omitted lines: 3177, 3178 (owner and contact names are not carried into extracts)"
+  ].freeze
+  PROVENANCE_SENTENCES = [ /\A\| Omission step \|/, /\ANames, e-mail addresses and phone numbers of measure owners and contacts/ ].freeze
+  EXTRA_OWNER_OR_CONTACT_TEXT = [ " Contact Avery Testperson", " (owner: Avery Testperson)", " Prepared by Avery Testperson" ].freeze
 
   def test_unrecognised_owner_or_contact_lines_are_offenses
     CATCH_ALL_LINES.each do |line|
@@ -1157,8 +1288,84 @@ class ContactOmissionTest < Minitest::Test
     end
   end
 
-  def test_prose_that_mentions_owners_and_contacts_is_not_caught
-    assert_empty offenses_for("spec/prose.txt" => text(*NOT_CATCH_ALL_LINES))
+  # Round 5, finding 3: prose opens no region and wipes nothing, but the lint
+  # flags exactly the prose line.
+  def test_prose_that_mentions_owners_and_contacts_is_flagged_and_opens_no_region
+    PROSE_LINES.each do |line|
+      input = denominators_with(line)
+
+      assert_equal input, ContactOmission.omit(input), line
+      assert_equal [ "spec/p.txt:3" ], locations(offenses_for("spec/p.txt" => input)), line
+    end
+  end
+
+  # Round 5, findings 2 and 3: what the catch-all leaves alone. Each line is
+  # linted on its own, because a table-of-contents heading opens a region.
+  def test_lines_that_are_not_owner_or_contact_lines_are_not_caught
+    NOT_CATCH_ALL_LINES.each do |line|
+      input = text("Body text", line, "", "2.1.2.2   National Reporting")
+
+      assert_empty offenses_for("spec/prose.txt" => input), line
+      assert_equal input, ContactOmission.omit(input), line
+    end
+  end
+
+  # Round 5, finding 3: a name on the line after a label the lint does not know.
+  def test_a_name_introduced_by_prose_is_flagged_naming_file_and_line
+    input = text("Body text", "Contact information for this measure:", "Avery Testperson", "2.1.2.2   Next")
+    offenses = offenses_for("spec/f.txt" => input)
+
+    assert(offenses.any? { |msg| msg.start_with?("spec/f.txt:2: ") }, offenses.join("\n"))
+    assert_equal input, ContactOmission.omit(input)
+  end
+
+  # Round 5, finding 3: every word of the list, in any letter case, and with
+  # hyphens, slashes and punctuation separating words.
+  def test_every_owner_or_contact_word_outside_a_region_is_an_offense
+    OWNER_OR_CONTACT_WORDS.each do |word|
+      [ "The synthetic entry was #{word} Avery Testperson.", "#{word.upcase} Avery Testperson of the synthetic program",
+        "Synthetic co-#{word}: Avery Testperson", "Avery Testperson (#{word.capitalize}/reviewer) signed the synthetic entry.",
+        "Signed by Avery Testperson, #{word}." ].each do |line|
+        input = text("Body text", line, "More body text.", "2.1.2.2   National Reporting")
+
+        assert_equal [ "spec/w.txt:2" ], locations(offenses_for("spec/w.txt" => input)), line
+        assert_equal input, ContactOmission.omit(input), line
+      end
+    end
+  end
+
+  # Round 5, finding 3: a word that merely contains one of the words is none.
+  def test_words_that_only_contain_an_owner_or_contact_word_are_not_caught
+    input = text("Homeowner status and contactless visits are not CRS fields.",
+                 "Misleading values, authorization dates and preparedness scores are synthetic.")
+
+    assert_empty offenses_for("spec/w.txt" => input)
+  end
+
+  # Round 5, finding 3: the reviewed allow-list covers what the committed tree uses.
+  def test_the_reviewed_fixed_phrases_of_the_committed_tree_are_not_caught
+    sentences = File.read(PROVENANCE, encoding: "UTF-8").lines.map(&:chomp).grep(Regexp.union(PROVENANCE_SENTENCES))
+
+    assert_equal PROVENANCE_SENTENCES.size, sentences.size, "PROVENANCE.md must hold both reviewed sentences"
+    [ *OMITTED_LINES_HEADERS, *sentences, "provenance: pdftotext | rake evidence:omit_contacts FILE=<path>",
+      "See test/support/contact_omission.rb for the rules." ].each do |line|
+      assert_empty offenses_for("spec/a.txt" => text("Body text", line, "More body text.")), line[0, 40]
+    end
+  end
+
+  # Round 5, finding 3: a reviewed phrase with extra text that holds another
+  # owner or contact word is not accepted.
+  def test_a_reviewed_fixed_phrase_with_extra_owner_or_contact_text_is_an_offense
+    sentences = File.read(PROVENANCE, encoding: "UTF-8").lines.map(&:chomp).grep(Regexp.union(PROVENANCE_SENTENCES))
+    phrases = [ *OMITTED_LINES_HEADERS, *sentences, "provenance: pdftotext | rake evidence:omit_contacts FILE=<path>",
+                "See test/support/contact_omission.rb for the rules." ]
+
+    refute_empty sentences
+    phrases.product(EXTRA_OWNER_OR_CONTACT_TEXT).each do |phrase, extra|
+      found = locations(offenses_for("spec/a.txt" => text("Body text", "#{phrase}#{extra}", "More body text.")))
+
+      assert_equal [ "spec/a.txt:2" ], found, "#{phrase[0, 40]}...#{extra}"
+    end
   end
 
   def test_an_unrecognised_label_is_flagged_even_when_a_name_follows_on_the_next_line
@@ -1169,15 +1376,34 @@ class ContactOmissionTest < Minitest::Test
     end
   end
 
-  # Round 3, reproduction 6: a table-of-contents line is no heading, opens no
-  # region and is not an offense.
-  def test_an_owner_table_of_contents_line_opens_no_region_and_is_not_an_offense
+  # Round 5, finding 2 (was round 3, reproduction 6): an owner table-of-contents
+  # line is a heading and is no offense. The numbered one ends at the next
+  # table-of-contents entry, which is kept; the lines after the unnumbered one
+  # are region lines up to the first section heading.
+  def test_an_owner_table_of_contents_heading_opens_a_region_and_is_not_an_offense
     input = text("2.1.1 Synthetic Measure ................. 9", "2.1.1.1 Owner and Contact ............ 9",
                  "2.1.1.2 National Reporting ........... 9", "Owner and Contact ..................... 9",
-                 "Appendix A: Synthetic Codes ........... 99", "Body text that stays.")
+                 "Appendix A: Synthetic Codes ........... 99", "Avery Testperson", "2.2 Synthetic Group ........... 10",
+                 "Body text that stays.")
 
-    assert_equal input, ContactOmission.omit(input)
-    assert_empty offenses_for("source/toc.txt" => input)
+    assert_region input, [ 5, 6 ]
+  end
+
+  # Round 5, finding 2: each table-of-contents heading stays as it is and opens a region.
+  def test_table_of_contents_headings_open_a_region_and_stay_unchanged
+    TABLE_OF_CONTENTS_HEADINGS.each do |heading|
+      assert_region text(heading, "  Avery Testperson", "", "9.1   Synthetic Section", "Body text that stays."), [ 2 ], heading
+    end
+  end
+
+  # Round 5, finding 2: Unicode ellipsis leaders are dot leaders.
+  def test_an_owner_heading_with_unicode_ellipsis_leaders_opens_a_region
+    input = text("2.1.1.1 Owner and Contact \u2026\u2026 9", "Avery Testperson", "2.1.1.2 National Reporting ........ 9")
+    expected = text("2.1.1.1 Owner and Contact \u2026\u2026 9", MARKER, "2.1.1.2 National Reporting ........ 9")
+
+    assert_equal expected, ContactOmission.omit(input)
+    assert_region input, [ 2 ]
+    assert_empty offenses_for("source/toc.txt" => expected)
   end
 
   # --- offenses: which files ------------------------------------------------

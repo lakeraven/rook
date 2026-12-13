@@ -29,3 +29,8 @@ Feature: Source renderings carry no staff names
     Given an extract with an Owner name in the page-title column
     When the name lint runs
     Then it fails naming the file and line
+
+  Scenario: A name introduced by prose fails (fail closed)
+    Given an extract with a name introduced by a line of prose
+    When the name lint runs
+    Then it fails naming the file and line

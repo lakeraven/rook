@@ -27,6 +27,8 @@ module SourceContactOmissionWorld
   SECOND_NAME_LINE = 8
   PAGE_TITLE_EXTRACT = "spec/name-in-page-title-column.txt"
   PAGE_TITLE_LINE = 7
+  PROSE_EXTRACT = "spec/name-introduced-by-prose.txt"
+  PROSE_LINE = 5
 
   def write_synthetic_extract(relative, body)
     @contact_tmp = Dir.mktmpdir("harness-contact-omission-")
@@ -162,6 +164,21 @@ Given("an extract with an Owner name in the page-title column") do
     Performance Measure List and Definitions   Avery Testperson
     March 2026
     2.1.1.2   National Reporting
+  EXTRACT
+end
+
+# Round 5, finding 3: outside a region, a line that holds an owner or contact word is an offense.
+Given("an extract with a name introduced by a line of prose") do
+  @contact_expected = [ SourceContactOmissionWorld::PROSE_EXTRACT, SourceContactOmissionWorld::PROSE_LINE ]
+  write_synthetic_extract(SourceContactOmissionWorld::PROSE_EXTRACT, <<~EXTRACT)
+    [EVIDENCE EXTRACT — do not edit by hand]
+
+    2.1.1     Diabetes: Synthetic Measure
+    2.1.1.3   Denominators
+              Contact information for this measure:
+              Avery Testperson
+
+    2.1.1.4   Numerators
   EXTRACT
 end
 
