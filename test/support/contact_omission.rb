@@ -20,6 +20,9 @@ module ContactOmission
   MARKER = "[owner and contact omitted]"
   LIST = File.expand_path("../../docs/measures/evidence/contact_omissions.json", __dir__).freeze
   HEX64 = /\A[0-9a-f]{64}\z/
+  # Text files that must have an entry: the source renderings and the v25
+  # extracts. The v26 extracts drop owner lines when they are cut (#214).
+  COVERED = %w[crs-v*/source/*.txt crs-v25/spec/*.txt].freeze
   LINE = /[^\r\n]*(?:\r\n|\r|\n)|[^\r\n]+/
   LINE_ENDING = /(?:\r\n|\r|\n)\z/
   LEADING_SPACE = /\A[ \t\f]*/
@@ -102,6 +105,7 @@ module ContactOmission
 
   def check_listed(lines, listed)
     listed.each do |number, sha|
+      raise Refused, "line #{number} is not a positive line number" unless number.is_a?(Integer) && number.positive?
       raise Refused, "line #{number} is past the end of the text (#{lines.size} lines)" if number > lines.size
       raise Refused, "line #{number} does not match its reviewed sha256" unless sha256(line_text(lines[number - 1])) == sha
     end
@@ -143,7 +147,8 @@ module ContactOmission
 
     lines = split(committed)
     offenses = marker_offenses(relative, lines, entry)
-    offenses.concat(rendering ? rendering_offenses(relative, lines, split(rendering), rendering, entry) : whole_file_offenses(relative, committed, entry))
+    offenses.concat(rendering_offenses(relative, lines, split(rendering), rendering, entry)) if rendering
+    offenses.concat(whole_file_offenses(relative, committed, entry))
   end
 
   def utf8?(text) = text.dup.force_encoding(Encoding::UTF_8).valid_encoding?
@@ -195,6 +200,9 @@ module ContactOmission
       load_list(list_path)
     rescue Refused => error
       return found << error.message
+    end
+    Dir.glob(COVERED, base: root).sort.each do |relative|
+      found << "#{relative}: not in the omission list" unless list["files"].key?(relative)
     end
     list["files"].each do |relative, entry|
       path = File.join(root, relative)
