@@ -72,7 +72,7 @@ crs-v26-depression-screening-18- 0/0
 
 `Rook::Crs::NationalGpraReport` exposes those measures under the names in the parity table.
 
-`Rook::Crs::ReportRenderer` (`lib/rook/crs/report_renderer.rb`) renders a `Rook::Crs::NationalGpraReport` as text and HTML. Each measure row carries a verification status read from the parity table given to the renderer. The committed table is complete, so on the rpms parity fixture set every measure reads `matches CRS on the synthetic parity population`; on any other fixture set, or against an incomplete table, a measure reads `not verified`. From the repository root, `ruby -Ilib examples/crs_gpra_report_demo.rb` prints the text report and writes the HTML report.
+`Rook::Crs::ReportRenderer` (`lib/rook/crs/report_renderer.rb`) renders a `Rook::Crs::NationalGpraReport` as text and HTML. Each measure row carries a verification status read from the parity table given to the renderer: the table's crs_parity column for rpms against the CRS recording, which is not a release claim. On any other fixture set, or against an incomplete table, a measure reads `not verified`. From the repository root, `ruby -Ilib examples/crs_gpra_report_demo.rb` prints the text report and writes the HTML report.
 
 ## Parity
 
@@ -93,7 +93,7 @@ No measure is listed yet. This list is empty.
 
 The population is synthetic. The committed table is `features/parity/report/parity_table.md` (JSON beside it at `features/parity/report/parity_table.json`). In that table `golden_master.source` is `crs`. `complete` is true: the recording covers all five measures. No measure is listed because the other platforms still mismatch (see below).
 
-A measure is listed here only when the committed table has a recorded CRS golden-master source that the generator accepts, is complete, has every platform cell determined, and has no mismatch on any platform.
+A measure is listed here only when the committed table's `crs_parity` reads "matches CRS", the golden master is the CRS recording whose CRS version, BGP build and twin image the entry names, and every platform matches it: the table is complete, every platform cell is determined, and no platform has a mismatch. An entry is the measure name followed, in parentheses, by the CRS version, BGP build and twin image, with the values taken from the table's `golden_master`. Today `crs_parity` reads "matches CRS" for all five measures on rpms only, so none is listed.
 
 ## Built, not yet shown to match CRS
 
@@ -107,7 +107,7 @@ These measures are implemented in `Rook::Crs`. Their current per-platform result
 
 ## Designed, not built
 
-- #148 CRS golden-master parity on every platform. The twin recording covers all five measures and RPMS matches it. The other platforms still mismatch on the supplemental feed.
+- #148 CRS golden-master parity on every platform. The twin recording covers all five measures and the rpms cells show no mismatch against it. The other platforms still mismatch on the supplemental feed.
 - #121 and #150 Dental measures. `Rook::Crs::Measures` has none.
 - #139 The rest of the CRS national GPRA measure set. The engine today implements the five measures listed above.
 - #98 Area and National export flat file.

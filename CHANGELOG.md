@@ -9,9 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- A `blood_pressure` report-extract kind loads vitals rows as vital-signs Observations (LOINC 85354-9 with systolic and diastolic components in mm[Hg]) that reference their visit's Encounter, with `etc/report_mappings/vitals.yml` and a sample extract. A blood_pressure mapping must use an AMB, VR, IMP, SS or OBSENC encounter class and keep its systolic, diastolic and unit columns to itself, a row whose systolic is not above its diastolic is rejected, and `Rook::Ingest.load` raises `DuplicateVisitError` when two report extracts carry the same visit (compared by patient reference and start calendar date; malformed Encounters are skipped). In a mapping with a `blood_pressure` entry, a repeated reading, diagnosis or procedure on a later row adds nothing and keeps the first row's lineage, and a repeated lab collapses only when its value and unit are equal, so one extract can carry a visit's diagnoses beside its readings. Another entry's `patient` cannot name the blood pressure columns. Patient, other vitals and survey kinds remain follow-ups on #193.
+
 - `Rook::SiteProfile` maps a non-RPMS site's department, location, or encounter-type codes onto the IHS clinic code and encounter class at the ingest seam. In Hospital stays undetermined until that contract gap closes.
 
 - The golden master recorded from the twin covers every implemented measure, and the committed parity table is complete. The recorder reports unmapped and incomplete measures (rook#242).
+
+- The README and CHANGELOG match lists are checked against the parity table (rook#207). A measure is listed only when the table reports a match and every platform agrees with the recording, and each entry names the recording's version, BGP build and twin image. The table's `golden_master` now carries them for a recording.
 
 ### Changed
 

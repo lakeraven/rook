@@ -168,33 +168,11 @@ class ReleasePackagingTest < Minitest::Test
   end
 
   def readme_crs_sources
-    ReadmeHarness::ReadmeClaims::CRS_SOURCES & ParityHarness::ParityTable::SOURCES
+    ReadmeHarness::ReadmeClaims::CRS_SOURCES
   end
 
   def readme_text
     File.read(README_PATH, encoding: "UTF-8")
-  end
-
-  def readme_matches_bullet_names
-    body = readme_section_body(ReadmeHarness::ReadmeClaims::HEADING_MATCHES)
-    body.each_line.filter_map do |line|
-      match = line.match(/\A- (.+?)\s*\z/)
-      match&.[](1)
-    end
-  end
-
-  def readme_section_body(heading_line)
-    lines = readme_text.each_line.map(&:chomp)
-    start_idx = lines.index(heading_line)
-    return "" unless start_idx
-
-    body = []
-    lines[(start_idx + 1)..].each do |chomp|
-      break if chomp.match?(/\A(?:# |## )/)
-
-      body << chomp
-    end
-    body.join("\n")
   end
 
   def proven_match_measures
@@ -204,7 +182,8 @@ class ReleasePackagingTest < Minitest::Test
       crs_sources: readme_crs_sources
     )
     assert_empty result.matches_errors, result.matches_errors.join("\n")
-    readme_matches_bullet_names
+    # rook#207: proven comes from the parity table, never from README bullets.
+    ReadmeHarness::ReadmeClaims.proven_measures(parity_table_hash, crs_sources: readme_crs_sources)
   end
 
   def parity_measure_names
@@ -492,6 +471,7 @@ class ReleasePackagingTest < Minitest::Test
       CHANGELOG_PATH,
       proven_measures: proven,
       parity_measures: parity_measure_names,
+      golden_master: parity_table_hash["golden_master"],
       current_version: Rook::VERSION
     )
   rescue ReleaseChangelog::ValidationError => error

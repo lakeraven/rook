@@ -2,6 +2,14 @@
 
 module ReadmeHarness
   # Machine-checks README.md measure claims against a parity table hash (rook#151).
+  #
+  # Threat model (rook#207): this guards against an honest overclaim by a
+  # maintainer. Markup crafted to hide a claim is out of scope.
+  #
+  # Known limit: a measure named only in a link destination (for example
+  # `[this one](#controlling-high-blood-pressure)`) followed by a claim word
+  # split by markup may not be read as a claim of that measure by the
+  # per-section check.
   class ReadmeClaims
     HEADING_MATCHES = "## Matches CRS"
     HEADING_BUILT = "## Built, not yet shown to match CRS"
@@ -18,8 +26,20 @@ module ReadmeHarness
     PROSE_FORBIDDEN_START = /\A(?:>|\||<|\[|-|\*|\+|#|=|_|~|```)/
     HTML_ENTITY = /&(?:#\d+|#x[0-9a-fA-F]+|[a-zA-Z]+);/
 
-    # #148 adds the recorded-CRS source name here when the generator accepts it.
-    CRS_SOURCES = [].freeze
+    # The golden master source the generator writes for a CRS recording.
+    CRS_SOURCES = %w[crs].freeze
+    # rook#207: a claim names the recording the table was compared against.
+    PROVENANCE_KEYS = %w[crs_version bgp_build twin_image].freeze
+    MATCHES_CRS = "matches CRS"
+    CLAIM_BULLET =
+      /\A(?<name>.+?) \(CRS (?<crs_version>.+?), BGP build (?<bgp_build>.+?), twin image (?<twin_image>.+)\)\z/
+    NOT_YET_PHRASE = "not yet shown to match CRS"
+    CLAIM_WORD = /\b(?:match(?:es|ed|ing)?|agree(?:s|d|ing)?|identical|equals?)\b/i
+    CRS_WORD = /\bCRS\b/i
+    NON_ASCII_OR_INVISIBLE = /[^\x00-\x7F]|\p{Cf}/
+    LINK_SYNTAX = /!?\[([^\]]*)\]\([^)]*\)/
+    SETEXT_UNDERLINE = /\A\s{0,3}(?:=+|-+)\s*\z/
+    BULLET_LINE = /\A\s*- /
     NEVER_CRS_SOURCES = %w[fixture].freeze
     # Mirrors ParityHarness::PopulationRenderer::PLATFORMS.
     PLATFORMS = %w[rpms epic greenway ecw nextgen cerner].freeze
@@ -73,6 +93,12 @@ module ReadmeHarness
       new(readme_text, table_hash, crs_sources: crs_sources).run
     end
 
+    # The measures a release may claim as matching CRS, in table order. This is
+    # the one definition of "proven"; README validation uses it too.
+    def self.proven_measures(table_hash, crs_sources:)
+      new("", table_hash, crs_sources: crs_sources).proven_measures
+    end
+
     def initialize(readme_text, table_hash, crs_sources: [])
       @readme = readme_text
       @table = table_hash
@@ -88,13 +114,17 @@ module ReadmeHarness
       check_empty_measures
       check_duplicate_table_measures
       check_section_structure
+      check_claims_outside_matches_bullets
+      check_html_entities
+      check_section_claims
       return result if @matches_errors.any?
 
       matches_body = section_body(HEADING_MATCHES)
       built_body = section_body(HEADING_BUILT)
       designed_body = section_body(HEADING_DESIGNED)
 
-      matches_measures = bullet_names(matches_body)
+      claims = bullet_names(matches_body).map { |text| parse_claim(text) }
+      matches_measures = claims.map { |claim| claim.fetch(:name) }
       built_measures = bullet_names(built_body)
       designed_bullets = bullet_names(designed_body)
 
@@ -102,9 +132,17 @@ module ReadmeHarness
       check_designed_bullet_prefixes(designed_bullets)
       check_designed_section_presence(designed_bullets)
       check_measure_partition(matches_measures, built_measures)
-      matches_measures.each { |name| check_claimed_measure(name) }
+      check_proven_measures_listed(matches_measures)
+      claims.each do |claim|
+        check_claimed_measure(claim.fetch(:name))
+        check_claim_provenance(claim)
+      end
 
       result
+    end
+
+    def proven_measures
+      table_measures.uniq.select { |name| claim_blockers(name).empty? }
     end
 
     private
@@ -117,18 +155,27 @@ module ReadmeHarness
       @normalized_heading_map ||= CANONICAL_HEADINGS.to_h { |heading| [ normalize_heading_line(heading), heading ] }
     end
 
+    NAMED_ENTITIES = { "&nbsp;" => "\u00A0", "&amp;" => "&", "&lt;" => "<", "&gt;" => ">",
+                       "&quot;" => '"', "&apos;" => "'" }.freeze
+
     def decode_html_entities(text)
       text = text.gsub(/&#x([0-9a-fA-F]+);/) { [ ::Regexp.last_match(1).to_i(16) ].pack("U") }
       text = text.gsub(/&#(\d+);/) { [ ::Regexp.last_match(1).to_i ].pack("U") }
-      text.gsub("&nbsp;", "\u00A0")
+      text.gsub(/&[a-zA-Z]+;/) { |entity| NAMED_ENTITIES.fetch(entity.downcase, entity) }
+    end
+
+    # The one normalizer: entities decoded, links reduced to their text, markup
+    # characters and escapes dropped, whitespace collapsed.
+    def normalize_text(text, extra_delete: "")
+      stripped = decode_html_entities(text).gsub(LINK_SYNTAX, "\\1")
+      stripped = stripped.delete("\\")
+      stripped = stripped.delete("*`_#{extra_delete}")
+      stripped = stripped.gsub(/\p{Cf}/, "")
+      stripped.gsub(/[\t\s\u00A0]+/, " ").strip
     end
 
     def normalize_heading_line(chomp)
-      stripped = decode_html_entities(chomp)
-      stripped = stripped.delete("\\")
-      stripped = stripped.delete("*`_#=")
-      stripped = stripped.gsub(/\p{Cf}/, "")
-      stripped.gsub(/[\t\s\u00A0]+/, " ").strip.downcase
+      normalize_text(chomp, extra_delete: "#=").downcase
     end
 
     def check_headings
@@ -359,6 +406,210 @@ module ReadmeHarness
       end
     end
 
+    # rook#207: a match claim is only accepted as a bullet under "## Matches CRS".
+    # Anywhere else, a logical block (normalized text) with a claim word and CRS
+    # that names a parity table measure or carries a bullet, a stray "matches CRS"
+    # heading, or a provenance-shaped bullet is an error. Non-ASCII or invisible
+    # characters anywhere are an error.
+    def check_claims_outside_matches_bullets
+      exempt = {}
+      each_line_in_section(HEADING_MATCHES) do |chomp, lineno|
+        exempt[lineno] = true if chomp.start_with?("- ")
+      end
+
+      physical_lines.each do |entry|
+        lineno = entry[:lineno]
+        if entry[:chomp].match?(NON_ASCII_OR_INVISIBLE)
+          @matches_errors << "README line #{lineno} contains a non-ASCII or invisible character"
+        end
+        next if exempt[lineno]
+
+        check_rogue_heading(entry[:chomp], lineno)
+        check_rogue_provenance_bullet(entry[:chomp], lineno)
+      end
+
+      logical_blocks(exempt).each { |block| check_outside_match_claim(block) }
+    end
+
+    # rook#207 round 3: any HTML entity anywhere in the README is an error.
+    def check_html_entities
+      physical_lines.each do |entry|
+        next unless entry[:chomp].match?(HTML_ENTITY)
+
+        @matches_errors << "README line #{entry[:lineno]} contains an HTML entity"
+      end
+    end
+
+    CLAIM_PREFIX = /\b(?:match|agree|identical|equal)\w*/i
+    LIST_ITEM_LINE = /\A\s*(?:[-*+]|\d+[.)])(?:\s|\z)/
+    LINK_FULL = /!?\[([^\]]*)\]\(([^)]*)\)/
+
+    # Links become their text plus destination and title, entities decoded.
+    def expand_links(text)
+      decode_html_entities(text).gsub(LINK_FULL) do
+        dest = ::Regexp.last_match(2).gsub(/%20|-/, " ")
+        " #{::Regexp.last_match(1)} #{dest} "
+      end
+    end
+
+    # Markup becomes spaces, link destinations and titles stay as text. This
+    # decides which measures are named; the claim word and CRS are tested on
+    # markup-deleted text as well (see check_section_claim).
+    def claim_text(text)
+      out = expand_links(text)
+      out = out.gsub("%20", " ").gsub(/[*_`\\\[\]()"'‘’“”]/, " ")
+      out.gsub(/\p{Cf}/, "").gsub(/[\t\s ]+/, " ").strip
+    end
+
+    # Entities decoded, then only lowercase letters and digits kept, so no markup,
+    # punctuation or line break can split a name.
+    def squash(text)
+      decode_html_entities(text).downcase.gsub(/[^a-z0-9]/, "")
+    end
+
+    def squashed_measures
+      @squashed_measures ||= table_measures.uniq.to_h { |name| [ name, squash(name) ] }
+    end
+
+    # The one predicate for "this text names a measure": over-matching is fine.
+    def named_measures(text)
+      squashed = squash(text)
+      squashed_measures.select { |_, norm| !norm.empty? && squashed.include?(norm) }.keys
+    end
+
+    # (title, lines) per section: "## " to the next "# " or "## ".
+    def readme_sections
+      sections = [ [ "(text before the first ## heading)", [] ] ]
+      physical_lines.each do |entry|
+        chomp = entry[:chomp]
+        if !entry[:in_fence] && section_boundary?(chomp)
+          sections << [ chomp, [] ]
+        else
+          sections.last[1] << chomp
+        end
+      end
+      sections
+    end
+
+    def check_section_claims
+      readme_sections.each do |title, lines|
+        if title == HEADING_MATCHES
+          check_matches_prose_names_no_measure(title, lines)
+        else
+          check_section_claim(title, lines)
+        end
+      end
+    end
+
+    def check_matches_prose_names_no_measure(title, lines)
+      named = named_measures(lines.reject { |line| canonical_bullet?(line) }.join("\n"))
+      return if named.empty?
+
+      @matches_errors << "#{title.inspect} names #{named.map(&:inspect).join(", ")} outside its bullets"
+    end
+
+    def check_section_claim(title, lines)
+      # The claim word and CRS are tested on markup-deleted text (normalize_text)
+      # as well as on claim_text, so "ma*tch*es" and "C*RS*" are still seen;
+      # word boundaries stay. For the claim-word test only, "_" becomes a space
+      # instead of being deleted: CommonMark does not treat an intraword "_" as
+      # emphasis, so "crs_match" and "exact_match" must not fuse into one word.
+      not_yet = /#{Regexp.escape(NOT_YET_PHRASE)}/i
+      joined = lines.join("\n")
+      deleted = normalize_text(expand_links(joined)).gsub(not_yet, " ")
+      claim_deleted = normalize_text(expand_links(joined).tr("_", " ")).gsub(not_yet, " ")
+      remaining = claim_text(joined).gsub(not_yet, " ")
+      return unless claim_deleted.match?(CLAIM_PREFIX) && "#{deleted}\n#{remaining}".match?(CRS_WORD)
+
+      named = named_measures(remaining)
+      return if named.empty? && lines.none? { |line| line.match?(LIST_ITEM_LINE) }
+
+      subject = named.empty? ? "a list" : named.map(&:inspect).join(", ")
+      @matches_errors << "README section #{title.inspect} claims #{subject} matches CRS outside the bullets " \
+                         "under #{HEADING_MATCHES.inspect}"
+    end
+
+    # Runs of consecutive non-blank lines. A run ending in a heading (ATX or
+    # setext) or a label line ending in ":" joins the run that follows it.
+    def logical_blocks(exempt)
+      runs = []
+      current = []
+      physical_lines.each do |entry|
+        next if exempt[entry[:lineno]]
+
+        if entry[:chomp].strip.empty?
+          runs << current unless current.empty?
+          current = []
+        else
+          # A top-level heading always starts a block of its own.
+          if section_boundary?(entry[:chomp]) && !current.empty?
+            runs << current
+            current = []
+          end
+          current << entry
+        end
+      end
+      runs << current unless current.empty?
+
+      blocks = []
+      carried = []
+      runs.each do |run|
+        carried += run
+        next if carries_to_next_block?(carried)
+
+        blocks << build_block(carried)
+        carried = []
+      end
+      blocks << build_block(carried) unless carried.empty?
+      blocks
+    end
+
+    def carries_to_next_block?(lines)
+      last = lines.last[:chomp]
+      return true if last.match?(/\A\s{0,3}\#{1,6}(?:\s|\z)/)
+      return true if lines.size > 1 && last.match?(SETEXT_UNDERLINE)
+
+      normalize_text(last).end_with?(":")
+    end
+
+    def build_block(lines)
+      {
+        lineno: lines.first[:lineno],
+        text: normalize_text(lines.map { |entry| entry[:chomp] }.join(" ")),
+        bullet: lines.any? { |entry| entry[:chomp].match?(BULLET_LINE) }
+      }
+    end
+
+    def check_rogue_heading(chomp, lineno)
+      return unless chomp.start_with?("## ") && !CANONICAL_HEADINGS.include?(chomp)
+      return unless chomp.match?(/matches crs/i)
+
+      @matches_errors << "README heading #{chomp.inspect} (line #{lineno}) claims a match outside the canonical " \
+                         "#{HEADING_MATCHES.inspect} section"
+    end
+
+    def check_rogue_provenance_bullet(chomp, lineno)
+      return unless chomp.start_with?("- ")
+
+      match = chomp.sub(/\A- /, "").match(CLAIM_BULLET)
+      return unless match
+
+      @matches_errors << "README bullet for #{match[:name].inspect} (line #{lineno}) has claim provenance " \
+                         "outside #{HEADING_MATCHES.inspect}"
+    end
+
+    def check_outside_match_claim(block)
+      remaining = block[:text].gsub(/#{Regexp.escape(NOT_YET_PHRASE)}/i, "")
+      return unless remaining.match?(CLAIM_WORD) && remaining.match?(CRS_WORD)
+
+      named = named_measures(block[:text])
+      return if named.empty? && !block[:bullet]
+
+      subject = named.empty? ? "a list" : named.map(&:inspect).join(", ")
+      @matches_errors << "README line #{block[:lineno]} claims #{subject} matches CRS outside the bullets " \
+                         "under #{HEADING_MATCHES.inspect}"
+    end
+
     def bullet_names(section_text)
       section_text.each_line.filter_map do |line|
         match = line.match(/\A- (.+?)\s*\z/)
@@ -432,101 +683,165 @@ module ReadmeHarness
       end
     end
 
-    def check_claimed_measure(name)
-      row = measure_row(name)
-      unless row
-        @matches_errors << "README claims #{name.inspect} matches CRS but it is not in the parity table"
+    def parse_claim(text)
+      match = text.match(CLAIM_BULLET)
+      return { name: text, provenance: nil } unless match
+
+      { name: match[:name], provenance: PROVENANCE_KEYS.to_h { |key| [ key, match[key] ] } }
+    end
+
+    def golden_value(key)
+      value = @table.dig("golden_master", key)
+      value.nil? || value.to_s.strip.empty? ? nil : value.to_s
+    end
+
+    # An empty Matches CRS list while the table proves a measure under-reports
+    # the release, so it fails. A partly filled list is held to the per-bullet
+    # checks only: a proven measure may still sit under Built.
+    def check_proven_measures_listed(matches_measures)
+      return unless matches_measures.empty?
+
+      proven_measures.each do |name|
+        @matches_errors << "parity table proves #{name.inspect} matches CRS but README does not list it " \
+                           "under Matches CRS"
+      end
+    end
+
+    def check_claim_provenance(claim)
+      name = claim.fetch(:name)
+      return unless measure_row(name)
+
+      provenance = claim.fetch(:provenance)
+      if provenance.nil?
+        @matches_errors << "README claims #{name.inspect} matches CRS but names no CRS version, BGP build " \
+                           "and twin image: (CRS #{golden_value("crs_version").inspect}, " \
+                           "BGP build #{golden_value("bgp_build").inspect}, " \
+                           "twin image #{golden_value("twin_image").inspect})"
         return
       end
 
+      PROVENANCE_KEYS.each do |key|
+        expected = golden_value(key)
+        next if expected.nil? || provenance.fetch(key) == expected
+
+        @matches_errors << "README claims #{name.inspect} matches CRS but #{key} #{provenance.fetch(key).inspect} " \
+                           "must equal the parity table's #{expected.inspect}"
+      end
+    end
+
+    def check_claimed_measure(name)
+      if measure_row(name)
+        claim_blockers(name).each { |reason| @matches_errors << "README claims #{name.inspect} matches CRS but #{reason}" }
+      else
+        @matches_errors << "README claims #{name.inspect} matches CRS but it is not in the parity table"
+      end
+    end
+
+    # Why the table does not prove a measure; empty when it does.
+    def claim_blockers(name)
+      row = measure_row(name)
+      return [ "it is not in the parity table" ] unless row
+
+      blockers = []
+
       source = @table.dig("golden_master", "source")
       if source.nil? || source.to_s.empty?
-        @matches_errors << "README claims #{name.inspect} matches CRS but golden_master.source is missing"
+        blockers << "golden_master.source is missing"
       elsif !@crs_sources.include?(source.to_s)
-        @matches_errors << "README claims #{name.inspect} matches CRS but golden_master.source #{source.inspect} " \
+        blockers << "golden_master.source #{source.inspect} " \
                            "is not an accepted CRS source"
       elsif NEVER_CRS_SOURCES.include?(source.to_s)
-        @matches_errors << "README claims #{name.inspect} matches CRS but golden_master.source #{source.inspect} " \
+        blockers << "golden_master.source #{source.inspect} " \
                            "is never an accepted CRS source"
       end
 
       unless @table.fetch("complete") == true
-        @matches_errors << "README claims #{name.inspect} matches CRS but the parity table is not complete"
+        blockers << "the parity table is not complete"
       end
 
       incomplete_reasons = @table.fetch("incomplete_reasons")
       unless incomplete_reasons.is_a?(Array) && incomplete_reasons.empty?
-        @matches_errors << "README claims #{name.inspect} matches CRS but parity table incomplete_reasons " \
+        blockers << "parity table incomplete_reasons " \
                             "must be an empty Array"
       end
 
       table_platforms = @table.fetch("platforms")
       unless table_platforms == PLATFORMS
-        @matches_errors << "README claims #{name.inspect} matches CRS but parity table platforms must equal " \
+        blockers << "parity table platforms must equal " \
                            "#{PLATFORMS.inspect}"
+      end
+
+      if row["crs_parity"] != MATCHES_CRS
+        blockers << "crs_parity is #{row["crs_parity"].inspect}, not #{MATCHES_CRS.inspect}"
+      end
+
+      PROVENANCE_KEYS.each do |key|
+        blockers << "golden_master.#{key} is missing" if golden_value(key).nil?
       end
 
       golden = row["golden"]
       if golden.nil?
-        @matches_errors << "README claims #{name.inspect} matches CRS but golden counts are missing"
+        blockers << "golden counts are missing"
       else
         %w[numerator denominator].each do |key|
           if golden[key].nil?
-            @matches_errors << "README claims #{name.inspect} matches CRS but golden #{key} is missing"
+            blockers << "golden #{key} is missing"
           end
         end
       end
 
       cells = row.fetch("cells")
       unless cells.keys.sort == PLATFORMS.sort
-        @matches_errors << "README claims #{name.inspect} matches CRS but measure cells must include exactly " \
+        blockers << "measure cells must include exactly " \
                            "#{PLATFORMS.inspect}"
       end
 
       PLATFORMS.each do |platform|
         cell = cells[platform]
         unless cell
-          @matches_errors << "README claims #{name.inspect} matches CRS but #{platform} cell is missing"
+          blockers << "#{platform} cell is missing"
           next
         end
 
         status = cell.fetch("status")
         unless status == "determined"
-          @matches_errors << "README claims #{name.inspect} matches CRS but #{platform} status is #{status.inspect}"
+          blockers << "#{platform} status is #{status.inspect}"
         end
 
         mismatches = cell["mismatches"]
         unless mismatches.is_a?(Array)
-          @matches_errors << "README claims #{name.inspect} matches CRS but #{platform} mismatches must be an Array"
+          blockers << "#{platform} mismatches must be an Array"
           next
         end
 
         mismatch_count = cell["mismatch_count"]
         unless mismatch_count.is_a?(Integer) && mismatch_count == mismatches.size
-          @matches_errors << "README claims #{name.inspect} matches CRS but #{platform} mismatch_count must equal " \
+          blockers << "#{platform} mismatch_count must equal " \
                              "mismatches.size (got mismatch_count=#{mismatch_count.inspect}, " \
                              "mismatches.size=#{mismatches.size})"
         end
 
         unless mismatch_count.is_a?(Integer) && mismatch_count.zero? && mismatches.empty?
-          @matches_errors << "README claims #{name.inspect} matches CRS but #{platform} must have no mismatches"
+          blockers << "#{platform} must have no mismatches"
         end
 
         next unless status == "determined" && golden
 
         golden_exclusion = golden["exclusion"]
         if cell["exclusion"] != golden_exclusion
-          @matches_errors << "README claims #{name.inspect} matches CRS but #{platform} exclusion " \
+          blockers << "#{platform} exclusion " \
                              "#{cell["exclusion"].inspect} must match golden #{golden_exclusion.inspect}"
         end
 
         %w[numerator denominator].each do |key|
           next unless golden[key].nil? || cell[key] != golden[key]
 
-          @matches_errors << "README claims #{name.inspect} matches CRS but #{platform} #{key} " \
+          blockers << "#{platform} #{key} " \
                              "#{cell[key].inspect} must match golden #{golden[key].inspect}"
         end
       end
+
+      blockers
     end
   end
 end
