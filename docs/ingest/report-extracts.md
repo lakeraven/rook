@@ -84,6 +84,8 @@ Five kinds are supported:
   `recordedDate` set from the date column. Two rows with the same encounter
   key, the same system URI, and the same code are a duplicate: the extract
   is rejected, naming the later row, and the message contains `duplicate`.
+  In a mapping that also has a `blood_pressure` entry the repeat adds
+  nothing instead (see "Combined visit extracts").
 - `lab` — does not require an `encounter` entry. `patient`, `date`, `code`,
   `system`, `value`, and `unit` each name a column. `code` must name a
   different column from `patient`, `date`, `system`, `value`, and `unit`.
@@ -122,7 +124,10 @@ Five kinds are supported:
   lab row always has a result: a blank value is a rejection, never
   `dataAbsentReason`. Two rows with the same patient, date, system URI, and
   code are a duplicate: the extract is rejected, naming the later row,
-  `column` is the code column, and the message contains `duplicate`. The id
+  `column` is the code column, and the message contains `duplicate`. In a
+  mapping with a `blood_pressure` entry a repeat with an equal value
+  (numerically) and unit adds nothing, and one with a different value or
+  unit still rejects. The id
   is the length-prefixed digest of the source id, the mapping name, `lab`,
   the patient, the date, the system URI, and the code. Value and unit are
   not part of the id.
@@ -134,7 +139,8 @@ Five kinds are supported:
   `subject` `Patient/<id>`, and `performedDateTime` from the date column. It
   carries no `encounter` reference. A duplicate is the same patient, date,
   system URI, and code on a later row, within this kind: the message names
-  that row, contains `duplicate`, and `column` is the code column. The id
+  that row, contains `duplicate`, and `column` is the code column (in a
+  mapping with a `blood_pressure` entry the repeat adds nothing). The id
   uses `procedure` where a lab id uses `lab`, then the same patient, date,
   system URI, and code.
 - `blood_pressure` — requires an `encounter` entry in the same mapping.
@@ -169,10 +175,26 @@ Five kinds are supported:
   does not carry, so an extract that mixes ER clinic visits under `AMB`
   cannot be detected. Keep ER clinic visits out of the extract.
 
+  A `patient` column of another entry may not name the blood pressure
+  systolic, diastolic or unit column: the mapping is rejected with a message
+  naming the column and `blood_pressure`, before any patient type check.
+
+  ### Combined visit extracts
+
   A mapping that mixes `blood_pressure` with other kinds is one row per
-  reading: the encounter, diagnosis, lab and procedure on that row repeat
-  with each reading. Repeating an identical reading on one visit rejects as
-  a duplicate blood pressure.
+  combination, so a visit with two diagnoses and one reading repeats the
+  reading, and one diagnosis with two readings repeats the diagnosis. Only in
+  a mapping with a `blood_pressure` entry, a later row whose blood pressure
+  (same encounter key values, numerically equal systolic and diastolic),
+  `encounter_diagnosis` (same key, system URI and code) or `procedure` (same
+  patient, date, system URI and code) has the same identity as an earlier one
+  adds nothing: the first row's resource and lineage stand. A repeated lab
+  collapses only when its value (numerically, so `7` equals `7.0`) and unit
+  are equal. Otherwise it is rejected as `duplicate` on the later row with
+  `column` the lab code column, and that conflict is reported even when the
+  same row also repeats a reading. Different readings on one visit are all
+  kept. Mappings without `blood_pressure` keep every duplicate rejection.
+  The whole file is still validated before the first resource is yielded.
 
 A column that no resource field copies is still required in the file and is
 still validated. The reference mapping's `department_code` is part of the
@@ -263,10 +285,9 @@ Any failure raises and discards the extract.
 - A duplicate lab or procedure on a later row: same patient, date, system
   URI, and code within that kind. The message names `row N` and contains
   `duplicate`. `column` is the code column.
-- A duplicate blood pressure on a later row: same encounter key values and
-  numerically equal systolic and diastolic (`128` and `128.0` are equal).
-  The message names `row N` and contains `duplicate`. `column` is the
-  systolic column.
+- In a mapping with a `blood_pressure` entry these repeats (and a repeated
+  reading) add nothing instead, except a repeated lab whose value or unit
+  differs, which rejects as above.
 - A header with no data rows: the message says `no data rows`.
 
 Data-row numbers start at 1. The header is not a row.
@@ -340,10 +361,15 @@ A report-extract Encounter id is per source: it is built from the source id,
 so the same visit in two extracts would load as two Encounters and count as
 two visits. `Rook::Ingest.load` therefore raises `DuplicateVisitError` when
 two different `:report_extract` feeds each yield an Encounter with the same
-patient and the same start date. The message names both source ids and
+patient reference and the same start calendar date (the first 10
+characters of `period.start`). The message names both source ids and
 contains `same visit`; it never names the patient. Put the blood pressure
 columns on the visit extract's mapping instead of loading a second extract
-for the same visits. One feed with several Encounters on one patient and
+for the same visits. A feed is checked only when its source is a report
+extract, and an Encounter is considered only when its `subject.reference`
+is a string and its `period.start` is a string beginning with a
+`YYYY-MM-DD` date; any other Encounter is skipped by this rule and never
+raises. One feed with several Encounters on one patient and
 date (different keys) is fine, and feeds on other channels are not checked.
 A primary FHIR feed plus a report extract carrying the same visit is not
 detected; that overlap is out of scope for this rule.

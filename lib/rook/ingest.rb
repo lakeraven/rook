@@ -37,9 +37,11 @@ module Rook
   # A report-extract Encounter id is minted per source, so the same visit in
   # two report extracts would load as two Encounters and count twice. Among
   # +:report_extract+ feeds, +load+ raises DuplicateVisitError when two
-  # different feeds each yield an Encounter for one patient and start date.
-  # One feed may carry several such Encounters, other channels are not
-  # checked, and a primary FHIR feed overlapping a report extract is not
+  # different feeds each yield an Encounter for one patient reference and
+  # start calendar date (the first 10 characters of +period.start+). An
+  # Encounter whose subject or period is not shaped that way is skipped by
+  # this rule. One feed may carry several such Encounters, other channels are
+  # not checked, and a primary FHIR feed overlapping a report extract is not
   # detected.
   module Ingest
     # The canonical descriptor lives at Rook::SourceDescriptor (shared with
@@ -96,28 +98,51 @@ module Rook
       resources
     end
 
-    # Among report-extract feeds, one (patient, start date) in two feeds is
-    # one visit counted twice. Never names the patient.
+    # Among report-extract feeds, one (patient reference, start calendar date)
+    # in two feeds is one visit counted twice. Never names the patient. A feed
+    # is checked only when its source responds to +report_extract?+ and is one;
+    # an Encounter is considered only when +subject+ is a Hash with a String
+    # +reference+ and +period+ is a Hash with a String +start+ whose first 10
+    # characters are a YYYY-MM-DD date. Anything else is skipped, never raised.
     def self.reject_duplicate_visits(feeds, per_feed)
       visits = {}
       feeds.zip(per_feed).each do |feed, resources|
-        next unless feed.source.report_extract?
+        source = feed.source
+        next unless source.respond_to?(:report_extract?) && source.report_extract?
 
         resources.each do |resource|
-          next unless resource["resourceType"] == "Encounter"
+          visit = visit_key(resource)
+          next unless visit
 
-          visit = [ resource.dig("subject", "reference"), resource.dig("period", "start") ]
           prior = visits[visit]
-          if prior && prior != feed.source.id
+          if prior && prior != source.id
             raise DuplicateVisitError,
-              "report extracts #{prior.inspect} and #{feed.source.id.inspect} describe the same visit — " \
+              "report extracts #{prior.inspect} and #{source.id.inspect} describe the same visit — " \
               "an Encounter id is per source, so the visit would count twice; " \
               "put every column for a visit on that visit's extract mapping"
           end
-          visits[visit] ||= feed.source.id
+          visits[visit] ||= source.id
         end
       end
     end
+
+    VISIT_DATE = /\A\d{4}-\d{2}-\d{2}\z/
+    private_constant :VISIT_DATE
+
+    def self.visit_key(resource)
+      return nil unless resource.is_a?(Hash) && resource["resourceType"] == "Encounter"
+
+      subject = resource["subject"]
+      period = resource["period"]
+      return nil unless subject.is_a?(Hash) && subject["reference"].is_a?(String)
+      return nil unless period.is_a?(Hash) && period["start"].is_a?(String)
+
+      day = period["start"][0, 10]
+      return nil unless day.match?(VISIT_DATE)
+
+      [ subject["reference"], day ]
+    end
+    private_class_method :visit_key
     private_class_method :reject_duplicate_visits
 
     # The source id a resource was ingested from, recovered from +meta.source+

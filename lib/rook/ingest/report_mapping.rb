@@ -292,6 +292,7 @@ module Rook
           raise InvalidMappingError, "resources must be a non-empty list"
         end
 
+        @blood_pressure_columns = raw_blood_pressure_columns(raw)
         seen = {}
         resources = raw.map do |entry|
           resource = parse_resource(entry)
@@ -314,6 +315,20 @@ module Rook
         end
 
         resources
+      end
+
+      # The raw systolic, diastolic and unit names of a blood_pressure entry,
+      # read before any entry is parsed so another entry's patient reference
+      # can be checked against them whatever the entry order.
+      def raw_blood_pressure_columns(raw)
+        reading = raw.find { |entry| entry.is_a?(Hash) && entry["kind"] == "blood_pressure" }
+        return [] unless reading
+
+        # A reading whose own columns collide reports that first.
+        own = %w[patient date systolic diastolic unit].map { |key| reading[key] }
+        return [] unless own.uniq.size == own.size
+
+        %w[systolic diastolic unit].filter_map { |key| reading[key] if reading[key].is_a?(String) }
       end
 
       def bind_diagnosis_to_encounter(resources)
@@ -567,6 +582,10 @@ module Rook
 
       def patient_ref(entry)
         name = column_name(entry, "patient")
+        if entry["kind"] != "blood_pressure" && @blood_pressure_columns.include?(name)
+          raise InvalidMappingError,
+            "#{entry['kind']} patient cannot name column #{name}: it belongs to the blood_pressure entry"
+        end
         column = declared_column(name, "patient")
         unless column.type == "text"
           raise InvalidMappingError, "patient column #{name} must be type text"

@@ -43,7 +43,8 @@ module Rook
     # values become one Encounter (lineage is the first such row); each row
     # still contributes its Conditions, and each Condition references that
     # Encounter. A repeated Condition (same key, system URI, and code) rejects
-    # the extract and names the later row.
+    # the extract and names the later row (except in a mapping with a
+    # +blood_pressure+ entry, see below).
     #
     # A +lab+ row becomes an Observation: status +final+, category
     # +laboratory+, +effectiveDateTime+, and +valueQuantity+ (value and unit
@@ -57,10 +58,17 @@ module Rook
     # systolic and diastolic components in mm[Hg]) that references its
     # visit's Encounter. Its unit cell must be exactly mm[Hg], both readings
     # must be positive, and the systolic must be numerically above the
-    # diastolic. A reading repeated on one visit (same key values, equal
-    # systolic and diastolic) rejects the extract as a duplicate blood
-    # pressure and sets +column+ to the systolic column; a different reading
-    # on the same visit is kept.
+    # diastolic. Such extracts are denormalised (a visit with two diagnoses and
+    # one reading repeats the reading), so in a mapping with a +blood_pressure+
+    # entry a later row whose blood pressure (same key values, numerically
+    # equal systolic and diastolic), encounter_diagnosis or procedure has the
+    # same identity as an earlier one adds nothing; the first row's resource
+    # and lineage stand. A repeated lab collapses only when its value
+    # (numerically) and unit are equal; otherwise it rejects as +duplicate+
+    # (later row, +column+ the lab code), even if the same row also repeats a
+    # reading. A different reading on one visit is kept. Mappings without
+    # +blood_pressure+ keep every duplicate rejection. The whole file is still
+    # validated before the first yield.
     #
     # Resource ids are the SHA-256 hex digest of length-prefixed parts: the
     # source id and the mapping name, then the key values for an Encounter,
@@ -233,10 +241,17 @@ module Rook
       # One duplicate rule for every coded kind. +noun+ keeps the existing
       # condition message ("duplicate condition") and names lab and procedure
       # the same way. Identity is per kind, so kinds do not collide.
+      #
+      # When the mapping has a blood_pressure entry the rows are denormalised,
+      # so a repeated diagnosis, procedure or lab (equal value and unit) adds
+      # nothing and the first row's resource stands. A repeated lab whose
+      # value or unit differs still rejects.
       def append_coded(resources, seen, spec, row_number, values, noun)
         identity = coded_identity(spec, values)
         bucket = (seen[spec.kind] ||= {})
-        if bucket[identity]
+        if bucket.key?(identity)
+          return if collapsible_repeat?(spec, values, bucket[identity])
+
           raise reject(
             "#{@extract}: row #{row_number} is a duplicate #{noun}",
             column: spec.code,
@@ -244,23 +259,36 @@ module Rook
           )
         end
 
-        bucket[identity] = row_number
+        bucket[identity] = [ row_number, lab_result(spec, values) ]
         resources << yield
       end
 
+      def collapsible_repeat?(spec, values, first)
+        return false unless blood_pressure_mapping?
+
+        spec.kind != "lab" || first.last == lab_result(spec, values)
+      end
+
+      # Numeric equality, so 7 and 7.0 are one value.
+      def lab_result(spec, values)
+        return nil unless spec.kind == "lab"
+
+        [ values.fetch(spec.value), values.fetch(spec.unit) ]
+      end
+
+      def blood_pressure_mapping?
+        return @blood_pressure_mapping if defined?(@blood_pressure_mapping)
+
+        @blood_pressure_mapping = @mapping.resources.any? { |spec| spec.kind == "blood_pressure" }
+      end
+
       # A reading repeated on one visit (same key values, numerically equal
-      # systolic and diastolic) rejects the extract and names the later row.
-      # Different readings on one visit are all kept.
+      # systolic and diastolic) adds nothing; the first row's Observation and
+      # lineage stand. Different readings on one visit are all kept.
       def append_blood_pressure(resources, seen, spec, row_number, values)
         identity = blood_pressure_identity(spec, values)
         bucket = (seen[spec.kind] ||= {})
-        if bucket[identity]
-          raise reject(
-            "#{@extract}: row #{row_number} is a duplicate blood pressure",
-            column: spec.systolic,
-            row: row_number
-          )
-        end
+        return if bucket[identity]
 
         bucket[identity] = row_number
         resources << build_blood_pressure(spec, row_number, values)
