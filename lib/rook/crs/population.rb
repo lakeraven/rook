@@ -370,7 +370,11 @@ module Rook
       # The single DPST flag's valueBoolean (true/false), or nil when the flag
       # cannot be read: extension not an Array, zero or several Hash entries
       # with the DPST url, a value that is not a real boolean, or the entry also
-      # carrying any other value[x] key.
+      # carrying any other value[x] key or any key starting with "_value" (a
+      # primitive extension on the value). Every String key and every String
+      # value of that entry must be readable (#readable_string); one that is
+      # not makes the flag unreadable. Encodings are checked before any
+      # comparison, so nothing here raises.
       def demo_flag
         extensions = @patient["extension"]
         return nil unless extensions.is_a?(Array)
@@ -381,10 +385,39 @@ module Rook
         return nil unless entries.size == 1
 
         entry = entries.first
-        return nil if entry.each_key.any? { |key| key.to_s.start_with?("value") && key != "valueBoolean" }
+        return nil unless entry.all? { |key, value| demo_flag_pair_readable?(key, value) }
 
         value = entry["valueBoolean"]
         [ true, false ].include?(value) ? value : nil
+      end
+
+      # One key/value pair of the DPST flag entry is readable when a String key
+      # is readable and neither starts with "_value" nor is a value[x] other
+      # than valueBoolean, and a String value is readable.
+      def demo_flag_pair_readable?(key, value)
+        return false if value.is_a?(String) && readable_string(value).nil?
+        return true unless key.is_a?(String)
+
+        utf8 = readable_string(key)
+        return false if utf8.nil?
+
+        !(utf8.start_with?("_value") || (utf8.start_with?("value") && utf8 != "valueBoolean"))
+      end
+
+      # +value+ in UTF-8 when it can be read without doubt: a UTF-8 String that
+      # is valid UTF-8, or a String in another ASCII-compatible encoding that
+      # holds only ASCII. Nil otherwise (invalid UTF-8, UTF-16/UTF-32 or any
+      # other wide encoding, non-ASCII bytes in a non-UTF-8 encoding), and nil
+      # for anything that is not a String. Callers check this before any regex
+      # match or comparison, so a bad encoding never raises.
+      def readable_string(value)
+        return nil unless value.is_a?(String)
+
+        if value.encoding == Encoding::UTF_8
+          value.valid_encoding? ? value : nil
+        elsif value.encoding.ascii_compatible? && value.ascii_only?
+          value.dup.force_encoding(Encoding::UTF_8)
+        end
       end
 
       # The DEMO name rule over Patient.name, as of +as_of+ (the end of the
@@ -430,59 +463,86 @@ module Rook
       end
 
       # True when there is at least one deciding entry and every one of them
-      # gives candidates that are all strictly DEMO,PATIENT. An entry whose
-      # text and parts disagree, or that gives no candidate, does not read DEMO.
+      # gives candidates that are all strictly DEMO,PATIENT and each allowed to
+      # decide (#name_candidates: a parts candidate with a comma inside a part
+      # is not). An entry whose text and parts disagree, or that gives no
+      # candidate, does not read DEMO.
       def deciding_entries_read_demo?(deciders)
         return false if deciders.empty?
 
         deciders.all? do |entry|
           candidates = name_candidates(entry)
-          candidates && !candidates.empty? && candidates.all? { |strict, _| strict == DEMO_PATIENT_NAME }
+          candidates && !candidates.empty? &&
+            candidates.all? { |strict, _, decides| decides && strict == DEMO_PATIENT_NAME }
         end
       end
 
-      # A use is absent, or a String of lower-case ASCII letters ("official",
-      # "usual", "old", "nickname", or an unknown code that is not a candidate).
+      # A use is absent, or a readable String (#readable_string) of lower-case
+      # ASCII letters ("official", "usual", "old", "nickname", or an unknown
+      # code that is not a candidate).
       NAME_USE = /\A[a-z]+\z/
 
-      # Name period dates: an anchored FHIR full date or dateTime. The date
-      # part is read with Date.iso8601; times and zones are not compared.
-      NAME_PERIOD_DATE = /\A(\d{4}-\d{2}-\d{2})(?:T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2}))?\z/
+      # Name period dates: a full date YYYY-MM-DD alone, or FHIR's dateTime
+      # pattern with a full date: year 0001-9999, hour 00-23, minute 00-59,
+      # second 00-60, an optional fraction, and a zone that is Z or
+      # +/-(00-13):(00-59) or +/-14:00. A time needs its zone. The date part is
+      # read with Date.iso8601; times and zones are not compared.
+      NAME_PERIOD_DATE = /\A((?!0000)\d{4}-\d{2}-\d{2})
+        (?:T(?:[01]\d|2[0-3]):[0-5]\d:(?:[0-5]\d|60)(?:\.\d+)?
+        (?:Z|[+-](?:(?:0\d|1[0-3]):[0-5]\d|14:00)))?\z/x
 
-      # True when one Patient.name entry cannot be read: not a Hash, use
-      # present and not a lower-case word (NAME_USE), text/family/given not
-      # readable (#name_candidates), or a period that is malformed
-      # (#name_period_dates). prefix and suffix are not read.
+      # True when one Patient.name entry cannot be read: not a Hash, any String
+      # key that is not readable (#readable_string) or that starts with "_" (a
+      # primitive extension such as _use, _text, _family, _given or _period),
+      # use present and not a readable lower-case word (NAME_USE),
+      # text/family/given not readable (#name_candidates), or a period that is
+      # malformed (#name_period_dates). prefix and suffix are not read.
       def malformed_name_entry?(entry)
         return true unless entry.is_a?(Hash)
+        return true if primitive_extension_key?(entry)
 
         use = entry["use"]
-        return true unless use.nil? || (use.is_a?(String) && NAME_USE.match?(use))
+        return true unless use.nil? || NAME_USE.match?(readable_string(use).to_s)
         return true if name_candidates(entry).nil?
 
         name_period_dates(entry) == :malformed
       end
 
+      # True when +hash+ has a String key that is not readable
+      # (#readable_string) or that starts with "_".
+      def primitive_extension_key?(hash)
+        hash.each_key.any? do |key|
+          next false unless key.is_a?(String)
+
+          utf8 = readable_string(key)
+          utf8.nil? || utf8.start_with?("_")
+        end
+      end
+
       # [start, end] Dates of an entry's period (each nil when absent or nil),
       # or :malformed when the period is present and not a Hash, carries a
-      # "_start" or "_end" key, or has a start or end that is not a String
-      # fully matching NAME_PERIOD_DATE on a real calendar day.
+      # String key that is unreadable or starts with "_" (_start, _end), or has
+      # a start or end that is not a readable String (#readable_string) fully
+      # matching NAME_PERIOD_DATE on a real calendar day.
       def name_period_dates(entry)
         period = entry["period"]
         return [ nil, nil ] if period.nil?
         return :malformed unless period.is_a?(Hash)
-        return :malformed if period.key?("_start") || period.key?("_end")
+        return :malformed if primitive_extension_key?(period)
 
         dates = [ period["start"], period["end"] ].map { |value| name_period_date(value) }
         dates.include?(:malformed) ? :malformed : dates
       end
 
-      # Nil for nil; the Date of a NAME_PERIOD_DATE String; :malformed otherwise
-      # (a String that is not valid in its encoding is malformed, not matched).
+      # Nil for nil; the Date of a NAME_PERIOD_DATE String; :malformed otherwise.
+      # The encoding is checked first (#readable_string): a String that is not
+      # valid UTF-8, or is in UTF-16, UTF-32 or another wide encoding, is
+      # malformed and never matched.
       def name_period_date(value)
         return nil if value.nil?
 
-        match = NAME_PERIOD_DATE.match(value) if value.is_a?(String) && value.valid_encoding?
+        utf8 = readable_string(value)
+        match = NAME_PERIOD_DATE.match(utf8) if utf8
         return :malformed unless match
 
         Date.iso8601(match[1])
@@ -501,12 +561,17 @@ module Rook
         (start.nil? || start <= as_of) && (finish.nil? || finish >= as_of)
       end
 
-      # Candidates of one Patient.name entry as [strict, raw] pairs: its text,
-      # and its family and given parts as "FAMILY,GIVEN1 GIVEN2" (or whichever
-      # side is present); parts blank in strict form give none. Nil when the
-      # entry is malformed: not a Hash, text or family present but not a
-      # String, given present but not an Array of Strings, or any of those
-      # strings not valid UTF-8.
+      # Candidates of one Patient.name entry as [strict, raw, decides] triples:
+      # its text, and its family and given parts as "FAMILY,GIVEN1 GIVEN2" (or
+      # whichever side is present); parts blank in strict form give none. The
+      # text candidate may decide DEMO. The parts candidate may decide DEMO
+      # only when no family or given part holds a comma: a comma inside a part
+      # is not the FAMILY,GIVEN join, so that candidate never decides (fails
+      # closed; the loose rule then reads it unreadable). Nil when the entry is
+      # malformed: not a Hash, text or family present but not a String, given
+      # present but not an Array of Strings (a null inside given included), or
+      # any of those strings not readable (#readable_string: not valid UTF-8,
+      # or in UTF-16, UTF-32 or another encoding that is not ASCII-compatible).
       def name_candidates(entry)
         return nil unless entry.is_a?(Hash)
 
@@ -521,28 +586,24 @@ module Rook
 
         family = nil if family && family[0].empty?
         given_parts = given_parts.reject { |strict, _| strict.empty? }
-        pairs = [ text ]
+        triples = [ text && [ *text, true ] ]
         unless family.nil? && given_parts.empty?
+          parts = [ family, *given_parts ].compact
           strict = join_name(family&.first, given_parts.map(&:first))
-          raw = [ family&.last, *given_parts.map(&:last) ].compact.join(",")
-          pairs << [ strict, raw ]
+          raw = parts.map(&:last).join(",")
+          triples << [ strict, raw, parts.none? { |_, utf8| utf8.include?(",") } ]
         end
-        pairs.compact.reject { |strict, _| strict.empty? }
-             .map { |strict, raw| [ strict.gsub(/ ?, ?/, ","), raw ] }
+        triples.compact.reject { |strict, _, _| strict.empty? }
+               .map { |strict, raw, decides| [ strict.gsub(/ ?, ?/, ","), raw, decides ] }
       end
 
       # One name string as [strict form, the String in UTF-8]. Nil when absent;
-      # :malformed when not a String or not readable as UTF-8.
+      # :malformed when not a readable String (#readable_string).
       def name_part(value)
         return nil if value.nil?
-        return :malformed unless value.is_a?(String)
 
-        utf8 = value.encode(Encoding::UTF_8)
-        return :malformed unless utf8.valid_encoding?
-
-        [ strict_name(utf8), utf8 ]
-      rescue EncodingError
-        :malformed
+        utf8 = readable_string(value)
+        utf8 ? [ strict_name(utf8), utf8 ] : :malformed
       end
 
       # Strict form for the DEMO comparison: ASCII letters upcased, every
