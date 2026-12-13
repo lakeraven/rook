@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- A `blood_pressure` report-extract kind loads vitals rows as vital-signs Observations (LOINC 85354-9 with systolic and diastolic components in mm[Hg]) that reference their visit's Encounter, with `etc/report_mappings/vitals.yml` and a sample extract. Patient, other vitals and survey kinds remain follow-ups on #193.
+
 - `Rook::SiteProfile` maps a non-RPMS site's department, location, or encounter-type codes onto the IHS clinic code and encounter class at the ingest seam. In Hospital stays undetermined until that contract gap closes.
 
 - The golden master recorded from the twin covers every implemented measure, and the committed parity table is complete. The recorder reports unmapped and incomplete measures (rook#242).

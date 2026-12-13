@@ -24,9 +24,10 @@ module Rook
     # +date+, and +decimal+. A decimal column has neither a +format+ key nor
     # a +codes+ key; a present key is rejected even when the value is false.
     # An encounter key names only +text+ and +date+ columns. Kinds are
-    # +encounter+, +encounter_diagnosis+, +lab+, and
-    # +procedure+. A lab reads +value+ and +unit+; other kinds leave those
-    # nil. A mapping may mix kinds and still has one entry per kind.
+    # +encounter+, +encounter_diagnosis+, +lab+,
+    # +procedure+, and +blood_pressure+. A lab reads +value+ and +unit+; other kinds leave those
+    # nil. A blood_pressure reads +systolic+, +diastolic+ and +unit+ and
+    # shares the encounter entry's patient and date columns. A mapping may mix kinds and still has one entry per kind.
     #
     # +load+ reads bytes (+File.binread+), forces UTF-8, and rejects invalid
     # UTF-8 regardless of +Encoding.default_external+. Psych loads that text
@@ -40,7 +41,7 @@ module Rook
     # Resource-entry strings and arrays are dup'd and frozen. The caller's
     # objects are not frozen and are not aliased.
     class ReportMapping
-      KINDS = %w[encounter encounter_diagnosis lab procedure].freeze
+      KINDS = %w[encounter encounter_diagnosis lab procedure blood_pressure].freeze
       COLUMN_TYPES = %w[text date decimal].freeze
       TOP_LEVEL_KEYS = %w[name version columns resources].freeze
       COLUMN_KEYS = %w[name type format codes].freeze
@@ -48,11 +49,13 @@ module Rook
       DIAGNOSIS_KEYS = %w[kind patient date code system].freeze
       LAB_KEYS = %w[kind patient date code system value unit].freeze
       PROCEDURE_KEYS = %w[kind patient date code system].freeze
+      BLOOD_PRESSURE_KEYS = %w[kind patient date systolic diastolic unit].freeze
       RESOURCE_KEYS = {
         "encounter" => ENCOUNTER_KEYS,
         "encounter_diagnosis" => DIAGNOSIS_KEYS,
         "lab" => LAB_KEYS,
-        "procedure" => PROCEDURE_KEYS
+        "procedure" => PROCEDURE_KEYS,
+        "blood_pressure" => BLOOD_PRESSURE_KEYS
       }.freeze
       # Every codes value on a lab or procedure system column must be this URI.
       LAB_SYSTEM_URI = "http://loinc.org"
@@ -69,7 +72,8 @@ module Rook
 
       Column = Data.define(:name, :type, :format, :codes)
       Resource = Data.define(
-        :kind, :patient, :date, :key, :status, :class_code, :code, :system, :value, :unit
+        :kind, :patient, :date, :key, :status, :class_code, :code, :system, :value, :unit,
+        :systolic, :diastolic
       )
 
       attr_reader :name, :version, :resources
@@ -296,6 +300,11 @@ module Rook
           raise InvalidMappingError, "encounter_diagnosis requires an encounter entry"
         end
         bind_diagnosis_to_encounter(resources) if seen["encounter_diagnosis"]
+        if seen["blood_pressure"]
+          raise InvalidMappingError, "blood_pressure requires an encounter entry" unless seen["encounter"]
+
+          bind_blood_pressure_to_encounter(resources)
+        end
 
         resources
       end
@@ -312,6 +321,17 @@ module Rook
         return unless [ diagnosis.patient, diagnosis.date, diagnosis.system ].include?(diagnosis.code)
 
         raise InvalidMappingError, "encounter_diagnosis code must differ from its patient, date, and system columns"
+      end
+
+      def bind_blood_pressure_to_encounter(resources)
+        encounter = resources.find { |resource| resource.kind == "encounter" }
+        reading = resources.find { |resource| resource.kind == "blood_pressure" }
+        unless reading.patient == encounter.patient
+          raise InvalidMappingError, "blood_pressure patient must match the encounter patient column"
+        end
+        return if reading.date == encounter.date
+
+        raise InvalidMappingError, "blood_pressure date must match the encounter date column"
       end
 
       def parse_resource(entry)
@@ -331,6 +351,7 @@ module Rook
         when "encounter_diagnosis" then parse_diagnosis(entry)
         when "lab" then parse_lab(entry)
         when "procedure" then parse_procedure(entry)
+        when "blood_pressure" then parse_blood_pressure(entry)
         else raise InvalidMappingError, "unknown resource kind #{kind.inspect}"
         end
       end
@@ -348,7 +369,9 @@ module Rook
           code: nil,
           system: nil,
           value: nil,
-          unit: nil
+          unit: nil,
+          systolic: nil,
+          diastolic: nil
         )
       end
 
@@ -363,7 +386,9 @@ module Rook
           code: text_ref(entry, "code"),
           system: system_ref(entry),
           value: nil,
-          unit: nil
+          unit: nil,
+          systolic: nil,
+          diastolic: nil
         )
       end
 
@@ -392,8 +417,10 @@ module Rook
           class_code: nil,
           code: text_ref(entry, "code"),
           system: system_uri_ref(entry, LAB_SYSTEM_URI),
-          value: decimal_ref(entry),
-          unit: plain_text_ref(entry, "unit")
+          value: decimal_ref(entry, "value"),
+          unit: plain_text_ref(entry, "unit"),
+          systolic: nil,
+          diastolic: nil
         )
       end
 
@@ -415,7 +442,33 @@ module Rook
           code: text_ref(entry, "code"),
           system: system_uri_ref(entry, PROCEDURE_SYSTEM_URI),
           value: nil,
-          unit: nil
+          unit: nil,
+          systolic: nil,
+          diastolic: nil
+        )
+      end
+
+      def parse_blood_pressure(entry)
+        names = column_names(entry, BLOOD_PRESSURE_KEYS - %w[kind])
+        # Distinctness before type checks, so two keys naming one column say
+        # the columns differ rather than naming a type.
+        unless names.values.uniq.size == names.size
+          raise InvalidMappingError, "blood_pressure patient, date, systolic, diastolic, and unit columns must differ"
+        end
+
+        Resource.new(
+          kind: "blood_pressure",
+          patient: patient_ref(entry),
+          date: date_ref(entry),
+          key: nil,
+          status: nil,
+          class_code: nil,
+          code: nil,
+          system: nil,
+          value: nil,
+          unit: plain_text_ref(entry, "unit"),
+          systolic: decimal_ref(entry, "systolic"),
+          diastolic: decimal_ref(entry, "diastolic")
         )
       end
 
@@ -527,11 +580,11 @@ module Rook
         raise InvalidMappingError, "system column #{name} codes must all be #{uri}"
       end
 
-      def decimal_ref(entry)
-        name = column_name(entry, "value")
-        column = declared_column(name, "value")
+      def decimal_ref(entry, key)
+        name = column_name(entry, key)
+        column = declared_column(name, key)
         unless column.type == "decimal"
-          raise InvalidMappingError, "value column #{name} must be type decimal"
+          raise InvalidMappingError, "#{key} column #{name} must be type decimal"
         end
 
         name

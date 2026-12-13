@@ -93,8 +93,13 @@ module Rook
       # LOINC codes the engine reads in a non-lab role. lib/rook/crs/population.rb
       # matches each by code and does not check category: 85354-9 BP panel,
       # 8480-6 systolic, 8462-4 diastolic, 44261-6 PHQ-9 total, 82810-3
-      # pregnancy status.
+      # pregnancy status. The blood_pressure kind builds the BP codes; the
+      # PHQ-9 and pregnancy kinds are follow-ups on #193.
       NON_LAB_LOINC = %w[85354-9 8480-6 8462-4 44261-6 82810-3].freeze
+      LOINC_SYSTEM = "http://loinc.org"
+      UCUM_SYSTEM = "http://unitsofmeasure.org"
+      BP_PANEL_CODE = "85354-9"
+      BP_UNIT = "mm[Hg]"
       PATIENT_ID_PATTERN = /\A[A-Za-z0-9\-.]{1,64}\z/
       # Sign optional, no leading zero, optional fractional digits. Digit
       # count (ignoring the sign and the decimal point) is capped separately.
@@ -197,6 +202,8 @@ module Rook
           append_coded(resources, seen_coded, spec, row_number, values, "procedure") do
             build_procedure(spec, row_number, values)
           end
+        when "blood_pressure"
+          append_blood_pressure(resources, seen_coded, spec, row_number, values)
         else
           raise InvalidMappingError, "unknown resource kind #{spec.kind.inspect}"
         end
@@ -228,6 +235,37 @@ module Rook
         resources << yield
       end
 
+      # A reading repeated on one visit (same key values, numerically equal
+      # systolic and diastolic) rejects the extract and names the later row.
+      # Different readings on one visit are all kept.
+      def append_blood_pressure(resources, seen, spec, row_number, values)
+        identity = blood_pressure_identity(spec, values)
+        bucket = (seen[spec.kind] ||= {})
+        if bucket[identity]
+          raise reject(
+            "#{@extract}: row #{row_number} is a duplicate blood pressure",
+            column: spec.systolic,
+            row: row_number
+          )
+        end
+
+        bucket[identity] = row_number
+        resources << build_blood_pressure(spec, row_number, values)
+      end
+
+      def blood_pressure_identity(spec, values)
+        [
+          *key_values(encounter_spec, values),
+          canonical_number(values.fetch(spec.systolic)),
+          canonical_number(values.fetch(spec.diastolic))
+        ].freeze
+      end
+
+      # 128 and 128.0 are one number.
+      def canonical_number(number)
+        number == number.to_i ? number.to_i.to_s : number.to_s
+      end
+
       def coded_identity(spec, values)
         system_uri = system_uri_for(spec, values)
         code = values.fetch(spec.code)
@@ -257,6 +295,7 @@ module Rook
           values = validate_row(names, cells, row_number)
           reject_non_lab_loinc(values, row_number)
           reject_non_positive_lab_values(values, row_number)
+          reject_invalid_blood_pressure(values, row_number)
           [ row_number, values ]
         end
       end
@@ -292,6 +331,31 @@ module Rook
             column: name,
             row: row_number
           )
+        end
+      end
+
+      # The unit cell must be exactly mm[Hg] and both readings positive. The
+      # message never echoes the cell.
+      def reject_invalid_blood_pressure(values, row_number)
+        @mapping.resources.each do |spec|
+          next unless spec.kind == "blood_pressure"
+
+          unless values.fetch(spec.unit) == BP_UNIT
+            raise reject(
+              "#{@extract}: column #{spec.unit} row #{row_number} is not #{BP_UNIT}",
+              column: spec.unit,
+              row: row_number
+            )
+          end
+          [ spec.systolic, spec.diastolic ].each do |name|
+            next unless values.fetch(name) <= 0
+
+            raise reject(
+              "#{@extract}: column #{name} row #{row_number} is not a positive result",
+              column: name,
+              row: row_number
+            )
+          end
         end
       end
 
@@ -563,6 +627,35 @@ module Rook
           "subject" => { "reference" => "Patient/#{patient}" },
           "performedDateTime" => date,
           "meta" => meta(row_number)
+        }
+      end
+
+      def build_blood_pressure(spec, row_number, values)
+        patient = values.fetch(spec.patient)
+        date = values.fetch(spec.date)
+        {
+          "resourceType" => "Observation",
+          "id" => content_id([ "blood_pressure", *blood_pressure_identity(spec, values) ]),
+          "status" => "final",
+          "category" => [
+            { "coding" => [ { "system" => OBSERVATION_CATEGORY_SYSTEM, "code" => "vital-signs" } ] }
+          ],
+          "code" => { "coding" => [ { "system" => LOINC_SYSTEM, "code" => BP_PANEL_CODE } ] },
+          "subject" => { "reference" => "Patient/#{patient}" },
+          "effectiveDateTime" => date,
+          "encounter" => { "reference" => "Encounter/#{content_id(key_values(encounter_spec, values))}" },
+          "component" => [
+            bp_component("8480-6", values.fetch(spec.systolic)),
+            bp_component("8462-4", values.fetch(spec.diastolic))
+          ],
+          "meta" => meta(row_number)
+        }
+      end
+
+      def bp_component(loinc, value)
+        {
+          "code" => { "coding" => [ { "system" => LOINC_SYSTEM, "code" => loinc } ] },
+          "valueQuantity" => { "value" => value, "unit" => BP_UNIT, "system" => UCUM_SYSTEM, "code" => BP_UNIT }
         }
       end
 

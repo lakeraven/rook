@@ -9,11 +9,12 @@ merges the feed with NDJSON and in-memory feeds when resource identities are
 disjoint.
 
 The reference mappings are `etc/report_mappings/encounters.yml`,
-`etc/report_mappings/labs.yml`, and `etc/report_mappings/procedures.yml`.
-Sample extracts for the lab and procedure mappings are
-`etc/report_mappings/samples/labs.csv` and
-`etc/report_mappings/samples/procedures.csv` (a header and two synthetic
-rows each, patient ids `pt-0001` and `pt-0002`).
+`etc/report_mappings/labs.yml`, `etc/report_mappings/procedures.yml`, and
+`etc/report_mappings/vitals.yml`. Sample extracts for the lab, procedure and
+vitals mappings are `etc/report_mappings/samples/labs.csv`,
+`etc/report_mappings/samples/procedures.csv`, and
+`etc/report_mappings/samples/vitals.csv` (a header and two synthetic rows
+each, patient ids `pt-0001` and `pt-0002`).
 
 ## Mapping file
 
@@ -48,6 +49,7 @@ Unknown keys are rejected. The allow-list for each level:
 | encounter_diagnosis | `kind`, `patient`, `date`, `code`, `system` |
 | lab | `kind`, `patient`, `date`, `code`, `system`, `value`, `unit` |
 | procedure | `kind`, `patient`, `date`, `code`, `system` |
+| blood_pressure | `kind`, `patient`, `date`, `systolic`, `diastolic`, `unit` |
 
 `columns` lists every header the extract must carry, in any file order:
 
@@ -60,7 +62,7 @@ Unknown keys are rejected. The allow-list for each level:
 
 `resources` lists what each data row becomes. Builders read column names from
 these entries. A mapping may mix kinds. There is still one entry per kind.
-Four kinds are supported:
+Five kinds are supported:
 
 - `encounter` — `patient` and `date` name columns. `key` is a non-empty list
   of declared columns and must include that entry's patient and date columns.
@@ -135,6 +137,27 @@ Four kinds are supported:
   that row, contains `duplicate`, and `column` is the code column. The id
   uses `procedure` where a lab id uses `lab`, then the same patient, date,
   system URI, and code.
+- `blood_pressure` — requires an `encounter` entry in the same mapping.
+  `patient` and `date` must name the same columns as that encounter.
+  `patient`, `date`, `systolic`, `diastolic`, and `unit` must name five
+  different columns, checked before the column-type checks (the message says
+  the columns must differ, not a type). `systolic` and `diastolic` must name
+  `decimal` columns. `unit` must name a `text` column with no codes map.
+  Each row must carry `mm[Hg]` exactly in the unit column, and both readings
+  must be greater than zero. The resource is an Observation with status
+  `final`, category `vital-signs`
+  (`http://terminology.hl7.org/CodeSystem/observation-category`), code LOINC
+  `85354-9`, `subject` `Patient/<id>`, `effectiveDateTime` from the date
+  column, and an `encounter` reference to the Encounter for that row's key.
+  It has two components, LOINC `8480-6` (systolic) then `8462-4`
+  (diastolic), each with a `valueQuantity` of `{ value, unit: "mm[Hg]",
+  system: "http://unitsofmeasure.org", code: "mm[Hg]" }`. It carries no
+  top-level value, no `issued`, and no `dataAbsentReason`. Several different
+  readings on one visit all load against that visit's one Encounter. The
+  Encounter's `class` comes from the mapping, so a blood-pressure extract
+  must be scoped to the setting that class declares. The engine's ER-clinic
+  exclusion needs a clinic code, and the extract encounter does not carry
+  one.
 
 A column that no resource field copies is still required in the file and is
 still validated. The reference mapping's `department_code` is part of the
@@ -145,7 +168,7 @@ An absent or blank cell is a rejection. The mapping does not supply defaults.
 ## Fail closed
 
 The whole file is checked — header, then every data row, then duplicate
-conditions, labs, and procedures — before the first resource is yielded.
+conditions, labs, procedures, and blood pressures — before the first resource is yielded.
 Any failure raises and discards the extract.
 
 `ExtractRejectedError` (the file was read, and it does not match):
@@ -206,6 +229,12 @@ Any failure raises and discards the extract.
   the cell text. The check runs during row validation, before any resource
   is built. These codes belong to the vitals and survey kinds that are
   follow-ups on #193.
+- A blood pressure `unit` cell that is not exactly `mm[Hg]`. The message
+  says `column <name> row N is not mm[Hg]` and does not include the cell
+  text. The unit cell must also be visible ASCII, like a lab unit.
+- A blood pressure `systolic` or `diastolic` cell that is not greater than
+  zero (`0`, `-0.0`, negatives). The message says `column <name> row N is
+  not a positive result`.
 - A `codes` cell that is not an exact key. `icd-10-cm` is not `ICD-10-CM`.
 - A patient column whose cell is not a FHIR id: `[A-Za-z0-9\-.]{1,64}`.
 - A duplicate condition on a later row: same encounter key, system URI, and
@@ -213,6 +242,10 @@ Any failure raises and discards the extract.
 - A duplicate lab or procedure on a later row: same patient, date, system
   URI, and code within that kind. The message names `row N` and contains
   `duplicate`. `column` is the code column.
+- A duplicate blood pressure on a later row: same encounter key values and
+  numerically equal systolic and diastolic (`128` and `128.0` are equal).
+  The message names `row N` and contains `duplicate`. `column` is the
+  systolic column.
 - A header with no data rows: the message says `no data rows`.
 
 Data-row numbers start at 1. The header is not a row.
@@ -268,6 +301,9 @@ is prefixed with its byte length). The parts are:
   URI, and code. Value and unit are not part of the id.
 - Procedure: source id, mapping name, `procedure`, patient, date, system
   URI, and code.
+- Observation (blood pressure): source id, mapping name, `blood_pressure`,
+  the encounter key values, and the canonical numeric forms of systolic and
+  diastolic (`128` and `128.0` give the same id).
 
 The mapping version is not part of the id. The digest is 64 characters and
 stays a legal FHIR id for any source id the descriptor accepts. The id is
@@ -279,10 +315,11 @@ reordered. A different source id produces a different id.
 
 ## Not yet supported
 
-Excel (`.xlsx`) input remains a follow-up. Patient, vitals, and survey
-Observation kinds remain follow-ups on issue #193. The LOINC codes a lab
-row rejects (`85354-9`, `8480-6`, `8462-4`, `44261-6`, `82810-3`) belong to
-those vitals and survey kinds. Lab Observations from a report
+Excel (`.xlsx`) input remains a follow-up. Blood pressure vitals now load
+through the `blood_pressure` kind. Patient, other vitals, and survey kinds
+remain follow-ups on issue #193. The LOINC codes a lab row rejects
+(`85354-9`, `8480-6`, `8462-4`, `44261-6`, `82810-3`) belong to the vitals
+and survey kinds. Lab Observations from a report
 extract are not that vitals kind: they carry no `issued` (the extract has
 one date, so the engine falls back to `effectiveDateTime`), no `encounter`
 reference, and a unit that is not asserted to be UCUM. A lab row always has

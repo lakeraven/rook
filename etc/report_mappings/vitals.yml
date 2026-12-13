@@ -1,0 +1,22 @@
+name: vitals
+version: "1"
+columns:
+  - { name: patient_id, type: text }
+  - { name: visit_date, type: date, format: "%Y-%m-%d" }
+  - { name: department_code, type: text }
+  - { name: systolic_bp, type: decimal }
+  - { name: diastolic_bp, type: decimal }
+  - { name: bp_unit, type: text }
+resources:
+  - kind: encounter
+    patient: patient_id
+    date: visit_date
+    key: [patient_id, visit_date, department_code]
+    status: finished
+    class: AMB
+  - kind: blood_pressure
+    patient: patient_id
+    date: visit_date
+    systolic: systolic_bp
+    diastolic: diastolic_bp
+    unit: bp_unit
