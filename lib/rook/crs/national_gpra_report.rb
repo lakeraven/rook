@@ -87,6 +87,22 @@ module Rook
         end
       end
 
+      # Per-patient records the evaluation runs over (PatientRecord objects,
+      # in resource order). Read-only access for callers that derive further
+      # facts from the same resource set.
+      def patient_records
+        @population.patients
+      end
+
+      # Population membership of every canonical parity label, computed once:
+      # { label => { denominator: [patient ids], numerator: [patient ids] } }.
+      # Alias labels are not repeated; they collapse onto their canonical label.
+      def memberships
+        @memberships ||= (MEASURES.keys - PARITY_LABEL_ALIASES.keys).to_h do |label|
+          [ label, { denominator: membership(label, :denominator), numerator: membership(label, :numerator) } ]
+        end
+      end
+
       def in_denominator?(patient_id, label)
         membership(label, :denominator).include?(patient_id.to_s)
       end

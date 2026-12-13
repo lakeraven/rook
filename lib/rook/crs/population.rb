@@ -91,8 +91,24 @@ module Rook
         join_name(present_string(entry["family"]), given_names(entry))
       end
 
+      # A FHIR date or dateTime with at least a full day: YYYY-MM-DD, optionally
+      # followed by Thh:mm:ss[.fff](Z|+hh:mm|-hh:mm). Nothing looser is a date.
+      FHIR_DATE = /\A(\d{4}-\d{2}-\d{2})
+        (?:T(?:[01]\d|2[0-3]):[0-5]\d:(?:[0-5]\d|60)(?:\.\d+)?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d))?\z/x
+
+      # The Date of a FHIR date/dateTime string, or nil when +value+ is not
+      # one (not a String, partial, or not a real calendar day).
+      def self.parse_fhir_date(value)
+        match = FHIR_DATE.match(value) if value.is_a?(String)
+        return nil unless match
+
+        Date.iso8601(match[1])
+      rescue Date::Error
+        nil
+      end
+
       def birth_date
-        Date.parse(@patient.fetch("birthDate"))
+        strict_date(@patient["birthDate"])
       end
 
       # Calendar age as of +date+. Controlling High Blood Pressure uses this
@@ -120,7 +136,7 @@ module Rook
       def alive_on?(date)
         deceased = @patient["deceasedDateTime"]
         return false if @patient["deceasedBoolean"] == true
-        deceased.nil? || Date.parse(deceased) > date
+        deceased.nil? || strict_date(deceased) > date
       end
 
       def beneficiary_class
@@ -653,9 +669,12 @@ module Rook
       def parse_date(value)
         return nil if value.nil? || value.to_s.empty?
 
-        Date.parse(value.to_s)
-      rescue ArgumentError
-        raise ArgumentError, "unparseable date on patient #{id}: #{value.inspect}"
+        strict_date(value)
+      end
+
+      def strict_date(value)
+        self.class.parse_fhir_date(value) ||
+          raise(ArgumentError, "unparseable date on patient #{id}: #{value.inspect}")
       end
     end
   end

@@ -1,0 +1,73 @@
+{
+  "description": "Reviewed allow-list of the owner and contact lines omitted from the committed CRS renderings and extracts (rook#245). Paths are relative to docs/measures/evidence. rendering_sha256 is the sha256 of the raw text before omission; omitted_sha256 is the sha256 of the committed file. Each listed line is given by its 1-based number in the raw text and the sha256 of its UTF-8 text without the line ending. The omitted text itself is never recorded here.",
+  "marker": "[owner and contact omitted]",
+  "files": {
+    "crs-v26/source/GPRAMeasuresV260.txt": {
+      "rendering_sha256": "7b9abe4bc495c07a4499a6e122bf2661081491db1c67d8495af7baab82ff8376",
+      "omitted_sha256": "eb9e00ad82a4847bcbefdb92e46e53f6f36f27fc31bce33c21ce052bf1fdc909",
+      "lines": [
+        { "line": 430, "sha256": "6b8bf1f19b0196f29d22a619b37a15d0f4b7cc1dbd51d2e2c51cc85f12a82418" },
+        { "line": 466, "sha256": "6b8bf1f19b0196f29d22a619b37a15d0f4b7cc1dbd51d2e2c51cc85f12a82418" },
+        { "line": 541, "sha256": "6b8bf1f19b0196f29d22a619b37a15d0f4b7cc1dbd51d2e2c51cc85f12a82418" },
+        { "line": 655, "sha256": "6b8bf1f19b0196f29d22a619b37a15d0f4b7cc1dbd51d2e2c51cc85f12a82418" },
+        { "line": 989, "sha256": "6b8bf1f19b0196f29d22a619b37a15d0f4b7cc1dbd51d2e2c51cc85f12a82418" },
+        { "line": 1073, "sha256": "a3577e615bdfe4a0af0cf61d3900a892af1a25b2794c5e627ad29df5ab9399ef" },
+        { "line": 1243, "sha256": "d4158bc500be3621ccbf69d7a6ec2b6f655640c06e4bb0d70a4cc2354ec417d0" },
+        { "line": 1244, "sha256": "8317154c3fdb6fdb5e76c6c90be12bbd12451504fc2befa075baaeaf8415e21a" },
+        { "line": 1290, "sha256": "d4158bc500be3621ccbf69d7a6ec2b6f655640c06e4bb0d70a4cc2354ec417d0" },
+        { "line": 1291, "sha256": "8317154c3fdb6fdb5e76c6c90be12bbd12451504fc2befa075baaeaf8415e21a" },
+        { "line": 1347, "sha256": "50a71323536a18751b1d1ae7deaeb8556c2cf907f0c0ea4c45911fc9c38203d7" },
+        { "line": 1348, "sha256": "d289bf4dbb2ad675fe484deaa2134c67e78d26eb3f0d3596b0ea0457d9dc255b" },
+        { "line": 1411, "sha256": "2ab20a579e8a13d8fab9b8bef3f445c7d6a24544964c99de9b4a4809eed1da2c" },
+        { "line": 1478, "sha256": "2ab20a579e8a13d8fab9b8bef3f445c7d6a24544964c99de9b4a4809eed1da2c" },
+        { "line": 1705, "sha256": "2ab20a579e8a13d8fab9b8bef3f445c7d6a24544964c99de9b4a4809eed1da2c" },
+        { "line": 2206, "sha256": "0d568e44c2c98f76f59c8bf2a13d1acbe9b1b8f3f735de29d99240dea4bf4c3c" },
+        { "line": 2378, "sha256": "0d568e44c2c98f76f59c8bf2a13d1acbe9b1b8f3f735de29d99240dea4bf4c3c" },
+        { "line": 2499, "sha256": "699156ac192966864852ef4a3608f620f8728fabee19f2a2d96fd9a54e5f5895" },
+        { "line": 2622, "sha256": "2229bc1e8dacab595350712251dc8ecbf0420122bc813bcc1eb2288954aaee84" },
+        { "line": 2734, "sha256": "bef72ace2725bb4e6f8ba0c12776e1f5ce3fd3793200212e5baa6759213b6fa0" },
+        { "line": 2927, "sha256": "2fa5d298546337a73817b1fc99923d5e31a0160fff6637e8ba1dc1a87d63b891" },
+        { "line": 3057, "sha256": "2fa5d298546337a73817b1fc99923d5e31a0160fff6637e8ba1dc1a87d63b891" },
+        { "line": 3177, "sha256": "d8ad80ee2807990c284f3d72e2f7c5957112bdb2a7ec22a8db0414978730221c" },
+        { "line": 3178, "sha256": "8b5ccdd4ccf7b50dc3a6dcfd29a450ef277785c64c23311dcca612a0afc1d8af" },
+        { "line": 3248, "sha256": "3cb2bf405f4895ab7ea9e406cf94810215de50d121f9fcf36110882301f8c5af" },
+        { "line": 3341, "sha256": "bb5bba0669d3af8d01fe3617268ec16085833ecb10fb59d923afbdac964ddaf6" },
+        { "line": 3413, "sha256": "040e4001edfde30fd624c9ec7ccb4ca5b945d890728b4595888c5717d4c63160" },
+        { "line": 3571, "sha256": "040e4001edfde30fd624c9ec7ccb4ca5b945d890728b4595888c5717d4c63160" },
+        { "line": 3896, "sha256": "803000a8eccc87086a920137bc681e4ce2d882621ad3af37f29f311923076fa1" },
+        { "line": 4065, "sha256": "0d568e44c2c98f76f59c8bf2a13d1acbe9b1b8f3f735de29d99240dea4bf4c3c" },
+        { "line": 4276, "sha256": "fd1b5868ef576c7c0554ce0eede1dd04ec3894dd1bea8820ed9e48b9400a1e9f" },
+        { "line": 4277, "sha256": "c2987d1cec426ea17ef105728229ba499a6fad1521f70968a7f2faf868afe7e6" },
+        { "line": 4279, "sha256": "3f9efbe702d740873fc0d1615805d1b6747b4c8b7e3f4d16366796995ccc272b" },
+        { "line": 4280, "sha256": "5a3283cfd4760ad7c606a0a0ee6de56bc9d2f5628a20978f92a452be6563df8b" },
+        { "line": 4281, "sha256": "f130f3305e16967d7e51dbae115abc8cb700560d78c269c5430774790e3e13c5" }
+      ]
+    },
+    "crs-v25/spec/controlling-high-blood-pressure.txt": {
+      "rendering_sha256": "597a6e147fe9f4835807c0b779248b926698d781097788b21342034d3f234f1e",
+      "omitted_sha256": "2ead780cbe4142950fb2bb46847edd7222b52c33e0e2c56115bffacef7b60275",
+      "lines": [
+        { "line": 12, "sha256": "4c5d8db36b9c67ab1471b700882b068824aac3c365ec59907ea25512a4b5a14a" }
+      ]
+    },
+    "crs-v25/spec/depression-screening.txt": {
+      "rendering_sha256": "d50a3b3a4044d3b258170f3070228ef098015990bf581352193d752c7399494b",
+      "omitted_sha256": "878591073564e9967b3dcc09a93ba4c44a0694711c8929af9883f276d0c57f74",
+      "lines": [
+        { "line": 12, "sha256": "cb7353fa4a3ee2d06b073617c41e7a2c8fbe47477c650ae4803ef4c1dc2b10c7" }
+      ]
+    },
+    "crs-v25/spec/diabetes-glycemic-control.txt": {
+      "rendering_sha256": "a54c06373786b4ed99e89ccd3633efb4563ca40e79edff8c4f6a398f15da750f",
+      "omitted_sha256": "ecaefb7bb9621e35a01b1937a6e565ed3ea6c8125847bbdd8cdbf06bf566b7a6",
+      "lines": [
+        { "line": 15, "sha256": "01c0044ef6ea39918ab5e5bf4ea4afc5a00643c3e24263c36795eee470484bbe" }
+      ]
+    },
+    "crs-v25/spec/populations.txt": {
+      "rendering_sha256": "bcbf127af2852bafa545910e5cc6d1c442fdd811c0fa8a46bd26e4ec999531e4",
+      "omitted_sha256": "bcbf127af2852bafa545910e5cc6d1c442fdd811c0fa8a46bd26e4ec999531e4",
+      "lines": []
+    }
+  }
+}

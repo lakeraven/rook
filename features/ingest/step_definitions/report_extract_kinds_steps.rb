@@ -9,6 +9,12 @@ module ReportExtractKindsWorld
 
   LAB_HEADERS = %w[patient_id result_date lab_code lab_system result_value result_unit].freeze
   PROCEDURE_HEADERS = %w[patient_id procedure_date procedure_code procedure_system].freeze
+  VITALS_HEADERS = %w[patient_id visit_date department_code systolic_bp diastolic_bp bp_unit].freeze
+  KIND_HEADERS = {
+    "labs" => LAB_HEADERS,
+    "procedures" => PROCEDURE_HEADERS,
+    "vitals" => VITALS_HEADERS
+  }.freeze
 
   def kinds_report_source
     @kinds_report_source ||= Rook::SourceDescriptor.new(
@@ -52,8 +58,20 @@ module ReportExtractKindsWorld
     PROCEDURE_HEADERS.map { |col| values[col] }
   end
 
+  def vitals_row(overrides = {})
+    values = {
+      "patient_id" => "pt-0001",
+      "visit_date" => "2025-01-15",
+      "department_code" => "SITE-01",
+      "systolic_bp" => "128",
+      "diastolic_bp" => "82",
+      "bp_unit" => "mm[Hg]"
+    }.merge(overrides.transform_keys(&:to_s))
+    VITALS_HEADERS.map { |col| values[col] }
+  end
+
   def write_kind_extract(kind, rows)
-    headers = kind == "labs" ? LAB_HEADERS : PROCEDURE_HEADERS
+    headers = KIND_HEADERS.fetch(kind)
     csv = CSV.generate do |out|
       out << headers
       rows.each { |row| out << row }
@@ -105,7 +123,7 @@ After("@report_extract_kinds") do
 end
 
 Given(%(a {string} mapping and a matching extract with {int} rows)) do |kind, count|
-  kinds_assert %w[labs procedures].include?(kind), "unknown kind #{kind.inspect}"
+  kinds_assert ReportExtractKindsWorld::KIND_HEADERS.key?(kind), "unknown kind #{kind.inspect}"
   @kinds_active_kind = kind
   rows = count.times.map do |index|
     if kind == "labs"
@@ -126,6 +144,13 @@ Given(%(a {string} mapping and a matching extract with {int} rows)) do |kind, co
           "result_unit" => "%"
         )
       end
+    elsif kind == "vitals"
+      vitals_row(
+        "patient_id" => format("pt-%04d", index + 1),
+        "visit_date" => format("2025-%02d-01", index + 1),
+        "systolic_bp" => (128 + index).to_s,
+        "diastolic_bp" => (82 + index).to_s
+      )
     else
       procedure_row(
         "patient_id" => format("pt-%04d", index + 1),

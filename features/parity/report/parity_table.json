@@ -1,7 +1,11 @@
 {
   "golden_master": {
     "source": "crs",
-    "description": null
+    "description": null,
+    "crs_version": "26.0",
+    "bgp_build": "IHS CLINICAL REPORTING 26.0",
+    "twin_image": "ghcr.io/lakeraven/openrpms:bcer-9.0-20261203-78e84d9-ydb",
+    "population_hash": "sha256:70e1ebe5e21f0f9ec5c75100dae1aa2c3ddc4031e15258d5ea3661ce3fe55804"
   },
   "period": {
     "start": "2025-01-01",
