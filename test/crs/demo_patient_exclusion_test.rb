@@ -153,9 +153,30 @@ class DemoPatientExclusionTest < Minitest::Test
     assert_equal :demo, name_status([ { "family" => " demo ", "given" => [ " patient " ] } ])
   end
 
-  def test_demo_when_name_parts_match_although_text_differs
-    names = [ { "text" => "PATIENT DEMO", "family" => "DEMO", "given" => [ "PATIENT" ] } ]
+  # Every candidate of the chosen entry (text, and FAMILY,GIVEN parts, those
+  # present) must be strictly DEMO,PATIENT: an entry that disagrees with
+  # itself fails closed.
+  def test_unreadable_when_name_parts_match_although_text_differs
+    [ "PATIENT DEMO", "ROE,JANE", "Alva Test" ].each do |text|
+      names = [ { "text" => text, "family" => "DEMO", "given" => [ "PATIENT" ] } ]
+      assert_equal :unreadable, name_status(names), "text #{text.inspect}"
+    end
+  end
+
+  def test_demo_when_text_and_name_parts_both_read_demo_patient
+    names = [ { "text" => "DEMO, PATIENT", "family" => "DEMO", "given" => [ "PATIENT" ] } ]
     assert_equal :demo, name_status(names)
+    assert_equal :demo, name_status([ { "use" => "official" }.merge(names.first) ])
+  end
+
+  def test_demo_flag_true_wins_over_a_chosen_entry_that_disagrees_with_itself
+    [
+      { "text" => "ROE,JANE", "family" => "DEMO", "given" => [ "PATIENT" ] },
+      { "text" => "DEMO,PATIENT", "family" => "TESTFAMILY", "given" => [ "ALPHA" ] }
+    ].each do |entry|
+      record = record_for("name" => [ entry ], "extension" => [ demo_ext(true) ])
+      assert_equal :demo, demo_status_of(record), "name entry #{entry.inspect}"
+    end
   end
 
   def test_unreadable_when_only_a_reversed_text_reads_patient_demo
@@ -163,9 +184,45 @@ class DemoPatientExclusionTest < Minitest::Test
     assert_equal :unreadable, name_status([ { "text" => "PATIENT,DEMO" } ])
   end
 
-  def test_demo_when_text_matches_although_name_parts_differ
+  def test_unreadable_when_text_matches_although_name_parts_differ
     names = [ { "text" => "DEMO,PATIENT", "family" => "TESTFAMILY", "given" => [ "ALPHA" ] } ]
-    assert_equal :demo, name_status(names)
+    assert_equal :unreadable, name_status(names)
+    assert_equal :unreadable, name_status([ { "text" => "DEMO,PATIENT", "family" => "DEMO" } ])
+    assert_equal :unreadable, name_status([ { "text" => "DEMO,PATIENT", "given" => [ "PATIENT" ] } ])
+  end
+
+  # The chosen entry makes the patient DEMO only while it is current: its
+  # use is not "old" and it carries no period.end. A DEMO,PATIENT name on a
+  # chosen entry that is not current fails closed.
+  def test_unreadable_when_the_chosen_demo_entry_has_use_old
+    names = [ { "use" => "old", "text" => "DEMO,PATIENT" }, { "use" => "usual", "text" => "ROE,JANE" } ]
+    assert_equal :unreadable, name_status(names)
+    assert_equal :unreadable, name_status([ { "use" => "old", "text" => "demo, patient" } ])
+    assert_equal :unreadable, name_status([ { "use" => "old", "family" => "DEMO", "given" => [ "PATIENT" ] } ])
+  end
+
+  def test_unreadable_when_the_chosen_demo_entry_has_a_period_end
+    [ "2001-01-01", "2999-01-01", "not a date" ].each do |ended|
+      official = { "use" => "official", "text" => "DEMO,PATIENT", "period" => { "end" => ended } }
+      assert_equal :unreadable, name_status([ official ]), "official entry, period.end #{ended.inspect}"
+      first = { "family" => "DEMO", "given" => [ "PATIENT" ], "period" => { "start" => "1990-01-01", "end" => ended } }
+      assert_equal :unreadable, name_status([ first ]), "first entry, period.end #{ended.inspect}"
+    end
+  end
+
+  def test_demo_when_the_chosen_demo_entry_has_a_period_without_an_end
+    official = { "use" => "official", "text" => "DEMO,PATIENT", "period" => { "start" => "1990-01-01" } }
+    assert_equal :demo, name_status([ official ])
+  end
+
+  def test_demo_flag_true_wins_over_a_chosen_demo_entry_that_is_not_current
+    [
+      { "use" => "old", "text" => "DEMO,PATIENT" },
+      { "use" => "official", "text" => "DEMO,PATIENT", "period" => { "end" => "2001-01-01" } }
+    ].each do |entry|
+      record = record_for("name" => [ entry ], "extension" => [ demo_ext(true) ])
+      assert_equal :demo, demo_status_of(record), "name entry #{entry.inspect}"
+    end
   end
 
   # Only the chosen entry (the one #name uses) can make the patient DEMO. A
@@ -208,10 +265,11 @@ class DemoPatientExclusionTest < Minitest::Test
     assert_equal :demo, name_status(names.reverse)
   end
 
-  # With no official entry the first Hash entry is the chosen one.
+  # With no official entry the first Hash entry is the chosen one; it must be
+  # current to make the patient DEMO.
   def test_demo_when_a_first_entry_that_is_not_official_matches
     assert_equal :demo, name_status([ { "use" => "usual", "family" => "DEMO", "given" => [ "PATIENT" ] } ])
-    assert_equal :demo, name_status([ { "use" => "old", "text" => "demo, patient" } ])
+    assert_equal :demo, name_status([ { "use" => "nickname", "text" => "demo, patient" } ])
     names = [ { "use" => "usual", "text" => "DEMO,PATIENT" }, { "use" => "old", "text" => F::ORDINARY_NAME } ]
     assert_equal :demo, name_status(names)
   end
@@ -456,9 +514,12 @@ class DemoPatientExclusionTest < Minitest::Test
     assert_equal 1, reasons.size
     reason = reasons.first
     assert_kind_of String, reason
+    assert_includes reason, "DEMO status"
+    assert_includes reason, "§1.2.1"
     assert_match(/(?<![\d.])2(?!\.?\d)/, reason, "reason must state the affected patient count")
     assert_includes reason, "DEMO status"
     assert_includes reason, "§1.2.1"
+    refute_includes reason, "must supply", "reason must not claim the extension is missing"
 
     glycemic = report.results.find { |result| report.parity_label(result) == "Poor Glycemic Control" }
     assert_equal 3, glycemic.denominator, "unreadable patients are not silently excluded"
@@ -486,6 +547,26 @@ class DemoPatientExclusionTest < Minitest::Test
     assert_match(/(?<![\d.])1(?!\.?\d)/, reason)
     assert_includes reason, "DEMO status"
     assert_includes reason, "§1.2.1"
+    refute_includes reason, "must supply", "reason must not claim the extension is missing"
+  end
+
+  # A patient whose flag is present and false, unreadable by name alone, is
+  # counted: the reason cannot say the extension must be supplied.
+  def test_reason_for_a_name_only_unreadable_patient_does_not_claim_a_missing_extension
+    names = [ { "use" => "old", "text" => "DEMO,PATIENT" }, { "use" => "usual", "text" => "ROE,JANE" } ]
+    resources = F.qualifying_patient("P-DEMO-7", demo: false).map do |resource|
+      resource["resourceType"] == "Patient" ? resource.merge("name" => names) : resource
+    end
+    report = report_for(resources)
+
+    assert report.in_denominator?("P-DEMO-7", GLYCEMIC), "unreadable patient was dropped"
+    assert_equal false, report.complete?
+    assert_equal 1, report.demo_status_unreadable_count
+    reason = report.incomplete_reasons.first
+    assert_match(/(?<![\d.])1(?!\.?\d)/, reason)
+    assert_includes reason, "DEMO status"
+    assert_includes reason, "§1.2.1"
+    refute_includes reason, "must supply"
   end
 
   private
