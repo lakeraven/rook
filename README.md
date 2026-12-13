@@ -107,7 +107,7 @@ These measures are implemented in `Rook::Crs`. Their current per-platform result
 
 ## Designed, not built
 
-- #148 CRS golden-master parity on every platform. The twin recording covers all five measures and RPMS matches it. The other platforms still mismatch on the supplemental feed.
+- #148 CRS golden-master parity on every platform. The twin recording covers all five measures and the rpms cells show no mismatch against it. The other platforms still mismatch on the supplemental feed.
 - #121 and #150 Dental measures. `Rook::Crs::Measures` has none.
 - #139 The rest of the CRS national GPRA measure set. The engine today implements the five measures listed above.
 - #98 Area and National export flat file.

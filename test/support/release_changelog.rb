@@ -169,6 +169,9 @@ class ReleaseChangelog
       chomp = entry.chomp
       lineno = entry.lineno
 
+      if chomp.match?(/[^\x00-\x7F]|\p{Cf}/)
+        raise ValidationError, "CHANGELOG must be ASCII: non-ASCII or invisible character (line #{lineno})"
+      end
       if fence_opener?(chomp)
         raise ValidationError, "CHANGELOG must not contain fenced code blocks (line #{lineno})"
       end

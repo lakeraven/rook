@@ -26,8 +26,12 @@ module ReadmeHarness
     CLAIM_BULLET =
       /\A(?<name>.+?) \(CRS (?<crs_version>.+?), BGP build (?<bgp_build>.+?), twin image (?<twin_image>.+)\)\z/
     NOT_YET_PHRASE = "not yet shown to match CRS"
-    MATCH_WORD = /\bmatch(?:es|ed|ing)?\b/i
-    CRS_WORD = /crs/i
+    CLAIM_WORD = /\b(?:match(?:es|ed|ing)?|agree(?:s|d|ing)?|identical|equals?)\b/i
+    CRS_WORD = /\bCRS\b/i
+    NON_ASCII_OR_INVISIBLE = /[^\x00-\x7F]|\p{Cf}/
+    LINK_SYNTAX = /!?\[([^\]]*)\]\([^)]*\)/
+    SETEXT_UNDERLINE = /\A\s{0,3}(?:=+|-+)\s*\z/
+    BULLET_LINE = /\A\s*- /
     NEVER_CRS_SOURCES = %w[fixture].freeze
     # Mirrors ParityHarness::PopulationRenderer::PLATFORMS.
     PLATFORMS = %w[rpms epic greenway ecw nextgen cerner].freeze
@@ -141,18 +145,27 @@ module ReadmeHarness
       @normalized_heading_map ||= CANONICAL_HEADINGS.to_h { |heading| [ normalize_heading_line(heading), heading ] }
     end
 
+    NAMED_ENTITIES = { "&nbsp;" => "\u00A0", "&amp;" => "&", "&lt;" => "<", "&gt;" => ">",
+                       "&quot;" => '"', "&apos;" => "'" }.freeze
+
     def decode_html_entities(text)
       text = text.gsub(/&#x([0-9a-fA-F]+);/) { [ ::Regexp.last_match(1).to_i(16) ].pack("U") }
       text = text.gsub(/&#(\d+);/) { [ ::Regexp.last_match(1).to_i ].pack("U") }
-      text.gsub("&nbsp;", "\u00A0")
+      text.gsub(/&[a-zA-Z]+;/) { |entity| NAMED_ENTITIES.fetch(entity.downcase, entity) }
+    end
+
+    # The one normalizer: entities decoded, links reduced to their text, markup
+    # characters and escapes dropped, whitespace collapsed.
+    def normalize_text(text, extra_delete: "")
+      stripped = decode_html_entities(text).gsub(LINK_SYNTAX, "\\1")
+      stripped = stripped.delete("\\")
+      stripped = stripped.delete("*`_#{extra_delete}")
+      stripped = stripped.gsub(/\p{Cf}/, "")
+      stripped.gsub(/[\t\s\u00A0]+/, " ").strip
     end
 
     def normalize_heading_line(chomp)
-      stripped = decode_html_entities(chomp)
-      stripped = stripped.delete("\\")
-      stripped = stripped.delete("*`_#=")
-      stripped = stripped.gsub(/\p{Cf}/, "")
-      stripped.gsub(/[\t\s\u00A0]+/, " ").strip.downcase
+      normalize_text(chomp, extra_delete: "#=").downcase
     end
 
     def check_headings
@@ -384,23 +397,80 @@ module ReadmeHarness
     end
 
     # rook#207: a match claim is only accepted as a bullet under "## Matches CRS".
-    # Anywhere else, a line naming a parity table measure and saying it matches
-    # CRS, a stray "matches CRS" heading, or a provenance-shaped bullet is an error.
+    # Anywhere else, a logical block (normalized text) with a claim word and CRS
+    # that names a parity table measure or carries a bullet, a stray "matches CRS"
+    # heading, or a provenance-shaped bullet is an error. Non-ASCII or invisible
+    # characters anywhere are an error.
     def check_claims_outside_matches_bullets
       exempt = {}
       each_line_in_section(HEADING_MATCHES) do |chomp, lineno|
         exempt[lineno] = true if chomp.start_with?("- ")
       end
-      measures = table_measures.uniq
 
       physical_lines.each do |entry|
         lineno = entry[:lineno]
+        if entry[:chomp].match?(NON_ASCII_OR_INVISIBLE)
+          @matches_errors << "README line #{lineno} contains a non-ASCII or invisible character"
+        end
         next if exempt[lineno]
 
         check_rogue_heading(entry[:chomp], lineno)
         check_rogue_provenance_bullet(entry[:chomp], lineno)
-        check_outside_match_claim(entry[:chomp], lineno, measures)
       end
+
+      measures = table_measures.uniq
+      logical_blocks(exempt).each { |block| check_outside_match_claim(block, measures) }
+    end
+
+    # Runs of consecutive non-blank lines. A run ending in a heading (ATX or
+    # setext) or a label line ending in ":" joins the run that follows it.
+    def logical_blocks(exempt)
+      runs = []
+      current = []
+      physical_lines.each do |entry|
+        next if exempt[entry[:lineno]]
+
+        if entry[:chomp].strip.empty?
+          runs << current unless current.empty?
+          current = []
+        else
+          # A top-level heading always starts a block of its own.
+          if section_boundary?(entry[:chomp]) && !current.empty?
+            runs << current
+            current = []
+          end
+          current << entry
+        end
+      end
+      runs << current unless current.empty?
+
+      blocks = []
+      carried = []
+      runs.each do |run|
+        carried += run
+        next if carries_to_next_block?(carried)
+
+        blocks << build_block(carried)
+        carried = []
+      end
+      blocks << build_block(carried) unless carried.empty?
+      blocks
+    end
+
+    def carries_to_next_block?(lines)
+      last = lines.last[:chomp]
+      return true if last.match?(/\A\s{0,3}\#{1,6}(?:\s|\z)/)
+      return true if lines.size > 1 && last.match?(SETEXT_UNDERLINE)
+
+      normalize_text(last).end_with?(":")
+    end
+
+    def build_block(lines)
+      {
+        lineno: lines.first[:lineno],
+        text: normalize_text(lines.map { |entry| entry[:chomp] }.join(" ")),
+        bullet: lines.any? { |entry| entry[:chomp].match?(BULLET_LINE) }
+      }
     end
 
     def check_rogue_heading(chomp, lineno)
@@ -421,17 +491,17 @@ module ReadmeHarness
                          "outside #{HEADING_MATCHES.inspect}"
     end
 
-    def check_outside_match_claim(chomp, lineno, measures)
-      remaining = chomp.gsub(NOT_YET_PHRASE, "")
-      return unless remaining.match?(MATCH_WORD) && remaining.match?(CRS_WORD)
+    def check_outside_match_claim(block, measures)
+      remaining = block[:text].gsub(/#{Regexp.escape(NOT_YET_PHRASE)}/i, "")
+      return unless remaining.match?(CLAIM_WORD) && remaining.match?(CRS_WORD)
 
-      downcased = chomp.downcase
-      measures.each do |name|
-        next unless downcased.include?(name.downcase)
+      downcased = block[:text].downcase
+      named = measures.select { |name| downcased.include?(name.downcase) }
+      return if named.empty? && !block[:bullet]
 
-        @matches_errors << "README line #{lineno} claims #{name.inspect} matches CRS outside the bullets " \
-                           "under #{HEADING_MATCHES.inspect}"
-      end
+      subject = named.empty? ? "a list" : named.map(&:inspect).join(", ")
+      @matches_errors << "README line #{block[:lineno]} claims #{subject} matches CRS outside the bullets " \
+                         "under #{HEADING_MATCHES.inspect}"
     end
 
     def bullet_names(section_text)
