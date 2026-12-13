@@ -90,7 +90,141 @@ class Rook::Ingest::ReportExtractVisitOverlapTest < Minitest::Test
     assert_equal 1, resources.count { |r| r["resourceType"] == "Observation" }
   end
 
+  # -- Only a dated visit is a visit ------------------------------------------
+
+  def test_report_encounters_without_a_subject_are_not_one_visit
+    resources = Rook::Ingest.load(
+      report_feed(ENCOUNTERS_SOURCE, encounter("enc-a").except("subject")),
+      report_feed(VITALS_SOURCE, encounter("enc-b").except("subject"))
+    )
+    assert_equal %w[enc-a enc-b], resources.map { |r| r["id"] }
+  end
+
+  def test_report_encounters_with_a_subject_that_has_no_reference_are_not_one_visit
+    resources = Rook::Ingest.load(
+      report_feed(ENCOUNTERS_SOURCE, encounter("enc-a", "subject" => {})),
+      report_feed(VITALS_SOURCE, encounter("enc-b", "subject" => { "display" => "synthetic" }))
+    )
+    assert_equal %w[enc-a enc-b], resources.map { |r| r["id"] }
+  end
+
+  def test_report_encounters_without_a_period_start_are_not_one_visit
+    resources = Rook::Ingest.load(
+      report_feed(ENCOUNTERS_SOURCE, encounter("enc-a").except("period")),
+      report_feed(VITALS_SOURCE, encounter("enc-b", "period" => { "end" => "2025-01-15" }))
+    )
+    assert_equal %w[enc-a enc-b], resources.map { |r| r["id"] }
+  end
+
+  def test_report_encounters_with_no_period_in_either_feed_are_not_one_visit
+    resources = Rook::Ingest.load(
+      report_feed(ENCOUNTERS_SOURCE, encounter("enc-a").except("period")),
+      report_feed(VITALS_SOURCE, encounter("enc-b").except("period"))
+    )
+    assert_equal %w[enc-a enc-b], resources.map { |r| r["id"] }
+  end
+
+  # -- Odd shapes are skipped, not crashed on ----------------------------------
+
+  def test_string_subject_is_skipped_by_the_visit_rule
+    resources = Rook::Ingest.load(
+      report_feed(ENCOUNTERS_SOURCE, encounter("enc-a", "subject" => "Patient/pt-0001")),
+      report_feed(VITALS_SOURCE, encounter("enc-b", "subject" => "Patient/pt-0001"))
+    )
+    assert_equal %w[enc-a enc-b], resources.map { |r| r["id"] }
+  end
+
+  def test_array_period_is_skipped_by_the_visit_rule
+    period = [ { "start" => "2025-01-15" } ]
+    resources = Rook::Ingest.load(
+      report_feed(ENCOUNTERS_SOURCE, encounter("enc-a", "period" => period)),
+      report_feed(VITALS_SOURCE, encounter("enc-b", "period" => period))
+    )
+    assert_equal %w[enc-a enc-b], resources.map { |r| r["id"] }
+  end
+
+  def test_odd_subject_and_period_shapes_in_one_feed_are_skipped
+    odd = [
+      encounter("enc-a", "subject" => "Patient/pt-0001"),
+      encounter("enc-b", "subject" => [ { "reference" => "Patient/pt-0001" } ]),
+      encounter("enc-c", "period" => "2025-01-15"),
+      encounter("enc-d", "period" => { "start" => 20_250_115 }),
+      encounter("enc-e", "subject" => { "reference" => 1 })
+    ]
+    resources = Rook::Ingest.load(report_feed(ENCOUNTERS_SOURCE, *odd))
+    assert_equal %w[enc-a enc-b enc-c enc-d enc-e], resources.map { |r| r["id"] }
+  end
+
+  def test_an_odd_encounter_does_not_hide_a_real_overlap_later_in_the_feed
+    first = report_feed(ENCOUNTERS_SOURCE, encounter("enc-a", "subject" => "Patient/pt-0001"), encounter("enc-b"))
+    second = report_feed(VITALS_SOURCE, encounter("enc-c"))
+    error = assert_raises(Rook::Ingest::DuplicateVisitError) { Rook::Ingest.load(first, second) }
+    assert_includes error.message, ENCOUNTERS_SOURCE.id
+    assert_includes error.message, VITALS_SOURCE.id
+  end
+
+  # -- The visit is the calendar date -----------------------------------------
+
+  def test_timestamped_start_and_tabular_date_on_one_day_raise
+    timed = report_feed(ENCOUNTERS_SOURCE, encounter("enc-a", "period" => { "start" => "2025-01-15T09:30:00Z" }))
+    error = assert_raises(Rook::Ingest::DuplicateVisitError) do
+      with_feeds(vitals_rows: [ vitals_row ]) { |_, vitals| Rook::Ingest.load(timed, vitals) }
+    end
+    assert_includes error.message, "same visit"
+    assert_includes error.message, ENCOUNTERS_SOURCE.id
+    assert_includes error.message, VITALS_SOURCE.id
+    refute_includes error.message, "pt-0001"
+  end
+
+  def test_tabular_date_then_timestamped_start_on_one_day_raise
+    timed = report_feed(ENCOUNTERS_SOURCE, encounter("enc-a", "period" => { "start" => "2025-01-15T09:30:00Z" }))
+    assert_raises(Rook::Ingest::DuplicateVisitError) do
+      with_feeds(vitals_rows: [ vitals_row ]) { |_, vitals| Rook::Ingest.load(vitals, timed) }
+    end
+  end
+
+  def test_two_timestamps_on_one_day_raise
+    first = report_feed(ENCOUNTERS_SOURCE, encounter("enc-a", "period" => { "start" => "2025-01-15T09:30:00Z" }))
+    second = report_feed(VITALS_SOURCE, encounter("enc-b", "period" => { "start" => "2025-01-15T14:05:00Z" }))
+    assert_raises(Rook::Ingest::DuplicateVisitError) { Rook::Ingest.load(first, second) }
+  end
+
+  def test_timestamped_start_and_tabular_date_on_different_days_load
+    timed = report_feed(ENCOUNTERS_SOURCE, encounter("enc-a", "period" => { "start" => "2025-01-16T09:30:00Z" }))
+    resources = with_feeds(vitals_rows: [ vitals_row ]) { |_, vitals| Rook::Ingest.load(timed, vitals) }
+    assert_equal 2, resources.count { |r| r["resourceType"] == "Encounter" }
+  end
+
+  # -- A source that cannot say it is a report extract -------------------------
+
+  def test_feed_whose_source_answers_only_id_and_uri_still_loads
+    plain = Struct.new(:id, :uri).new("plain-source", "urn:lakeraven:source:plain-source")
+    refute_respond_to plain, :report_extract?
+    resources = Rook::Ingest.load(Rook::Ingest::ResourceFeed.new(resources: [ encounter("enc-a") ], source: plain))
+    assert_equal %w[enc-a], resources.map { |r| r["id"] }
+    assert_equal "urn:lakeraven:source:plain-source", resources.first.dig("meta", "source")
+  end
+
+  def test_plain_source_feed_beside_a_report_extract_on_one_visit_still_loads
+    plain = Struct.new(:id, :uri).new("plain-source", "urn:lakeraven:source:plain-source")
+    feed = Rook::Ingest::ResourceFeed.new(resources: [ encounter("enc-a") ], source: plain)
+    resources = with_feeds(vitals_rows: [ vitals_row ]) { |_, vitals| Rook::Ingest.load(feed, vitals) }
+    assert_equal %w[2025-01-15 2025-01-15], encounter_starts(resources)
+  end
+
   private
+
+  # A finished visit for pt-0001 on 2025-01-15, with +overrides+ merged in.
+  def encounter(id, overrides = {})
+    {
+      "resourceType" => "Encounter", "id" => id, "status" => "finished",
+      "subject" => { "reference" => "Patient/pt-0001" }, "period" => { "start" => "2025-01-15" }
+    }.merge(overrides)
+  end
+
+  def report_feed(source, *resources)
+    Rook::Ingest::ResourceFeed.new(resources: resources, source: source)
+  end
 
   def assert_duplicate_visit(encounter_rows:, vitals_rows:, reverse: false)
     assert Rook::Ingest.const_defined?(:DuplicateVisitError), "Rook::Ingest::DuplicateVisitError is not defined"

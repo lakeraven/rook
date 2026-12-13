@@ -287,6 +287,40 @@ class Rook::Ingest::ReportMappingBloodPressureTest < Minitest::Test
     assert_invalid_mapping(hash, [ /\bbp_unit\b/, /blood_pressure/ ])
   end
 
+  # A patient id read from a pressure or unit cell is a cross-wired mapping.
+  %w[lab procedure].each do |kind|
+    %w[systolic_bp diastolic_bp bp_unit].each do |column|
+      define_method(:"test_#{kind}_patient_cannot_name_the_blood_pressure_#{column}_column") do
+        hash = vitals_hash_with_lab_and_procedure
+        kind_entry(hash, kind)["patient"] = column
+        assert_invalid_mapping(hash, [ /\b#{column}\b/, /blood_pressure/ ])
+      end
+    end
+
+    define_method(:"test_#{kind}_entry_before_blood_pressure_cannot_name_the_unit_column_as_patient") do
+      hash = vitals_hash_with_lab_and_procedure
+      kind_entry(hash, kind)["patient"] = "bp_unit"
+      hash["resources"].reverse!
+      assert_invalid_mapping(hash, [ /\bbp_unit\b/, /blood_pressure/ ])
+    end
+  end
+
+  def test_lab_and_procedure_on_their_own_patient_column_load_beside_blood_pressure
+    hash = vitals_hash_with_lab_and_procedure
+    kind_entry(hash, "lab")["patient"] = "other_patient"
+    kind_entry(hash, "procedure")["patient"] = "other_patient"
+    mapping = Rook::Ingest::ReportMapping.new(hash)
+    assert_equal %w[blood_pressure encounter lab procedure], mapping.resources.map(&:kind).sort
+  end
+
+  def test_lab_patient_may_name_a_text_column_when_no_blood_pressure_entry_names_it
+    hash = vitals_hash_with_lab_and_procedure
+    hash["resources"].reject! { |entry| entry["kind"] == "blood_pressure" }
+    kind_entry(hash, "lab")["patient"] = "bp_unit"
+    mapping = Rook::Ingest::ReportMapping.new(hash)
+    assert_equal "bp_unit", mapping.resources.find { |spec| spec.kind == "lab" }.patient
+  end
+
   def test_lab_may_share_its_value_column_when_no_blood_pressure_entry_names_it
     hash = vitals_hash_with_lab
     hash["resources"].reject! { |entry| entry["kind"] == "blood_pressure" }
@@ -329,6 +363,25 @@ class Rook::Ingest::ReportMappingBloodPressureTest < Minitest::Test
     hash["resources"] << {
       "kind" => "lab", "patient" => "patient_id", "date" => "visit_date", "code" => "lab_code",
       "system" => "lab_system", "value" => "result_value", "unit" => "result_unit"
+    }
+    hash
+  end
+
+  def kind_entry(hash, kind)
+    hash["resources"].find { |entry| entry["kind"] == kind }
+  end
+
+  # The vitals mapping plus a lab entry and a procedure entry on columns of
+  # their own.
+  def vitals_hash_with_lab_and_procedure
+    hash = vitals_hash_with_lab
+    hash["columns"].push(
+      { "name" => "procedure_code", "type" => "text" },
+      { "name" => "procedure_system", "type" => "text", "codes" => { "CPT" => "http://www.ama-assn.org/go/cpt" } }
+    )
+    hash["resources"] << {
+      "kind" => "procedure", "patient" => "patient_id", "date" => "visit_date",
+      "code" => "procedure_code", "system" => "procedure_system"
     }
     hash
   end

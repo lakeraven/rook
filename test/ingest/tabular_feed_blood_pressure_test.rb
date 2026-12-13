@@ -219,22 +219,36 @@ class Rook::Ingest::TabularFeedBloodPressureTest < Minitest::Test
     end
   end
 
-  def test_rejects_duplicate_reading_on_later_row
-    error = assert_rejected([ bp_row, bp_row(patient_id: "pt-0002"), bp_row ])
-    assert_equal 3, error.row
-    assert_equal "systolic_bp", error.column
-    assert_includes error.message, "row 3"
-    assert_includes error.message, "duplicate"
-    refute_includes error.message, "128"
+  # A reading repeated on one visit (same key values, numerically equal
+  # systolic and diastolic) adds nothing: denormalised extracts repeat it on
+  # every row of the visit. The Observation keeps the first row's lineage.
+  def test_repeated_reading_on_later_row_adds_nothing_and_keeps_first_row_lineage
+    resources = load_rows([ bp_row, bp_row(patient_id: "pt-0002"), bp_row ])
+    observations = resources.select { |r| r["resourceType"] == "Observation" }
+    assert_equal 2, resources.count { |r| r["resourceType"] == "Encounter" }
+    assert_equal 2, observations.size
+    assert_equal 4, resources.size
+    assert_equal %w[Patient/pt-0001 Patient/pt-0002], observations.map { |o| o.dig("subject", "reference") }
+    assert_lineage(observations[0], extract: "vitals.csv", row: 1, mapping: "vitals-test", version: "1")
+    assert_lineage(observations[1], extract: "vitals.csv", row: 2, mapping: "vitals-test", version: "1")
   end
 
-  def test_rejects_duplicate_reading_when_decimal_spelling_differs
+  def test_repeated_reading_collapses_when_decimal_spelling_differs
     rows = [ bp_row(systolic_bp: "128", diastolic_bp: "82.0"), bp_row(systolic_bp: "128.0", diastolic_bp: "82") ]
-    error = assert_rejected(rows)
-    assert_equal 2, error.row
-    assert_equal "systolic_bp", error.column
-    assert_includes error.message, "row 2"
-    assert_includes error.message, "duplicate"
+    observations = bp_observations(rows)
+    assert_equal 1, observations.size
+    assert_lineage(observations.first, extract: "vitals.csv", row: 1, mapping: "vitals-test", version: "1")
+    values = component_values(observations.first)
+    assert_equal [ 128, 82.0 ], values
+    assert_kind_of Integer, values[0]
+    assert_kind_of Float, values[1]
+  end
+
+  def test_repeated_reading_between_two_different_readings_is_kept_once
+    rows = [ bp_row(systolic_bp: "150", diastolic_bp: "95"), bp_row, bp_row(systolic_bp: "150", diastolic_bp: "95") ]
+    observations = bp_observations(rows)
+    assert_equal [ [ 150, 95 ], [ 128, 82 ] ], observations.map { |o| component_values(o) }
+    assert_equal [ 1, 2 ], observations.map { |o| Rook::Ingest::TabularFeed.lineage(o)[:row] }
   end
 
   def test_same_reading_on_another_visit_is_not_a_duplicate
@@ -279,14 +293,14 @@ class Rook::Ingest::TabularFeedBloodPressureTest < Minitest::Test
     assert_equal "diastolic_bp", error.column
   end
 
-  def test_block_never_called_when_row_three_is_a_duplicate_reading
-    yielded = 0
+  def test_block_called_once_per_resource_when_row_three_repeats_a_reading
+    yielded = []
     rows = [ bp_row, bp_row(patient_id: "pt-0002", visit_date: "2025-02-01"), bp_row ]
-    error = assert_raises(Rook::Ingest::ExtractRejectedError) do
-      with_vitals_extract(rows) { |feed| feed.each_resource { |_| yielded += 1 } }
-    end
-    assert_equal 0, yielded
-    assert_equal 3, error.row
+    with_vitals_extract(rows) { |feed| feed.each_resource { |resource| yielded << resource } }
+    assert_equal 4, yielded.size
+    assert_equal 2, yielded.count { |r| r["resourceType"] == "Observation" }
+    assert_equal yielded.map { |r| r["id"] }.uniq, yielded.map { |r| r["id"] }
+    assert_equal [ 1, 2 ], yielded.map { |r| Rook::Ingest::TabularFeed.lineage(r)[:row] }.uniq
   end
 
   # -- Systolic above diastolic ---------------------------------------------
