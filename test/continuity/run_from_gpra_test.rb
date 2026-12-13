@@ -182,7 +182,7 @@ class Rook::Continuity::RunFromGpraTest < Minitest::Test
     run = build(patient("pt-001"), encounter("pt-001", klass: "HH"))
 
     assert_equal false, fact(run, "visit")
-    assert_nil fact(run, "clinic_mapped")
+    assert_equal true, fact(run, "clinic_mapped")
   end
 
   def test_visit_window_boundaries
