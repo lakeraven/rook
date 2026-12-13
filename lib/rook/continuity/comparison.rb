@@ -170,19 +170,20 @@ module Rook
           before_members = before_run.population(label, name)
           after_members = after_run.population(label, name)
           rows = (before_members - after_members).map do |patient_key|
-            difference_row(before_run, after_run, patient_key, name, "left")
+            difference_row(before_run, after_run, label, patient_key, name, "left")
           end
           (after_members - before_members).each do |patient_key|
-            rows << difference_row(before_run, after_run, patient_key, name, "entered")
+            rows << difference_row(before_run, after_run, label, patient_key, name, "entered")
           end
           rows
         end
 
-        def difference_row(before_run, after_run, patient_key, population, change)
+        def difference_row(before_run, after_run, label, patient_key, population, change)
           facts = differing_facts(
             before_run.patient_facts(patient_key),
             after_run.patient_facts(patient_key),
-            change
+            change,
+            before_run.explained_by(label) & after_run.explained_by(label)
           )
           reasons = facts.keys.map { |fact| Run::REASON_CODES.fetch(fact) }.sort
           {
@@ -197,10 +198,12 @@ module Rook
 
         # A fact explains a move only in the direction that can cause it.
         # true then false explains "left"; false then true explains "entered".
-        def differing_facts(before_facts, after_facts, change)
+        # Only facts both runs say the measure reads can explain its moves.
+        def differing_facts(before_facts, after_facts, change, allowed)
           return {} if before_facts.nil? || after_facts.nil?
 
           Run::REASON_CODES.each_key.with_object({}) do |fact, found|
+            next unless allowed.include?(fact)
             before_value = before_facts[fact]
             after_value = after_facts[fact]
             next unless recorded_boolean?(before_value) && recorded_boolean?(after_value)
