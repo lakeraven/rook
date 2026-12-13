@@ -511,12 +511,15 @@ module ReadmeHarness
     def check_section_claim(title, lines)
       # The claim word and CRS are tested on markup-deleted text (normalize_text)
       # as well as on claim_text, so "ma*tch*es" and "C*RS*" are still seen;
-      # word boundaries stay.
+      # word boundaries stay. For the claim-word test only, "_" becomes a space
+      # instead of being deleted: CommonMark does not treat an intraword "_" as
+      # emphasis, so "crs_match" and "exact_match" must not fuse into one word.
       not_yet = /#{Regexp.escape(NOT_YET_PHRASE)}/i
       joined = lines.join("\n")
       deleted = normalize_text(expand_links(joined)).gsub(not_yet, " ")
+      claim_deleted = normalize_text(expand_links(joined).tr("_", " ")).gsub(not_yet, " ")
       remaining = claim_text(joined).gsub(not_yet, " ")
-      return unless deleted.match?(CLAIM_PREFIX) && "#{deleted}\n#{remaining}".match?(CRS_WORD)
+      return unless claim_deleted.match?(CLAIM_PREFIX) && "#{deleted}\n#{remaining}".match?(CRS_WORD)
 
       named = named_measures(remaining)
       return if named.empty? && lines.none? { |line| line.match?(LIST_ITEM_LINE) }
