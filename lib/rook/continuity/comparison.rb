@@ -183,7 +183,7 @@ module Rook
             before_run.patient_facts(patient_key),
             after_run.patient_facts(patient_key),
             change,
-            before_run.explained_by(label) & after_run.explained_by(label)
+            before_run.explained_by(label).fetch(population, []) & after_run.explained_by(label).fetch(population, [])
           )
           reasons = facts.keys.map { |fact| Run::REASON_CODES.fetch(fact) }.sort
           {
@@ -198,7 +198,7 @@ module Rook
 
         # A fact explains a move only in the direction that can cause it.
         # true then false explains "left"; false then true explains "entered".
-        # Only facts both runs say the measure reads can explain its moves.
+        # Only facts both runs say the population reads can explain its moves.
         def differing_facts(before_facts, after_facts, change, allowed)
           return {} if before_facts.nil? || after_facts.nil?
 

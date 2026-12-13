@@ -18,17 +18,21 @@ module Rook
       T = Rook::Crs::Terminology
       OBSERVATION_CATEGORY_SYSTEM = "http://terminology.hl7.org/CodeSystem/observation-category"
       # Errors the evaluation raises on bad data: an unparseable date, a
-      # missing required field, a value of the wrong type or shape. Rescued
-      # around the report evaluation only.
-      DATA_ERRORS = [ ArgumentError, KeyError, TypeError, NoMethodError ].freeze
+      # missing required field, a value of the wrong type. Rescued around the
+      # report evaluation only. NoMethodError is a bug, never data: shapes
+      # that would raise it are refused up front (check_shapes).
+      DATA_ERRORS = [ ArgumentError, KeyError, TypeError ].freeze
+      FHIR_ID = /\A[A-Za-z0-9\-.]{1,64}\z/
       ALL_FACTS = Run::REASON_CODES.keys.freeze
-      # Facts each measure's populations read. None but the glycemic measures
-      # reads lab results.
-      EXPLAINED_BY = {
-        "Poor Glycemic Control" => ALL_FACTS,
-        "Good Glycemic Control" => ALL_FACTS
-      }.freeze
       NO_LAB_FACTS = (ALL_FACTS - [ "lab_in_taxonomy" ]).freeze
+      # Facts each population reads. Only the glycemic numerators read lab
+      # results; no denominator reads a lab.
+      GLYCEMIC = { "denominator" => NO_LAB_FACTS, "numerator" => ALL_FACTS }.freeze
+      NO_LAB = { "denominator" => NO_LAB_FACTS, "numerator" => NO_LAB_FACTS }.freeze
+      EXPLAINED_BY = {
+        "Poor Glycemic Control" => GLYCEMIC,
+        "Good Glycemic Control" => GLYCEMIC
+      }.freeze
       CLINICAL_TYPES = %w[Encounter Condition Observation Procedure].freeze
 
       def self.build(resources:, period:, source:, patient_key:)
@@ -62,9 +66,12 @@ module Rook
       private_constant :DataProblem
 
       def wrap_period(period)
-        valid = period.is_a?(Rook::ReportingPeriod) ||
-                (period.is_a?(Range) && period.begin.instance_of?(Date) && period.end.instance_of?(Date))
-        raise ArgumentError, "period must be a Rook::ReportingPeriod or a Date Range" unless valid
+        valid = if period.is_a?(Rook::ReportingPeriod)
+          period.start_date.instance_of?(Date) && period.end_date.instance_of?(Date)
+        else
+          period.is_a?(Range) && period.begin.instance_of?(Date) && period.end.instance_of?(Date)
+        end
+        raise ArgumentError, "period must be a Rook::ReportingPeriod or a Date Range of Dates" unless valid
 
         Rook::ReportingPeriod.wrap(period)
       end
@@ -85,7 +92,9 @@ module Rook
         ids = patient_resources.map { |patient| patient["id"] }
         return "a patient has no id" if ids.any?(&:nil?)
 
-        ids = ids.map(&:to_s)
+        bad = ids.find { |id| !(id.is_a?(String) && FHIR_ID.match?(id)) }
+        return "a patient id is not a FHIR id: #{bad.inspect}" if ids.any? { |id| !id.is_a?(String) || !FHIR_ID.match?(id) }
+
         duplicate = ids.tally.find { |_id, count| count > 1 }
         "two patients share the id #{duplicate.first.inspect}" if duplicate
       end
@@ -106,7 +115,7 @@ module Rook
       def measures_document(keys, memberships)
         memberships.to_h do |label, lists|
           body = lists.to_h { |name, ids| [ name.to_s, ids.map { |id| keys.fetch(id) } ] }
-          body["explained_by"] = EXPLAINED_BY.fetch(label, NO_LAB_FACTS)
+          body["explained_by"] = EXPLAINED_BY.fetch(label, NO_LAB)
           [ label, body ]
         end
       end
@@ -145,6 +154,13 @@ module Rook
         end
       end
 
+      # The evaluation reads code.coding of these without guarding the type of
+      # code itself.
+      def code_malformed?(resource)
+        %w[Observation Condition].include?(resource["resourceType"]) &&
+          !resource["code"].nil? && !resource["code"].is_a?(Hash)
+      end
+
       def patient_reference(resource)
         subject = dict(resource["subject"])["reference"]
         subject.nil? ? dict(resource["beneficiary"])["reference"] : subject
@@ -156,9 +172,9 @@ module Rook
         @resources.each do |resource|
           type = resource["resourceType"]
           lists = malformable_lists(resource)
-          next if lists.all? { |value| value.nil? || (value.is_a?(Array) && value.all?(Hash)) }
+          next if !code_malformed?(resource) && lists.all? { |value| value.nil? || (value.is_a?(Array) && value.all?(Hash)) }
 
-          raise DataProblem, "#{type} #{resource["id"]} has a malformed list"
+          raise DataProblem, "#{type} #{resource["id"]} has a malformed code or list"
         end
       end
 
@@ -195,8 +211,8 @@ module Rook
       def facts_for(patient, record)
         encounters = record.encounters.map { |encounter| [ encounter, start_date(record, encounter) ] }
         {
-          "visit" => visit?(encounters),
-          "clinic_mapped" => clinic_mapped(encounters),
+          "visit" => (visit = visit?(encounters)),
+          "clinic_mapped" => clinic_mapped(encounters, visit),
           "lab_in_taxonomy" => lab_in_taxonomy(record),
           "beneficiary_status" => beneficiary_status?(patient)
         }
@@ -212,20 +228,21 @@ module Rook
         end
       end
 
-      # Only encounters that could be a User Population visit: a qualifying
-      # class (or none, for an unmapped site profile) dated in the window or
-      # undated.
-      def clinic_mapped(encounters)
-        candidates = encounters.select do |encounter, date|
-          (klass(encounter).nil? || qualifying_class?(encounter)) && (date.nil? || window.cover?(date))
-        end
+      # Over the encounters that could be a User Population visit (dated in
+      # the window or undated): false only when there is no qualifying visit
+      # and an encounter shows the site-profile mapping gap (no class and no
+      # IHS clinic coding), which is why there is none.
+      def clinic_mapped(encounters, visit)
+        candidates = encounters.select { |_encounter, date| date.nil? || window.cover?(date) }
         return nil if candidates.empty?
+        return true if visit
 
-        candidates.all? { |encounter, _date| clinic_coded?(encounter) }
+        candidates.none? { |encounter, _date| klass(encounter).nil? && !clinic_coded?(encounter) }
       end
 
       def klass(encounter)
-        dict(encounter["class"])["code"]
+        code = dict(encounter["class"])["code"]
+        code.is_a?(String) ? code : nil
       end
 
       def qualifying_class?(encounter)
@@ -244,13 +261,34 @@ module Rook
         end
       end
 
+      # Over the laboratory Observations dated in the period or undated and
+      # the A1c CPT procedures in the period: true when the evaluation can use
+      # a candidate, false when a lab it does not recognise was resulted and
+      # none it can use, nil otherwise.
       def lab_in_taxonomy(record)
-        labs = record.observations.select do |observation|
-          laboratory?(observation) && in_period_or_undated?(record, observation)
-        end
-        return nil if labs.empty?
+        labs = record.observations.select { |observation| laboratory?(observation) }
+        dated = labs.to_h { |lab| [ lab, lab_date(record, lab) ] }
+        labs = labs.select { |lab| dated[lab].nil? || @period.cover?(dated[lab]) }
+        a1c_cpt = a1c_cpt_in_period?(record)
+        return nil if labs.empty? && !a1c_cpt
+        return true if a1c_cpt || labs.any? { |lab| !dated[lab].nil? && recognised_lab?(lab) }
 
-        labs.all? { |lab| recognised_lab?(lab) }
+        labs.all? { |lab| recognised_lab?(lab) } ? nil : false
+      end
+
+      def a1c_cpt_in_period?(record)
+        record.procedures.any? do |procedure|
+          code = first_coding(dict(procedure["code"])["coding"])["code"]
+          next false unless T::A1C_CPT_BANDS.include?(code)
+
+          date = date_value(record, procedure["performedDateTime"])
+          !date.nil? && @period.cover?(date)
+        end
+      end
+
+      def first_coding(codings)
+        first = codings.is_a?(Array) ? codings.first : nil
+        dict(first)
       end
 
       def laboratory?(observation)
@@ -261,15 +299,14 @@ module Rook
         end
       end
 
-      def in_period_or_undated?(record, observation)
-        date = date_value(record, observation["issued"]) || date_value(record, observation["effectiveDateTime"])
-        date.nil? || @period.cover?(date)
+      def lab_date(record, observation)
+        date_value(record, observation["issued"]) || date_value(record, observation["effectiveDateTime"])
       end
 
       # Recognised by the first code.coding only, as the evaluation reads it.
       def recognised_lab?(observation)
-        coding = list(dict(observation["code"])["coding"]).first
-        !coding.nil? && T.a1c_lab_code?(coding["system"], coding["code"])
+        coding = first_coding(dict(observation["code"])["coding"])
+        T.a1c_lab_code?(coding["system"], coding["code"])
       end
 
       # The first beneficiary extension decides, as the evaluation reads it.

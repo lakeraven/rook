@@ -78,8 +78,9 @@ module Rook
         JSON.generate(to_h)
       end
 
-      # The fact keys a measure's populations read, in REASON_CODES order when
-      # the run does not say; nil for an unreadable run or an unknown label.
+      # Population => the fact keys it reads. A measure that does not say
+      # reads every fact in each population it reports (REASON_CODES order);
+      # nil for an unreadable run or an unknown label.
       def explained_by(label)
         return nil unless measure?(label)
 
@@ -196,10 +197,25 @@ module Rook
             failure = population_failure(measure[name])
             return failure if failure
           end
-          measure.key?(EXPLAINED_BY) ? explained_by_failure(measure[EXPLAINED_BY]) : nil
+          measure.key?(EXPLAINED_BY) ? explained_by_failure(measure[EXPLAINED_BY], measure) : nil
         end
 
-        def explained_by_failure(facts)
+        # explained_by maps each reported population to the facts it reads.
+        def explained_by_failure(listed, measure)
+          return "explained_by is not an object" unless listed.is_a?(Hash)
+
+          listed.each do |name, facts|
+            unless name.is_a?(String) && POPULATIONS.include?(name) && measure.key?(name)
+              return "explained_by names a population the measure does not report"
+            end
+
+            failure = explained_facts_failure(facts)
+            return failure if failure
+          end
+          nil
+        end
+
+        def explained_facts_failure(facts)
           unless facts.is_a?(Array) && facts.all?(String) && (facts - REASON_CODES.keys).empty?
             return "explained_by is not an array of fact keys"
           end
@@ -274,10 +290,14 @@ module Rook
 
               populations[name] = measure[name].map { |key| key.dup.freeze }.freeze
             end
-            if measure.key?(EXPLAINED_BY)
-              populations[EXPLAINED_BY] = measure[EXPLAINED_BY].map { |fact| fact.dup.freeze }.freeze
-            end
+            populations[EXPLAINED_BY] = freeze_explained_by(measure[EXPLAINED_BY]) if measure.key?(EXPLAINED_BY)
             copy[copied_key(label)] = populations.freeze
+          end.freeze
+        end
+
+        def freeze_explained_by(listed)
+          listed.to_h do |name, facts|
+            [ name.dup.freeze, facts.map { |fact| fact.dup.freeze }.freeze ]
           end.freeze
         end
 
@@ -304,7 +324,9 @@ module Rook
 
       def explained_by_of(measures)
         all = REASON_CODES.keys.freeze
-        measures&.transform_values { |body| body[EXPLAINED_BY] || all }
+        measures&.transform_values do |body|
+          body[EXPLAINED_BY] || body.slice(*POPULATIONS).transform_values { all }.freeze
+        end
       end
 
       def plain_copy(object)
