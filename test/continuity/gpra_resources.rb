@@ -116,6 +116,20 @@ module ContinuityGpraResources
     }
   end
 
+  # A1c band evidence by CPT (Terminology::A1C_CPT_BANDS), which the glycemic
+  # measures read as an A1c candidate.
+  def a1c_procedure(patient_id, id: nil, code: "3044F", date: Date.new(2025, 6, 1))
+    screening_procedure(patient_id, id: id || "a1c-cpt-#{patient_id}", date: date).merge(
+      "code" => { "coding" => [ { "system" => "http://www.ama-assn.org/go/cpt", "code" => code } ] }
+    )
+  end
+
+  # The site-profile "unmapped" signature (docs/measures/fhir-mapping.md): the
+  # encounter lost its class and its IHS clinic coding.
+  def unmapped_encounter(patient_id, id: nil, date: Date.new(2025, 6, 1), status: "finished")
+    encounter(patient_id, id: id, date: date, klass: nil, clinic: nil, status: status)
+  end
+
   def diabetic(id, a1c:, lab_system: T::LOINC, lab_code: "4548-4")
     [
       patient(id, dob: Date.new(1970, 2, 2)),

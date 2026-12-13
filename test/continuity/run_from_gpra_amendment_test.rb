@@ -6,38 +6,41 @@ require "date"
 require "json"
 require_relative "gpra_resources"
 
-# rook#141, second slice, review round: what Run.from_gpra must also hold.
-# Facts explain only moves in measures that read them; the facts mirror what
-# the evaluation reads; dates and references are strict; malformed shapes
-# never raise. Synthetic patients only.
+# rook#141, second slice, review rounds: what Run.from_gpra must also hold.
+# Facts explain only moves in populations that read them; the facts mirror
+# what the evaluation reads; dates and references are strict; malformed
+# shapes never raise. Synthetic patients only.
 class Rook::Continuity::RunFromGpraAmendmentTest < Minitest::Test
   include ContinuityGpraResources
 
   ALL_FACTS = %w[visit clinic_mapped lab_in_taxonomy beneficiary_status].freeze
   NO_LAB = %w[visit clinic_mapped beneficiary_status].freeze
+  # Lab results are read by the glycemic numerators and by nothing else.
+  READS_NO_LAB = { "denominator" => NO_LAB, "numerator" => NO_LAB }.freeze
+  GLYCEMIC = { "denominator" => NO_LAB, "numerator" => ALL_FACTS }.freeze
+  EXPLAINED_BY = { POOR => GLYCEMIC, GOOD => GLYCEMIC, CHBP => READS_NO_LAB, DEP12 => READS_NO_LAB, DEP18 => READS_NO_LAB }.freeze
   GARBAGE_DATES = [ "June", "unknown 12", "2025/06/01", "20250601", "2025-06-01T10:00:00", "not-a-date" ].freeze
   PARTIAL_DATES = %w[2025 2025-06].freeze
   SAME_DAY = [ "2025-06-01", "2025-06-01T10:00:00Z", "2025-06-01T23:30:00-08:00", "2025-06-01T00:15:00.123+09:00" ].freeze
 
   # -- explained_by ----------------------------------------------------------
 
-  def test_every_measure_names_the_facts_it_reads
+  def test_every_measure_names_the_facts_each_population_reads
     run = build(patient("pt-001"), encounter("pt-001"))
 
     assert run.readable?, run.reason
-    assert_equal ALL_FACTS, run.explained_by(POOR)
-    assert_equal ALL_FACTS, run.explained_by(GOOD)
-    assert_equal NO_LAB, run.explained_by(CHBP)
-    assert_equal NO_LAB, run.explained_by(DEP12)
-    assert_equal NO_LAB, run.explained_by(DEP18)
+    EXPLAINED_BY.each do |label, listed|
+      assert_equal listed, run.explained_by(label), label
+      assert_predicate run.explained_by(label), :frozen?, label
+    end
   end
 
   def test_to_h_carries_explained_by_for_every_measure
     measures = build(patient("pt-001"), encounter("pt-001")).to_h["measures"]
 
     assert_equal LABELS.sort, measures.keys.sort
-    { POOR => ALL_FACTS, GOOD => ALL_FACTS, CHBP => NO_LAB, DEP12 => NO_LAB, DEP18 => NO_LAB }.each do |label, facts|
-      assert_equal facts, measures[label]["explained_by"], label
+    EXPLAINED_BY.each do |label, listed|
+      assert_equal listed, measures[label]["explained_by"], label
       assert_equal %w[denominator explained_by numerator], measures[label].keys.sort, label
     end
   end
@@ -46,8 +49,8 @@ class Rook::Continuity::RunFromGpraAmendmentTest < Minitest::Test
     run = build
 
     assert run.readable?, run.reason
-    assert_equal ALL_FACTS, run.explained_by(GOOD)
-    assert_equal NO_LAB, run.explained_by(DEP18)
+    assert_equal GLYCEMIC, run.explained_by(GOOD)
+    assert_equal READS_NO_LAB, run.explained_by(DEP18)
   end
 
   def test_explained_by_survives_a_json_round_trip_of_a_built_run
@@ -56,7 +59,8 @@ class Rook::Continuity::RunFromGpraAmendmentTest < Minitest::Test
 
     assert copy.readable?, copy.reason
     LABELS.each { |label| assert_equal run.explained_by(label), copy.explained_by(label), label }
-    assert_equal NO_LAB, copy.explained_by(CHBP)
+    assert_equal READS_NO_LAB, copy.explained_by(CHBP)
+    assert_equal GLYCEMIC, copy.explained_by(POOR)
     assert_equal run.to_h, copy.to_h
   end
 
@@ -72,7 +76,7 @@ class Rook::Continuity::RunFromGpraAmendmentTest < Minitest::Test
     )
 
     assert_equal true, fact(before, "lab_in_taxonomy")
-    assert_equal false, fact(after, "lab_in_taxonomy")
+    assert_equal true, fact(after, "lab_in_taxonomy")
     assert_equal %w[pt-001], before.population(DEP18, "denominator")
     assert_equal [], after.population(DEP18, "denominator")
 
@@ -95,8 +99,8 @@ class Rook::Continuity::RunFromGpraAmendmentTest < Minitest::Test
     before = build(diabetic("pt-001", a1c: 7.1))
     after = build(diabetic("pt-001", a1c: 7.1, lab_system: LOCAL_LAB_SYSTEM, lab_code: "LAB-A1C"), source: "epic-after")
 
-    assert_equal ALL_FACTS, before.explained_by(GOOD)
-    assert_equal ALL_FACTS, after.explained_by(GOOD)
+    assert_equal ALL_FACTS, before.explained_by(GOOD)["numerator"]
+    assert_equal ALL_FACTS, after.explained_by(GOOD)["numerator"]
     assert_equal %w[pt-001], before.population(GOOD, "numerator")
     assert_equal [], after.population(GOOD, "numerator")
 
@@ -114,7 +118,7 @@ class Rook::Continuity::RunFromGpraAmendmentTest < Minitest::Test
     assert_equal [], result["measures"].find { |row| row["measure"] == DEP18 }["differences"]
   end
 
-  # -- clinic_mapped: only encounters that could be a User Population visit --
+  # -- clinic_mapped: an encounter of another class is never the mapping gap --
 
   def test_clinic_mapped_ignores_an_unmapped_encounter_of_a_class_that_cannot_qualify
     run = build(
@@ -127,24 +131,30 @@ class Rook::Continuity::RunFromGpraAmendmentTest < Minitest::Test
     assert_equal true, fact(run, "visit")
   end
 
-  def test_clinic_mapped_is_nil_when_only_encounters_of_another_class_exist
+  # An encounter of another class keeps its class, so it does not carry the
+  # unmapped signature, with or without a clinic code.
+  def test_clinic_mapped_is_true_when_only_encounters_of_another_class_exist
     [ "28", nil ].each do |clinic|
       run = build(patient("pt-001"), encounter("pt-001", klass: "HH", clinic: clinic))
 
-      assert_equal [ nil ], [ fact(run, "clinic_mapped") ], clinic.inspect
+      assert_equal true, fact(run, "clinic_mapped"), clinic.inspect
       assert_equal false, fact(run, "visit"), clinic.inspect
     end
   end
 
-  def test_clinic_mapped_counts_each_qualifying_class_and_an_encounter_without_class
+  def test_clinic_mapped_is_true_for_each_qualifying_class_that_lost_only_its_clinic_code
     %w[AMB SS OBSENC IMP VR].each do |klass|
       run = build(patient("pt-001"), encounter("pt-001", klass: klass, clinic: nil), encounter("pt-001", id: "enc-hh", klass: "HH"))
 
-      assert_equal [ false ], [ fact(run, "clinic_mapped") ], klass
+      assert_equal true, fact(run, "visit"), klass
+      assert_equal true, fact(run, "clinic_mapped"), klass
     end
+  end
 
-    run = build(patient("pt-001"), encounter("pt-001", klass: nil, clinic: nil), encounter("pt-001", id: "enc-hh", klass: "HH"))
+  def test_clinic_mapped_is_false_for_an_encounter_without_class_or_clinic_code_beside_a_home_visit
+    run = build(patient("pt-001"), unmapped_encounter("pt-001"), encounter("pt-001", id: "enc-hh", klass: "HH"))
 
+    assert_equal false, fact(run, "visit")
     assert_equal [ false ], [ fact(run, "clinic_mapped") ]
   end
 
@@ -371,7 +381,7 @@ class Rook::Continuity::RunFromGpraAmendmentTest < Minitest::Test
     run = build(resources)
 
     assert_instance_of Run, run
-    assert_equal [ false ], [ fact(run, "clinic_mapped") ] if run.readable?
+    assert_equal true, fact(run, "clinic_mapped") if run.readable?
     assert_nil fact(run, "lab_in_taxonomy") if run.readable?
     refute_empty run.reason.to_s.strip unless run.readable?
   end

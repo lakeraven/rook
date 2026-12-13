@@ -223,6 +223,10 @@ class Rook::Continuity::RunFromGpraTest < Minitest::Test
   end
 
   # -- clinic_mapped ---------------------------------------------------------
+  # false only for the site-profile "unmapped" signature: the patient has no
+  # qualifying visit AND one of their encounters has neither a class nor an
+  # IHS clinic coding, so the mapping gap is why there is no visit. nil
+  # without encounters; true otherwise.
 
   def test_clinic_mapped_is_nil_without_encounters
     assert_nil fact(build(patient("pt-001")), "clinic_mapped")
@@ -238,69 +242,106 @@ class Rook::Continuity::RunFromGpraTest < Minitest::Test
     assert_equal true, fact(run, "clinic_mapped")
   end
 
-  def test_clinic_mapped_is_false_when_any_one_encounter_lacks_a_clinic_code
+  # A lost clinic code alone cannot change a result: the evaluation counts a
+  # visit by its class.
+  def test_clinic_mapped_is_true_for_an_encounter_that_keeps_its_class_without_a_clinic_code
     run = build(
       patient("pt-001"),
       encounter("pt-001", id: "enc-a", date: Date.new(2025, 3, 1)),
       encounter("pt-001", id: "enc-b", date: Date.new(2025, 6, 1), clinic: nil)
     )
 
-    assert_equal false, fact(run, "clinic_mapped")
+    assert_equal true, fact(run, "clinic_mapped")
+    assert_equal true, fact(run, "visit")
+
+    run = build(patient("pt-001"), encounter("pt-001", clinic: nil))
+
+    assert_equal true, fact(run, "clinic_mapped")
     assert_equal true, fact(run, "visit")
   end
 
+  def test_clinic_mapped_is_true_when_the_patient_has_a_visit_despite_an_unmapped_encounter
+    run = build(patient("pt-001"), encounter("pt-001", id: "enc-a"), unmapped_encounter("pt-001", id: "enc-b"))
+
+    assert_equal true, fact(run, "visit")
+    assert_equal true, fact(run, "clinic_mapped")
+  end
+
+  def test_clinic_mapped_is_false_without_a_visit_when_any_one_encounter_lost_class_and_clinic_code
+    mapped_without_class = encounter("pt-001", id: "enc-a", klass: nil)
+    home_visit = encounter("pt-001", id: "enc-a", klass: "HH")
+    [ [], [ mapped_without_class ], [ home_visit ] ].each do |others|
+      run = build(patient("pt-001"), others, unmapped_encounter("pt-001", id: "enc-b"))
+
+      assert_equal false, fact(run, "visit"), others.inspect
+      assert_equal [ false ], [ fact(run, "clinic_mapped") ], others.inspect
+    end
+  end
+
+  def test_clinic_mapped_is_true_without_a_visit_when_no_encounter_lost_both_class_and_clinic_code
+    {
+      "class without a clinic code" => encounter("pt-001", klass: "HH", clinic: nil),
+      "undated visit class without a clinic code" => encounter("pt-001", date: nil, clinic: nil),
+      "clinic code without a class" => encounter("pt-001", klass: nil)
+    }.each do |name, kept|
+      run = build(patient("pt-001"), kept)
+
+      assert_equal false, fact(run, "visit"), name
+      assert_equal true, fact(run, "clinic_mapped"), name
+    end
+  end
+
+  def test_clinic_mapped_reads_a_class_without_a_string_code_as_no_class
+    [ {}, { "system" => ACT_CODE }, { "system" => ACT_CODE, "code" => nil }, { "code" => 7 } ].each do |klass|
+      run = build(patient("pt-001"), unmapped_encounter("pt-001").merge("class" => klass))
+
+      assert run.readable?, "#{klass.inspect}: #{run.reason.inspect}"
+      assert_equal false, fact(run, "visit"), klass.inspect
+      assert_equal [ false ], [ fact(run, "clinic_mapped") ], klass.inspect
+    end
+  end
+
   def test_clinic_mapped_is_false_for_a_coding_in_another_system_only
-    unmapped = encounter("pt-001", clinic: nil).merge(
+    unmapped = unmapped_encounter("pt-001").merge(
       "type" => [ { "coding" => [ { "system" => SITE_DEPARTMENT_SYSTEM, "code" => "28" } ] } ]
     )
 
-    assert_equal false, fact(build(patient("pt-001"), unmapped), "clinic_mapped")
+    assert_equal [ false ], [ fact(build(patient("pt-001"), unmapped), "clinic_mapped") ]
   end
 
   def test_clinic_mapped_needs_a_non_empty_string_code
     [ "", nil, 28 ].each do |code|
-      unmapped = encounter("pt-001", clinic: nil).merge(
+      unmapped = unmapped_encounter("pt-001").merge(
         "type" => [ { "coding" => [ { "system" => T::CLINIC_CODE_SYSTEM, "code" => code } ] } ]
       )
 
-      assert_equal false, fact(build(patient("pt-001"), unmapped), "clinic_mapped"), code.inspect
+      assert_equal [ false ], [ fact(build(patient("pt-001"), unmapped), "clinic_mapped") ], code.inspect
     end
   end
 
   def test_clinic_mapped_finds_the_clinic_coding_in_any_type_concept
-    mapped = encounter("pt-001", clinic: nil).merge(
+    mapped = unmapped_encounter("pt-001").merge(
       "type" => [
         { "coding" => [ { "system" => SITE_DEPARTMENT_SYSTEM, "code" => "DEPT-A" } ] },
         { "coding" => [ { "system" => SITE_DEPARTMENT_SYSTEM, "code" => "DEPT-B" },
                         { "system" => T::CLINIC_CODE_SYSTEM, "code" => "28" } ] }
       ]
     )
+    run = build(patient("pt-001"), mapped)
 
-    assert_equal true, fact(build(patient("pt-001"), mapped), "clinic_mapped")
+    assert_equal false, fact(run, "visit")
+    assert_equal true, fact(run, "clinic_mapped")
   end
 
-  # Only an encounter that could be a User Population visit counts: one of
-  # the five qualifying classes, or no class at all (an unmapped site-profile
-  # encounter loses its class). Another class, such as HH, is ignored.
-  def test_clinic_mapped_counts_qualifying_classes_or_none_and_ignores_other_classes
-    no_class = encounter("pt-001", id: "enc-a").except("class")
-    other_class = encounter("pt-001", id: "enc-b", klass: "HH", clinic: nil)
-    run = build(patient("pt-001"), no_class, other_class)
+  # Every non-cancelled encounter in the window counts, whatever its class:
+  # one of another class, such as HH, keeps its class, so it is not unmapped.
+  def test_clinic_mapped_counts_an_encounter_of_any_class
+    [ "28", nil ].each do |clinic|
+      run = build(patient("pt-001"), encounter("pt-001", klass: "HH", clinic: clinic))
 
-    assert_equal true, fact(run, "clinic_mapped")
-    assert_equal false, fact(run, "visit")
-
-    run = build(patient("pt-001"), encounter("pt-001", id: "enc-a"), other_class)
-
-    assert_equal true, fact(run, "clinic_mapped")
-    assert_equal true, fact(run, "visit")
-
-    run = build(patient("pt-001"), encounter("pt-001", id: "enc-a"), no_class.merge("id" => "enc-c").except("type"))
-
-    assert_equal false, fact(run, "clinic_mapped")
-    assert_equal true, fact(run, "visit")
-
-    assert_nil fact(build(patient("pt-001"), other_class), "clinic_mapped")
+      assert_equal false, fact(run, "visit"), clinic.inspect
+      assert_equal true, fact(run, "clinic_mapped"), clinic.inspect
+    end
   end
 
   def test_clinic_mapped_window_boundaries
@@ -310,36 +351,40 @@ class Rook::Continuity::RunFromGpraTest < Minitest::Test
       PERIOD.last => false,
       PERIOD.last + 1 => nil
     }.each do |date, expected|
-      run = build(patient("pt-001"), encounter("pt-001", date: date, clinic: nil))
+      run = build(patient("pt-001"), unmapped_encounter("pt-001", date: date))
 
       assert_equal [ expected ], [ fact(run, "clinic_mapped") ], date.iso8601
     end
   end
 
   def test_clinic_mapped_ignores_an_unmapped_encounter_outside_the_window
-    run = build(
-      patient("pt-001"),
-      encounter("pt-001", id: "enc-a", date: WINDOW_START - 1, clinic: nil),
-      encounter("pt-001", id: "enc-b", date: Date.new(2025, 6, 1))
-    )
+    [ WINDOW_START - 1, PERIOD.last + 1 ].each do |date|
+      run = build(
+        patient("pt-001"),
+        unmapped_encounter("pt-001", id: "enc-a", date: date),
+        encounter("pt-001", id: "enc-b", date: Date.new(2025, 6, 1), klass: nil)
+      )
 
-    assert_equal true, fact(run, "clinic_mapped")
+      assert_equal false, fact(run, "visit"), date.iso8601
+      assert_equal true, fact(run, "clinic_mapped"), date.iso8601
+    end
   end
 
   def test_clinic_mapped_counts_undated_encounters
-    assert_equal [ false ], [ fact(build(patient("pt-001"), encounter("pt-001", date: nil, clinic: nil)), "clinic_mapped") ]
+    assert_equal [ false ], [ fact(build(patient("pt-001"), unmapped_encounter("pt-001", date: nil)), "clinic_mapped") ]
     assert_equal true, fact(build(patient("pt-001"), encounter("pt-001", date: nil)), "clinic_mapped")
   end
 
   def test_clinic_mapped_ignores_cancelled_unmapped_encounters
-    run = build(
-      patient("pt-001"),
-      encounter("pt-001", id: "enc-a"),
-      encounter("pt-001", id: "enc-b", clinic: nil, status: "cancelled"),
-      encounter("pt-001", id: "enc-c", clinic: nil, status: "entered-in-error")
-    )
+    cancelled = [
+      unmapped_encounter("pt-001", id: "enc-b", status: "cancelled"),
+      unmapped_encounter("pt-001", id: "enc-c", status: "entered-in-error")
+    ]
+    run = build(patient("pt-001"), encounter("pt-001", id: "enc-a", klass: nil), cancelled)
 
+    assert_equal false, fact(run, "visit")
     assert_equal true, fact(run, "clinic_mapped")
+    assert_nil fact(build(patient("pt-001"), cancelled), "clinic_mapped")
   end
 
   # -- lab_in_taxonomy -------------------------------------------------------
@@ -372,11 +417,24 @@ class Rook::Continuity::RunFromGpraTest < Minitest::Test
     assert_equal false, fact(run, "lab_in_taxonomy")
   end
 
-  def test_lab_in_taxonomy_is_false_when_any_one_lab_is_unrecognised
+  # The evaluation has an A1c it recognises, so no other lab the patient had
+  # resulted can change a result.
+  def test_lab_in_taxonomy_is_true_when_one_lab_is_recognised_whatever_else_was_resulted
     run = build(
       patient("pt-001"),
       lab("pt-001", id: "lab-a", code: "4548-4"),
-      lab("pt-001", id: "lab-b", system: LOCAL_LAB_SYSTEM, code: "LAB-A1C")
+      lab("pt-001", id: "lab-b", system: LOCAL_LAB_SYSTEM, code: "LAB-A1C"),
+      lab("pt-001", id: "lab-c", code: "2345-7", value: 101)
+    )
+
+    assert_equal true, fact(run, "lab_in_taxonomy")
+  end
+
+  def test_lab_in_taxonomy_is_false_when_no_lab_is_recognised
+    run = build(
+      patient("pt-001"),
+      lab("pt-001", id: "lab-b", system: LOCAL_LAB_SYSTEM, code: "LAB-A1C"),
+      lab("pt-001", id: "lab-c", code: "2345-7", value: 101)
     )
 
     assert_equal false, fact(run, "lab_in_taxonomy")
@@ -449,12 +507,47 @@ class Rook::Continuity::RunFromGpraTest < Minitest::Test
     assert_nil fact(build(patient("pt-001"), issued_out), "lab_in_taxonomy")
   end
 
-  def test_lab_in_taxonomy_counts_undated_labs
+  def test_lab_in_taxonomy_counts_an_undated_unrecognised_lab
     undated_local = lab("pt-001", system: LOCAL_LAB_SYSTEM, code: "LAB-A1C", date: nil)
-    undated_a1c = lab("pt-001", code: "4548-4", date: nil)
 
     assert_equal [ false ], [ fact(build(patient("pt-001"), undated_local), "lab_in_taxonomy") ]
-    assert_equal true, fact(build(patient("pt-001"), undated_a1c), "lab_in_taxonomy")
+  end
+
+  # The evaluation cannot use an A1c without a date, so an undated recognised
+  # lab is not "in the taxonomy" (true), and nothing was coded wrongly (false).
+  def test_lab_in_taxonomy_is_nil_for_only_recognised_but_undated_labs
+    undated_a1c = lab("pt-001", id: "lab-a", code: "4548-4", date: nil)
+    other_undated_a1c = lab("pt-001", id: "lab-b", code: "17856-6", date: nil)
+
+    assert_nil fact(build(patient("pt-001"), undated_a1c), "lab_in_taxonomy")
+    assert_nil fact(build(patient("pt-001"), undated_a1c, other_undated_a1c), "lab_in_taxonomy")
+  end
+
+  def test_lab_in_taxonomy_is_decided_by_the_other_labs_of_a_patient_with_an_undated_recognised_lab
+    undated_a1c = lab("pt-001", id: "lab-a", code: "4548-4", date: nil)
+    local = lab("pt-001", id: "lab-b", system: LOCAL_LAB_SYSTEM, code: "LAB-A1C")
+    undated_local = lab("pt-001", id: "lab-b", system: LOCAL_LAB_SYSTEM, code: "LAB-A1C", date: nil)
+    dated_a1c = lab("pt-001", id: "lab-b", code: "4548-4")
+
+    assert_equal [ false ], [ fact(build(patient("pt-001"), undated_a1c, local), "lab_in_taxonomy") ]
+    assert_equal [ false ], [ fact(build(patient("pt-001"), undated_a1c, undated_local), "lab_in_taxonomy") ]
+    assert_equal true, fact(build(patient("pt-001"), undated_a1c, dated_a1c), "lab_in_taxonomy")
+  end
+
+  def test_lab_in_taxonomy_is_nil_for_a_recognised_lab_outside_the_period
+    [ PERIOD.first - 1, PERIOD.last + 1 ].each do |date|
+      assert_nil fact(build(patient("pt-001"), lab("pt-001", code: "4548-4", date: date)), "lab_in_taxonomy"), date.iso8601
+    end
+  end
+
+  def test_lab_in_taxonomy_is_false_when_the_only_recognised_lab_is_outside_the_period
+    run = build(
+      patient("pt-001"),
+      lab("pt-001", id: "lab-a", code: "4548-4", date: PERIOD.first - 1),
+      lab("pt-001", id: "lab-b", system: LOCAL_LAB_SYSTEM, code: "LAB-A1C")
+    )
+
+    assert_equal false, fact(run, "lab_in_taxonomy")
   end
 
   def test_lab_in_taxonomy_ignores_an_unrecognised_lab_outside_the_period
@@ -533,7 +626,7 @@ class Rook::Continuity::RunFromGpraTest < Minitest::Test
       run.patient_facts("pt-001")
     )
     assert_equal(
-      { "visit" => true, "clinic_mapped" => false, "lab_in_taxonomy" => nil, "beneficiary_status" => false },
+      { "visit" => true, "clinic_mapped" => true, "lab_in_taxonomy" => nil, "beneficiary_status" => false },
       run.patient_facts("pt-002")
     )
     assert_nil run.patient_facts("res-a")
@@ -689,8 +782,12 @@ class Rook::Continuity::RunFromGpraTest < Minitest::Test
     )
     all_facts = %w[visit clinic_mapped lab_in_taxonomy beneficiary_status]
     no_lab = %w[visit clinic_mapped beneficiary_status]
-    glycemic = { "denominator" => [], "numerator" => [], "explained_by" => all_facts }
-    empty = { "denominator" => [], "numerator" => [], "explained_by" => no_lab }
+    reads_no_lab = { "denominator" => no_lab, "numerator" => no_lab }
+    glycemic = {
+      "denominator" => [], "numerator" => [],
+      "explained_by" => { "denominator" => no_lab, "numerator" => all_facts }
+    }
+    empty = { "denominator" => [], "numerator" => [], "explained_by" => reads_no_lab }
 
     assert_equal(
       {
@@ -698,7 +795,7 @@ class Rook::Continuity::RunFromGpraTest < Minitest::Test
         "period" => { "start" => "2025-01-01", "end" => "2025-12-31" },
         "measures" => {
           POOR => glycemic, GOOD => glycemic, CHBP => empty, DEP12 => empty,
-          DEP18 => { "denominator" => [ "pt-001" ], "numerator" => [ "pt-001" ], "explained_by" => no_lab }
+          DEP18 => { "denominator" => [ "pt-001" ], "numerator" => [ "pt-001" ], "explained_by" => reads_no_lab }
         },
         "patients" => {
           "pt-001" => {
@@ -866,6 +963,11 @@ class Rook::Continuity::RunFromGpraTest < Minitest::Test
     resource["type"] = [ { "coding" => [ { "system" => T::CLINIC_CODE_SYSTEM, "code" => clinic } ] } ] if clinic
     resource["period"] = { "start" => date.iso8601 } if date
     resource
+  end
+
+  # An encounter that lost its class and its IHS clinic coding.
+  def unmapped_encounter(patient_id, id: nil, date: Date.new(2025, 6, 1), status: "finished")
+    encounter(patient_id, id: id, date: date, klass: nil, clinic: nil, status: status)
   end
 
   # The site-profile fail-closed shape (docs/measures/fhir-mapping.md): no IHS
