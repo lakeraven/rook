@@ -37,3 +37,11 @@ Feature: Build continuity runs from National GPRA evaluations of FHIR data
     Then the Epic-sourced run built from the FHIR data is unreadable
     When the runs are compared
     Then every measure reads "not determined"
+
+  Scenario: A versioned reference is not a missing visit
+    Given the Epic-sourced FHIR data has an encounter that refers to its patient by a versioned reference
+    When a run is built from each FHIR data set
+    Then the Epic-sourced run built from the FHIR data is unreadable
+    And the Epic-sourced run's reason names that encounter
+    When the runs are compared
+    Then every measure reads "not determined"

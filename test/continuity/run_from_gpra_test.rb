@@ -89,7 +89,7 @@ class Rook::Continuity::RunFromGpraTest < Minitest::Test
       assert run.reports?(label, "numerator"), label
       refute run.reports?(label, "exclusion"), label
       assert_nil run.population(label, "exclusion"), label
-      assert_equal %w[denominator numerator], run.to_h["measures"][label].keys.sort, label
+      assert_equal %w[denominator explained_by numerator], run.to_h["measures"][label].keys.sort, label
     end
   end
 
@@ -182,7 +182,7 @@ class Rook::Continuity::RunFromGpraTest < Minitest::Test
     run = build(patient("pt-001"), encounter("pt-001", klass: "HH"))
 
     assert_equal false, fact(run, "visit")
-    assert_equal true, fact(run, "clinic_mapped")
+    assert_nil fact(run, "clinic_mapped")
   end
 
   def test_visit_window_boundaries
@@ -279,18 +279,28 @@ class Rook::Continuity::RunFromGpraTest < Minitest::Test
     assert_equal true, fact(build(patient("pt-001"), mapped), "clinic_mapped")
   end
 
-  def test_clinic_mapped_counts_encounters_of_any_class_or_none
+  # Only an encounter that could be a User Population visit counts: one of
+  # the five qualifying classes, or no class at all (an unmapped site-profile
+  # encounter loses its class). Another class, such as HH, is ignored.
+  def test_clinic_mapped_counts_qualifying_classes_or_none_and_ignores_other_classes
     no_class = encounter("pt-001", id: "enc-a").except("class")
-    other_class = encounter("pt-001", id: "enc-b", klass: "HH")
+    other_class = encounter("pt-001", id: "enc-b", klass: "HH", clinic: nil)
     run = build(patient("pt-001"), no_class, other_class)
 
     assert_equal true, fact(run, "clinic_mapped")
     assert_equal false, fact(run, "visit")
 
-    run = build(patient("pt-001"), encounter("pt-001", id: "enc-a"), encounter("pt-001", id: "enc-b", klass: "HH", clinic: nil))
+    run = build(patient("pt-001"), encounter("pt-001", id: "enc-a"), other_class)
+
+    assert_equal true, fact(run, "clinic_mapped")
+    assert_equal true, fact(run, "visit")
+
+    run = build(patient("pt-001"), encounter("pt-001", id: "enc-a"), no_class.merge("id" => "enc-c").except("type"))
 
     assert_equal false, fact(run, "clinic_mapped")
     assert_equal true, fact(run, "visit")
+
+    assert_nil fact(build(patient("pt-001"), other_class), "clinic_mapped")
   end
 
   def test_clinic_mapped_window_boundaries
@@ -372,13 +382,28 @@ class Rook::Continuity::RunFromGpraTest < Minitest::Test
     assert_equal false, fact(run, "lab_in_taxonomy")
   end
 
-  def test_lab_in_taxonomy_recognises_any_coding_of_the_code
-    both = lab("pt-001").merge(
-      "code" => { "coding" => [ { "system" => LOCAL_LAB_SYSTEM, "code" => "LAB-A1C" },
-                                { "system" => T::LOINC, "code" => "17856-6" } ] }
-    )
+  # The evaluation reads a lab by its FIRST code.coding entry
+  # (Population#obs_code), so the fact does too.
+  def test_lab_in_taxonomy_recognises_a_lab_by_its_first_coding_only
+    local = { "system" => LOCAL_LAB_SYSTEM, "code" => "X1" }
+    a1c = { "system" => T::LOINC, "code" => "17856-6" }
+    local_first = lab("pt-001").merge("code" => { "coding" => [ local, a1c ] })
+    a1c_first = lab("pt-001").merge("code" => { "coding" => [ a1c, local ] })
 
-    assert_equal true, fact(build(patient("pt-001"), both), "lab_in_taxonomy")
+    assert_equal false, fact(build(patient("pt-001"), local_first), "lab_in_taxonomy")
+    assert_equal true, fact(build(patient("pt-001"), a1c_first), "lab_in_taxonomy")
+  end
+
+  def test_lab_in_taxonomy_agrees_with_the_evaluation_about_a_lab_coded_local_first
+    local_first = lab("pt-001", value: 7.1).merge(
+      "code" => { "coding" => [ { "system" => LOCAL_LAB_SYSTEM, "code" => "X1" }, { "system" => T::LOINC, "code" => "4548-4" } ] }
+    )
+    resources = diabetic("pt-001", a1c: 7.1).reject { |resource| resource["resourceType"] == "Observation" }
+    run = build(resources, local_first)
+
+    assert_equal [ "pt-001" ], run.population(GOOD, "denominator")
+    assert_equal [], run.population(GOOD, "numerator")
+    assert_equal false, fact(run, "lab_in_taxonomy")
   end
 
   def test_lab_in_taxonomy_ignores_observations_that_are_not_laboratory
@@ -662,15 +687,18 @@ class Rook::Continuity::RunFromGpraTest < Minitest::Test
       patient("pt-002", beneficiary: nil), undetermined_encounter("pt-002"),
       lab("pt-002", system: LOCAL_LAB_SYSTEM, code: "LAB-A1C")
     )
-    empty = { "denominator" => [], "numerator" => [] }
+    all_facts = %w[visit clinic_mapped lab_in_taxonomy beneficiary_status]
+    no_lab = %w[visit clinic_mapped beneficiary_status]
+    glycemic = { "denominator" => [], "numerator" => [], "explained_by" => all_facts }
+    empty = { "denominator" => [], "numerator" => [], "explained_by" => no_lab }
 
     assert_equal(
       {
         "source" => "rpms-before",
         "period" => { "start" => "2025-01-01", "end" => "2025-12-31" },
         "measures" => {
-          POOR => empty, GOOD => empty, CHBP => empty, DEP12 => empty,
-          DEP18 => { "denominator" => [ "pt-001" ], "numerator" => [ "pt-001" ] }
+          POOR => glycemic, GOOD => glycemic, CHBP => empty, DEP12 => empty,
+          DEP18 => { "denominator" => [ "pt-001" ], "numerator" => [ "pt-001" ], "explained_by" => no_lab }
         },
         "patients" => {
           "pt-001" => {

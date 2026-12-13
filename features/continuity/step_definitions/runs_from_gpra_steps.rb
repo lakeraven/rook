@@ -146,6 +146,17 @@ Given("the Epic-sourced FHIR data has an unparseable date") do
   encounter["period"] = { "start" => "not-a-date" }
 end
 
+Given("the Epic-sourced FHIR data has an encounter that refers to its patient by a versioned reference") do
+  ids = gpra_patients(@gpra_after_resources).map { |patient| patient["id"] }
+  encounter = @gpra_after_resources.find do |resource|
+    resource["resourceType"] == "Encounter" && ids.any? { |id| resource.dig("subject", "reference") == "Patient/#{id}" }
+  end
+  gpra_assert encounter, "epic fixture needs an encounter that refers to one of its patients"
+  gpra_assert encounter["id"].is_a?(String) && !encounter["id"].empty?, "epic fixture encounter needs an id"
+  encounter["subject"] = { "reference" => "#{encounter.dig('subject', 'reference')}/_history/2" }
+  @gpra_versioned_encounter_id = encounter["id"]
+end
+
 When("a run is built from each FHIR data set") do
   @before_run = gpra_build_run(@gpra_before_resources, "rpms-before")
   @after_run = gpra_build_run(@gpra_after_resources, "epic-after")
@@ -155,6 +166,13 @@ end
 Then("the Epic-sourced run built from the FHIR data is unreadable") do
   gpra_assert !@after_run.readable?, "expected the Epic-sourced run to be unreadable"
   gpra_assert @after_run.reason.is_a?(String) && !@after_run.reason.strip.empty?, "expected a reason"
+end
+
+Then("the Epic-sourced run's reason names that encounter") do
+  gpra_assert @gpra_versioned_encounter_id, "no encounter was given a versioned reference"
+  reason = @after_run.reason.to_s
+  gpra_assert reason.include?("Encounter") && reason.include?(@gpra_versioned_encounter_id),
+    "expected the reason to name Encounter #{@gpra_versioned_encounter_id}, got #{reason.inspect}"
 end
 
 Then("the affected patients leave the {string} denominator") do |label|
