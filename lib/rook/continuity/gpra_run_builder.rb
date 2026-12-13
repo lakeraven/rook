@@ -35,6 +35,33 @@ module Rook
       }.freeze
       CLINICAL_TYPES = %w[Encounter Condition Observation Procedure].freeze
 
+      # Every value the evaluation reads, by resource type: [ path, kind ].
+      # :each steps into every element of an Array of Hashes. Kinds: :hash, an
+      # object; :list, an Array of objects; :number, absent or an Integer or
+      # Float (never true or false). Absent (nil) is always allowed.
+      REFERENCES = [ [ %w[subject], :hash ], [ %w[beneficiary], :hash ] ].freeze
+      CODE_CODING = [ [ %w[code], :hash ], [ %w[code coding], :list ] ].freeze
+      CATEGORY = [ [ %w[category], :list ], [ %w[category coding], :list, :each ] ].freeze
+      SHAPES = {
+        "Patient" => [ [ %w[extension], :list ], [ %w[identifier], :list ] ],
+        "Encounter" => [
+          [ %w[class], :hash ], [ %w[period], :hash ], [ %w[type], :list ], [ %w[type coding], :list, :each ], *REFERENCES
+        ],
+        "Condition" => [
+          *CODE_CODING, *CATEGORY, [ %w[clinicalStatus], :hash ], [ %w[clinicalStatus coding], :list ], *REFERENCES
+        ],
+        "Observation" => [
+          *CODE_CODING, *CATEGORY, [ %w[encounter], :hash ],
+          [ %w[valueQuantity], :hash ], [ %w[valueQuantity value], :number ],
+          [ %w[valueCodeableConcept], :hash ], [ %w[valueCodeableConcept coding], :list ],
+          [ %w[component], :list ],
+          [ %w[component code], :hash, :each ], [ %w[component code coding], :list, :each ],
+          [ %w[component valueQuantity], :hash, :each ], [ %w[component valueQuantity value], :number, :each ],
+          *REFERENCES
+        ],
+        "Procedure" => [ *CODE_CODING, [ %w[period], :hash ], *REFERENCES ]
+      }.freeze
+
       def self.build(resources:, period:, source:, patient_key:)
         new(resources, period, source, patient_key).build
       end
@@ -51,9 +78,9 @@ module Rook
         problem = resource_problem
         return Run.unreadable(problem) if problem
 
-        keys = patient_keys
-        check_references
         check_shapes
+        check_references
+        keys = patient_keys
         memberships = evaluate
         Run.from_h(document(keys, memberships))
       rescue DataProblem => error
@@ -88,15 +115,29 @@ module Rook
       def resource_problem
         return "resources is not an array" unless @resources.is_a?(Array)
         return "a resource is not an object" unless @resources.all?(Hash)
+        unless @resources.all? { |resource| resource["resourceType"].is_a?(String) && !resource["resourceType"].empty? }
+          return "a resource has no resourceType"
+        end
 
+        patient_problem || duplicate_problem
+      end
+
+      def patient_problem
         ids = patient_resources.map { |patient| patient["id"] }
         return "a patient has no id" if ids.any?(&:nil?)
 
         bad = ids.find { |id| !(id.is_a?(String) && FHIR_ID.match?(id)) }
-        return "a patient id is not a FHIR id: #{bad.inspect}" if ids.any? { |id| !id.is_a?(String) || !FHIR_ID.match?(id) }
+        return "a patient id is not a FHIR id: #{bad.inspect}" if bad
 
         duplicate = ids.tally.find { |_id, count| count > 1 }
         "two patients share the id #{duplicate.first.inspect}" if duplicate
+      end
+
+      # The evaluation would count a resource sent twice twice.
+      def duplicate_problem
+        keyed = @resources.reject { |resource| resource["id"].nil? }.map { |resource| [ resource["resourceType"], resource["id"] ] }
+        type, id = keyed.tally.find { |_key, count| count > 1 }&.first
+        "two #{type} resources share the id #{id.inspect}" if type
       end
 
       def patient_resources
@@ -146,35 +187,46 @@ module Rook
         end
       end
 
-      def malformable_lists(resource)
-        case resource["resourceType"]
-        when "Patient" then [ resource["extension"] ]
-        when "Observation", "Condition" then [ dict(resource["code"])["coding"] ]
-        else []
-        end
-      end
-
-      # The evaluation reads code.coding of these without guarding the type of
-      # code itself.
-      def code_malformed?(resource)
-        %w[Observation Condition].include?(resource["resourceType"]) &&
-          !resource["code"].nil? && !resource["code"].is_a?(Hash)
-      end
-
       def patient_reference(resource)
         subject = dict(resource["subject"])["reference"]
         subject.nil? ? dict(resource["beneficiary"])["reference"] : subject
       end
 
-      # Shapes the evaluation cannot read without raising or misreading: every
-      # entry of these lists must be an object.
+      # Shapes the evaluation cannot read without raising or misreading, run
+      # up front over the table above.
       def check_shapes
         @resources.each do |resource|
-          type = resource["resourceType"]
-          lists = malformable_lists(resource)
-          next if !code_malformed?(resource) && lists.all? { |value| value.nil? || (value.is_a?(Array) && value.all?(Hash)) }
+          SHAPES.fetch(resource["resourceType"], []).each do |path, kind, each|
+            next if shape_ok?(resource, path, kind, each)
 
-          raise DataProblem, "#{type} #{resource["id"]} has a malformed code or list"
+            raise DataProblem,
+                  "#{resource["resourceType"]} #{resource["id"].inspect} has a malformed #{path.join(".")}"
+          end
+        end
+      end
+
+      def shape_ok?(resource, path, kind, each)
+        nodes = [ resource ]
+        path[0...-1].each_with_index do |step, index|
+          nodes = nodes.flat_map { |node| fan_out(node[step], each && index.zero?) }
+          return false unless nodes.all?(Hash)
+        end
+        nodes.all? { |node| kind_ok?(node[path.last], kind) }
+      end
+
+      def fan_out(value, each)
+        return [] if value.nil?
+
+        each && value.is_a?(Array) ? value : [ value ]
+      end
+
+      def kind_ok?(value, kind)
+        return true if value.nil?
+
+        case kind
+        when :hash then value.is_a?(Hash)
+        when :list then value.is_a?(Array) && value.all?(Hash)
+        when :number then value.is_a?(Integer) || value.is_a?(Float)
         end
       end
 
@@ -230,14 +282,14 @@ module Rook
 
       # Over the encounters that could be a User Population visit (dated in
       # the window or undated): false only when there is no qualifying visit
-      # and an encounter shows the site-profile mapping gap (no class and no
-      # IHS clinic coding), which is why there is none.
+      # and an encounter dated in the window shows the site-profile mapping
+      # gap (no class and no IHS clinic coding), which is why there is none.
       def clinic_mapped(encounters, visit)
         candidates = encounters.select { |_encounter, date| date.nil? || window.cover?(date) }
         return nil if candidates.empty?
         return true if visit
 
-        candidates.none? { |encounter, _date| klass(encounter).nil? && !clinic_coded?(encounter) }
+        candidates.none? { |encounter, date| !date.nil? && klass(encounter).nil? && !clinic_coded?(encounter) }
       end
 
       def klass(encounter)
@@ -261,29 +313,30 @@ module Rook
         end
       end
 
-      # Over the laboratory Observations dated in the period or undated and
-      # the A1c CPT procedures in the period: true when the evaluation can use
-      # a candidate, false when a lab it does not recognise was resulted and
-      # none it can use, nil otherwise.
+      # true when the evaluation has an A1c candidate in the period (the same
+      # rule Population uses); else false when a laboratory result dated in the
+      # period carries a code outside the LOINC system, which a taxonomy
+      # mapping could turn into one; nil otherwise.
       def lab_in_taxonomy(record)
-        labs = record.observations.select { |observation| laboratory?(observation) }
-        dated = labs.to_h { |lab| [ lab, lab_date(record, lab) ] }
-        labs = labs.select { |lab| dated[lab].nil? || @period.cover?(dated[lab]) }
-        a1c_cpt = a1c_cpt_in_period?(record)
-        return nil if labs.empty? && !a1c_cpt
-        return true if a1c_cpt || labs.any? { |lab| !dated[lab].nil? && recognised_lab?(lab) }
+        return true if a1c_documented?(record)
 
-        labs.all? { |lab| recognised_lab?(lab) } ? nil : false
+        unmapped = record.observations.any? { |observation| unmapped_lab?(record, observation) }
+        unmapped ? false : nil
       end
 
-      def a1c_cpt_in_period?(record)
-        record.procedures.any? do |procedure|
-          code = first_coding(dict(procedure["code"])["coding"])["code"]
-          next false unless T::A1C_CPT_BANDS.include?(code)
+      def a1c_documented?(record)
+        record.a1c_documented?(@period)
+      rescue ArgumentError => error
+        raise DataProblem, error.message
+      end
 
-          date = date_value(record, procedure["performedDateTime"])
-          !date.nil? && @period.cover?(date)
-        end
+      def unmapped_lab?(record, observation)
+        return false unless laboratory?(observation)
+
+        date = lab_date(record, observation)
+        return false if date.nil? || !@period.cover?(date)
+
+        first_coding(dict(observation["code"])["coding"])["system"] != T::LOINC
       end
 
       def first_coding(codings)
@@ -301,12 +354,6 @@ module Rook
 
       def lab_date(record, observation)
         date_value(record, observation["issued"]) || date_value(record, observation["effectiveDateTime"])
-      end
-
-      # Recognised by the first code.coding only, as the evaluation reads it.
-      def recognised_lab?(observation)
-        coding = first_coding(dict(observation["code"])["coding"])
-        T.a1c_lab_code?(coding["system"], coding["code"])
       end
 
       # The first beneficiary extension decides, as the evaluation reads it.
