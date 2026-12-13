@@ -985,7 +985,14 @@ module ParityHarness
     end
 
     def golden_master_hash
-      { "source" => @source, "description" => @description }
+      base = { "source" => @source, "description" => @description }
+      return base unless @source == CRS_SOURCE
+
+      _label, version = self.class.crs_bgp_label(@bgp_build)
+      base.merge(
+        "crs_version" => version, "bgp_build" => @bgp_build,
+        "twin_image" => @twin_image, "population_hash" => @population_hash
+      )
     end
 
     def provenance_line
