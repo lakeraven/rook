@@ -131,8 +131,11 @@ module Rook
 
       private
 
+      # DEMO status of each patient (PatientRecord#demo_status), with name
+      # periods read as of the end of the report period, never today, so a
+      # run gives the same answer on any day.
       def demo_statuses
-        @demo_statuses ||= @population.patients.map { |patient| [ patient, patient.demo_status ] }
+        @demo_statuses ||= @population.patients.map { |patient| [ patient, patient.demo_status(@period.end) ] }
       end
 
       # Every measure, membership query and patient list runs over this:

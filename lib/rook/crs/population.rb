@@ -151,22 +151,19 @@ module Rook
       # #strict_name form.
       DEMO_PATIENT_NAME = "DEMO,PATIENT"
 
-      # DEMO status for the §1.2.1 exclusion (populations.md):
-      # - :demo when the chosen Patient.name entry is decisive (use absent,
-      #   "official" or "usual"; current, with no period.end and any start on
-      #   or before today; the only official entry when official) and reads
-      #   only DEMO,PATIENT in strict form (#name_demo_status; wins over the flag),
-      #   or the DPST flag is exactly one Hash entry with
-      #   valueBoolean true and no other value[x];
-      # - :not_demo when that single flag entry has valueBoolean false and every
-      #   name entry is readable and ordinary;
+      # DEMO status for the §1.2.1 exclusion (populations.md), read as of
+      # +as_of+, the end of the report period (a required Date; Date.today is
+      # never consulted, so a run gives the same answer on any day):
+      # - :demo when the names read DEMO from one clear name
+      #   (#name_demo_status; wins over the flag), or the DPST flag is exactly
+      #   one Hash entry with valueBoolean true and no other value[x];
+      # - :not_demo when that single flag entry has valueBoolean false and the
+      #   name side is :ordinary;
       # - :unreadable otherwise: extension not an Array, flag absent, repeated or
       #   carrying another value[x], valueBoolean not a real boolean, or a name
-      #   that is malformed or absent, strictly DEMO,PATIENT anywhere that does
-      #   not make the patient DEMO, or loosely DEMO PATIENT on any entry.
-      #   Never raises.
-      def demo_status
-        name_status = name_demo_status
+      #   side that is :unreadable. Never raises on malformed data.
+      def demo_status(as_of)
+        name_status = name_demo_status(as_of)
         return :demo if name_status == :demo
 
         flag = demo_flag
@@ -176,7 +173,7 @@ module Rook
         :unreadable
       end
 
-      def demo? = demo_status == :demo
+      def demo?(as_of) = demo_status(as_of) == :demo
 
       # -- Population bases (populations.md; spec §1.2.2–1.2.3) --------------
 
@@ -390,81 +387,118 @@ module Rook
         [ true, false ].include?(value) ? value : nil
       end
 
-      # The DEMO name rule over Patient.name:
-      # - :demo when the chosen entry (#chosen_name_entry, the one #name uses)
-      #   is decisive (#decisive_name_entry?: use absent, "official" or
-      #   "usual"; current; the only official entry when official) and every
-      #   candidate it gives is, in strict form
-      #   (#strict_name), exactly DEMO,PATIENT (#chosen_entry_reads_demo?);
+      # The DEMO name rule over Patient.name, as of +as_of+ (the end of the
+      # report period). "Any doubt reads unreadable; DEMO is decided only from
+      # one clear name." Array order never decides.
       # - :unreadable when name is not an Array, any entry is malformed
-      #   (#name_candidates), no entry gives a candidate, any other strict
-      #   DEMO,PATIENT candidate remains (a chosen entry that is not decisive or
-      #   disagrees with itself, or another entry), or a candidate of any entry
-      #   loosely reads DEMO PATIENT (#loose_demo_name?). How CRS matches the
-      #   name is unverified, so these fail closed;
+      #   (#malformed_name_entry?), or two or more entries are official
+      #   (current or not);
+      # - :demo when the deciding entries (#deciding_name_entries) are at least
+      #   one, and every candidate each of them gives (#name_candidates) is, in
+      #   strict form (#strict_name), exactly DEMO,PATIENT, with each entry
+      #   giving at least one;
+      # - otherwise :unreadable when no entry gives a candidate, any candidate
+      #   anywhere is strictly DEMO,PATIENT (it did not make the patient DEMO),
+      #   or any candidate loosely reads DEMO PATIENT (#loose_demo_name?). How
+      #   CRS matches the name is unverified, so these fail closed;
       # - :ordinary otherwise.
-      def name_demo_status
+      # prefix and suffix are ignored entirely. Never raises.
+      def name_demo_status(as_of)
         entries = @patient["name"]
         return :unreadable unless entries.is_a?(Array)
+        return :unreadable if entries.any? { |entry| malformed_name_entry?(entry) }
+        return :unreadable if entries.count { |entry| entry["use"] == "official" } > 1
 
-        return :demo if chosen_entry_reads_demo?(chosen_name_entry)
+        return :demo if deciding_entries_read_demo?(deciding_name_entries(entries, as_of))
 
-        per_entry = entries.map { |entry| name_candidates(entry) }
-        return :unreadable if per_entry.include?(nil)
-
-        candidates = per_entry.flatten(1)
+        candidates = entries.flat_map { |entry| name_candidates(entry) }
         return :unreadable if candidates.empty?
         return :unreadable if candidates.any? { |strict, raw| strict == DEMO_PATIENT_NAME || loose_demo_name?(raw) }
 
         :ordinary
       end
 
-      # True when the chosen entry is decisive (#decisive_name_entry?) and
-      # every candidate it gives is strictly DEMO,PATIENT. An entry whose text
-      # and parts disagree, or one that is not decisive, never decides DEMO here.
-      def chosen_entry_reads_demo?(chosen)
-        return false unless chosen && decisive_name_entry?(chosen)
-
-        candidates = name_candidates(chosen)
-        return false if candidates.nil? || candidates.empty?
-
-        candidates.all? { |strict, _| strict == DEMO_PATIENT_NAME }
+      # The entries that may decide DEMO, current at +as_of+
+      # (#current_name_entry?). When exactly one entry is official it alone
+      # may decide (nothing, when it is not current). When none is official,
+      # every current entry whose use is absent or "usual" decides together.
+      # Expects well-formed entries with at most one official.
+      def deciding_name_entries(entries, as_of)
+        official = entries.select { |entry| entry["use"] == "official" }
+        pool = official.empty? ? entries.select { |entry| [ nil, "usual" ].include?(entry["use"]) } : official
+        pool.select { |entry| current_name_entry?(entry, as_of) }
       end
 
-      # Uses under which the chosen entry may decide DEMO (nil: unlabelled).
-      DECISIVE_NAME_USES = [ nil, "official", "usual" ].freeze
+      # True when there is at least one deciding entry and every one of them
+      # gives candidates that are all strictly DEMO,PATIENT. An entry whose
+      # text and parts disagree, or that gives no candidate, does not read DEMO.
+      def deciding_entries_read_demo?(deciders)
+        return false if deciders.empty?
 
-      # The chosen entry may decide DEMO only when its use is absent or exactly
-      # "official" or "usual", it is current (#current_name_entry?), and, when
-      # official, no other Hash entry of Patient.name is also official
-      # (two official entries are ambiguous). Anything else fails closed.
-      def decisive_name_entry?(entry)
+        deciders.all? do |entry|
+          candidates = name_candidates(entry)
+          candidates && !candidates.empty? && candidates.all? { |strict, _| strict == DEMO_PATIENT_NAME }
+        end
+      end
+
+      # A use is absent, or a String of lower-case ASCII letters ("official",
+      # "usual", "old", "nickname", or an unknown code that is not a candidate).
+      NAME_USE = /\A[a-z]+\z/
+
+      # Name period dates: an anchored FHIR full date or dateTime. The date
+      # part is read with Date.iso8601; times and zones are not compared.
+      NAME_PERIOD_DATE = /\A(\d{4}-\d{2}-\d{2})(?:T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2}))?\z/
+
+      # True when one Patient.name entry cannot be read: not a Hash, use
+      # present and not a lower-case word (NAME_USE), text/family/given not
+      # readable (#name_candidates), or a period that is malformed
+      # (#name_period_dates). prefix and suffix are not read.
+      def malformed_name_entry?(entry)
+        return true unless entry.is_a?(Hash)
+
         use = entry["use"]
-        return false unless DECISIVE_NAME_USES.include?(use)
-        return false unless current_name_entry?(entry)
-        return true unless use == "official"
+        return true unless use.nil? || (use.is_a?(String) && NAME_USE.match?(use))
+        return true if name_candidates(entry).nil?
 
-        @patient["name"].count { |other| other.is_a?(Hash) && other["use"] == "official" } == 1
+        name_period_dates(entry) == :malformed
       end
 
-      # A name entry is current when its period is absent, or a Hash with no
-      # "end" whose "start" is absent or a String that parses as a FHIR date or
-      # dateTime (the date part, via Date.parse) on or before Date.today. A
-      # period that is not a Hash, any "end" (even a future or unparseable
-      # one), a non-String start, or a start that does not parse is not
-      # current (fails closed). Never raises.
-      def current_name_entry?(entry)
+      # [start, end] Dates of an entry's period (each nil when absent or nil),
+      # or :malformed when the period is present and not a Hash, carries a
+      # "_start" or "_end" key, or has a start or end that is not a String
+      # fully matching NAME_PERIOD_DATE on a real calendar day.
+      def name_period_dates(entry)
         period = entry["period"]
-        return true if period.nil?
-        return false unless period.is_a?(Hash) && period["end"].nil?
+        return [ nil, nil ] if period.nil?
+        return :malformed unless period.is_a?(Hash)
+        return :malformed if period.key?("_start") || period.key?("_end")
 
-        start = period["start"]
-        return true if start.nil?
-        return false unless start.is_a?(String)
+        dates = [ period["start"], period["end"] ].map { |value| name_period_date(value) }
+        dates.include?(:malformed) ? :malformed : dates
+      end
 
-        Date.parse(start[0, 10]) <= Date.today
-      rescue StandardError
-        false
+      # Nil for nil; the Date of a NAME_PERIOD_DATE String; :malformed otherwise
+      # (a String that is not valid in its encoding is malformed, not matched).
+      def name_period_date(value)
+        return nil if value.nil?
+
+        match = NAME_PERIOD_DATE.match(value) if value.is_a?(String) && value.valid_encoding?
+        return :malformed unless match
+
+        Date.iso8601(match[1])
+      rescue Date::Error
+        :malformed
+      end
+
+      # A well-formed entry is current at +as_of+ when its start (if present)
+      # is on or before +as_of+ and its end (if present) is on or after it.
+      # Dates only; no timezone shift. A malformed period is never current.
+      def current_name_entry?(entry, as_of)
+        dates = name_period_dates(entry)
+        return false if dates == :malformed
+
+        start, finish = dates
+        (start.nil? || start <= as_of) && (finish.nil? || finish >= as_of)
       end
 
       # Candidates of one Patient.name entry as [strict, raw] pairs: its text,
