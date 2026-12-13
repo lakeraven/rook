@@ -427,7 +427,7 @@ March 2026
 2.1.1     Diabetes Prevalence
 
 2.1.1.1   Owner and Contact
-          Diabetes Program: Carmen Licavoli
+          [owner and contact omitted]
 
 2.1.1.2   National Reporting
           NATIONAL (included in IHS Performance Report; not reported to OMB and
@@ -463,7 +463,7 @@ March 2026
 2.1.2     Diabetes: Glycemic Control
 
 2.1.2.1   Owner and Contact
-          Diabetes Program: Carmen Licavoli
+          [owner and contact omitted]
 
 2.1.2.2   National Reporting
           NATIONAL (included in IHS Performance Report; reported to OMB and Congress)
@@ -538,7 +538,7 @@ March 2026
 2.1.3     Diabetes: Blood Pressure Control
 
 2.1.3.1   Owner and Contact
-          Diabetes Program: Carmen Licavoli
+          [owner and contact omitted]
 
 
 National GPRA/GPRAMA Report
@@ -652,7 +652,7 @@ March 2026
           with Diabetes
 
 2.1.4.1   Owner and Contact
-          Diabetes Program: Carmen Licavoli
+          [owner and contact omitted]
 
 2.1.4.2   National Reporting
           NATIONAL (included in IHS Performance Report; reported to OMB and Congress)
@@ -986,7 +986,7 @@ March 2026
 2.1.5     Diabetes: Nephropathy Assessment
 
 2.1.5.1   Owner and Contact
-          Diabetes Program: Carmen Licavoli
+          [owner and contact omitted]
 National GPRA/GPRAMA Report
 Performance Measure List and Definitions            Performance Measure Topics and Definitions
 March 2026
@@ -1070,7 +1070,7 @@ March 2026
 2.1.6     Diabetic Retinopathy
 
 2.1.6.1   Owner and Contact
-          Gregory Smith, OD, FAAO
+          [owner and contact omitted]
 
 2.1.6.2   National Reporting
           NATIONAL (included in IHS Performance Report; reported to OMB and Congress)
@@ -1240,8 +1240,8 @@ March 2026
 2.2.1     Access to Dental Services
 
 2.2.1.1   Owner and Contact
-          Dental Program: Nathan P. Mork, DDS, MPH; Timothy L. Lozon, DDS; Joel C.
-          Knutson, DDS
+          [owner and contact omitted]
+          [owner and contact omitted]
 
 2.2.1.2   National Reporting
           NATIONAL (included in IHS Performance Report; reported to OMB and Congress)
@@ -1287,8 +1287,8 @@ March 2026
 2.2.2     Dental Sealants
 
 2.2.2.1   Owner and Contact
-          Dental Program: Nathan P. Mork, DDS, MPH; Timothy L. Lozon, DDS; Joel C.
-          Knutson, DDS
+          [owner and contact omitted]
+          [owner and contact omitted]
 
 2.2.2.2   National Reporting
           NATIONAL (included in IHS Performance Report; reported to OMB and Congress)
@@ -1344,8 +1344,8 @@ March 2026
 2.2.3     Topical Fluoride
 
 2.2.3.1   Owner and Contact
-          Dental Program: MPH; Nathan P. Mork, DDS, MPH; Timothy L. Lozon, DDS; Joel
-          C. Knutson, DDS
+          [owner and contact omitted]
+          [owner and contact omitted]
 
 2.2.3.2   National Reporting
           NATIONAL (included in IHS Performance Report; reported to OMB and Congress)
@@ -1408,7 +1408,7 @@ March 2026
 2.3.1     Influenza
 
 2.3.1.1   Owner and Contact
-          National Immunization Program: Uzo Chukwuma, MPH
+          [owner and contact omitted]
 
 2.3.1.2   National Reporting
           NATIONAL (included in IHS Performance Report; reported to OMB and Congress)
@@ -1475,7 +1475,7 @@ March 2026
 2.3.2     Adult Immunizations
 
 2.3.2.1   Owner and Contact
-          National Immunization Program: Uzo Chukwuma, MPH
+          [owner and contact omitted]
 
 2.3.2.2   National Reporting
           NATIONAL (included in IHS Performance Report; reported to OMB and Congress)
@@ -1702,7 +1702,7 @@ March 2026
 2.3.3     Childhood Immunizations
 
 2.3.3.1   Owner and Contact
-          National Immunization Program: Uzo Chukwuma, MPH
+          [owner and contact omitted]
 
 2.3.3.2   National Reporting
           NATIONAL (included in IHS Performance Report; reported to OMB and Congress)
@@ -2203,7 +2203,7 @@ March 2026
 2.4.1     Cervical Cancer Screening
 
 2.4.1.1   Owner and Contact
-          Stacey Dawson, PhD, MSN, CNM
+          [owner and contact omitted]
 
 2.4.1.2   National Reporting
           NATIONAL (included in IHS Performance Report; reported to OMB and Congress)
@@ -2375,7 +2375,7 @@ March 2026
 2.4.2     Cancer Screening: Mammogram Rates
 
 2.4.2.1   Owner and Contact
-          Stacey Dawson, PhD, MSN, CNM
+          [owner and contact omitted]
 
 2.4.2.2   National Reporting
           NATIONAL (included in IHS Performance Report; reported to OMB and Congress)
@@ -2496,7 +2496,7 @@ March 2026
 
 
 2.4.3.1   Owner and Contact
-          Epidemiology Program: Don Haverkamp
+          [owner and contact omitted]
 
 2.4.3.2   National Reporting
           NATIONAL (included in IHS Performance Report; reported to OMB and Congress)
@@ -2619,7 +2619,7 @@ March 2026
 2.4.4     Tobacco Use and Exposure Assessment
 
 2.4.4.1   Owner and Contact
-          Chris Lamer, PharmD
+          [owner and contact omitted]
 
 2.4.4.2   National Reporting
           NATIONAL (included in IHS Performance Report; not reported to OMB and
@@ -2731,7 +2731,7 @@ March 2026
 2.4.5     Tobacco Cessation
 
 2.4.5.1   Owner and Contact
-          Whitney Moseley, BSN, RN, LCDR
+          [owner and contact omitted]
 
 
 
@@ -2924,7 +2924,7 @@ March 2026
 2.5.1     Alcohol Screening
 
 2.5.1.1   Owner and Contact
-          Kateri Fletcher-Sahmaunt, IHS Division of Behavioral Health (DBH)
+          [owner and contact omitted]
 
 
 
@@ -3054,7 +3054,7 @@ March 2026
 2.5.2     Screening, Brief Intervention, and Referral to Treatment (SBIRT)
 
 2.5.2.1   Owner and Contact
-          Kateri Fletcher-Sahmaunt, IHS Division of Behavioral Health (DBH)
+          [owner and contact omitted]
 
 2.5.2.2   National Reporting
           NATIONAL (included in National GPRA/GPRAMA Report; reported to OMB and
@@ -3174,8 +3174,8 @@ March 2026
 2.5.3     Intimate Partner (Domestic) Violence Screening
 
 2.5.3.1   Owner and Contact
-          IHS Division of Behavioral Health (DBH): Tamara D. James, PhD; Nicole
-          Stahlmann, MN, RN, SANE-A, AFN-BC, SANE-P, FNE-A/P
+          [owner and contact omitted]
+          [owner and contact omitted]
 
 2.5.3.2   National Reporting
           NATIONAL (included in IHS Performance Report; reported to OMB and Congress)
@@ -3245,7 +3245,7 @@ March 2026
 2.5.4     Depression Screening
 
 2.5.4.1   Owner and Contact
-          Pamela End of Horn, IHS Division of Behavioral Health (DBH)
+          [owner and contact omitted]
 
 2.5.4.2   National Reporting
           NATIONAL (included in IHS Performance Report; reported to OMB and Congress)
@@ -3338,7 +3338,7 @@ March 2026
 2.6.1     Childhood Weight Control
 
 2.6.1.1   Owner and Contact
-          Dr. Thomas Faber
+          [owner and contact omitted]
 
 2.6.1.2   National Reporting
           NATIONAL (included in IHS Performance Report; reported to OMB and Congress)
@@ -3410,7 +3410,7 @@ Table 2-4: NHANES II BMI
 2.6.2     Controlling High Blood Pressure – Million Hearts
 
 2.6.2.1   Owner and Contact
-          Dr. Dena Wilson; Chris Lamer, PharmD
+          [owner and contact omitted]
 
 National GPRA/GPRAMA Report
 Performance Measure List and Definitions            Performance Measure Topics and Definitions
@@ -3568,7 +3568,7 @@ March 2026
           Disease
 
 2.6.3.1   Owner and Contact
-          Dr. Dena Wilson; Chris Lamer, PharmD
+          [owner and contact omitted]
 
 2.6.3.2   National Reporting
           NATIONAL (included in National GPRA/GPRAMA Report; reported to OMB and
@@ -3893,7 +3893,7 @@ March 2026
 2.7.1     HIV Screening
 
 2.7.1.1   Owner and Contact
-          Richard Haverkate, MPH
+          [owner and contact omitted]
 
 2.7.1.2   National Reporting
           NATIONAL (included in IHS Performance Report; reported to OMB and Congress)
@@ -4062,7 +4062,7 @@ March 2026
                     reduction of the incidence of childhood obesity.
 
 2.8.1.1   Owner and Contact
-          Stacey Dawson, PhD, MSN, CNM
+          [owner and contact omitted]
 
 2.8.1.2   National Reporting
           NATIONAL (included in IHS Performance Report; reported to OMB and Congress)
@@ -4273,12 +4273,12 @@ March 2026
 
 
 Contact Information
-          If you have any questions or comments regarding this distribution, please contact the
-          IHS IT Service Desk.
+          [owner and contact omitted]
+          [owner and contact omitted]
 
-          Phone: (888) 830-7280 (toll free)
-          Web:     https://www.ihs.gov/itsupport/
-          Email: itsupport@ihs.gov
+          [owner and contact omitted]
+          [owner and contact omitted]
+          [owner and contact omitted]
 
 
 

@@ -42,7 +42,9 @@ module CrsReleaseNamesScan
   end
 
   def line_allowed?(line)
-    stripped = line.gsub(%r{evidence/crs-v25/}, "")
+    # A path into the v25 evidence directory (`evidence/crs-v25/...`, or
+    # `crs-v25/spec/...` relative to it, as in contact_omissions.json) cites history.
+    stripped = line.gsub(%r{evidence/crs-v25/|(?<![\w@./-])crs-v25/spec/}, "")
     return true unless NEEDLES.any? { |needle| stripped.include?(needle) }
 
     return false if forbidden_v25_reference?(stripped)
