@@ -370,8 +370,10 @@ class Rook::Continuity::RunFromGpraTest < Minitest::Test
     end
   end
 
+  # An undated encounter is a candidate (so the fact is not nil), but it can
+  # never be a visit, so it never shows the unmapped signature.
   def test_clinic_mapped_counts_undated_encounters
-    assert_equal [ false ], [ fact(build(patient("pt-001"), unmapped_encounter("pt-001", date: nil)), "clinic_mapped") ]
+    assert_equal [ true ], [ fact(build(patient("pt-001"), unmapped_encounter("pt-001", date: nil)), "clinic_mapped") ]
     assert_equal true, fact(build(patient("pt-001"), encounter("pt-001", date: nil)), "clinic_mapped")
   end
 
@@ -507,10 +509,11 @@ class Rook::Continuity::RunFromGpraTest < Minitest::Test
     assert_nil fact(build(patient("pt-001"), issued_out), "lab_in_taxonomy")
   end
 
-  def test_lab_in_taxonomy_counts_an_undated_unrecognised_lab
+  # An undated lab could not be an A1c candidate even if its code were mapped.
+  def test_lab_in_taxonomy_never_counts_an_undated_unrecognised_lab
     undated_local = lab("pt-001", system: LOCAL_LAB_SYSTEM, code: "LAB-A1C", date: nil)
 
-    assert_equal [ false ], [ fact(build(patient("pt-001"), undated_local), "lab_in_taxonomy") ]
+    assert_equal [ nil ], [ fact(build(patient("pt-001"), undated_local), "lab_in_taxonomy") ]
   end
 
   # The evaluation cannot use an A1c without a date, so an undated recognised
@@ -530,7 +533,7 @@ class Rook::Continuity::RunFromGpraTest < Minitest::Test
     dated_a1c = lab("pt-001", id: "lab-b", code: "4548-4")
 
     assert_equal [ false ], [ fact(build(patient("pt-001"), undated_a1c, local), "lab_in_taxonomy") ]
-    assert_equal [ false ], [ fact(build(patient("pt-001"), undated_a1c, undated_local), "lab_in_taxonomy") ]
+    assert_equal [ nil ], [ fact(build(patient("pt-001"), undated_a1c, undated_local), "lab_in_taxonomy") ]
     assert_equal true, fact(build(patient("pt-001"), undated_a1c, dated_a1c), "lab_in_taxonomy")
   end
 

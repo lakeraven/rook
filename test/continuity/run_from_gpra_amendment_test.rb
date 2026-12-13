@@ -371,19 +371,18 @@ class Rook::Continuity::RunFromGpraAmendmentTest < Minitest::Test
     assert_equal({ "readable" => false, "reason" => run.reason }, run.to_h)
   end
 
-  def test_shapes_the_evaluation_does_not_read_never_raise
-    resources = [
-      patient("pt-001"),
-      encounter("pt-001").merge("type" => [ "x" ]),
-      lab("pt-001").merge("category" => "laboratory"),
-      patient("pt-002", identifiers: { KEY_SYSTEM => "pt-002" }).merge("identifier" => [ nil, "x" ])
-    ]
-    run = build(resources)
+  # Round 3: these shapes are no longer ignorable. Every value the builder or
+  # the evaluation reads is held to its shape.
+  def test_shapes_only_the_builder_reads_are_unreadable_too
+    {
+      "Encounter type" => encounter("pt-001").merge("type" => [ "x" ]),
+      "Observation category" => lab("pt-001").merge("category" => "laboratory"),
+      "Patient identifier" => patient("pt-002", identifiers: { KEY_SYSTEM => "pt-002" }).merge("identifier" => [ nil, "x" ])
+    }.each do |name, malformed|
+      run = build(patient("pt-001"), encounter("pt-001", id: "enc-001"), malformed)
 
-    assert_instance_of Run, run
-    assert_equal true, fact(run, "clinic_mapped") if run.readable?
-    assert_nil fact(run, "lab_in_taxonomy") if run.readable?
-    refute_empty run.reason.to_s.strip unless run.readable?
+      assert_unreadable run, name
+    end
   end
 
   # -- beneficiary_status mirrors the evaluation -----------------------------
