@@ -12,7 +12,8 @@ module Rook
     # the held-out patient count) shows when there is a profile or a held-out
     # patient. Verification status is read from the parity table and fails
     # closed; it is NOT_VERIFIED for every measure while any patient is held out or any
-    # undetermined Encounter row is listed.
+    # undetermined Encounter row is listed. The section adds "Encounters not
+    # attributable to a patient: N" when N is above zero.
     class ReportRenderer
       BANNER = "Synthetic data. Targets CRS 26.0. Logic for 5 measures is encoded from the previous " \
                "CRS release's specification and not yet updated for 26.0. Compared with a CRS 26.0 recording on " \
@@ -206,6 +207,14 @@ module Rook
         held_out? || !@report.undetermined_encounters.empty?
       end
 
+      def unattributed?
+        @report.unattributed_undetermined_encounters.positive?
+      end
+
+      def unattributed_html
+        "\n<p>#{h unattributed_text}</p>" if unattributed?
+      end
+
       def held_out?
         !@report.undetermined_patients.empty?
       end
@@ -226,6 +235,10 @@ module Rook
         "#{plain(row.code.nil? ? NO_CODE : row.code)} #{plain(row.reason)} #{plain(row.count)}"
       end
 
+      def unattributed_text
+        "Encounters not attributable to a patient: #{@report.unattributed_undetermined_encounters}"
+      end
+
       def held_out_text
         "Patients held out of every measure: #{@report.undetermined_patients.size}"
       end
@@ -237,6 +250,7 @@ module Rook
         lines = [ UNDETERMINED_HEADING ]
         lines.concat(rows.empty? ? [ NO_UNDETERMINED ] : rows.map { |row| undetermined_row_text(row) })
         lines << held_out_text
+        lines << unattributed_text if unattributed?
         lines << ""
       end
 
@@ -250,7 +264,7 @@ module Rook
           else
             "<ul>\n#{rows.map { |row| "<li>#{h undetermined_row_text(row)}</li>" }.join("\n")}\n</ul>"
           end
-        "<h2>#{h UNDETERMINED_HEADING}</h2>\n#{body}\n<p>#{h held_out_text}</p>"
+        "<h2>#{h UNDETERMINED_HEADING}</h2>\n#{body}\n<p>#{h held_out_text}</p>#{unattributed_html}"
       end
 
       def period_start

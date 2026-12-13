@@ -68,7 +68,9 @@ class CrsSiteProfileReportRound1Test < Minitest::Test
     stray["subject"] = { "reference" => "Patient/P-V/_history/2" }
     application = fixture_profile.apply([ *mapped_only_population, stray ])
     report = REPORT.new(site_profile: application, period: PERIOD)
-    assert_empty report.undetermined_patients
+    # P-V is not in the set: the row cannot be attributed, so every patient is held out.
+    assert_equal %w[P-MAP P-NOA1C], report.undetermined_patients
+    assert_equal 1, report.unattributed_undetermined_encounters
     refute_empty report.undetermined_encounters
     refute_includes render(report).to_text, RENDERER::MATCHES
   end

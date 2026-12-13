@@ -22,8 +22,14 @@ module Rook
     # (cancelled and entered-in-error Encounters aside) is held out of every
     # denominator, numerator, membership, patient list and result count, on
     # either path: neither in nor out. #patient_records still holds every
-    # patient. The profile's version must be a non-empty String without invisible characters
-    # (ArgumentError otherwise).
+    # patient. An undetermined Encounter whose subject is not a Patient in the
+    # set (a reference is +Patient/<id>+ or +Patient/<id>/_history/<vid>+) is
+    # counted in #unattributed_undetermined_encounters; while that is above
+    # zero no patient is in or out of anything and every patient is held out.
+    # The profile's version must be a non-empty String with no edge whitespace,
+    # no control (an interior tab, newline or carriage return aside), format,
+    # default-ignorable or blank-filler character, and at least one visible
+    # character (ArgumentError otherwise).
     #
     # Membership labels match features/parity/VOCABULARY.md.
     class NationalGpraReport
@@ -46,6 +52,13 @@ module Rook
       PARITY_LABEL_ALIASES = {
         "Diabetes: Glycemic Control" => "Poor Glycemic Control"
       }.freeze
+
+      # Never allowed in a version: format, private use, surrogate, unassigned,
+      # separators, default-ignorable characters, blank fillers, and controls
+      # other than tab, newline and carriage return.
+      HIDDEN_VERSION_CHAR = /[\p{Cf}\p{Co}\p{Cs}\p{Cn}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}\u115F\u1160\u3164\uFFA0\u2800\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F]/
+      VISIBLE_VERSION_CHAR = /[[:graph:]]/
+      private_constant :HIDDEN_VERSION_CHAR, :VISIBLE_VERSION_CHAR
 
       def initialize(period:, resources: nil, site_profile: nil)
         if resources.nil? == site_profile.nil?
@@ -78,8 +91,22 @@ module Rook
 
       # Ids (Strings, resource order) of the patients held out of every
       # measure for an undetermined Encounter.
+      # While #unattributed_undetermined_encounters is above zero, that is
+      # every patient.
       def undetermined_patients
-        @undetermined_patients ||= @population.patients.select(&:undetermined?).map(&:id)
+        @undetermined_patients ||=
+          if unattributed_undetermined_encounters.positive?
+            @population.patients.map(&:id)
+          else
+            @population.patients.select(&:undetermined?).map(&:id)
+          end
+      end
+
+      # Counted Encounters carrying the undetermined marker whose subject
+      # resolves to no patient in the set. They cannot be attributed, so the
+      # report fails closed: no patient is in or out of any measure.
+      def unattributed_undetermined_encounters
+        @population.unattributed_undetermined_encounters
       end
 
       # One MeasureReport-backed result per distinct measure.
@@ -150,8 +177,9 @@ module Rook
       # into a space.
       def validate_version!(site_profile)
         version = site_profile.version
-        valid = version.is_a?(String) && !version.empty? && !version.match?(/\A[[:space:]]|[[:space:]]\z/) &&
-                !version.match?(/[\p{Cf}\p{Co}\p{Cs}\p{Cn}\p{Zl}\p{Zp}]/)
+        valid = version.is_a?(String) && version.valid_encoding? && !version.empty? &&
+                !version.match?(/\A[[:space:]]|[[:space:]]\z/) &&
+                !version.match?(HIDDEN_VERSION_CHAR) && version.match?(VISIBLE_VERSION_CHAR)
         return if valid
 
         raise ArgumentError, "site_profile version must be a non-empty String with no edge whitespace " \
@@ -159,7 +187,8 @@ module Rook
       end
 
       def determined_patients
-        @determined_patients ||= @population.patients.reject(&:undetermined?)
+        @determined_patients ||=
+          unattributed_undetermined_encounters.positive? ? [] : @population.patients.reject(&:undetermined?)
       end
 
       def parity_labels_by_measure_id

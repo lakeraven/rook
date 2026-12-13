@@ -24,7 +24,8 @@ module Rook
   # +InvalidProfileError+ raised while building into +InvalidProfileError+
   # naming the file basename. +version+, entry codes, and the system URI
   # reject leading or trailing whitespace; the system URI rejects whitespace
-  # anywhere, and +version+ and entry codes reject +\p{C}+, +\p{Zl}+ and +\p{Zp}+. Tokens are dup'd
+  # anywhere, and +version+ and entry codes reject +\p{C}+, +\p{Zl}+, +\p{Zp}+, default-ignorable code points and blank fillers (U+115F, U+1160,
+  # U+3164, U+FFA0, U+2800). A lone Hash +extension+ on an Encounter is read as a one-element list. Tokens are dup'd
   # and frozen. The caller's objects are not frozen and are not aliased.
   #
   # +apply+ requires an Array and deep-copies it. An encounter with exactly
@@ -80,7 +81,8 @@ module Rook
     EDGE_WHITESPACE = /\A[[:space:]]|[[:space:]]\z/
     # Unicode Other (control, format, surrogate, private use, unassigned) and
     # the line and paragraph separators (Zl, Zp).
-    OTHER_CHAR = /[\p{C}\p{Zl}\p{Zp}]/
+    # Also default-ignorable code points and the blank fillers that render as nothing.
+    OTHER_CHAR = /[\p{C}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}\u115F\u1160\u3164\uFFA0\u2800]/
     IHS_CLINIC_CODE = /\A[0-9A-Z]{2}\z/
 
     # Sentinel mixed into collected codes. A String site code never collides
@@ -495,16 +497,15 @@ module Rook
     def write_undetermined(encounter, reason)
       strip_ihs_clinic!(encounter)
       encounter.delete("class")
-      extensions = encounter["extension"]
-      extensions = [] unless extensions.is_a?(Array)
+      extensions = extension_list(encounter["extension"]) || []
       kept = extensions.reject { |entry| undetermined_extension?(entry) }
       kept << { "url" => UNDETERMINED_EXTENSION, "valueString" => reason }
       encounter["extension"] = kept
     end
 
     def strip_undetermined!(encounter)
-      extensions = encounter["extension"]
-      return unless extensions.is_a?(Array)
+      extensions = extension_list(encounter["extension"])
+      return unless extensions
 
       kept = extensions.reject { |entry| undetermined_extension?(entry) }
       return if kept.size == extensions.size
@@ -514,6 +515,13 @@ module Rook
       else
         encounter["extension"] = kept
       end
+    end
+
+    # A lone Hash extension reads as a one-element list; anything but a Hash
+    # or Array is nil.
+    def extension_list(extensions)
+      extensions = [ extensions ] if extensions.is_a?(Hash)
+      extensions.is_a?(Array) ? extensions : nil
     end
 
     def undetermined_extension?(entry)

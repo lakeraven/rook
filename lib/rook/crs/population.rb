@@ -15,7 +15,17 @@ module Rook
     # (docs/measures/); anything spec-silent is flagged there, not decided
     # silently here.
     class Population
+      # A Patient reference: +Patient/<id>+ or +Patient/<id>/_history/<vid>+,
+      # optionally behind an absolute http(s) base URL. Nothing else names a patient.
+      PATIENT_REFERENCE = %r{\A(?:https?://[^\s]*/)?Patient/([^/\s]+)(?:/_history/[^/\s]+)?\z}
+
+      # Counted Encounters carrying the undetermined marker whose subject
+      # resolves to no Patient in the set. They cannot be attributed, so any
+      # patient could be affected.
+      attr_reader :unattributed_undetermined_encounters
+
       def initialize(resources)
+        @unattributed_undetermined_encounters = 0
         @records = build_records(resources)
       end
 
@@ -39,16 +49,23 @@ module Rook
           "Observation" => :add_observation, "Procedure" => :add_procedure
         }.each do |type, adder|
           (by_type[type] || []).each do |resource|
-            id = subject_id(resource)
-            records[id]&.public_send(adder, resource)
+            record = records[subject_id(resource)]
+            if record
+              record.public_send(adder, resource)
+            elsif type == "Encounter" && PatientRecord.counted_undetermined_encounter?(resource)
+              @unattributed_undetermined_encounters += 1
+            end
           end
         end
         records
       end
 
+      # The patient id a resource refers to, or "" (no patient) for any
+      # other reference shape.
       def subject_id(resource)
-        (resource.dig("subject", "reference") || resource.dig("beneficiary", "reference"))
-          .to_s.split("/").last.to_s
+        reference = resource.dig("subject", "reference") || resource.dig("beneficiary", "reference")
+        match = PATIENT_REFERENCE.match(reference) if reference.is_a?(String)
+        match ? match[1] : ""
       end
     end
 
@@ -74,7 +91,14 @@ module Rook
         return if %w[cancelled entered-in-error].include?(r["status"])
 
         @encounters << r
-        @undetermined = true if undetermined_encounter?(r)
+        @undetermined = true if self.class.undetermined_encounter?(r)
+      end
+
+      # True for a counted (not cancelled, not entered-in-error) Encounter
+      # that carries the undetermined marker.
+      def self.counted_undetermined_encounter?(encounter)
+        !%w[cancelled entered-in-error].include?(encounter["status"]) &&
+          undetermined_encounter?(encounter)
       end
 
       # True when a counted Encounter carries the site profile's undetermined
@@ -83,7 +107,8 @@ module Rook
       def undetermined?
         @undetermined == true
       end
-      def undetermined_encounter?(encounter)
+
+      def self.undetermined_encounter?(encounter)
         # A lone Hash extension (not an Array) is read too: fail closed.
         extensions = encounter["extension"]
         extensions = [ extensions ] if extensions.is_a?(Hash)
@@ -91,7 +116,6 @@ module Rook
           entry.is_a?(Hash) && entry["url"] == Rook::SiteProfile::UNDETERMINED_EXTENSION
         end
       end
-      private :undetermined_encounter?
 
       def add_condition(r) = @conditions << r
       def add_observation(r) = @observations << r
