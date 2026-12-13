@@ -107,6 +107,8 @@ module ReadmeHarness
       check_duplicate_table_measures
       check_section_structure
       check_claims_outside_matches_bullets
+      check_html_entities
+      check_section_claims
       return result if @matches_errors.any?
 
       matches_body = section_body(HEADING_MATCHES)
@@ -420,6 +422,85 @@ module ReadmeHarness
 
       measures = table_measures.uniq
       logical_blocks(exempt).each { |block| check_outside_match_claim(block, measures) }
+    end
+
+    # rook#207 round 3: any HTML entity anywhere in the README is an error.
+    def check_html_entities
+      physical_lines.each do |entry|
+        next unless entry[:chomp].match?(HTML_ENTITY)
+
+        @matches_errors << "README line #{entry[:lineno]} contains an HTML entity"
+      end
+    end
+
+    CLAIM_PREFIX = /\b(?:match|agree|identical|equal)\w*/i
+    LIST_ITEM_LINE = /\A\s*(?:[-*+]|\d+[.)])(?:\s|\z)/
+    LINK_FULL = /!?\[([^\]]*)\]\(([^)]*)\)/
+
+    # Markup becomes spaces, link destinations and titles stay as text.
+    def claim_text(text)
+      out = decode_html_entities(text).gsub(LINK_FULL) do
+        dest = ::Regexp.last_match(2).gsub(/%20|-/, " ")
+        " #{::Regexp.last_match(1)} #{dest} "
+      end
+      out = out.gsub("%20", " ").gsub(/[*_`\\\[\]()"'‘’“”]/, " ")
+      out.gsub(/\p{Cf}/, "").gsub(/[\t\s ]+/, " ").strip
+    end
+
+    def normalized_measures
+      @normalized_measures ||= table_measures.uniq.to_h { |name| [ name, claim_text(name).downcase ] }
+    end
+
+    def named_measures(text)
+      downcased = text.downcase
+      normalized_measures.select { |_, norm| downcased.include?(norm) }.keys
+    end
+
+    # (title, lines) per section: "## " to the next "# " or "## ".
+    def readme_sections
+      sections = [ [ "(text before the first ## heading)", [] ] ]
+      physical_lines.each do |entry|
+        chomp = entry[:chomp]
+        if !entry[:in_fence] && section_boundary?(chomp)
+          sections << [ chomp, [] ]
+        else
+          sections.last[1] << chomp
+        end
+      end
+      sections
+    end
+
+    def check_section_claims
+      readme_sections.each do |title, lines|
+        if title == HEADING_MATCHES
+          check_matches_prose_names_no_measure(title, lines)
+        else
+          check_section_claim(title, lines)
+        end
+      end
+    end
+
+    def check_matches_prose_names_no_measure(title, lines)
+      lines.each do |line|
+        next if line.strip.empty? || canonical_bullet?(line)
+
+        named = named_measures(claim_text(line))
+        next if named.empty?
+
+        @matches_errors << "#{title.inspect} names #{named.map(&:inspect).join(", ")} outside its bullets"
+      end
+    end
+
+    def check_section_claim(title, lines)
+      remaining = claim_text(lines.join("\n")).gsub(/#{Regexp.escape(NOT_YET_PHRASE)}/i, " ")
+      return unless remaining.match?(CLAIM_PREFIX) && remaining.match?(CRS_WORD)
+
+      named = named_measures(remaining)
+      return if named.empty? && lines.none? { |line| line.match?(LIST_ITEM_LINE) }
+
+      subject = named.empty? ? "a list" : named.map(&:inspect).join(", ")
+      @matches_errors << "README section #{title.inspect} claims #{subject} matches CRS outside the bullets " \
+                         "under #{HEADING_MATCHES.inspect}"
     end
 
     # Runs of consecutive non-blank lines. A run ending in a heading (ATX or
