@@ -72,7 +72,7 @@ crs-v26-depression-screening-18- 0/0
 
 `Rook::Crs::NationalGpraReport` exposes those measures under the names in the parity table.
 
-`Rook::Crs::ReportRenderer` (`lib/rook/crs/report_renderer.rb`) renders a `Rook::Crs::NationalGpraReport` as text and HTML. Each measure row carries a verification status read from the parity table given to the renderer. The committed table is complete, so on the rpms parity fixture set every measure reads `matches CRS on the synthetic parity population`; on any other fixture set, or against an incomplete table, a measure reads `not verified`. From the repository root, `ruby -Ilib examples/crs_gpra_report_demo.rb` prints the text report and writes the HTML report.
+`Rook::Crs::ReportRenderer` (`lib/rook/crs/report_renderer.rb`) renders a `Rook::Crs::NationalGpraReport` as text and HTML. Each measure row carries a verification status read from the parity table given to the renderer. The committed table is complete, so on the rpms parity fixture set every measure reads `matches CRS on the synthetic parity population`; on any other fixture set, or against an incomplete table, a measure reads `not verified`. A measure also reads `not verified` when the run is incomplete (DEMO status unreadable for a patient in a denominator, CRS 26.0 §1.2.1); the report then states why on an `Incomplete:` line. From the repository root, `ruby -Ilib examples/crs_gpra_report_demo.rb` prints the text report and writes the HTML report.
 
 ## Parity
 

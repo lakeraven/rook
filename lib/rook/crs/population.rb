@@ -131,19 +131,20 @@ module Rook
         ext(Terminology::GPRA_COMMUNITY_EXT)&.dig("valueBoolean") == true
       end
 
-      # Name CRS 26.0 §1.2.1 excludes from every denominator, compared after
-      # #normalised_name.
+      # Name CRS 26.0 §1.2.1 excludes from every denominator, compared in
+      # #strict_name form.
       DEMO_PATIENT_NAME = "DEMO,PATIENT"
 
       # DEMO status for the §1.2.1 exclusion (populations.md):
-      # - :demo when any Patient.name entry reads DEMO,PATIENT (#name_demo_status;
-      #   wins over the flag), or the DPST flag is exactly one Hash entry with
+      # - :demo when the chosen Patient.name entry reads DEMO,PATIENT in strict
+      #   form (#name_demo_status; wins over the flag), or the DPST flag is exactly one Hash entry with
       #   valueBoolean true and no other value[x];
       # - :not_demo when that single flag entry has valueBoolean false and every
       #   name entry is readable and ordinary;
       # - :unreadable otherwise: extension not an Array, flag absent, repeated or
       #   carrying another value[x], valueBoolean not a real boolean, or a name
-      #   that is malformed, absent or a near-match. Never raises.
+      #   that is malformed or absent, strictly DEMO,PATIENT on an entry that is
+      #   not chosen, or loosely DEMO PATIENT on any entry. Never raises.
       def demo_status
         name_status = name_demo_status
         return :demo if name_status == :demo
@@ -369,62 +370,93 @@ module Rook
         [ true, false ].include?(value) ? value : nil
       end
 
-      # The DEMO name rule over every entry of Patient.name:
-      # - :demo when any entry's text, or its FAMILY,GIVEN parts, normalise to
-      #   exactly DEMO,PATIENT (wins over every other entry);
+      # The DEMO name rule over Patient.name:
+      # - :demo when a candidate of the chosen entry (#chosen_name_entry, the
+      #   one #name uses) is, in strict form (#strict_name), exactly
+      #   DEMO,PATIENT;
       # - :unreadable when name is not an Array, any entry is malformed
-      #   (#name_candidates), any candidate only starts with DEMO,PATIENT
-      #   (whether CRS matches by prefix is unverified, so a near-match fails
-      #   closed), or no entry gives a candidate;
+      #   (#name_candidates), no entry gives a candidate, a candidate of any
+      #   other entry is strictly DEMO,PATIENT, or a candidate of any entry
+      #   loosely reads DEMO PATIENT (#loose_demo_name?). How CRS matches the
+      #   name is unverified, so these fail closed;
       # - :ordinary otherwise.
       def name_demo_status
         entries = @patient["name"]
         return :unreadable unless entries.is_a?(Array)
 
+        chosen = chosen_name_entry
+        chosen_candidates = chosen && name_candidates(chosen)
+        return :demo if chosen_candidates&.any? { |strict, _| strict == DEMO_PATIENT_NAME }
+
         per_entry = entries.map { |entry| name_candidates(entry) }
-        candidates = per_entry.compact.flatten
-        return :demo if candidates.include?(DEMO_PATIENT_NAME)
-        return :unreadable if per_entry.include?(nil) || candidates.empty?
-        return :unreadable if candidates.any? { |candidate| candidate.start_with?(DEMO_PATIENT_NAME) }
+        return :unreadable if per_entry.include?(nil)
+
+        candidates = per_entry.flatten(1)
+        return :unreadable if candidates.empty?
+        return :unreadable if candidates.any? { |strict, raw| strict == DEMO_PATIENT_NAME || loose_demo_name?(raw) }
 
         :ordinary
       end
 
-      # Normalised candidates of one Patient.name entry: its text, and its
-      # family and given parts as "FAMILY,GIVEN1 GIVEN2" (or whichever side is
-      # present); blanks give none. Nil when the entry is malformed: not a Hash,
-      # text or family present but not a String, given present but not an
-      # Array of Strings, or any of those strings not valid UTF-8.
+      # Candidates of one Patient.name entry as [strict, raw] pairs: its text,
+      # and its family and given parts as "FAMILY,GIVEN1 GIVEN2" (or whichever
+      # side is present); parts blank in strict form give none. Nil when the
+      # entry is malformed: not a Hash, text or family present but not a
+      # String, given present but not an Array of Strings, or any of those
+      # strings not valid UTF-8.
       def name_candidates(entry)
         return nil unless entry.is_a?(Hash)
 
-        text = normalised_name(entry["text"])
-        family = normalised_name(entry["family"])
+        text = name_part(entry["text"])
+        family = name_part(entry["family"])
         given = entry["given"]
         return nil if [ text, family ].include?(:malformed)
         return nil unless given.nil? || given.is_a?(Array)
 
-        given_parts = Array(given).map { |part| part.nil? ? :malformed : normalised_name(part) }
+        given_parts = Array(given).map { |part| part.nil? ? :malformed : name_part(part) }
         return nil if given_parts.include?(:malformed)
 
-        family = nil if family == ""
-        parts = join_name(family, given_parts.reject(&:empty?))
-        [ text, parts ].compact.reject(&:empty?).map { |candidate| candidate.gsub(/ ?, ?/, ",") }
+        family = nil if family && family[0].empty?
+        given_parts = given_parts.reject { |strict, _| strict.empty? }
+        pairs = [ text ]
+        unless family.nil? && given_parts.empty?
+          strict = join_name(family&.first, given_parts.map(&:first))
+          raw = [ family&.last, *given_parts.map(&:last) ].compact.join(",")
+          pairs << [ strict, raw ]
+        end
+        pairs.compact.reject { |strict, _| strict.empty? }
+             .map { |strict, raw| [ strict.gsub(/ ?, ?/, ","), raw ] }
       end
 
-      # A name string for the DEMO comparison: upcased, every whitespace run
-      # (NBSP included) one space, stripped. Nil when absent; :malformed when
-      # not a String or not readable as UTF-8.
-      def normalised_name(value)
+      # One name string as [strict form, the String in UTF-8]. Nil when absent;
+      # :malformed when not a String or not readable as UTF-8.
+      def name_part(value)
         return nil if value.nil?
         return :malformed unless value.is_a?(String)
 
         utf8 = value.encode(Encoding::UTF_8)
         return :malformed unless utf8.valid_encoding?
 
-        utf8.upcase.gsub(/[[:space:]]+/, " ").strip
+        [ strict_name(utf8), utf8 ]
       rescue EncodingError
         :malformed
+      end
+
+      # Strict form for the DEMO comparison: ASCII letters upcased, every
+      # whitespace run (NBSP included) one space, ASCII spaces stripped at the
+      # ends (a NUL or other character is kept).
+      def strict_name(utf8)
+        utf8.upcase(:ascii).gsub(/[[:space:]]+/, " ").delete_prefix(" ").delete_suffix(" ")
+      end
+
+      # Loose form: NFKC, format and control characters removed, full upcase,
+      # letters only. True when it contains DEMOPATIENT or PATIENTDEMO, or
+      # when the string cannot be normalised (fails closed).
+      def loose_demo_name?(utf8)
+        loose = utf8.unicode_normalize(:nfkc).gsub(/[\p{Cf}\p{Cc}]/, "").upcase.gsub(/\P{L}/, "")
+        loose.include?("DEMOPATIENT") || loose.include?("PATIENTDEMO")
+      rescue StandardError
+        true
       end
 
       def chosen_name_entry
