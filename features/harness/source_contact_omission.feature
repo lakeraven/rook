@@ -19,3 +19,8 @@ Feature: Source renderings carry no staff names
     Given an extract with an Owner name after a blank line and a page remnant
     When the name lint runs
     Then it fails naming the file and line
+
+  Scenario: A second name after a blank line fails (fail closed)
+    Given an extract with a second Owner name after a blank line
+    When the name lint runs
+    Then it fails naming the file and line

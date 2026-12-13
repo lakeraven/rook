@@ -23,6 +23,8 @@ module SourceContactOmissionWorld
   SLIPPED_LINE = 5
   REMNANT_EXTRACT = "spec/slipped-after-remnant.txt"
   REMNANT_LINE = 9
+  SECOND_NAME_EXTRACT = "spec/second-name.txt"
+  SECOND_NAME_LINE = 8
 
   def write_synthetic_extract(relative, body)
     @contact_tmp = Dir.mktmpdir("harness-contact-omission-")
@@ -121,6 +123,24 @@ Given("an extract with an Owner name after a blank line and a page remnant") do
     Version 25.0
 
     Program X: Jordan Sample, MPH
+    2.1.2.2
+
+    National Reporting
+  EXTRACT
+end
+
+# The owner region runs to the next section heading: a blank line does not end it.
+Given("an extract with a second Owner name after a blank line") do
+  @contact_expected = [ SourceContactOmissionWorld::SECOND_NAME_EXTRACT, SourceContactOmissionWorld::SECOND_NAME_LINE ]
+  write_synthetic_extract(SourceContactOmissionWorld::SECOND_NAME_EXTRACT, <<~EXTRACT)
+    [EVIDENCE EXTRACT — do not edit by hand]
+
+    2.1.2.1
+
+    Owner and Contact
+    Program: Avery Testperson
+
+    Jordan Sample, MPH
     2.1.2.2
 
     National Reporting
