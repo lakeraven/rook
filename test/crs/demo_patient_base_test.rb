@@ -13,7 +13,7 @@ class DemoPatientBaseTest < Minitest::Test
     population = Rook::Crs::Population.new(F.qualifying_patient("P-DEMO-1", demo: true))
 
     assert_equal [ "P-DEMO-1" ], population.patients.map(&:id)
-    assert population.record("P-DEMO-1").demo?
+    assert population.record("P-DEMO-1").demo?(F::PERIOD.end)
   end
 
   def test_demo_status_does_not_raise_on_malformed_name_or_extension_entries
@@ -24,8 +24,8 @@ class DemoPatientBaseTest < Minitest::Test
     }
     record = Rook::Crs::Population.new([ patient ]).record("P-DEMO-7")
 
-    assert_equal :unreadable, record.demo_status
-    refute record.demo?
+    assert_equal :unreadable, record.demo_status(F::PERIOD.end)
+    refute record.demo?(F::PERIOD.end)
   end
 
   def test_demo_flag_on_one_patient_leaves_other_extension_predicates_alone

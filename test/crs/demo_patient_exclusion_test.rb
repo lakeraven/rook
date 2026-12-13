@@ -12,6 +12,8 @@ class DemoPatientExclusionTest < Minitest::Test
   F = DemoPatientFixture
   REPORT = Rook::Crs::NationalGpraReport
   PERIOD = F::PERIOD
+  # demo_status reads name periods as of the end of the report period.
+  AS_OF = PERIOD.end
   DEMO_URL = F::DEMO_EXT_URL
   GLYCEMIC = "Diabetes: Glycemic Control"
   NO_A1C = "diabetic patients without a documented A1c"
@@ -191,9 +193,9 @@ class DemoPatientExclusionTest < Minitest::Test
     assert_equal :unreadable, name_status([ { "text" => "DEMO,PATIENT", "given" => [ "PATIENT" ] } ])
   end
 
-  # The chosen entry makes the patient DEMO only while it is current: its
-  # use is not "old" and it carries no period.end. A DEMO,PATIENT name on a
-  # chosen entry that is not current fails closed.
+  # The deciding entry makes the patient DEMO only while it is current at the
+  # end of the report period: its use is not "old" and its period covers that
+  # day. A DEMO,PATIENT name on an entry that is not current fails closed.
   def test_unreadable_when_the_chosen_demo_entry_has_use_old
     names = [ { "use" => "old", "text" => "DEMO,PATIENT" }, { "use" => "usual", "text" => "ROE,JANE" } ]
     assert_equal :unreadable, name_status(names)
@@ -201,13 +203,22 @@ class DemoPatientExclusionTest < Minitest::Test
     assert_equal :unreadable, name_status([ { "use" => "old", "family" => "DEMO", "given" => [ "PATIENT" ] } ])
   end
 
-  def test_unreadable_when_the_chosen_demo_entry_has_a_period_end
-    [ "2001-01-01", "2999-01-01", "not a date" ].each do |ended|
+  def test_unreadable_when_the_demo_entry_ended_before_the_period_end_or_its_end_cannot_be_read
+    [ "2001-01-01", "not a date" ].each do |ended|
       official = { "use" => "official", "text" => "DEMO,PATIENT", "period" => { "end" => ended } }
       assert_equal :unreadable, name_status([ official ]), "official entry, period.end #{ended.inspect}"
       first = { "family" => "DEMO", "given" => [ "PATIENT" ], "period" => { "start" => "1990-01-01", "end" => ended } }
       assert_equal :unreadable, name_status([ first ]), "first entry, period.end #{ended.inspect}"
     end
+  end
+
+  # An end after the report period end leaves the entry current (issue #246,
+  # decision 4): a period.end no longer makes an entry not current by itself.
+  def test_demo_when_the_demo_entry_ends_after_the_period_end
+    official = { "use" => "official", "text" => "DEMO,PATIENT", "period" => { "end" => "2999-01-01" } }
+    assert_equal :demo, name_status([ official ]), "official entry, period.end 2999-01-01"
+    first = { "family" => "DEMO", "given" => [ "PATIENT" ], "period" => { "start" => "1990-01-01", "end" => "2999-01-01" } }
+    assert_equal :demo, name_status([ first ]), "first entry, period.end 2999-01-01"
   end
 
   def test_demo_when_the_chosen_demo_entry_has_a_period_without_an_end
@@ -265,23 +276,27 @@ class DemoPatientExclusionTest < Minitest::Test
     assert_equal :demo, name_status(names.reverse)
   end
 
-  # With no official entry the first Hash entry is the chosen one; its use must
-  # be absent or usual, and it must be current, to make the patient DEMO.
-  def test_demo_when_a_first_entry_that_is_not_official_matches
+  # With no official entry the current entries whose use is absent or usual
+  # decide together, wherever they sit in the array (issue #246, decision 2).
+  def test_demo_when_the_only_usual_entry_matches_and_no_entry_is_official
     assert_equal :demo, name_status([ { "use" => "usual", "family" => "DEMO", "given" => [ "PATIENT" ] } ])
     names = [ { "use" => "usual", "text" => "DEMO,PATIENT" }, { "use" => "old", "text" => F::ORDINARY_NAME } ]
     assert_equal :demo, name_status(names)
+    assert_equal :demo, name_status(names.reverse), "array order must not decide"
   end
 
   def test_unreadable_when_a_first_entry_with_use_nickname_matches
     assert_equal :unreadable, name_status([ { "use" => "nickname", "text" => "demo, patient" } ])
   end
 
-  def test_chosen_demo_name_wins_over_a_loose_match_or_malformed_entry
+  # Array order never decides (issue #246, decision 2): an unlabelled DEMO
+  # entry before an unlabelled near match, or before a malformed entry, reads
+  # the same as the reverse order below.
+  def test_unreadable_when_the_demo_name_precedes_a_near_match_or_malformed_entry
     near = [ { "text" => "DEMO,PATIENT" }, { "text" => "DEMO,PATIENT TWO" } ]
-    assert_equal :demo, name_status(near)
+    assert_equal :unreadable, name_status(near)
     malformed = [ { "text" => "DEMO,PATIENT" }, { "family" => "TESTFAMILY", "given" => "ALPHA" } ]
-    assert_equal :demo, name_status(malformed)
+    assert_equal :unreadable, name_status(malformed)
   end
 
   def test_unreadable_when_the_demo_name_follows_a_chosen_near_match_or_malformed_entry
@@ -332,9 +347,11 @@ class DemoPatientExclusionTest < Minitest::Test
     assert_equal :unreadable, name_status([ { "family" => "TESTFAMILY", "given" => [ "AL\xFFPHA" ] } ])
   end
 
-  def test_chosen_demo_name_beside_invalid_utf8_is_demo
+  # Array order never decides (issue #246, decision 2): same answer as the
+  # reverse order below.
+  def test_demo_name_before_an_invalid_utf8_entry_is_unreadable
     names = [ { "family" => "DEMO", "given" => [ "PATIENT" ] }, { "text" => "TESTFAMILY,\xFFALPHA" } ]
-    assert_equal :demo, name_status(names)
+    assert_equal :unreadable, name_status(names)
   end
 
   def test_demo_name_after_a_chosen_invalid_utf8_entry_is_unreadable
@@ -624,7 +641,7 @@ class DemoPatientExclusionTest < Minitest::Test
   def demo_status_of(record)
     flunk("missing Rook::Crs::PatientRecord#demo_status") unless record.respond_to?(:demo_status)
 
-    record.demo_status
+    record.demo_status(AS_OF)
   end
 
   def assert_excluded_everywhere(resources, id)

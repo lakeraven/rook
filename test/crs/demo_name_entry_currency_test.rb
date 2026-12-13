@@ -6,13 +6,15 @@ require "rook/crs/national_gpra_report"
 require_relative "../../features/crs/support/demo_patient_fixture"
 
 # CRS 26.0 §1.2.1 (docs/measures/populations.md): a DEMO,PATIENT name decides
-# DEMO only on a chosen Patient.name entry that is an unambiguous, currently
-# effective official (or usual, or unlabelled) name. Anything else fails
-# closed: the patient reads :unreadable, stays in its denominators and the
-# run is not complete.
+# DEMO only on a Patient.name entry that is an unambiguous official (or usual,
+# or unlabelled) name, current at the end of the report period. Anything else
+# fails closed: the patient reads :unreadable, stays in its denominators and
+# the run is not complete.
 class DemoNameEntryCurrencyTest < Minitest::Test
   F = DemoPatientFixture
   DEMO = F::DEMO_NAME
+  # demo_status reads name periods as of the end of the report period.
+  AS_OF = F::PERIOD.end
   OTHER = "ROE,JANE"
   QUALIFYING_LABELS = [
     "Diabetes: Glycemic Control", "Poor Glycemic Control", "Good Glycemic Control",
@@ -57,10 +59,10 @@ class DemoNameEntryCurrencyTest < Minitest::Test
     assert_equal :unreadable, name_status(names), "period.start \"not a date\""
   end
 
-  def test_unreadable_when_the_chosen_demo_entry_starts_three_days_from_today
-    start = (Date.today + 3).iso8601
+  def test_unreadable_when_the_chosen_demo_entry_starts_three_days_after_the_period_end
+    start = (AS_OF + 3).iso8601
     names = [ demo_entry("period" => { "start" => start }) ]
-    assert_equal :unreadable, name_status(names), "period.start #{start} (today + 3)"
+    assert_equal :unreadable, name_status(names), "period.start #{start} (period end + 3)"
   end
 
   # -- 4. Two official entries are ambiguous -----------------------------------
@@ -85,10 +87,13 @@ class DemoNameEntryCurrencyTest < Minitest::Test
     assert_equal :demo, name_status([ demo_entry("use" => "official") ]), "use official, only official entry"
   end
 
-  def test_demo_when_a_usual_entry_is_first_and_no_entry_is_official
+  # Array order never decides (issue #246, decision 2): a nickname entry is
+  # not a candidate, so the usual entry decides wherever it sits.
+  def test_demo_when_the_only_usual_entry_reads_demo_and_no_entry_is_official
     assert_equal :demo, name_status([ demo_entry("use" => "usual") ]), "use usual, single entry"
     names = [ demo_entry("use" => "usual"), { "use" => "nickname", "text" => OTHER } ]
     assert_equal :demo, name_status(names), "use usual first, no official entry"
+    assert_equal :demo, name_status(names.reverse), "use usual last, no official entry"
   end
 
   def test_demo_when_the_period_started_in_the_past
@@ -96,10 +101,10 @@ class DemoNameEntryCurrencyTest < Minitest::Test
     assert_equal :demo, name_status(names), "period.start 1990-01-01"
   end
 
-  def test_demo_when_the_period_starts_today
-    start = Date.today.iso8601
+  def test_demo_when_the_period_starts_on_the_period_end
+    start = AS_OF.iso8601
     names = [ demo_entry("period" => { "start" => start }) ]
-    assert_equal :demo, name_status(names), "period.start #{start} (today)"
+    assert_equal :demo, name_status(names), "period.start #{start} (period end)"
   end
 
   def test_demo_flag_true_wins_over_every_entry_that_does_not_decide
@@ -141,7 +146,7 @@ class DemoNameEntryCurrencyTest < Minitest::Test
   def non_deciding_names
     cases = {}
     (NON_DECIDING_USES + INVALID_USES).each { |use| cases["use #{use.inspect}"] = [ demo_entry("use" => use) ] }
-    [ "2999-01-01", "not a date", (Date.today + 3).iso8601 ].each do |start|
+    [ "2999-01-01", "not a date", (AS_OF + 3).iso8601 ].each do |start|
       cases["period.start #{start.inspect}"] = [ demo_entry("period" => { "start" => start }) ]
     end
     cases["two official entries, second ordinary"] =
@@ -154,7 +159,7 @@ class DemoNameEntryCurrencyTest < Minitest::Test
   def name_status(name, flag: false)
     patient = { "resourceType" => "Patient", "id" => "P-CUR-9", "birthDate" => "1970-01-15",
                 "name" => name, "extension" => [ F.demo_extension(flag) ] }
-    Rook::Crs::Population.new([ patient ]).record("P-CUR-9").demo_status
+    Rook::Crs::Population.new([ patient ]).record("P-CUR-9").demo_status(AS_OF)
   end
 
   def with_names(resources, names)

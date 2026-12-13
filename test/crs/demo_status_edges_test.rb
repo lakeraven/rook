@@ -38,7 +38,7 @@ class DemoStatusEdgesTest < Minitest::Test
   def name_status(name)
     patient = { "resourceType" => "Patient", "id" => "P-EDGE-1", "birthDate" => "1970-01-15",
                 "name" => name, "extension" => [ F.demo_extension(false) ] }
-    Rook::Crs::Population.new([ patient ]).record("P-EDGE-1").demo_status
+    Rook::Crs::Population.new([ patient ]).record("P-EDGE-1").demo_status(F::PERIOD.end)
   end
 
   def report_with_extension(extension)

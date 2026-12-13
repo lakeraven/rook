@@ -2,6 +2,7 @@
 
 $LOAD_PATH.unshift File.expand_path("../../../lib", __dir__)
 
+require "json"
 require "rook"
 require "rook/crs/national_gpra_report"
 require_relative "../support/demo_patient_fixture"
@@ -44,6 +45,18 @@ Given("a synthetic patient whose DEMO status cannot be read") do
   @demo_patient_id = "P-DEMO-2"
   demo_assert_fixture_qualifies(@demo_patient_id)
   @demo_resources = DemoPatientFixture.qualifying_patient(@demo_patient_id)
+  @demo_unreadable_expected = 1
+end
+
+# Raw Patient.name (JSON) beside a readable false DPST flag, so only the
+# names decide.
+Given("a synthetic patient with a false DEMO flag and these names:") do |names_json|
+  @demo_patient_id = "P-SPEC-1"
+  demo_assert_fixture_qualifies(@demo_patient_id)
+  names = JSON.parse(names_json)
+  @demo_resources = DemoPatientFixture.qualifying_patient(@demo_patient_id, demo: false).map do |resource|
+    resource["resourceType"] == "Patient" ? resource.merge("name" => names) : resource
+  end
   @demo_unreadable_expected = 1
 end
 

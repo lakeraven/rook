@@ -51,7 +51,8 @@ class PopulationRendererDemoFlagTest < Minitest::Test
   def test_every_rpms_patient_reads_not_demo
     Dir.mktmpdir do |root|
       resources = Rook::Ingest.load(*@renderer.render("rpms", root: root))
-      statuses = Rook::Crs::Population.new(resources).patients.map(&:demo_status)
+      as_of = period_end
+      statuses = Rook::Crs::Population.new(resources).patients.map { |patient| patient.demo_status(as_of) }
 
       assert_equal @population.parity_ids.size, statuses.size
       assert_equal [ :not_demo ], statuses.uniq
@@ -75,7 +76,8 @@ class PopulationRendererDemoFlagTest < Minitest::Test
       report = Rook::Crs::NationalGpraReport.new(resources: resources, period: @population.period)
 
       assert_equal @population.parity_ids.size, patients.size
-      assert_equal [ :unreadable ], patients.map(&:demo_status).uniq
+      as_of = period_end
+      assert_equal [ :unreadable ], patients.map { |patient| patient.demo_status(as_of) }.uniq
 
       labels = Rook::Crs::NationalGpraReport::MEASURES.keys
       refute_empty labels
@@ -90,6 +92,11 @@ class PopulationRendererDemoFlagTest < Minitest::Test
   end
 
   private
+
+  # The end of the report period: the day demo_status reads name periods on.
+  def period_end
+    Rook::ReportingPeriod.wrap(@population.period).end
+  end
 
   def rendered_patients(platform)
     Dir.mktmpdir do |root|
