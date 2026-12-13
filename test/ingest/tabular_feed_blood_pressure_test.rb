@@ -289,6 +289,71 @@ class Rook::Ingest::TabularFeedBloodPressureTest < Minitest::Test
     assert_equal 3, error.row
   end
 
+  # -- Systolic above diastolic ---------------------------------------------
+  #
+  # A reading whose systolic is not above its diastolic is two cells in the
+  # wrong columns, or a typing slip. Either way it is not a pressure.
+
+  { "swapped" => %w[82 128], "equal" => %w[90 90], "equal_by_value" => %w[90.0 90] }.each do |label, cells|
+    define_method(:"test_rejects_#{label}_systolic_and_diastolic") do
+      systolic, diastolic = cells
+      rows = [ bp_row, bp_row(patient_id: "pt-0002", systolic_bp: systolic, diastolic_bp: diastolic) ]
+      error = assert_rejected(rows)
+      assert_equal "vitals.csv", error.extract
+      assert_equal "systolic_bp", error.column
+      assert_equal 2, error.row
+      assert_equal "vitals.csv: column systolic_bp row 2 is not above column diastolic_bp", error.message
+    end
+  end
+
+  def test_systolic_not_above_diastolic_message_carries_no_cell_text
+    error = assert_rejected([ bp_row(systolic_bp: "82", diastolic_bp: "128") ])
+    assert_equal "vitals.csv: column systolic_bp row 1 is not above column diastolic_bp", error.message
+    refute_includes error.message, "82"
+    refute_includes error.message, "128"
+    refute_includes error.message, "pt-0001"
+  end
+
+  def test_systolic_just_above_diastolic_loads
+    values = component_values(bp_observations([ bp_row(systolic_bp: "90.5", diastolic_bp: "90") ]).first)
+    assert_equal [ 90.5, 90 ], values
+  end
+
+  def test_block_never_called_when_row_three_has_systolic_below_diastolic
+    yielded = 0
+    rows = [
+      bp_row,
+      bp_row(patient_id: "pt-0002", visit_date: "2025-02-01"),
+      bp_row(patient_id: "pt-0003", visit_date: "2025-03-01", systolic_bp: "82", diastolic_bp: "128")
+    ]
+    error = assert_raises(Rook::Ingest::ExtractRejectedError) do
+      with_vitals_extract(rows) { |feed| feed.each_resource { |_| yielded += 1 } }
+    end
+    assert_equal 0, yielded
+    assert_equal 3, error.row
+    assert_equal "systolic_bp", error.column
+    assert_equal "vitals.csv: column systolic_bp row 3 is not above column diastolic_bp", error.message
+  end
+
+  # -- A lab beside the blood pressure --------------------------------------
+
+  def test_lab_on_its_own_columns_loads_beside_the_blood_pressure
+    Dir.mktmpdir do |dir|
+      path = File.join(dir, "vitals.csv")
+      File.write(path, "#{HEADER},lab_code,lab_system,result_value,result_unit\n#{bp_row},4548-4,LOINC,7.2,%\n")
+      feed = Rook::Ingest::TabularFeed.new(path: path, mapping: vitals_with_lab_mapping, source: REPORT_SOURCE_A)
+      resources = feed.each_resource.to_a
+      observations = resources.select { |r| r["resourceType"] == "Observation" }
+      assert_equal 1, resources.count { |r| r["resourceType"] == "Encounter" }
+      assert_equal 3, resources.size
+      panel = observations.find { |o| o.dig("code", "coding", 0, "code") == "85354-9" }
+      lab = observations.find { |o| o.dig("code", "coding", 0, "code") == "4548-4" }
+      assert_equal [ 128, 82 ], component_values(panel)
+      assert_equal 7.2, lab.dig("valueQuantity", "value")
+      refute lab.key?("component")
+    end
+  end
+
   # -- The engine reads it --------------------------------------------------
 
   def test_population_reads_systolic_and_diastolic_from_a_loaded_observation
@@ -444,6 +509,44 @@ class Rook::Ingest::TabularFeedBloodPressureTest < Minitest::Test
           systolic: systolic_bp
           diastolic: diastolic_bp
           unit: bp_unit
+    YAML
+  end
+
+  def vitals_with_lab_mapping
+    Rook::Ingest::ReportMapping.new(YAML.safe_load(<<~YAML, permitted_classes: [], aliases: false))
+      name: vitals-test
+      version: "1"
+      columns:
+        - { name: patient_id, type: text }
+        - { name: visit_date, type: date, format: "%Y-%m-%d" }
+        - { name: department_code, type: text }
+        - { name: systolic_bp, type: decimal }
+        - { name: diastolic_bp, type: decimal }
+        - { name: bp_unit, type: text }
+        - { name: lab_code, type: text }
+        - { name: lab_system, type: text, codes: { "LOINC": "http://loinc.org" } }
+        - { name: result_value, type: decimal }
+        - { name: result_unit, type: text }
+      resources:
+        - kind: encounter
+          patient: patient_id
+          date: visit_date
+          key: [patient_id, visit_date, department_code]
+          status: finished
+          class: AMB
+        - kind: blood_pressure
+          patient: patient_id
+          date: visit_date
+          systolic: systolic_bp
+          diastolic: diastolic_bp
+          unit: bp_unit
+        - kind: lab
+          patient: patient_id
+          date: visit_date
+          code: lab_code
+          system: lab_system
+          value: result_value
+          unit: result_unit
     YAML
   end
 

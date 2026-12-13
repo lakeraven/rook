@@ -180,6 +180,121 @@ class Rook::Ingest::ReportMappingBloodPressureTest < Minitest::Test
     assert_equal "bp_unit", bp.unit
   end
 
+  # -- Encounter class the engine can judge --------------------------------
+  #
+  # The engine excludes a reading by its visit's class for IMP, SS and
+  # OBSENC only; the clinic-code route needs a code a report-extract
+  # Encounter never carries. A class outside the five visit classes would
+  # let a reading through unjudged, so the mapping refuses it.
+
+  BP_ENCOUNTER_CLASSES = %w[AMB VR IMP SS OBSENC].freeze
+  BP_UNJUDGED_CLASSES = %w[EMER ACUTE NONAC HH FLD PRENC].freeze
+
+  BP_ENCOUNTER_CLASSES.each do |class_code|
+    define_method(:"test_blood_pressure_mapping_loads_with_encounter_class_#{class_code}") do
+      hash = vitals_hash
+      encounter_entry(hash)["class"] = class_code
+      mapping = Rook::Ingest::ReportMapping.new(hash)
+      encounter = mapping.resources.find { |spec| spec.kind == "encounter" }
+      assert_equal class_code, encounter.class_code
+      assert_equal %w[blood_pressure encounter], mapping.resources.map(&:kind).sort
+    end
+  end
+
+  BP_UNJUDGED_CLASSES.each do |class_code|
+    define_method(:"test_blood_pressure_mapping_rejects_encounter_class_#{class_code}") do
+      hash = vitals_hash
+      encounter_entry(hash)["class"] = class_code
+      assert_invalid_mapping(hash, [ /\b#{class_code}\b/, /blood_pressure/ ])
+    end
+
+    define_method(:"test_blood_pressure_before_encounter_rejects_encounter_class_#{class_code}") do
+      hash = vitals_hash
+      encounter_entry(hash)["class"] = class_code
+      hash["resources"].reverse!
+      assert_invalid_mapping(hash, [ /\b#{class_code}\b/, /blood_pressure/ ])
+    end
+
+    define_method(:"test_mapping_without_blood_pressure_accepts_encounter_class_#{class_code}") do
+      hash = vitals_hash
+      hash["resources"].reject! { |entry| entry["kind"] == "blood_pressure" }
+      encounter_entry(hash)["class"] = class_code
+      mapping = Rook::Ingest::ReportMapping.new(hash)
+      assert_equal [ class_code ], mapping.resources.map(&:class_code)
+    end
+  end
+
+  def test_emergency_encounter_with_a_diagnosis_entry_still_loads
+    hash = vitals_hash
+    hash["resources"].reject! { |entry| entry["kind"] == "blood_pressure" }
+    encounter_entry(hash)["class"] = "EMER"
+    hash["columns"] << { "name" => "dx_code", "type" => "text" }
+    hash["columns"] << {
+      "name" => "dx_system", "type" => "text", "codes" => { "ICD-10-CM" => "http://hl7.org/fhir/sid/icd-10-cm" }
+    }
+    hash["resources"] << {
+      "kind" => "encounter_diagnosis", "patient" => "patient_id", "date" => "visit_date",
+      "code" => "dx_code", "system" => "dx_system"
+    }
+    mapping = Rook::Ingest::ReportMapping.new(hash)
+    assert_equal %w[encounter encounter_diagnosis], mapping.resources.map(&:kind).sort
+    assert_equal "EMER", mapping.resources.find { |spec| spec.kind == "encounter" }.class_code
+  end
+
+  # -- BP columns belong to the BP entry -----------------------------------
+  #
+  # One cell read as both a pressure and a lab result (or its unit) would
+  # put the same number in two measures. Patient and date stay shared.
+
+  def test_lab_with_its_own_columns_loads_beside_blood_pressure
+    mapping = Rook::Ingest::ReportMapping.new(vitals_hash_with_lab)
+    assert_equal %w[blood_pressure encounter lab], mapping.resources.map(&:kind).sort
+    lab = mapping.resources.find { |spec| spec.kind == "lab" }
+    assert_equal "patient_id", lab.patient
+    assert_equal "visit_date", lab.date
+    assert_equal "result_value", lab.value
+    assert_equal "result_unit", lab.unit
+  end
+
+  def test_lab_value_cannot_name_the_blood_pressure_systolic_column
+    hash = vitals_hash_with_lab
+    lab_entry(hash)["value"] = "systolic_bp"
+    assert_invalid_mapping(hash, [ /\bsystolic_bp\b/, /blood_pressure/ ])
+  end
+
+  def test_lab_value_cannot_name_the_blood_pressure_diastolic_column
+    hash = vitals_hash_with_lab
+    lab_entry(hash)["value"] = "diastolic_bp"
+    assert_invalid_mapping(hash, [ /\bdiastolic_bp\b/, /blood_pressure/ ])
+  end
+
+  def test_lab_unit_cannot_name_the_blood_pressure_unit_column
+    hash = vitals_hash_with_lab
+    lab_entry(hash)["unit"] = "bp_unit"
+    assert_invalid_mapping(hash, [ /\bbp_unit\b/, /blood_pressure/ ])
+  end
+
+  def test_lab_entry_before_blood_pressure_cannot_name_the_systolic_column
+    hash = vitals_hash_with_lab
+    lab_entry(hash)["value"] = "systolic_bp"
+    hash["resources"].reverse!
+    assert_invalid_mapping(hash, [ /\bsystolic_bp\b/, /blood_pressure/ ])
+  end
+
+  def test_encounter_key_cannot_name_the_blood_pressure_unit_column
+    hash = vitals_hash
+    encounter_entry(hash)["key"] = %w[patient_id visit_date bp_unit]
+    assert_invalid_mapping(hash, [ /\bbp_unit\b/, /blood_pressure/ ])
+  end
+
+  def test_lab_may_share_its_value_column_when_no_blood_pressure_entry_names_it
+    hash = vitals_hash_with_lab
+    hash["resources"].reject! { |entry| entry["kind"] == "blood_pressure" }
+    lab_entry(hash)["value"] = "systolic_bp"
+    mapping = Rook::Ingest::ReportMapping.new(hash)
+    assert_equal "systolic_bp", mapping.resources.find { |spec| spec.kind == "lab" }.value
+  end
+
   private
 
   def vitals_hash
@@ -192,6 +307,30 @@ class Rook::Ingest::ReportMappingBloodPressureTest < Minitest::Test
 
   def bp_entry(hash)
     hash["resources"].find { |entry| entry["kind"] == "blood_pressure" }
+  end
+
+  def encounter_entry(hash)
+    hash["resources"].find { |entry| entry["kind"] == "encounter" }
+  end
+
+  def lab_entry(hash)
+    hash["resources"].find { |entry| entry["kind"] == "lab" }
+  end
+
+  # The vitals mapping plus a lab entry on columns of its own.
+  def vitals_hash_with_lab
+    hash = vitals_hash
+    hash["columns"].push(
+      { "name" => "lab_code", "type" => "text" },
+      { "name" => "lab_system", "type" => "text", "codes" => { "LOINC" => "http://loinc.org" } },
+      { "name" => "result_value", "type" => "decimal" },
+      { "name" => "result_unit", "type" => "text" }
+    )
+    hash["resources"] << {
+      "kind" => "lab", "patient" => "patient_id", "date" => "visit_date", "code" => "lab_code",
+      "system" => "lab_system", "value" => "result_value", "unit" => "result_unit"
+    }
+    hash
   end
 
   # "unknown resource kind" is also an InvalidMappingError. It is never the
