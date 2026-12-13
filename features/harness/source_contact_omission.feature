@@ -1,6 +1,10 @@
 @harness
 Feature: Source renderings carry no staff names
 
+  Owner and contact lines are omitted by a reviewed allow-list
+  (docs/measures/evidence/contact_omissions.json): each omitted line is named by
+  its number and the sha256 of its raw text, so nothing else can be replaced.
+
   Scenario: The committed v26 rendering has no owner or contact lines
     When the name lint runs over docs/measures/evidence
     Then no line is an Owner or Contact line other than the omission marker
@@ -11,26 +15,17 @@ Feature: Source renderings carry no staff names
     Then the result's sha256 equals the one recorded
 
   Scenario: A name line that slips in fails (fail closed)
-    Given an extract with an Owner line that names a person
+    Given an extract whose listed Owner line names a person
     When the name lint runs
     Then it fails naming the file and line
 
-  Scenario: A name after a page remnant fails (fail closed)
-    Given an extract with an Owner name after a blank line and a page remnant
-    When the name lint runs
-    Then it fails naming the file and line
+  Scenario: A hash mismatch refuses
+    Given a rendering whose listed Owner line is not the reviewed one
+    When the omission step runs
+    Then it refuses naming the line and returns nothing
 
-  Scenario: A second name after a blank line fails (fail closed)
-    Given an extract with a second Owner name after a blank line
-    When the name lint runs
-    Then it fails naming the file and line
-
-  Scenario: A name in the page-title column fails (fail closed)
-    Given an extract with an Owner name in the page-title column
-    When the name lint runs
-    Then it fails naming the file and line
-
-  Scenario: A name introduced by prose fails (fail closed)
-    Given an extract with a name introduced by a line of prose
-    When the name lint runs
-    Then it fails naming the file and line
+  Scenario: A mis-anchored list refuses rather than wipe measure text
+    Given a rendering whose list lands one line too low, on the closing heading
+    When the omission step runs
+    Then it refuses naming the line and returns nothing
+    And no measure text is replaced

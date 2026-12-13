@@ -1,10 +1,11 @@
 # frozen_string_literal: true
 
 # Steps for features/harness/source_contact_omission.feature (rook#245).
-# Every name in the synthetic extract is invented.
+# Every name in the synthetic texts is invented.
 
 require "digest"
 require "fileutils"
+require "json"
 require "tmpdir"
 require_relative "../../../test/support/contact_omission"
 
@@ -13,28 +14,65 @@ module SourceContactOmissionWorld
   EVIDENCE_DIR = File.join(REPO_ROOT, "docs/measures/evidence").freeze
   SOURCE_DIR = File.join(EVIDENCE_DIR, "crs-v26/source").freeze
   RENDERING = File.join(SOURCE_DIR, "GPRAMeasuresV260.txt").freeze
+  RENDERING_KEY = "crs-v26/source/GPRAMeasuresV260.txt"
   PROVENANCE = File.join(SOURCE_DIR, "PROVENANCE.md").freeze
   PDF_HEADING = "## The published PDF (not committed)"
   TEXT_HEADING = "## The committed text rendering"
   SHA256_ROW = /^\|\s*sha256\s*\|\s*`([0-9a-f]{64})`\s*\|/
   PDF_ENV = "ROOK_CRS_V26_PDF"
   NO_PDF_MESSAGE = "the CRS v26 PDF is not available (set #{PDF_ENV} to its path): a skip is not a pass".freeze
+  MARKER = "[owner and contact omitted]"
+  LINE = /[^\r\n]*(?:\r\n|\r|\n)|[^\r\n]+/
   SLIPPED_EXTRACT = "spec/slipped-owner.txt"
-  SLIPPED_LINE = 5
-  REMNANT_EXTRACT = "spec/slipped-after-remnant.txt"
-  REMNANT_LINE = 9
-  SECOND_NAME_EXTRACT = "spec/second-name.txt"
-  SECOND_NAME_LINE = 8
-  PAGE_TITLE_EXTRACT = "spec/name-in-page-title-column.txt"
-  PAGE_TITLE_LINE = 7
-  PROSE_EXTRACT = "spec/name-introduced-by-prose.txt"
-  PROSE_LINE = 5
+  # The owner line is line 5; the closing heading (with a trailing dot) is line 6.
+  SYNTHETIC_TEXT = <<~TEXT
+    [EVIDENCE EXTRACT — do not edit by hand]
 
-  def write_synthetic_extract(relative, body)
+    2.1.2     Diabetes: Synthetic Measure
+    2.1.2.1   Owner and Contact
+              Program X: Jordan Sample, MPH
+    2.1.2.2.  National Reporting
+              NATIONAL (synthetic measure text)
+    2.1.2.3   Denominators
+              Synthetic denominator text.
+  TEXT
+  OWNER_LINE = 5
+  NAMES = /Jordan|Sample|Avery|Testperson|Program X/
+
+  def contact_sha(text) = Digest::SHA256.hexdigest(text)
+
+  def contact_lines(text) = text.scan(LINE)
+
+  # The omission of `numbers`, worked out here and not by the code under test.
+  def contact_omitted(raw, numbers)
+    contact_lines(raw).each_with_index.map do |line, index|
+      numbers.include?(index + 1) ? "#{line[/\A[ \t\f]*/]}#{MARKER}#{line[/(?:\r\n|\r|\n)\z/]}" : line
+    end.join
+  end
+
+  # An allow-list entry for `raw`. `hashed_from` maps a listed number to the raw
+  # line its hash is taken from (a mis-anchored list).
+  def contact_entry(raw, numbers, hashed_from: {})
+    lines = contact_lines(raw)
+    {
+      "rendering_sha256" => contact_sha(raw),
+      "omitted_sha256" => contact_sha(contact_omitted(raw, numbers)),
+      "lines" => numbers.map do |number|
+        { "line" => number, "sha256" => contact_sha(lines.fetch(hashed_from.fetch(number, number) - 1).sub(/(?:\r\n|\r|\n)\z/, "")) }
+      end
+    }
+  end
+
+  # A scratch evidence tree holding `body` at `relative`, and a list naming it.
+  def write_listed_extract(relative, body, entry)
     @contact_tmp = Dir.mktmpdir("harness-contact-omission-")
-    path = File.join(@contact_tmp, relative)
+    @contact_root = File.join(@contact_tmp, "evidence")
+    path = File.join(@contact_root, relative)
     FileUtils.mkdir_p(File.dirname(path))
     File.write(path, body)
+    @contact_list = File.join(@contact_tmp, "contact_omissions.json")
+    list = { "description" => "synthetic allow-list", "marker" => MARKER, "files" => { relative => entry } }
+    File.write(@contact_list, JSON.pretty_generate(list))
   end
 
   def contact_assert(condition, message)
@@ -69,11 +107,18 @@ end
 Then("no line is an Owner or Contact line other than the omission marker") do
   contact_assert @contact_offenses.empty?,
                  "name lint must be clean:\n#{@contact_offenses.join("\n")}"
-  rendering = File.read(SourceContactOmissionWorld::RENDERING)
-  contact_assert rendering.include?(ContactOmission::MARKER),
-                 "GPRAMeasuresV260.txt must carry the omission marker"
-  contact_assert ContactOmission.omit(rendering) == rendering,
-                 "GPRAMeasuresV260.txt must be a fixed point of the omission step"
+  list = ContactOmission.load_list
+  entry = ContactOmission.entry(list, SourceContactOmissionWorld::RENDERING_KEY)
+  lines = contact_lines(File.read(SourceContactOmissionWorld::RENDERING, encoding: "UTF-8"))
+  contact_assert !entry.fetch("lines").empty?, "the allow-list must list the rendering's omitted lines"
+  entry.fetch("lines").each do |listed|
+    line = lines.fetch(listed.fetch("line") - 1).strip
+    contact_assert line == ContactOmission::MARKER,
+                   "GPRAMeasuresV260.txt:#{listed.fetch('line')} is listed but is not the omission marker"
+  end
+  committed = Digest::SHA256.file(SourceContactOmissionWorld::RENDERING).hexdigest
+  contact_assert committed == entry.fetch("omitted_sha256"),
+                 "GPRAMeasuresV260.txt must have the sha256 the allow-list records"
 end
 
 Given(%r{\Athe PDF whose sha256 is recorded in PROVENANCE\.md\z}) do
@@ -88,7 +133,8 @@ Given(%r{\Athe PDF whose sha256 is recorded in PROVENANCE\.md\z}) do
 end
 
 When("pdftotext and the omission step run") do
-  @contact_rendered = ContactOmission.render(@contact_pdf)
+  entry = ContactOmission.entry(ContactOmission.load_list, SourceContactOmissionWorld::RENDERING_KEY)
+  @contact_rendered = ContactOmission.render(@contact_pdf, entry)
 end
 
 Then("the result's sha256 equals the one recorded") do
@@ -101,90 +147,17 @@ Then("the result's sha256 equals the one recorded") do
                  "re-rendered sha256 #{actual} does not equal the committed file's #{committed}"
 end
 
-Given("an extract with an Owner line that names a person") do
-  @contact_expected = [ SourceContactOmissionWorld::SLIPPED_EXTRACT, SourceContactOmissionWorld::SLIPPED_LINE ]
-  write_synthetic_extract(SourceContactOmissionWorld::SLIPPED_EXTRACT, <<~EXTRACT)
-    [EVIDENCE EXTRACT — do not edit by hand]
-
-    2.1.2     Diabetes: Synthetic Measure
-    2.1.2.1   Owner and Contact
-              Program X: Jordan Sample, MPH
-
-    2.1.2.2   National Reporting
-  EXTRACT
-end
-
-# The superseded plain (non-layout) extract shape: heading, blank, page-furniture remnant, blank, name, bare section number.
-Given("an extract with an Owner name after a blank line and a page remnant") do
-  @contact_expected = [ SourceContactOmissionWorld::REMNANT_EXTRACT, SourceContactOmissionWorld::REMNANT_LINE ]
-  write_synthetic_extract(SourceContactOmissionWorld::REMNANT_EXTRACT, <<~EXTRACT)
-    [EVIDENCE EXTRACT — do not edit by hand]
-
-    2.1.2.1
-
-    Owner and Contact
-
-    Version 25.0
-
-    Program X: Jordan Sample, MPH
-    2.1.2.2
-
-    National Reporting
-  EXTRACT
-end
-
-# The owner region runs to the next section heading: a blank line does not end it.
-Given("an extract with a second Owner name after a blank line") do
-  @contact_expected = [ SourceContactOmissionWorld::SECOND_NAME_EXTRACT, SourceContactOmissionWorld::SECOND_NAME_LINE ]
-  write_synthetic_extract(SourceContactOmissionWorld::SECOND_NAME_EXTRACT, <<~EXTRACT)
-    [EVIDENCE EXTRACT — do not edit by hand]
-
-    2.1.2.1
-
-    Owner and Contact
-    Program: Avery Testperson
-
-    Jordan Sample, MPH
-    2.1.2.2
-
-    National Reporting
-  EXTRACT
-end
-
-# Only a known page title is page furniture in the column after the document title.
-Given("an extract with an Owner name in the page-title column") do
-  @contact_expected = [ SourceContactOmissionWorld::PAGE_TITLE_EXTRACT, SourceContactOmissionWorld::PAGE_TITLE_LINE ]
-  write_synthetic_extract(SourceContactOmissionWorld::PAGE_TITLE_EXTRACT, <<~EXTRACT)
-    [EVIDENCE EXTRACT — do not edit by hand]
-
-    2.1.1     Diabetes: Synthetic Measure
-    2.1.1.1   Owner and Contact
-              [owner and contact omitted]
-    National GPRA/GPRAMA Report
-    Performance Measure List and Definitions   Avery Testperson
-    March 2026
-    2.1.1.2   National Reporting
-  EXTRACT
-end
-
-# Round 5, finding 3: outside a region, a line that holds an owner or contact word is an offense.
-Given("an extract with a name introduced by a line of prose") do
-  @contact_expected = [ SourceContactOmissionWorld::PROSE_EXTRACT, SourceContactOmissionWorld::PROSE_LINE ]
-  write_synthetic_extract(SourceContactOmissionWorld::PROSE_EXTRACT, <<~EXTRACT)
-    [EVIDENCE EXTRACT — do not edit by hand]
-
-    2.1.1     Diabetes: Synthetic Measure
-    2.1.1.3   Denominators
-              Contact information for this measure:
-              Avery Testperson
-
-    2.1.1.4   Numerators
-  EXTRACT
+# The list names line 5 of the extract; the committed extract still carries the name there.
+Given("an extract whose listed Owner line names a person") do
+  raw = SourceContactOmissionWorld::SYNTHETIC_TEXT
+  @contact_expected = [ SourceContactOmissionWorld::SLIPPED_EXTRACT, SourceContactOmissionWorld::OWNER_LINE ]
+  write_listed_extract(SourceContactOmissionWorld::SLIPPED_EXTRACT, raw,
+                       contact_entry(raw, [ SourceContactOmissionWorld::OWNER_LINE ]))
 end
 
 When("the name lint runs") do
-  contact_assert @contact_tmp, "tmp extract tree missing"
-  @contact_offenses = ContactOmission.offenses(@contact_tmp)
+  contact_assert @contact_root, "tmp extract tree missing"
+  @contact_offenses = ContactOmission.offenses(@contact_root, list_path: @contact_list)
 end
 
 Then("it fails naming the file and line") do
@@ -192,4 +165,47 @@ Then("it fails naming the file and line") do
   prefix = "#{@contact_expected.join(':')}: "
   contact_assert offenses.any? { |msg| msg.start_with?(prefix) },
                  "name lint must name #{prefix.strip}\n#{offenses.join("\n")}"
+  contact_assert offenses.none? { |msg| msg.match?(SourceContactOmissionWorld::NAMES) },
+                 "an offense must not repeat the line's text"
+end
+
+# The whole-text sha256 is the one the list records, so only the line's own hash can stop the omission.
+Given("a rendering whose listed Owner line is not the reviewed one") do
+  @contact_raw = SourceContactOmissionWorld::SYNTHETIC_TEXT.dup.freeze
+  @contact_entry = contact_entry(@contact_raw, [ SourceContactOmissionWorld::OWNER_LINE ])
+  @contact_entry["lines"][0]["sha256"] = contact_sha("          Program X: Avery Testperson, MD")
+  @contact_refused_line = SourceContactOmissionWorld::OWNER_LINE
+end
+
+# Finding 5: the number lands on `2.1.2.2.  National Reporting`; the hash is the owner line's.
+Given("a rendering whose list lands one line too low, on the closing heading") do
+  owner = SourceContactOmissionWorld::OWNER_LINE
+  @contact_raw = SourceContactOmissionWorld::SYNTHETIC_TEXT.dup.freeze
+  @contact_entry = contact_entry(@contact_raw, [ owner + 1 ], hashed_from: { owner + 1 => owner })
+  @contact_refused_line = owner + 1
+end
+
+When("the omission step runs") do
+  @contact_result = :nothing
+  @contact_refusal = nil
+  begin
+    @contact_result = ContactOmission.omit(@contact_raw, @contact_entry)
+  rescue ContactOmission::Refused => error
+    @contact_refusal = error
+  end
+end
+
+Then("it refuses naming the line and returns nothing") do
+  contact_assert @contact_refusal, "the omission must refuse (it returned #{@contact_result == :nothing ? 'nothing' : 'a text'})"
+  contact_assert @contact_result == :nothing, "a refusal returns nothing"
+  contact_assert @contact_refusal.message.match?(/\b#{@contact_refused_line}\b/),
+                 "the refusal must name line #{@contact_refused_line}: #{@contact_refusal.message}"
+  contact_assert !@contact_refusal.message.match?(SourceContactOmissionWorld::NAMES),
+                 "the refusal must not repeat the line's text"
+end
+
+Then("no measure text is replaced") do
+  contact_assert @contact_raw == SourceContactOmissionWorld::SYNTHETIC_TEXT, "the raw text is untouched"
+  contact_assert !@contact_refusal.message.match?(/National Reporting|NATIONAL|Denominators/),
+                 "the refusal must not repeat measure text"
 end
