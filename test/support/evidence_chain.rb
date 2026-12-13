@@ -34,10 +34,11 @@ module EvidenceChain
   # preceded by start of line, a non-path character, or a directory prefix
   # ending in `/` (`docs/measures/evidence/...` counts; `not-evidence/...` does
   # not). Path characters are letters, digits, `_`, `.`, `-`, and `/`. After
-  # `.json`, a path character continues the token (`.json.bak` and `.jsonx` do
-  # not count). A sentence `.` before whitespace or end of line does not, and
-  # neither do `;`, `)`, `,`, or a backtick.
-  V25_LOCK_TOKEN = %r{(?<![\w.-])#{Regexp.escape(V25_LOCK_CITE)}(?![\w/-]|\.(?=\S))}
+  # `.json`, a word character or `/` or `-` continues the token (`.jsonx` does
+  # not count), and so does a `.` followed by a word character (`.json.bak`
+  # does not count). A sentence `.` followed by a non-word character or end of
+  # line ends the token, as do `;`, `)`, `,`, and a backtick.
+  V25_LOCK_TOKEN = %r{(?<![\w.-])#{Regexp.escape(V25_LOCK_CITE)}(?![\w/-]|\.(?=\w))}
   OMITTED_REASON = "(owner and contact names are not carried into extracts)"
   OMITTED_NONE = /\Anone(?:\s*\([^)]*\))?\z/
   OMITTED_LIST = /\A[1-9]\d*(?:\s*,\s*[1-9]\d*)*(?:\s*\([^)]*\))?\z/
