@@ -1658,8 +1658,8 @@ class EvidenceChainTest < Minitest::Test
     end
   end
 
-  # Isolation: lock path must not start mid-word (prefix before evidence/).
-  def test_citation_v25_prose_with_midword_lock_path_prefix_is_offense
+  # Isolation: a hyphen before evidence/ (`not-evidence/...`) is not a token start.
+  def test_citation_v25_prose_with_hyphen_prefixed_lock_path_is_offense
     body = <<~MD
       BGP #{V251} Build 98 not-#{V25_EVIDENCE_LOCK}
       evidence/crs-v26/spec/populations.txt
@@ -1725,6 +1725,91 @@ class EvidenceChainTest < Minitest::Test
     with_tmp_citation_file("populations.md", body) do |path|
       offenses = EvidenceChain.citation_offenses([ path ], lock: v26_lock)
       assert_empty offenses, offenses.join("\n")
+    end
+  end
+
+  # --- Round 7: one test per guard of the v25 lock path token ---
+  # Isolation: a word character directly before evidence/ is not a token start (lookbehind \\w).
+  def test_citation_v25_prose_with_word_char_before_lock_path_is_offense
+    body = <<~MD
+      BGP #{V251} Build 98 x#{V25_EVIDENCE_LOCK}
+      evidence/crs-v26/spec/populations.txt
+    MD
+    with_tmp_citation_file("populations.md", body) do |path|
+      offenses = EvidenceChain.citation_offenses([ path ], lock: v26_lock)
+      assert_offense_rule(offenses, "populations.md", "current")
+    end
+  end
+
+  # Isolation: a dot directly before evidence/ (`.evidence/...`) is not a token start (lookbehind `.`).
+  def test_citation_v25_prose_with_dot_before_lock_path_is_offense
+    body = <<~MD
+      BGP #{V251} Build 98 .#{V25_EVIDENCE_LOCK}
+      evidence/crs-v26/spec/populations.txt
+    MD
+    with_tmp_citation_file("populations.md", body) do |path|
+      offenses = EvidenceChain.citation_offenses([ path ], lock: v26_lock)
+      assert_offense_rule(offenses, "populations.md", "current")
+    end
+  end
+
+  # Isolation: a word character directly after .json continues the token (lookahead \\w).
+  def test_citation_v25_prose_with_word_char_after_lock_path_is_offense
+    body = <<~MD
+      BGP #{V251} Build 98 #{V25_EVIDENCE_LOCK}x
+      evidence/crs-v26/spec/populations.txt
+    MD
+    with_tmp_citation_file("populations.md", body) do |path|
+      offenses = EvidenceChain.citation_offenses([ path ], lock: v26_lock)
+      assert_offense_rule(offenses, "populations.md", "current")
+    end
+  end
+
+  # Isolation: a slash after .json makes the lock path a directory prefix (lookahead `/`).
+  def test_citation_v25_prose_with_slash_after_lock_path_is_offense
+    body = <<~MD
+      BGP #{V251} Build 98 #{V25_EVIDENCE_LOCK}/x
+      evidence/crs-v26/spec/populations.txt
+    MD
+    with_tmp_citation_file("populations.md", body) do |path|
+      offenses = EvidenceChain.citation_offenses([ path ], lock: v26_lock)
+      assert_offense_rule(offenses, "populations.md", "current")
+    end
+  end
+
+  # Isolation: a hyphen after .json continues the token (lookahead `-`).
+  def test_citation_v25_prose_with_hyphen_suffix_after_lock_path_is_offense
+    body = <<~MD
+      BGP #{V251} Build 98 #{V25_EVIDENCE_LOCK}-old
+      evidence/crs-v26/spec/populations.txt
+    MD
+    with_tmp_citation_file("populations.md", body) do |path|
+      offenses = EvidenceChain.citation_offenses([ path ], lock: v26_lock)
+      assert_offense_rule(offenses, "populations.md", "current")
+    end
+  end
+
+  # Isolation: a sentence dot before a close paren still ends the token (dot not followed by a word character).
+  def test_citation_v25_prose_with_lock_path_dot_before_close_paren_is_clean
+    body = <<~MD
+      (see #{V25_EVIDENCE_LOCK}.) BGP #{V251} Build 98
+      evidence/crs-v26/spec/populations.txt
+    MD
+    with_tmp_citation_file("populations.md", body) do |path|
+      offenses = EvidenceChain.citation_offenses([ path ], lock: v26_lock)
+      assert_empty offenses, offenses.join("\n")
+    end
+  end
+
+  # Isolation: the lock path token is exact case; an upper-case EVIDENCE/ directory does not count.
+  def test_citation_v25_prose_with_wrong_case_lock_path_is_offense
+    body = <<~MD
+      BGP #{V251} Build 98 EVIDENCE/#{CRS_V25}/evidence.#{'lock'}.json
+      evidence/crs-v26/spec/populations.txt
+    MD
+    with_tmp_citation_file("populations.md", body) do |path|
+      offenses = EvidenceChain.citation_offenses([ path ], lock: v26_lock)
+      assert_offense_rule(offenses, "populations.md", "current")
     end
   end
 
