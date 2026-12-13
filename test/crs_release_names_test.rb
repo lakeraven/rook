@@ -30,6 +30,8 @@ class CrsReleaseNamesTest < Minitest::Test
     assert SCAN.line_allowed?("# BGP v25.1 Build 98 (v25 evidence, superseded by CRS 26.0)")
     assert SCAN.line_allowed?('refute_includes path, "crs-v25" # v25 stem is superseded')
     assert SCAN.line_allowed?("`evidence/crs-v25/spec/populations.txt`")
+    assert SCAN.line_allowed?('    "crs-v25/spec/populations.txt": {')
+    refute SCAN.line_allowed?('"crs-v25-x/spec/populations.txt"')
     refute SCAN.line_allowed?("crs-v25-foo")
   end
 
