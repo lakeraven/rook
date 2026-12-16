@@ -214,14 +214,27 @@ class CrsInfluenzaMeasuresRound1Test < Minitest::Test
     end
   end
 
+  # Amended in gate round 3 (rook#256): dental POVs read verificationStatus
+  # exactly as origin/main's dental_povs did, measured by running main's lib.
+  # A non-Hash status (String, Integer, Array) raises TypeError when the
+  # dental measures are evaluated; every Hash shape here is not rejected by
+  # main, so the dated POV counts.
+  MAIN_RAISING_DENTAL_VERIFICATIONS = [ "String refuted", "String confirmed", "Integer", "Array of a confirmed coding" ].freeze
+
   def test_malformed_verification_rejects_dental_povs
     { "Z29.3" => FLUORIDE, "Z01.20" => ACCESS }.each do |code, label|
       malformed_verifications(CONDITION_VER).each do |shape, value|
         resource = pov("r1-vden", code, Date.new(2025, 5, 5), system: ICD10)
         resource["verificationStatus"] = value
         report = survive("#{code} #{shape}") { report_for(patient("r1-vden", AGE_9), resource) }
-        survive("#{code} #{shape}") { report.dental_results }
-        refute report.in_numerator?("r1-vden", label), "#{code} POV with verificationStatus #{shape} must not count"
+        if MAIN_RAISING_DENTAL_VERIFICATIONS.include?(shape)
+          assert_raises(TypeError, "#{code} POV with verificationStatus #{shape}: dental_results raises as on main") do
+            report.dental_results
+          end
+        else
+          survive("#{code} #{shape}") { report.dental_results }
+          assert report.in_numerator?("r1-vden", label), "#{code} POV with verificationStatus #{shape} counts as on main"
+        end
       end
     end
   end

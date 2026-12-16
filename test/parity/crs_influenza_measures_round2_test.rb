@@ -224,11 +224,26 @@ class CrsInfluenzaMeasuresRound2Test < Minitest::Test
       flu["verificationStatus"] = value
       allergy = contraindication("r2-ra", "150", CONTRA_DATE)
       allergy["verificationStatus"] = value
-      report = report_for(patient("r2-rd", AGE_9), dental, patient("r2-rf", ADULT_40), flu,
-                          patient("r2-ra", ADULT_40), allergy)
-      refute report.in_numerator?("r2-rd", ACCESS), "Z01.20 POV, verificationStatus #{shape}"
+      report = report_for(patient("r2-rf", ADULT_40), flu, patient("r2-ra", ADULT_40), allergy)
       refute report.in_numerator?("r2-rf", ADULT), "V04.81 POV, verificationStatus #{shape}"
       refute report.in_numerator?("r2-ra", ADULT), "contraindication, verificationStatus #{shape}"
+      assert_dental_verification_as_on_main(shape, report_for(patient("r2-rd", AGE_9), dental))
+    end
+  end
+
+  # Amended in gate round 3 (rook#256): the dental POV reads
+  # verificationStatus exactly as origin/main's dental_povs did (measured by
+  # running main's lib). A non-Hash status raises TypeError once the dental
+  # measures are evaluated; a refuting Hash coding rejects; every other shape
+  # here is not rejected by main, so the dated Z01.20 POV counts.
+  def assert_dental_verification_as_on_main(shape, report)
+    case shape
+    when "String status", "Array status"
+      assert_raises(TypeError, "Z01.20 POV, verificationStatus #{shape}: raises as on main") { report.dental_results }
+    when /refuted|entered-in-error/
+      refute report.in_numerator?("r2-rd", ACCESS), "Z01.20 POV, verificationStatus #{shape}"
+    else
+      assert report.in_numerator?("r2-rd", ACCESS), "Z01.20 POV, verificationStatus #{shape}: counts as on main"
     end
   end
 
