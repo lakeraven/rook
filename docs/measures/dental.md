@@ -105,7 +105,8 @@ denominators, as §2.2.1.3, §2.2.2.3 and §2.2.3.3 state; I10's missing `BGPACT
   `final`, `amended` or `corrected`; a POV Condition is not evidence when `verificationStatus` is `entered-in-error`
   or `refuted`. Records failing the gate are not counted as undetermined either. Codes and systems must be Strings.
   One exception to "not undetermined": a V DENTAL or CPT Procedure, or a PCC exam 30 Observation, whose `status` is
-  `unknown` or absent (no key, or not a String) is still never evidence, but each measure that would accept the record
+  `unknown`, absent (no key, or not a String), or not an exact match for a value in its FHIR R4 status value set (a
+  different case, a near miss or an empty String; no normalisation) is still never evidence, but each measure that would accept the record
   by code gets "cannot determine" in its care gap, naming the status. Known non-evidence statuses (Procedure
   `not-done`, `entered-in-error`, `preparation`, `in-progress`, `on-hold`, `stopped`; Observation `entered-in-error`,
   `preliminary`, `registered`, `cancelled`) keep the absence text. The date of a status-unknown record is not read, and
@@ -127,7 +128,7 @@ denominators, as §2.2.1.3, §2.2.2.3 and §2.2.3.3 state; I10's missing `BGPACT
   whose visit link fails; an undated record still never counts. Sealants: an undated sealant V DENTAL or CPT, or V
   DENTAL 0007. Fluoride: an undated fluoride V DENTAL or CPT, or a Z29.3 POV. Otherwise the absence text is kept,
   including for a V DENTAL code no measure accepts (for example 0472). `undetermined_dental_records` keeps its wider
-  definition. A status-unknown record (Procedure or exam 30 Observation with status `unknown` or no status) that the
+  definition. A status-unknown record (Procedure or exam 30 Observation with status `unknown`, no status or a status outside its FHIR R4 value set) that the
   measure would accept by code also gives "cannot determine" (naming the status); precedence is undated, then
   status-unknown, then unlinked. Known non-evidence statuses keep the absence text.
 - A POV is rejected when any `verificationStatus` coding is `entered-in-error` or `refuted`.
