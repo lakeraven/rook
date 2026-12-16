@@ -322,8 +322,11 @@ class CrsGoldenMasterTest < Minitest::Test
         causes_path: causes_path
       )
       assert_equal "does not match CRS", measure_row(table, "Poor Glycemic Control").fetch("crs_parity")
+      # An empty golden numerator never verifies (rook#150 amendment): those
+      # rows read not yet shown to match CRS even with zero mismatches.
       (TABLE::MEASURES - [ "Poor Glycemic Control" ]).each do |label|
-        assert_equal "matches CRS", measure_row(table, label).fetch("crs_parity"), label
+        expected = document.fetch("measures").fetch(label).fetch("numerator").empty? ? TABLE::NOT_YET_CRS : TABLE::MATCHES_CRS
+        assert_equal expected, measure_row(table, label).fetch("crs_parity"), label
       end
     end
   end

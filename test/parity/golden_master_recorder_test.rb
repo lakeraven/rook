@@ -108,6 +108,9 @@ class GoldenMasterRecorderTest < Minitest::Test
         depression_denominator: %w[880801],
         depression_12_17_numerator: { "Documented Depression Screening (12-17 UP) (GPRA)" => [] },
         depression_12_17_denominator: %w[880804],
+        dental_access_denominator: %w[880801 880804],
+        dental_sealants_denominator: %w[880804],
+        topical_fluoride_denominator: %w[880804],
         name_by_hrn: name_by_hrn
       )
     )
@@ -222,9 +225,12 @@ class GoldenMasterRecorderTest < Minitest::Test
     assert_equal(
       [
         "Controlling High Blood Pressure",
+        "Dental Access",
+        "Dental Sealants",
         "Depression Screening 12-17",
         "Good Glycemic Control",
-        "Poor Glycemic Control"
+        "Poor Glycemic Control",
+        "Topical Fluoride"
       ],
       recorder.omitted_measures
     )
@@ -232,9 +238,12 @@ class GoldenMasterRecorderTest < Minitest::Test
     assert_equal(
       [
         "Controlling High Blood Pressure",
+        "Dental Access",
+        "Dental Sealants",
         "Depression Screening 12-17",
         "Good Glycemic Control",
-        "Poor Glycemic Control"
+        "Poor Glycemic Control",
+        "Topical Fluoride"
       ].sort,
       recorder.incomplete_measures.sort
     )
@@ -1067,6 +1076,9 @@ class GoldenMasterRecorderTest < Minitest::Test
     depression_denominator: nil,
     depression_12_17_numerator: { "Documented Depression Screening (12-17 UP) (GPRA)" => [] },
     depression_12_17_denominator: nil,
+    dental_access_denominator: [],
+    dental_sealants_denominator: [],
+    topical_fluoride_denominator: [],
     name_by_hrn: nil
   )
     name_by_hrn ||= default_name_by_hrn
@@ -1096,6 +1108,23 @@ class GoldenMasterRecorderTest < Minitest::Test
       "Depression Screening 12-17" => {
         "numerator" => depression_12_17_numerator,
         "denominator" => depression_12_17_denominator,
+        "exclusion" => {}
+      },
+      # Dental (rook#150): an empty denominator leaves the measure out of
+      # the recording, as for any mapped measure.
+      "Access to Dental Service" => {
+        "numerator" => { "Documented Dental Visit (GPRA)" => [] },
+        "denominator" => dental_access_denominator,
+        "exclusion" => {}
+      },
+      "Dental Sealants" => {
+        "numerator" => { "With intact dental sealants (GPRA)" => [] },
+        "denominator" => dental_sealants_denominator,
+        "exclusion" => {}
+      },
+      "Topical Fluoride" => {
+        "numerator" => { "With topical fluoride application (GPRA)" => [] },
+        "denominator" => topical_fluoride_denominator,
         "exclusion" => {}
       }
     }
