@@ -95,12 +95,44 @@ class Rook::SiteProfileBeneficiaryTest < Minitest::Test
     assert_equal [ "07" ], beneficiary_codes(patient)
   end
 
-  def test_unmapped_value_is_no_match
+  def test_unmapped_value_is_unreadable_naming_the_rule
     patient = apply_one(patient_with_field("99"))
 
     assert_empty beneficiary_codes(patient)
-    assert_equal [ [ "status", "could not determine" ], [ "reason", "no matching rule" ], [ "version", "1" ] ],
-                 undetermined_pairs(patient)
+    assert_equal [
+      [ "status", "could not determine" ], [ "reason", "unreadable fact" ],
+      [ "rule", "BEN_CLASS" ], [ "version", "1" ]
+    ], undetermined_pairs(patient)
+  end
+
+  def test_unmapped_value_is_unreadable_even_when_a_roster_rule_matches
+    hash = valid_hash
+    hash["beneficiary"]["rules"] = [
+      field_rule("BEN_CLASS", "01" => "01"),
+      roster_rule("SITE-ROSTER", "pt-0001" => "01")
+    ]
+    application = Rook::SiteProfile.new(hash).apply([ patient_with_field("ZZ") ])
+    applied = application.resources.first
+
+    assert_empty beneficiary_codes(applied)
+    assert_nil source_extension(applied)
+    assert_equal [
+      [ "status", "could not determine" ], [ "reason", "unreadable fact" ],
+      [ "rule", "BEN_CLASS" ], [ "version", "1" ]
+    ], undetermined_pairs(applied)
+    assert_equal [ row("unreadable fact", 1) ], application.beneficiary_undetermined
+  end
+
+  def test_absent_fact_still_matches_nothing_beside_a_roster_rule
+    hash = valid_hash
+    hash["beneficiary"]["rules"] = [
+      field_rule("BEN_CLASS", "01" => "01"),
+      roster_rule("SITE-ROSTER", "pt-0001" => "01")
+    ]
+    applied = Rook::SiteProfile.new(hash).apply([ patient_base("pt-0001") ]).resources.first
+
+    assert_equal [ "01" ], beneficiary_codes(applied)
+    assert_equal "SITE-ROSTER", pair_value(source_pairs(applied), "rule")
   end
 
   def test_missing_fact_is_no_matching_rule
@@ -225,6 +257,59 @@ class Rook::SiteProfileBeneficiaryTest < Minitest::Test
 
     assert_empty beneficiary_codes(applied)
     assert_equal "unreadable fact", pair_value(undetermined_pairs(applied), "reason")
+  end
+
+  def test_two_value_keys_are_unreadable_even_when_one_is_null
+    [
+      { "valueCode" => "01", "valueString" => nil },
+      { "valueString" => "01", "valueCode" => nil },
+      { "valueString" => "01", "valueCode" => "01" }
+    ].each do |values|
+      patient = patient_base("pt-0001").merge("extension" => [ { "url" => BEN_CLASS_URL }.merge(values) ])
+      applied = apply_one(patient)
+
+      assert_empty beneficiary_codes(applied), "expected no canonical fact for #{values.inspect}"
+      assert_equal "unreadable fact", pair_value(undetermined_pairs(applied), "reason"),
+                   "expected unreadable fact for #{values.inspect}"
+      assert_equal [ "BEN_CLASS" ], pair_values(undetermined_pairs(applied), "rule")
+    end
+  end
+
+  def test_non_list_non_hash_extension_makes_registration_field_rules_unreadable
+    hash = valid_hash
+    hash["beneficiary"]["rules"] = [
+      field_rule("BEN_CLASS", "01" => "01"),
+      roster_rule("SITE-ROSTER", "pt-0001" => "01"),
+      field_rule("BEN_OTHER", "01" => "01").merge("url" => OTHER_URL)
+    ]
+    patient = patient_base("pt-0001").merge("extension" => "01")
+    application = Rook::SiteProfile.new(hash).apply([ patient ])
+    applied = application.resources.first
+
+    assert_empty beneficiary_codes(applied)
+    assert_nil source_extension(applied)
+    assert_equal [
+      [ "status", "could not determine" ], [ "reason", "unreadable fact" ],
+      [ "rule", "BEN_CLASS" ], [ "rule", "BEN_OTHER" ], [ "version", "1" ]
+    ], undetermined_pairs(applied)
+    assert_equal [ row("unreadable fact", 1) ], application.beneficiary_undetermined
+  end
+
+  def test_non_list_non_hash_extension_changes_nothing_for_roster_only_rules
+    hash = valid_hash
+    hash["beneficiary"]["rules"] = [ roster_rule("SITE-ROSTER", "pt-0001" => "02") ]
+    profile = Rook::SiteProfile.new(hash)
+
+    determined = profile.apply([ patient_base("pt-0001").merge("extension" => "junk") ]).resources.first
+    assert_equal [ "02" ], beneficiary_codes(determined)
+    assert_equal "SITE-ROSTER", pair_value(source_pairs(determined), "rule")
+
+    application = profile.apply([ patient_base("pt-0009").merge("extension" => "junk") ])
+    undetermined = application.resources.first
+    assert_empty beneficiary_codes(undetermined)
+    assert_equal [ [ "status", "could not determine" ], [ "reason", "no matching rule" ], [ "version", "1" ] ],
+                 undetermined_pairs(undetermined)
+    assert_equal [ row("no matching rule", 1) ], application.beneficiary_undetermined
   end
 
   def test_absent_value_is_unreadable
@@ -448,6 +533,24 @@ class Rook::SiteProfileBeneficiaryTest < Minitest::Test
     end
   end
 
+  def test_rejects_rule_url_the_profile_writes
+    [
+      Rook::Crs::Terminology::IHS_BENEFICIARY_EXT,
+      Rook::SiteProfile::BENEFICIARY_SOURCE_EXT,
+      Rook::SiteProfile::BENEFICIARY_UNDETERMINED_EXT
+    ].each do |url|
+      assert_invalid(with_rules([ field_rule("BEN_CLASS", "01" => "01").merge("url" => url) ]), "url")
+    end
+  end
+
+  def test_load_rejects_rule_url_the_profile_writes
+    yaml = REFERENCE_YAML.sub(BEN_CLASS_URL, BEN_EXT)
+    error = assert_raises(Rook::SiteProfile::InvalidProfileError) do
+      Rook::SiteProfile.load(write_profile_file(yaml))
+    end
+    assert_includes error.message, "url"
+  end
+
   def test_accepts_urn_url
     rule = field_rule("BEN_CLASS", "01" => "01").merge("url" => "urn:example:synthetic-site:BEN_CLASS")
 
@@ -592,7 +695,7 @@ class Rook::SiteProfileBeneficiaryTest < Minitest::Test
   def extensions(resource)
     ext = resource["extension"]
     ext = [ ext ] if ext.is_a?(Hash)
-    Array(ext)
+    Array(ext).grep(Hash)
   end
 
   def beneficiary_codes(resource)
