@@ -436,6 +436,55 @@ module DefinitionsSpec
     end
   end
 
+  # --- definition titles -------------------------------------------------------
+
+  BULLET_LINE = /\A\s*[•–−▪◦]/
+  # Margin lines that are not definition titles: notes and table captions.
+  NOT_A_TITLE = /\A(?:Note:|Table \d)/
+
+  def indent(line) = line[/\A */].size
+
+  # [[pdf_page, line], ...] of every body line with the footnote block removed.
+  def body_line_sequence_without_footnotes
+    @body_line_sequence_without_footnotes ||=
+      (1..pages.size).flat_map { |n| split_footnotes(n).first.map { |line| [ n, line ] } }.freeze
+  end
+
+  # The body column of each pdf_page: the least indent of a non-blank body line printed
+  # right of the footnote/table columns (0-4). The rendering shifts some pages right.
+  def page_body_columns
+    @page_body_columns ||= body_line_sequence_without_footnotes
+                           .reject { |_, line| line.strip.empty? || indent(line) < 5 }
+                           .group_by(&:first)
+                           .transform_values { |entries| entries.map { |_, line| indent(line) }.min }
+                           .freeze
+  end
+
+  # The definition titles printed in a topic's Definitions subsection, in order: a
+  # non-bullet line at the page's body column that does not continue a margin paragraph
+  # and has deeper text (or a bullet) under it, across page breaks, footnotes excluded.
+  # An independent scan of the rendering: no extractor code.
+  def printed_definition_titles(section)
+    sequence = body_line_sequence_without_footnotes
+    start = sequence.index { |_, line| line.match?(/\A#{Regexp.escape(section)}\.\d+\s+Definitions?\s*\z/) } or
+      raise "the rendering has no #{section} Definitions subsection"
+    rest = sequence[(start + 1)..]
+    stop = rest.index { |_, line| line.match?(NUMBERED_HEADING) || line.match?(SECTION_TWO_END) } || rest.size
+    span = rest[0...stop].reject { |_, line| line.strip.empty? }
+    margin = ->((pdf_page, line)) { indent(line) == page_body_columns[pdf_page] && !line.match?(BULLET_LINE) }
+    span.each_with_index.filter_map do |entry, i|
+      following = span[i + 1]
+      next unless following && margin.call(entry)
+      next if entry.last.strip.match?(NOT_A_TITLE)
+      next if i.positive? && margin.call(span[i - 1])
+
+      next_page, next_line = following
+      next unless indent(next_line) > page_body_columns[next_page] || next_line.match?(BULLET_LINE)
+
+      entry.last.strip
+    end
+  end
+
   # --- taxonomies -------------------------------------------------------------
 
   # The taxonomy names the design reads from a clause text: bracket contents with a

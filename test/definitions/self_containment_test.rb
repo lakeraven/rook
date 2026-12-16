@@ -7,7 +7,8 @@ require_relative "../support/definitions_test_helpers"
 class DefinitionsSelfContainmentTest < Minitest::Test
   include DefinitionsTestHelpers
 
-  OUTSIDE_PATH = %r{file://|\.\./|(?<![\w.:/-])/(?:home|usr|tmp|etc|var|opt|root)/|(?<![\w./-])(?:docs|lib|test|bin|features|\.github)/}
+  OUTSIDE_PATH = %r{file:/|\.\./|\.\.\\|~/|\b[A-Za-z]:\\|(?<![\w.:/-])/(?:home|usr|tmp|etc|var|opt|root)/|
+                   (?<![\w./-])(?:docs|lib|test|bin|features|\.github|etc|spec|config|script|vendor)/}x
 
   def test_readme_and_cc0_license_exist
     readme = definitions_path("README.md")
@@ -81,6 +82,34 @@ class DefinitionsSelfContainmentTest < Minitest::Test
              "a file:// URL must fail naming file and reference:\n#{offenses.join("\n")}"
       assert offenses.any? { |o| o.include?("nested.md") && o.include?("docs/") },
              "a path containing /docs/ must fail:\n#{offenses.join("\n")}"
+      refute offenses.any? { |o| o.include?("web_link.md") }, "an https URL is allowed:\n#{offenses.join("\n")}"
+    end
+  end
+
+  # Amendment, round 2: other spellings of a path outside definitions/, and more repository directories.
+  OUTSIDE_REFERENCES = {
+    "file_colon.md" => "file:/etc/passwd",
+    "home.md" => "~/notes.txt",
+    "windows.md" => "C:\\Users\\x",
+    "backslash.md" => "..\\x",
+    "etc.md" => "etc/seats.conf",
+    "spec.md" => "spec/x",
+    "config.md" => "config/x",
+    "script.md" => "script/x",
+    "vendor.md" => "vendor/x"
+  }.freeze
+
+  def test_other_spellings_of_an_outside_path_fail_naming_file_and_reference
+    require_definitions_api!
+    with_tmpdir do |tmp|
+      root = D.copy_definitions(tmp)
+      OUTSIDE_REFERENCES.each { |name, reference| File.write(File.join(root, name), "Kept in #{reference} for now.\n") }
+      File.write(File.join(root, "web_link.md"), "Source: https://example.org/spec/config/a.pdf\n")
+      offenses = Rook::Definitions::SelfContainment.offenses(root)
+      OUTSIDE_REFERENCES.each do |name, reference|
+        assert offenses.any? { |o| o.include?(name) && o.include?(reference) },
+               "#{reference} must fail naming #{name} and the reference:\n#{offenses.join("\n")}"
+      end
       refute offenses.any? { |o| o.include?("web_link.md") }, "an https URL is allowed:\n#{offenses.join("\n")}"
     end
   end

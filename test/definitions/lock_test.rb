@@ -144,4 +144,63 @@ class DefinitionsLockTest < Minitest::Test
       assert offenses.any? { |o| o.include?("index.yaml") }, "a missing file must be named:\n#{offenses.join("\n")}"
     end
   end
+
+  # Amendment, round 2: the shared lock pins a fixed set, release locks exist only for
+  # registered (program, release) pairs, and only the lock files so named are exempt.
+  def test_the_lock_command_pins_only_the_fixed_shared_set
+    assert File.file?(D::CLI), "bin/measure-definitions is missing"
+    with_tmpdir do |tmp|
+      root = D.copy_definitions(tmp)
+      File.write(File.join(root, D::RELEASE_REL, "extra.yaml"), "schema_version: \"1\"\n")
+      _stdout, stderr, status = D.run_cli("lock", "--root", root)
+      assert status.success?, "lock must exit 0: #{stderr}"
+      written = JSON.parse(File.read(File.join(root, D::SHARED_LOCK_REL), encoding: "UTF-8"))
+      assert_equal D::SHARED_LOCKED_RELS, written["files"].keys, "lock pins exactly the shared files, never an extra file"
+      require_definitions_api!
+      offenses = Rook::Definitions::Lock.offenses(root)
+      assert offenses.any? { |o| o.include?("extra.yaml") }, "extra.yaml must still be named after lock:\n#{offenses.join("\n")}"
+    end
+  end
+
+  def test_check_refuses_an_extra_file_after_lock
+    assert File.file?(D::CLI), "bin/measure-definitions is missing"
+    with_tmpdir do |tmp|
+      root = D.copy_definitions(tmp)
+      File.write(File.join(root, D::RELEASE_REL, "extra.yaml"), "schema_version: \"1\"\n")
+      D.run_cli("lock", "--root", root)
+      _stdout, stderr, status = D.run_cli("check", D::PROGRAM, D::RELEASE, "--root", root)
+      refute status.success?, "check must refuse a file the extractor does not write"
+      assert_includes stderr, "extra.yaml"
+    end
+  end
+
+  def test_a_lock_for_an_unregistered_release_fails_naming_it_and_its_files
+    require_definitions_api!
+    with_tmpdir do |tmp|
+      root = D.copy_definitions(tmp)
+      FileUtils.mkdir_p(File.join(root, "ihs-crs/27.0"))
+      fake = File.join(root, "ihs-crs/27.0/fake.yaml")
+      File.write(fake, "schema_version: \"1\"\n")
+      lock_text = JSON.pretty_generate({ "release" => "27.0",
+                                         "files" => { "27.0/fake.yaml" => Digest::SHA256.file(fake).hexdigest } })
+      File.write(File.join(root, "ihs-crs/27.0.lock.json"), "#{lock_text}\n")
+      offenses = Rook::Definitions::Lock.offenses(root)
+      assert offenses.any? { |o| o.include?("ihs-crs/27.0/fake.yaml") }, "fake.yaml must be named:\n#{offenses.join("\n")}"
+      assert offenses.any? { |o| o.include?("ihs-crs/27.0.lock.json") }, "27.0.lock.json must be named:\n#{offenses.join("\n")}"
+    end
+  end
+
+  def test_a_file_named_like_a_lock_elsewhere_is_not_exempt
+    require_definitions_api!
+    with_tmpdir do |tmp|
+      root = D.copy_definitions(tmp)
+      %w[schema/sneak.lock.json ihs-crs/definitions.lock.json].each do |rel|
+        File.write(File.join(root, rel), "#{JSON.pretty_generate({ 'files' => {} })}\n")
+      end
+      offenses = Rook::Definitions::Lock.offenses(root)
+      %w[schema/sneak.lock.json ihs-crs/definitions.lock.json].each do |rel|
+        assert offenses.any? { |o| o.include?(rel) }, "#{rel} is not a lock of a registered release:\n#{offenses.join("\n")}"
+      end
+    end
+  end
 end

@@ -77,22 +77,8 @@ class DefinitionsExtractionTest < Minitest::Test
     end
   end
 
-  # Amendment: fail closed on numbering and on stray text, naming the section.
-  def assert_tampered_extraction_fails(naming:)
-    require_definitions_api!
-    with_tmpdir do |dir|
-      rendering, provenance = D.write_tampered_fixture(dir) { |text| yield text }
-      out = File.join(dir, "out")
-      FileUtils.mkdir_p(out)
-      error = assert_raises(Rook::Definitions::ExtractionError) do
-        D.extract(out, rendering: rendering, provenance: provenance)
-      end
-      refute_includes error.message, D.rendering_sha256, "the hash check must pass; the structure check fails"
-      Array(naming).each { |needle| assert_match needle, error.message }
-      assert_nothing_written(out)
-    end
-  end
-
+  # Amendment: fail closed on numbering and on stray text, naming the section
+  # (assert_tampered_extraction_fails is in test/support/definitions_test_helpers.rb).
   def test_an_out_of_sequence_item_number_fails_naming_section_and_number
     assert_tampered_extraction_fails(naming: [ /2\.1\.2\.4/, /(?<![\d.])5(?![\d.])/ ]) do |text|
       D.tamper(text, "          4. Good control: A1c less than (<) 8.", "          5. Good control: A1c less than (<) 8.")

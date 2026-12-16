@@ -133,4 +133,51 @@ class DefinitionsSchemaTest < Minitest::Test
       assert offenses.any? { |o| o.start_with?("#{rel}: ") }, "an unknown kind must fail:\n#{offenses.join("\n")}"
     end
   end
+
+  # Amendment, round 2: an index entry names a file beside it, and a code and its label are never blank.
+  def test_an_index_entry_file_outside_the_release_fails
+    require_json_schemer!
+    with_tmpdir do |tmp|
+      root = D.copy_definitions(tmp)
+      rel = "#{D::RELEASE_REL}/index.yaml"
+      path = File.join(root, rel)
+      index = D.load_data(path)
+      index["topics"][0]["file"] = "../../etc/x"
+      File.write(path, JSON.pretty_generate(index) + "\n")
+      offenses = D.schema_offenses(root, only: [ rel ])
+      assert offenses.any? { |o| o.include?("/topics/0/file") }, "file ../../etc/x must fail:\n#{offenses.join("\n")}"
+    end
+  end
+
+  %w[code label].each do |key|
+    define_method("test_a_blank_code_#{key}_fails") do
+      require_json_schemer!
+      with_tmpdir do |tmp|
+        root = D.copy_definitions(tmp)
+        rel = D.topic_rel("diabetes-glycemic-control")
+        path = File.join(root, rel)
+        topic = D.load_data(path)
+        position = topic["definitions"].index { |c| c["codes"].any? }
+        refute_nil position, "no glycemic definition has codes"
+        topic["definitions"][position]["codes"][0][key] = " "
+        File.write(path, JSON.pretty_generate(topic) + "\n")
+        offenses = D.schema_offenses(root, only: [ rel ])
+        pointer = "/definitions/#{position}/codes/0/#{key}"
+        assert offenses.any? { |o| o.include?(pointer) }, "a blank #{key} must fail at #{pointer}:\n#{offenses.join("\n")}"
+      end
+    end
+  end
+
+  def test_marker_stays_an_open_string_or_null
+    require_json_schemer!
+    with_tmpdir do |tmp|
+      root = D.copy_definitions(tmp)
+      rel = D.topic_rel("diabetes-glycemic-control")
+      path = File.join(root, rel)
+      topic = D.load_data(path)
+      topic["numerators"][0]["marker"] = "OTHER-PROGRAM"
+      File.write(path, JSON.pretty_generate(topic) + "\n")
+      assert_empty D.schema_offenses(root, only: [ rel ]), "the schema is program-neutral: any marker string is valid"
+    end
+  end
 end

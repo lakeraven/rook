@@ -91,4 +91,85 @@ class DefinitionsCodesTest < Minitest::Test
     a1c = clause(glycemic["definitions"], "diabetes-glycemic-control#definition-a1c")
     %w[7 8 9].each { |numeral| refute_includes code_values(a1c), numeral, "A1c less than (<) #{numeral} is prose" }
   end
+
+  # --- Amendment, round 2 ---------------------------------------------------
+
+  STATIN_TOPICS = %w[
+    statin-therapy-to-reduce-cardiovascular-disease-risk-in-patients-with-diabetes
+    statin-therapy-for-the-prevention-and-treatment-of-cardiovascular-disease
+  ].freeze
+
+  def all_clauses = committed_topics.flat_map { |topic| D.topic_clauses(topic) }
+
+  # After `]` a run continues when the next tokens are and/or/, followed by a code (R:848-849, R:3753-3754).
+  def test_a_code_run_continues_after_a_bracket_and_a_connector
+    STATIN_TOPICS.each do |slug|
+      allergy = clause(committed_topic(slug)["definitions"], "#{slug}#definition-statin-associated-muscle-symptoms-or-an-allergy")
+      assert_includes allergy["codes"], code("POV ICD-9", "995.0", "995.3")
+      assert_includes allergy["codes"], code("POV ICD-9", "E942.9"), "#{slug}: `[BGP ASA ALLERGY 995.0-995.3] and E942.9`"
+      printings = allergy["text"].scan("995.0 through 995.3").size
+      ranges = allergy["codes"].count { |entry| entry.values_at("code", "through") == %w[995.0 995.3] }
+      assert_equal printings, ranges, "#{slug}: 995.0 through 995.3 is recorded once per printing"
+    end
+  end
+
+  # `[` glued to a code ends the code (R:3843).
+  def test_a_bracket_glued_to_a_code_ends_the_code
+    slug = "statin-therapy-for-the-prevention-and-treatment-of-cardiovascular-disease"
+    hep_b = clause(committed_topic(slug)["definitions"], "#{slug}#definition-hepatitis-b-definition")
+    assert_codes_in_order(hep_b, %w[B16.* B18.0 B18.1 B19.1*].map { |value| code("ICD-10", value) })
+    assert_includes hep_b["taxonomies"], "BGP ECQM HEP B DXS"
+    refute code_values(hep_b).any? { |value| value.include?("[") }, "no code holds a bracket"
+  end
+
+  # `WITH` directly followed by a code is a connector (R:1028).
+  def test_with_followed_by_a_code_continues_the_run
+    slug = "diabetes-nephropathy-assessment"
+    uacr = clause(committed_topic(slug)["definitions"], "#{slug}#definition-urine-albumin-to-creatinine-ratio")
+    label = "Current Procedural Terminology (CPT)"
+    assert_codes_in_order(uacr, [ code(label, "82043"), code(label, "82570") ])
+  end
+
+  # `with modifier 09950` (R:2415): a modifier is not a code of the label's system.
+  def test_a_modifier_is_not_a_code
+    offenders = all_clauses.select { |c| code_values(c).include?("09950") }.map { |c| c["id"] }
+    assert_empty offenders, "09950 is a modifier, not a code"
+  end
+
+  # SNOMED codes are recorded with the label as printed; `SNOMED data set ...` records none.
+  def test_snomed_codes_are_recorded_and_data_sets_are_not
+    expected = [
+      [ "alcohol-screening", "SNOMED", "408947007" ],
+      [ "intimate-partner-domestic-violence-screening", "SNOMED", "413457006" ],
+      [ "screening-brief-intervention-and-referral-to-treatment-sbirt", "SNOMED code", "408947007" ],
+      [ "tobacco-use-and-exposure-assessment", "SNOMED", "408939007" ]
+    ]
+    found = committed_topics.flat_map do |topic|
+      D.topic_clauses(topic).flat_map do |c|
+        c["codes"].select { |entry| entry["label"].match?(/\ASNOMED\b/i) }
+                  .map { |entry| [ topic["slug"], entry["label"], entry["code"] ] }
+      end
+    end
+    assert_equal expected, found.sort, "SNOMED-labelled codes across the release"
+  end
+
+  def test_a_snomed_data_set_records_no_snomed_code
+    data_sets = all_clauses.select { |c| c["text"].include?("SNOMED data set PXRM DIABETES") }
+    refute_empty data_sets, "no clause prints SNOMED data set PXRM DIABETES"
+    data_sets.each do |c|
+      next if c["text"].match?(/SNOMED (?:code )?\d/)
+
+      refute c["codes"].any? { |entry| entry["label"].match?(/SNOMED/i) }, "#{c['id']}: a data set name is not a SNOMED code"
+    end
+  end
+
+  # Labels match case-insensitively; the recorded label is as printed (R:3525, R:3976).
+  def test_a_lower_case_label_records_its_code
+    { "controlling-high-blood-pressure-million-hearts" => "#definition-pregnancy-definition",
+      "hiv-screening" => "#definition-pregnancy" }.each do |slug, id|
+      pregnancy = clause(committed_topic(slug)["definitions"], "#{slug}#{id}")
+      assert_includes pregnancy["text"], "(clinic code 39)"
+      assert_includes pregnancy["codes"], code("clinic code", "39"), "#{slug}: (clinic code 39)"
+    end
+  end
 end
