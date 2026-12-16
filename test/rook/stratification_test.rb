@@ -186,10 +186,66 @@ class Rook::StratificationTest < Minitest::Test
     assert_equal "not-aian", strat.race_aian_stratum(patient(ext))
   end
 
-  def test_non_hash_value_coding_beside_aian_is_ignored
+  # -- an ombCategory whose valueCoding is not a Hash is unreadable ----------
+
+  def test_non_hash_value_coding_beside_aian_is_unreadable_and_makes_combination
     ext = { "url" => RACE_URL, "extension" => [ omb("1002-5"), { "url" => "ombCategory", "valueCoding" => "2106-3" } ] }
 
-    assert_equal "aian-alone", strat.race_aian_stratum(patient(ext))
+    assert_equal "aian-in-combination", strat.race_aian_stratum(patient(ext))
+  end
+
+  def test_white_plus_value_coding_array_holding_aian_is_unknown
+    ext = { "url" => RACE_URL, "extension" => [
+      omb("2106-3"), { "url" => "ombCategory", "valueCoding" => [ { "system" => OMB, "code" => "1002-5" } ] }
+    ] }
+
+    assert_equal "unknown", strat.race_aian_stratum(patient(ext))
+  end
+
+  def test_white_plus_value_coding_string_is_unknown
+    ext = { "url" => RACE_URL, "extension" => [ omb("2106-3"), { "url" => "ombCategory", "valueCoding" => "1002-5" } ] }
+
+    assert_equal "unknown", strat.race_aian_stratum(patient(ext))
+  end
+
+  def test_white_plus_omb_category_without_value_coding_is_unknown
+    ext = { "url" => RACE_URL, "extension" => [ omb("2106-3"), { "url" => "ombCategory" } ] }
+
+    assert_equal "unknown", strat.race_aian_stratum(patient(ext))
+  end
+
+  def test_white_plus_nil_value_coding_is_unknown
+    ext = { "url" => RACE_URL, "extension" => [ omb("2106-3"), { "url" => "ombCategory", "valueCoding" => nil } ] }
+
+    assert_equal "unknown", strat.race_aian_stratum(patient(ext))
+  end
+
+  def test_aian_plus_value_coding_array_is_in_combination
+    ext = { "url" => RACE_URL, "extension" => [
+      omb("1002-5"), { "url" => "ombCategory", "valueCoding" => [ { "system" => OMB, "code" => "2106-3" } ] }
+    ] }
+
+    assert_equal "aian-in-combination", strat.race_aian_stratum(patient(ext))
+  end
+
+  def test_lone_omb_category_with_value_string_is_unknown_and_does_not_raise
+    ext = { "url" => RACE_URL, "extension" => [ { "url" => "ombCategory", "valueString" => "1002-5" } ] }
+
+    assert_equal "unknown", strat.race_aian_stratum(patient(ext))
+  end
+
+  def test_white_plus_omb_category_with_value_string_is_unknown
+    ext = { "url" => RACE_URL, "extension" => [ omb("2106-3"), { "url" => "ombCategory", "valueString" => "1002-5" } ] }
+
+    assert_equal "unknown", strat.race_aian_stratum(patient(ext))
+  end
+
+  def test_non_hash_entries_and_non_array_extension_are_still_skipped
+    skipped_entries = { "url" => RACE_URL, "extension" => [ "nope", nil, 7, omb("2106-3") ] }
+    non_array = { "url" => RACE_URL, "extension" => "nope" }
+
+    assert_equal "not-aian", strat.race_aian_stratum(patient(skipped_entries))
+    assert_equal "not-aian", strat.race_aian_stratum(patient(non_array, race_ext("2106-3")))
   end
 
   def test_detailed_and_text_sub_extensions_are_ignored
