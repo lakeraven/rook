@@ -422,9 +422,13 @@ class ReleaseClaimsParityTest < Minitest::Test
     section_bullets(File.read(README_PATH, encoding: "UTF-8"), CLAIMS::HEADING_MATCHES, /\A(?:# |## )/)
   end
 
+  # rook#255: the current claims live in the [Unreleased] entry when it comes
+  # first (a released entry is history), else in the current-version entry.
   def committed_changelog_claims
     lines = File.read(CHANGELOG_PATH, encoding: "UTF-8").each_line.map(&:chomp)
-    start = lines.index { |line| line.start_with?("## [#{Rook::VERSION}]") }
+    first_version = lines.find { |line| line.start_with?("## ") }
+    heading = first_version&.start_with?("## [Unreleased]") ? "## [Unreleased]" : "## [#{Rook::VERSION}]"
+    start = lines.index { |line| line.start_with?(heading) }
     return [] unless start
 
     entry = lines[(start + 1)..].take_while { |line| !line.match?(/\A(?:# |## )/) }
@@ -437,7 +441,7 @@ class ReleaseClaimsParityTest < Minitest::Test
 
     assert_equal expected, committed_readme_claims, "README Matches CRS must list the proven measures"
     assert_equal expected, committed_changelog_claims,
-                 "CHANGELOG #{Rook::VERSION} Matches CRS must list the proven measures"
+                 "CHANGELOG [Unreleased] (or #{Rook::VERSION}) Matches CRS must list the proven measures"
     assert_equal committed_readme_claims, committed_changelog_claims
   end
 

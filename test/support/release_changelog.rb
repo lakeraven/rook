@@ -100,6 +100,21 @@ class ReleaseChangelog
     parse.find { |entry| entry.fetch(:version) != "Unreleased" } || parse.first
   end
 
+  # rook#255: the entry whose ### Matches CRS must list exactly the proven
+  # measures. A released entry is history and is never rewritten, so when an
+  # [Unreleased] entry comes first the current claims live there; otherwise
+  # they live in the current-version entry.
+  def self.claims_version(entries, current_version: Rook::VERSION)
+    first = entries.first
+    first && first[:version] == "Unreleased" ? "Unreleased" : current_version
+  end
+
+  def claims_entry(current_version: Rook::VERSION)
+    entries = parse
+    version = self.class.claims_version(entries, current_version: current_version)
+    entries.find { |entry| entry[:version] == version }
+  end
+
   def validate!(proven_measures:, parity_measures:, golden_master: nil, current_version: Rook::VERSION)
     physical_lines
     check_disallowed_markdown
@@ -108,18 +123,21 @@ class ReleaseChangelog
     raise ValidationError, "CHANGELOG has no version entries" if entries.empty?
 
     check_version_headings(entries, current_version: current_version)
+    claims_version = self.class.claims_version(entries, current_version: current_version)
     entries.each do |entry|
       validate_entry!(entry,
                       proven_measures: proven_measures,
                       parity_measures: parity_measures,
                       golden_master: golden_master,
-                      current_version: current_version)
+                      current_version: current_version,
+                      claims_version: claims_version)
     end
     check_preamble_blocks(parity_measures)
     entries
   end
 
-  def validate_entry!(entry, proven_measures:, parity_measures:, current_version:, golden_master: nil)
+  def validate_entry!(entry, proven_measures:, parity_measures:, current_version:, golden_master: nil,
+    claims_version: current_version)
     proven = proven_measures.uniq
     if proven.size != proven_measures.size
       raise ValidationError, "proven measure list contains duplicates"
@@ -134,7 +152,8 @@ class ReleaseChangelog
     end
 
     validate_matches_crs_subsection(entry, proven_measures: proven, parity_measures: parity_measures,
-                                           golden_master: golden_master, current_version: current_version)
+                                           golden_master: golden_master, current_version: current_version,
+                                           claims_version: claims_version)
     check_entry_outside_matches_crs(entry, parity_measures)
     entry
   end
@@ -472,13 +491,13 @@ class ReleaseChangelog
   end
 
   def validate_matches_crs_subsection(entry, proven_measures:, parity_measures:, current_version:,
-    golden_master: nil)
+    golden_master: nil, claims_version: current_version)
     proven_set = proven_measures.to_set
     parity_set = parity_measures.to_set
     claims = bullet_names_in_subsection(entry, MATCHES_CRS_LINE).map { |text| parse_claim(text) }
     matches_bullets = claims.map { |claim| claim.fetch(:name) }
     version = entry.fetch(:version)
-    is_current = version == current_version
+    is_current = version == claims_version
 
     matches_bullets.each do |name|
       unless parity_set.include?(name)
