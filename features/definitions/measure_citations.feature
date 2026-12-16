@@ -12,6 +12,11 @@ Feature: Measure code cites definition clauses
     When the citation lint runs
     Then it passes
 
+  Scenario: A population criterion citation passes
+    Given DepressionScreening implements "populations#criterion-1.2.3.1-1" verified against 26.0
+    When the citation lint runs
+    Then it passes
+
   Scenario: A citation to a missing clause fails (fail closed)
     Given a measure class implements "diabetes-glycemic-control#numerator-9"
     When the citation lint runs

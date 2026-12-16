@@ -165,7 +165,7 @@
   "populations": {
     "criteria": [
       {
-        "id": "fixture-populations#criterion-1",
+        "id": "fixture-populations#criterion-1.2.3-1",
         "section": "1.1",
         "page": 1,
         "pdf_page": 3,

@@ -22,22 +22,35 @@ module MeasureCitationsSpec
   # marker, definition-taxonomy's taxonomies, definition-multi's text and codes, and
   # definition-moved's section, page and pdf_page; B drops definition-removed. Every other clause
   # (denominator-1, national-reporting, target, patient-list-1, note-1 and the population
-  # criterion) is identical in both.
+  # criterion fixture-populations#criterion-1.2.3-1) is identical in both.
   FIXTURE_ROOT = File.expand_path("../fixtures/definitions/citation_lint", __dir__).freeze
   FIXTURE_PROGRAM = "fixture-crs"
   RELEASE_A = "1.0"
   RELEASE_B = "2.0"
 
-  CLAUSE_ID = /\A[a-z0-9]+(-[a-z0-9]+)*#[a-z0-9]+(-[a-z0-9]+)*\z/
-  BACKTICKED_CLAUSE_ID = /`([a-z0-9]+(?:-[a-z0-9]+)*#[a-z0-9]+(?:-[a-z0-9]+)*)`/
+  # `<slug>#<part>`: the slug is hyphen-separated alphanumeric runs; the part may also separate
+  # its runs with single dots, as population criteria do (`populations#criterion-1.2.3.1-1`).
+  CLAUSE_ID = /\A[a-z0-9]+(-[a-z0-9]+)*#[a-z0-9]+([.-][a-z0-9]+)*\z/
+  BACKTICKED_CLAUSE_ID = /`([a-z0-9]+(?:-[a-z0-9]+)*#[a-z0-9]+(?:[.-][a-z0-9]+)*)`/
 
   MEASURE_CLASS_NAMES = %w[
     ControllingHighBloodPressure DentalAccess DentalSealants DepressionScreening
     GoodGlycemicControl InfluenzaImmunization PoorGlycemicControl TopicalFluoride
   ].freeze
 
+  # The population criteria every measure class encodes through `user_population?`: User
+  # Population, National GPRA/GPRAMA Reporting (visit window, alive, beneficiary 01, GPRA
+  # community).
+  USER_POPULATION_CRITERIA = %w[
+    populations#criterion-1.2.3.1-1 populations#criterion-1.2.3.1-2
+    populations#criterion-1.2.3.1-3 populations#criterion-1.2.3.1-4
+  ].freeze
+  # Age as of the beginning of the Report Period.
+  AGE_AT_PERIOD_START = "populations#criterion-1.2.1-2"
+  AGE_AT_PERIOD_START_CLASSES = %w[DepressionScreening DentalSealants TopicalFluoride InfluenzaImmunization].freeze
+
   # The clause ids each real measure class must declare against release 26.0 (at least these).
-  REAL_CITATIONS = {
+  TOPIC_CITATIONS = {
     "PoorGlycemicControl" => %w[
       diabetes-glycemic-control#denominator-1 diabetes-glycemic-control#numerator-2
       diabetes-glycemic-control#definition-diabetes diabetes-glycemic-control#definition-a1c
@@ -75,6 +88,12 @@ module MeasureCitationsSpec
       influenza#definition-influenza-vaccine influenza#definition-contraindication-to-influenza-vaccine
     ]
   }.freeze
+
+  REAL_CITATIONS = TOPIC_CITATIONS.to_h do |name, clause_ids|
+    population = USER_POPULATION_CRITERIA
+    population += [ AGE_AT_PERIOD_START ] if AGE_AT_PERIOD_START_CLASSES.include?(name)
+    [ name, (clause_ids + population).freeze ]
+  end.freeze
 
   CLAUSE_LISTS = %w[denominators numerators definitions patient_lists notes].freeze
   SINGLE_CLAUSES = %w[national_reporting target].freeze
@@ -148,7 +167,7 @@ module CitationLintFixtures
     TenRelease: [ [ "#{F}#numerator-1", "10.0" ] ],
     EveryLocation: [
       [ "#{F}#national-reporting", A ], [ "#{F}#target", A ], [ "#{F}#patient-list-1", A ],
-      [ "#{F}#note-1", A ], [ "fixture-populations#criterion-1", A ]
+      [ "#{F}#note-1", A ], [ "fixture-populations#criterion-1.2.3-1", A ]
     ],
     Tangled: [ [ "#{F}#numerator-1", A ], [ "#{F}#numerator-9", A ], [ "#{F}#definition-removed", A ] ]
   }.freeze

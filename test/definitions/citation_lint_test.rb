@@ -41,6 +41,36 @@ class CitationLintTest < Minitest::Test
     assert_equal [], findings.map(&:message), "expected no findings, got:\n#{S.describe(findings)}"
   end
 
+  # A deep copy of a fixture release's data, to change and write under a tmpdir.
+  def fixture_data(release) = S.load_release(S.fixture_release_path(release))
+
+  def fixture_topic(data) = data.fetch("topics").first
+
+  # Writes <root>/fixture-crs/<release>.json: a Hash or Array as JSON, a String as is.
+  def write_release(root, release, content)
+    dir = File.join(root, S::FIXTURE_PROGRAM)
+    FileUtils.mkdir_p(dir)
+    File.write(File.join(dir, "#{release}.json"), content.is_a?(String) ? content : JSON.pretty_generate(content))
+  end
+
+  # Runs the lint over `name` with release A (and B, when given) written under a tmpdir.
+  def lint_with_releases(name, pinned:, a:, b: nil)
+    Dir.mktmpdir("rook-citation-lint-") do |root|
+      write_release(root, S::RELEASE_A, a)
+      write_release(root, S::RELEASE_B, b) if b
+      run_lint(name, pinned: pinned, root: root)
+    end
+  end
+
+  # One finding naming the class, the clause and the release, for a release file that cannot be
+  # used (fail closed), whatever else the file holds.
+  def assert_unusable(findings, name, clause_id, release, word = nil)
+    finding = assert_one_finding(findings, X[name], clause_id)
+    assert_includes finding.message, release
+    assert_includes finding.message, word if word
+    finding
+  end
+
   # --- implements / citations --------------------------------------------------
 
   def test_implements_records_citations_in_declaration_order
@@ -88,6 +118,35 @@ class CitationLintTest < Minitest::Test
     ].each do |bad|
       klass = Class.new(Rook::MeasureDefinition)
       assert_raises(ArgumentError, "#{bad.inspect} must be refused") { klass.implements(bad, release: "26.0") }
+    end
+  end
+
+  def test_a_clause_id_whose_part_has_single_dots_is_accepted
+    [
+      "populations#criterion-1.2.3.1-1", "populations#criterion-1.2.1-2", "synthetic-topic#criterion-1.2-3",
+      "a#b.c", "a#b.c-d.e"
+    ].each do |good|
+      klass = Class.new(Rook::MeasureDefinition)
+      klass.implements(good, release: "26.0")
+      assert_equal [ good ], klass.citations.map(&:clause_id), "#{good.inspect} must be accepted"
+    end
+  end
+
+  def test_a_clause_id_with_a_misplaced_dot_is_refused
+    [ "a#b..c", "a#b.", "a#.b", "a#b.-c", "a#b-.c", "a.b#c", "a#b.c.", "populations#criterion-1.2.3.1-" ].each do |bad|
+      klass = Class.new(Rook::MeasureDefinition)
+      assert_raises(ArgumentError, "#{bad.inspect} must be refused") { klass.implements(bad, release: "26.0") }
+    end
+  end
+
+  def test_every_clause_id_of_the_committed_26_0_release_can_be_declared
+    ids = S.clause_ids(S::RELEASE_JSON)
+    refute_empty ids
+    ids.each do |id|
+      assert_match S::CLAUSE_ID, id
+      klass = Class.new(Rook::MeasureDefinition)
+      klass.implements(id, release: S::RELEASE)
+      assert_equal [ id ], klass.citations.map(&:clause_id)
     end
   end
 
@@ -144,6 +203,126 @@ class CitationLintTest < Minitest::Test
       findings = run_lint(:ChangedCodes, pinned: S::RELEASE_A, root: root)
       finding = assert_one_finding(findings, X[:ChangedCodes], "#{FM}#numerator-1")
       assert_includes finding.message, S::RELEASE_A
+    end
+  end
+
+  # --- (b') a release file that cannot be used (fail closed) ---------------------
+
+  def test_a_duplicated_cited_clause_id_in_the_declared_release_fails_closed
+    a = fixture_data(S::RELEASE_A)
+    numerators = fixture_topic(a)["numerators"]
+    numerators << numerators.first.dup
+    findings = lint_with_releases(:ChangedCodes, pinned: S::RELEASE_A, a: a)
+    assert_unusable(findings, :ChangedCodes, "#{FM}#numerator-1", S::RELEASE_A, "duplicate")
+  end
+
+  def test_any_duplicated_clause_id_in_the_declared_release_fails_closed
+    a = fixture_data(S::RELEASE_A)
+    topic = fixture_topic(a)
+    topic["notes"] << topic["denominators"].first.dup
+    findings = lint_with_releases(:ChangedCodes, pinned: S::RELEASE_A, a: a)
+    assert_unusable(findings, :ChangedCodes, "#{FM}#numerator-1", S::RELEASE_A, "duplicate")
+  end
+
+  def test_a_duplicated_population_criterion_id_fails_closed
+    a = fixture_data(S::RELEASE_A)
+    criteria = a.dig("populations", "criteria")
+    criteria << criteria.first.dup
+    findings = lint_with_releases(:ChangedCodes, pinned: S::RELEASE_A, a: a)
+    assert_unusable(findings, :ChangedCodes, "#{FM}#numerator-1", S::RELEASE_A, "duplicate")
+  end
+
+  def test_a_changed_first_copy_of_a_duplicated_clause_in_the_pinned_release_fails_closed
+    a = fixture_data(S::RELEASE_A)
+    b = fixture_data(S::RELEASE_A).merge("release" => S::RELEASE_B)
+    numerators = fixture_topic(b)["numerators"]
+    changed = numerators.first.merge("codes" => [ { "label" => "CPT", "code" => "3046F", "through" => nil } ])
+    numerators.unshift(changed)
+    findings = lint_with_releases(:ChangedCodes, pinned: S::RELEASE_B, a: a, b: b)
+    assert_unusable(findings, :ChangedCodes, "#{FM}#numerator-1", S::RELEASE_B, "duplicate")
+  end
+
+  def test_a_duplicate_in_the_pinned_release_fails_every_declaration_that_reads_it
+    b = fixture_data(S::RELEASE_B)
+    fixture_topic(b)["patient_lists"] << fixture_topic(b)["target"].dup
+    findings = lint_with_releases(:ChangedCodes, pinned: S::RELEASE_B, a: fixture_data(S::RELEASE_A), b: b)
+    assert_unusable(findings, :ChangedCodes, "#{FM}#numerator-1", S::RELEASE_B, "duplicate")
+  end
+
+  def test_each_declaration_reading_a_file_with_a_duplicate_gets_one_finding
+    a = fixture_data(S::RELEASE_A)
+    fixture_topic(a)["numerators"] << fixture_topic(a)["numerators"].last.dup
+    findings = lint_with_releases(:EveryLocation, pinned: S::RELEASE_A, a: a)
+    klass = X[:EveryLocation]
+    expected = klass.citations.map(&:clause_id)
+    assert_equal expected, findings.map(&:clause_id), S.describe(findings)
+    findings.each do |finding|
+      assert_same klass, finding.measure_class
+      [ klass.name, finding.clause_id, S::RELEASE_A, "duplicate" ].each { |part| assert_includes finding.message, part }
+    end
+  end
+
+  def test_a_release_file_whose_release_does_not_match_its_path_fails_closed
+    a = fixture_data(S::RELEASE_A).merge("release" => S::RELEASE_B)
+    findings = lint_with_releases(:ChangedCodes, pinned: S::RELEASE_A, a: a)
+    assert_unusable(findings, :ChangedCodes, "#{FM}#numerator-1", S::RELEASE_A, "mismatch")
+  end
+
+  def test_a_release_file_whose_program_does_not_match_its_path_fails_closed
+    a = fixture_data(S::RELEASE_A).merge("program" => "another-fixture-crs")
+    findings = lint_with_releases(:ChangedCodes, pinned: S::RELEASE_A, a: a)
+    assert_unusable(findings, :ChangedCodes, "#{FM}#numerator-1", S::RELEASE_A, "mismatch")
+  end
+
+  def test_a_pinned_release_file_whose_release_does_not_match_its_path_fails_closed
+    b = fixture_data(S::RELEASE_A)
+    findings = lint_with_releases(:Unchanged, pinned: S::RELEASE_B, a: fixture_data(S::RELEASE_A), b: b)
+    assert_unusable(findings, :Unchanged, "#{FM}#denominator-1", S::RELEASE_B, "mismatch")
+  end
+
+  def test_a_release_file_whose_kind_is_not_release_fails_closed
+    [ "topic", nil ].each do |kind|
+      a = fixture_data(S::RELEASE_A).merge("kind" => kind)
+      findings = lint_with_releases(:ChangedCodes, pinned: S::RELEASE_A, a: a)
+      assert_unusable(findings, :ChangedCodes, "#{FM}#numerator-1", S::RELEASE_A)
+    end
+  end
+
+  # Changes the first topic of a release's data in place and returns the data.
+  def self.topic_change = ->(change) { ->(data) { data.tap { change.call(data["topics"].first) } } }
+
+  MALFORMED = {
+    "top-level array" => ->(_data) { [] },
+    "top-level null" => ->(_data) { "null" },
+    "topics an object" => ->(data) { data.merge("topics" => { "fixture-measure" => data["topics"].first }) },
+    "a topic not an object" => ->(data) { data.merge("topics" => data["topics"] + [ "not a topic" ]) },
+    "a clause list an object" => topic_change.call(->(topic) { topic["notes"] = topic["notes"].first }),
+    "a clause list a string" => topic_change.call(->(topic) { topic["patient_lists"] = "not a list" }),
+    "population criteria an object" => ->(data) { data.merge("populations" => { "criteria" => {} }) },
+    "a clause not an object" => topic_change.call(->(topic) { topic["notes"] << "not a clause" }),
+    "a single clause not an object" => topic_change.call(->(topic) { topic["target"] = "not a clause" }),
+    "a clause without an id" => topic_change.call(->(topic) { topic["notes"] << { "text" => "no id" } }),
+    "a clause with a non-String id" => topic_change.call(->(topic) { topic["notes"] << { "id" => 7 } })
+  }.freeze
+
+  def test_a_malformed_declared_release_fails_closed_with_one_finding
+    MALFORMED.each do |shape, malform|
+      findings = lint_with_releases(:ChangedCodes, pinned: S::RELEASE_A, a: malform.call(fixture_data(S::RELEASE_A)))
+      finding = assert_unusable(findings, :ChangedCodes, "#{FM}#numerator-1", S::RELEASE_A)
+      refute_empty finding.message, shape
+    rescue StandardError => e
+      flunk "#{shape}: the lint raised #{e.class}: #{e.message}"
+    end
+  end
+
+  def test_a_malformed_pinned_release_fails_closed_with_one_finding
+    MALFORMED.each do |shape, malform|
+      b = malform.call(fixture_data(S::RELEASE_B))
+      findings = lint_with_releases(:Unchanged, pinned: S::RELEASE_B, a: fixture_data(S::RELEASE_A), b: b)
+      finding = assert_unusable(findings, :Unchanged, "#{FM}#denominator-1", S::RELEASE_B)
+      refute_empty finding.message, shape
+    rescue StandardError => e
+      flunk "#{shape}: the lint raised #{e.class}: #{e.message}"
     end
   end
 
@@ -233,6 +412,30 @@ class CitationLintTest < Minitest::Test
     assert_match(/added[^;]*LOINC 22222-2/, message)
     assert_includes message, "Fixture screening with a fixture tool.".inspect
     assert_includes message, "Fixture screening with a revised fixture tool.".inspect
+  end
+
+  def test_a_removal_only_codes_change_names_no_empty_added_list
+    a = fixture_data(S::RELEASE_A)
+    b = fixture_data(S::RELEASE_A).merge("release" => S::RELEASE_B)
+    numerator = fixture_topic(b)["numerators"].first
+    numerator["codes"] = numerator["codes"].first(1)
+    findings = lint_with_releases(:ChangedCodes, pinned: S::RELEASE_B, a: a, b: b)
+    message = assert_one_finding(findings, X[:ChangedCodes], "#{FM}#numerator-1").message
+    assert_match(/\bcodes\b/, message)
+    assert_match(/removed[^;]*CPT 9000F through 9002F/, message)
+    assert_includes message, "removed"
+    refute_includes message, "added"
+  end
+
+  def test_an_addition_only_taxonomies_change_names_no_empty_removed_list
+    a = fixture_data(S::RELEASE_A)
+    b = fixture_data(S::RELEASE_A).merge("release" => S::RELEASE_B)
+    fixture_topic(b)["definitions"].first["taxonomies"] << "FIXTURE TAX THREE"
+    findings = lint_with_releases(:ChangedTaxonomies, pinned: S::RELEASE_B, a: a, b: b)
+    message = assert_one_finding(findings, X[:ChangedTaxonomies], "#{FM}#definition-taxonomy").message
+    assert_match(/\btaxonomies\b/, message)
+    assert_match(/added[^;]*FIXTURE TAX THREE/, message)
+    refute_includes message, "removed"
   end
 
   def test_a_change_of_section_page_or_pdf_page_alone_is_not_a_finding
