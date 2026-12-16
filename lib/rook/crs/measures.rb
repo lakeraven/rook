@@ -301,9 +301,9 @@ module Rook
           !in_numerator?(patient, period)
         end
 
-        def gap_reason(patient, _period)
-          if patient.undetermined_influenza_evidence?
-            "An influenza record has no parseable date or an Immunization is not coded in CVX; " \
+        def gap_reason(patient, period)
+          if patient.undetermined_influenza_evidence?(period)
+            "An influenza record has no parseable date or an unknown status, or an Immunization is not coded in CVX; " \
               "cannot determine whether an influenza vaccine, contraindication or NMI refusal was documented"
           else
             "No influenza vaccine, contraindication or NMI refusal documented"

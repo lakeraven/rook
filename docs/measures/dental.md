@@ -131,7 +131,7 @@ denominators, as §2.2.1.3, §2.2.2.3 and §2.2.3.3 state; I10's missing `BGPACT
   definition. A status-unknown record (Procedure or exam 30 Observation with status `unknown`, no status or a status outside its FHIR R4 value set) that the
   measure would accept by code also gives "cannot determine" (naming the status); precedence is undated, then
   status-unknown, then unlinked. Known non-evidence statuses keep the absence text.
-- A POV is rejected when any `verificationStatus` coding is `entered-in-error` or `refuted`.
+- A POV is rejected when any `verificationStatus` coding is `entered-in-error` or `refuted`, or when the status is malformed (not a Hash, or a present `coding` that is not an Array of Hashes); a Hash with no `coding` is verified.
 - `CPT^BGP0DU` (Access arm 3) and `SEAL`/`SEALR^BGP0D3A` read only V CPT (`^AUPNVCPT`); only `TF` also reads V
   TRANSACTION (`^AUPNVTC`). The FHIR contract maps "V CPT / transactions" to one CPT Procedure, so Rook cannot tell
   them apart and counts a transaction-code D0120 or D1351 that CRS would not. Loud contract gap for #150.

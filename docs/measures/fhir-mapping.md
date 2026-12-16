@@ -34,14 +34,16 @@ CRS-relevant information shows up as a parity break. Entries marked
 | Dental exam (PCC V EXAM 30) | `Observation` — system `https://terminology.lakeraven.com/CodeSystem/pcc-exam` code `30`, `effectiveDateTime`; only status `final`, `amended` or `corrected` counts *(provisional)* |
 | Currently-pregnant (Reproductive Factors) | `Observation` — LOINC `82810-3` (pregnancy status), `valueCodeableConcept` SNOMED `77386006` (pregnant), `effectiveDateTime` in period |
 
-**Verification rule.** A `verificationStatus` is verified only when absent, or a Hash whose `coding` is an Array of
-Hashes with no `entered-in-error` or `refuted` code. Anything else present (a String, a Hash whose `coding` is not an
-Array, a non-Hash entry) is malformed and NOT verified: the record never counts and nothing raises. It applies to
+**Verification rule.** A `verificationStatus` is verified when absent, or a Hash with no `coding` key (only `text`,
+or `{}`, as on main); a present `coding` must be an Array of Hashes with no `entered-in-error` or `refuted` code.
+Anything else present (a String, a Hash whose `coding` is not an Array, a non-Hash entry) is malformed and NOT verified: the record never counts and nothing raises. It applies to
 influenza contraindications, influenza POVs and dental POVs.
 
 **Attribution.** A resource attaches to a patient by `subject.reference` or `beneficiary.reference`;
-`Immunization` and `AllergyIntolerance` attach by `patient.reference` only. A `patient` on any other resource type
-attaches it to no one, and a reference container that is not a Hash attributes nothing and never raises.
+`Immunization` and `AllergyIntolerance` attach by `patient.reference` only: a `subject` or `beneficiary` on either is
+ignored, and when the reference carries a resource type it must be `Patient` (`Practitioner/x` or `Group/x` attaches to
+no one; `Patient/x`, `x`, an absolute `.../Patient/x` and a trailing `/_history/<v>` attach). A `patient` on any other
+resource type attaches it to no one, and a reference container that is not a Hash attributes nothing and never raises.
 
 **Known contract gaps (loud — from review, tracked for the adapter design):**
 
