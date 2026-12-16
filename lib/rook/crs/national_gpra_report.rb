@@ -38,7 +38,11 @@ module Rook
     # DENTAL_MEASURES, #dental_results and #undetermined_dental_records, and
     # answer #in_denominator? / #in_numerator?. MEASURES, #results,
     # #memberships, the renderers and the golden master stay the trio: dental
-    # joins the report output once it has twin parity (rook#150).
+    # joins the report output once it has twin parity (rook#150). The CRS 26.0
+    # influenza measures (§2.3.1; rook#256) are kept apart the same way:
+    # INFLUENZA_MEASURES, #influenza_results, #undetermined_influenza_records
+    # and #unclassified_immunizations, answering #in_denominator? /
+    # #in_numerator?.
     class NationalGpraReport
       MEASURES = {
         "Diabetes: Glycemic Control" => -> { Measures::PoorGlycemicControl.new },
@@ -60,6 +64,13 @@ module Rook
         "Dental Access" => -> { Measures::DentalAccess.new },
         "Dental Sealants" => -> { Measures::DentalSealants.new },
         "Topical Fluoride" => -> { Measures::TopicalFluoride.new }
+      }.freeze
+
+      # CRS 26.0 influenza GPRA measures (§2.3.1; GPRA denominators 3 and 4).
+      # Kept apart from MEASURES until twin parity, like DENTAL_MEASURES.
+      INFLUENZA_MEASURES = {
+        "Influenza 6 months-17" => -> { Measures::InfluenzaImmunization.new(stratum: :pediatric) },
+        "Influenza 18+" => -> { Measures::InfluenzaImmunization.new(stratum: :adult) }
       }.freeze
 
       # Alias keys name a measure that already has a parity-table label.
@@ -91,6 +102,7 @@ module Rook
         @period = ReportingPeriod.wrap(period)
         @measures = MEASURES.transform_values(&:call)
         @dental_measures = DENTAL_MEASURES.transform_values(&:call)
+        @influenza_measures = INFLUENZA_MEASURES.transform_values(&:call)
       end
 
       attr_reader :period
@@ -145,6 +157,27 @@ module Rook
       # date. They never satisfy a numerator.
       def undetermined_dental_records
         @population.patients.sum(&:undetermined_dental_record_count)
+      end
+
+      # One MeasureResult per influenza measure, in INFLUENZA_MEASURES order.
+      def influenza_results
+        @influenza_results ||= @influenza_measures.values.map do |measure|
+          measure.evaluate(determined_patients, @period)
+        end
+      end
+
+      # Otherwise-qualifying influenza records, across every patient record in
+      # the set (held-out patients included), with no parseable date. They
+      # never satisfy a numerator.
+      def undetermined_influenza_records
+        @population.patients.sum(&:undetermined_influenza_record_count)
+      end
+
+      # Immunizations (not entered-in-error), across every patient, with no
+      # CVX coding carrying a String code: Rook cannot tell whether they are
+      # influenza, so they never count.
+      def unclassified_immunizations
+        @population.patients.sum(&:unclassified_immunization_count)
       end
 
       # Parity-table label for a result: the MEASURES key, by measure id.
@@ -241,8 +274,10 @@ module Rook
       def membership(label, population_kind)
         measure = @measures.fetch(label) do
           @dental_measures.fetch(label) do
-            raise ArgumentError, "unknown membership label: #{label.inspect} " \
-                                 "(see features/parity/VOCABULARY.md)"
+            @influenza_measures.fetch(label) do
+              raise ArgumentError, "unknown membership label: #{label.inspect} " \
+                                   "(see features/parity/VOCABULARY.md)"
+            end
           end
         end
         patients =
