@@ -93,7 +93,7 @@ No measure is listed yet. This list is empty.
 
 The population is synthetic. The committed table is `features/parity/report/parity_table.md` (JSON beside it at `features/parity/report/parity_table.json`). In that table `golden_master.source` is `crs`. `complete` is true: the recording covers all eight measures. No measure is listed because the other platforms still mismatch (see below).
 
-A measure is listed here only when the committed table's `crs_parity` reads "matches CRS", the golden master is the CRS recording whose CRS version, BGP build and twin image the entry names, and every platform matches it: the table is complete, every platform cell is determined, and no platform has a mismatch. An entry is the measure name followed, in parentheses, by the CRS version, BGP build and twin image, with the values taken from the table's `golden_master`. Today `crs_parity` reads "matches CRS" for all eight measures on rpms only, so none is listed.
+A measure is listed here only when the committed table's `crs_parity` reads "matches CRS", the golden master is the CRS recording whose CRS version, BGP build and twin image the entry names, and every platform matches it: the table is complete, every platform cell is determined, and no platform has a mismatch. An entry is the measure name followed, in parentheses, by the CRS version, BGP build and twin image, with the values taken from the table's `golden_master`. Today `crs_parity` reads "matches CRS" on rpms only, for six of the eight measures; the two dental measures whose CRS numerators are empty read "not yet shown to match CRS", so none is listed.
 
 ## Built, not yet shown to match CRS
 
