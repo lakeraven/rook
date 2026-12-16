@@ -81,6 +81,11 @@ facts; not pregnant.
 | `has a dental exam recorded <date>` | V EXAM, PCC exam code **30** (dental exam), on an ambulatory visit dated `<date>` (`Observation`, system `https://terminology.lakeraven.com/CodeSystem/pcc-exam`) |
 | `has a topical fluoride POV recorded <date>` | V POV ICD-10 **Z29.3**, ambulatory visit dated `<date>` |
 | `has a topical fluoride application with no date` | V DENTAL RPMS Dental/ADA code **D1206** with no visit date (no visit seeded, no `performedDateTime`): an undetermined dental record |
+| `has influenza vaccine CVX "<c>" recorded <date>` | V IMMUNIZATION, CVX `<c>` exactly as RPMS stores it (no padding), on an ambulatory visit (svc cat A, clinic 01) dated `<date>`; the `Immunization` (status `completed`, `vaccineCode` system `http://hl7.org/fhir/sid/cvx`, `occurrenceDateTime` `<date>`) references that visit |
+| `has influenza vaccine CVX "<c>" with no date` | V IMMUNIZATION, CVX `<c>`, with no visit date (no visit seeded, no `occurrenceDateTime`): an undetermined influenza record |
+| `has an influenza vaccine refusal with reason "<r>" recorded <date>` | PCC refusal of immunization CVX **88** (influenza, unspecified formulation), refusal reason `<r>` (`N` is NOT MEDICALLY INDICATED), refusal date `<date>`, no visit: an `Immunization` with status `not-done` and `statusReason` system `https://terminology.lakeraven.com/CodeSystem/pcc-refusal-reason` code `<r>` |
+| `has an "<reason>" contraindication to influenza vaccine recorded <date>` | Immunization-package contraindication (BI PATIENT CONTRAINDICATIONS) to CVX **88**, reason `<reason>` exactly as RPMS names it (e.g. `Anaphylaxis`), dated `<date>`, no visit: an `AllergyIntolerance` whose `code` is the CVX and whose `reaction.manifestation` is system `https://terminology.lakeraven.com/CodeSystem/rpms-immunization-contraindication` code `<reason>`, with `clinicalStatus` `active` (system `http://terminology.hl7.org/CodeSystem/allergyintolerance-clinical`) and `verificationStatus` `confirmed` (system `http://terminology.hl7.org/CodeSystem/allergyintolerance-verification`) |
+| `has an inactive "<reason>" contraindication to influenza vaccine recorded <date>` | The same contraindication with `clinicalStatus` `inactive`: only an active, confirmed contraindication counts. A recorded divergence: an owner decision stricter than `FLCONT^BGP0D37`, which reads no status, so CRS would count this patient (see docs/measures/influenza.md) |
 
 ## Population rows: dentals and exams
 
@@ -168,9 +173,17 @@ replay driver.
 - `diabetic patients without a documented A1c` — patient list (§2.1.2.7)
 - `Dental Access` / `Dental Sealants` / `Topical Fluoride` — the GPRA
   (denominator, numerator) pairs of §2.2.1, §2.2.2 and §2.2.3
+- `Influenza 6 months-17` / `Influenza 18+` — the two GPRA (denominator,
+  numerator) pairs of §2.3.1 (GPRA denominators 3 and 4; one numerator
+  definition applied per denominator)
 
 ## Run counts (Then side)
 
 - `the run counts <n> undetermined dental record(s)` — the number of dental
   records (V DENTAL, dental CPT, V EXAM 30, dental POV) across the run that
   carry no date: undetermined, never counted toward a numerator
+- `the run counts <n> undetermined influenza record(s)` — the number of
+  otherwise-qualifying influenza records (completed CVX immunization, NMI
+  refusal, completed influenza CPT, influenza ICD-9 POV, Anaphylaxis
+  contraindication) across the run, held-out patients included, with no
+  parseable date: undetermined, never counted toward a numerator

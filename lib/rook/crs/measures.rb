@@ -262,6 +262,55 @@ module Rook
         def gap_subject = "a topical fluoride application was received"
         def absence_reason = "No topical fluoride application in the measurement period"
       end
+
+      # GPRA: Influenza Immunization (§2.3.1; dossier influenza.md). User
+      # Population in two strata (BGPD13/BGPD16, I12^BGP0D3): 6 months through
+      # 17 years (BGPAIM>5, BGPAGEB<18) and 18 and older (BGPAGEB>17), both with
+      # BGPAGEB the CRS age at the period start. One numerator: an influenza
+      # vaccine in the vaccine window, an Anaphylaxis contraindication, or an
+      # NMI refusal (FLU^BGP0D37 returns 1 or 3).
+      class InfluenzaImmunization < MeasureDefinition
+        def initialize(stratum:, **options)
+          super(**options)
+          @stratum = stratum
+        end
+
+        attr_reader :stratum
+
+        def id = @stratum == :pediatric ? "crs-v26-influenza-6mo-17" : "crs-v26-influenza-18-plus"
+        def title = "Influenza Immunization (#{@stratum == :pediatric ? '6 months-17' : '18+'})"
+        def interpretation = "Higher is better. Numerator = influenza vaccine, Anaphylaxis contraindication or NMI refusal documented."
+
+        def in_denominator?(patient, period)
+          return false unless patient.user_population?(period)
+
+          age = patient.crs_age_on(period.start_date)
+          if @stratum == :pediatric
+            months = patient.crs_age_in_months_on(period.start_date)
+            !months.nil? && months >= 6 && age <= 17
+          else
+            age >= 18
+          end
+        end
+
+        def in_numerator?(patient, period)
+          patient.influenza_vaccinated_or_excepted?(period)
+        end
+
+        def care_gap?(patient, period)
+          !in_numerator?(patient, period)
+        end
+
+        def gap_reason(patient, period)
+          if patient.undetermined_influenza_evidence?(period)
+            "An influenza record has no parseable date, an unknown status or conflicting codings, an Immunization " \
+              "is not coded in CVX, or a POV verificationStatus is malformed; " \
+              "cannot determine whether an influenza vaccine, contraindication or NMI refusal was documented"
+          else
+            "No influenza vaccine, contraindication or NMI refusal documented"
+          end
+        end
+      end
     end
   end
 end

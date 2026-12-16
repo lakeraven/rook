@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- The 26.0 influenza GPRA measures (Influenza 6 months-17 and Influenza 18+; section 2.3.1) are computed by `Rook::Crs::NationalGpraReport` (`INFLUENZA_MEASURES`, `influenza_results`, `undetermined_influenza_records`, `unclassified_immunizations`) and are not yet twin-verified; they stay out of `results`, `memberships`, the renderers and the golden master. Influenza records with no parseable date are counted and never satisfy a numerator. Evidence: `docs/measures/influenza.md`. Conflicting codings fail closed on every arm (CVX, CPT, POV, contraindication reason), a flu CPT or POV needs `subject.type` Patient when present, and only an active, confirmed contraindication counts (stricter than `FLCONT^BGP0D37`, an owner decision).
+
 - The National GPRA/GPRAMA Report 2026 (v26.0) measure definitions as data under `definitions/` (rook#232, ADR 0004): one reviewable YAML file per measure topic, the denominator populations, an index and one release JSON, every clause traceable to its printed page, with a JSON Schema, a README, a CC0 LICENSE and a lock. `bin/measure-definitions extract` writes them from the pinned text rendering without a network or a PDF; `check` fails when the committed files differ from a fresh extraction.
 
 - The 26.0 dental GPRA measures (section 2.2) are computed by `Rook::Crs::NationalGpraReport` (`DENTAL_MEASURES`, `dental_results`, `undetermined_dental_records`). Dental records with no date are counted and never satisfy a numerator; V DENTAL `1354` and D1201 to D1205 do not count toward fluoride. Evidence: `docs/measures/dental.md`.

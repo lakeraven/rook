@@ -1,0 +1,76 @@
+[EVIDENCE EXTRACT — do not edit by hand]
+Source: GPRAMeasuresV260.pdf (IHS Clinical Reporting System (BGP), National GPRA/GPRAMA Report, Performance Measure List and Definitions, Version 26.0, March 2026)
+Source sha256: 3f30ad4409e88c352be53e79082e77cc225f5462a09eaf5aa4441ca84586a4a4
+Text rendering: source/GPRAMeasuresV260.txt
+Text rendering sha256: eb9e00ad82a4847bcbefdb92e46e53f6f36f27fc31bce33c21ce052bf1fdc909
+Section: 2.3.1 Influenza
+Pages: 34-35
+Lines: 1408-1474
+Omitted lines: 1411 (owner and contact names are not carried into extracts)
+
+2.3.1     Influenza
+
+2.3.1.1   Owner and Contact
+
+2.3.1.2   National Reporting
+          NATIONAL (included in IHS Performance Report; reported to OMB and Congress)
+
+2.3.1.3   Denominators
+          1. Active Clinical patients ages 6 months to 17 years.
+          2. Active Clinical patients ages 18 years and older.
+          3. GPRA: User Population patients ages 6 months to 17 years.
+          4. GPRA: User Population patients ages 18 years and older.
+          5. User Population patients ages 65 years and older.
+
+2.3.1.4   Numerators
+          1. GPRA: Patients with influenza vaccine documented during the Report Period or
+             with a contraindication documented at any time before the end of the Report
+             Period.
+
+              Note: The only refusals included in this numerator are
+                    documented NMI refusals.
+
+              A. Patients with a contraindication or a documented NMI refusal.
+
+2.3.1.5   Definitions
+          Influenza Vaccine
+              Any of the following documented during the Report Period:
+              •   Immunization (CVX) codes 15, 16, 88, 111, 123, 125 through 128, 135, 140,
+                  141, 144, 149, 150, 151, 153, 155, 158, 160, 161, 166, 168, 171, 185, 186,
+                  194, 197, 200-202, 205, 231, 320, 333
+              •   POV ICD-9: V04.8 (old code), V04.81 [BGP FLU IZ DX V04.8]
+
+
+National GPRA/GPRAMA Report
+Performance Measure List and Definitions           Performance Measure Topics and Definitions
+March 2026
+                                              31
+IHS Clinical Reporting System                                                          Version 26.0
+
+
+              •   CPT 90630, 90653 through 90664, 90666, 90668, 90672 through 90674,
+                  90682, 90685 through 90689, 90694, 90724 (old code), 90756, G0008,
+                  G8108, Q2034 through Q2039 [BGP CPT FLU]
+          Contraindication to Influenza Vaccine
+            Any of the following documented at any time before the end of the Report Period:
+              •   Contraindication in the Immunization Package of “Anaphylaxis”
+              •   PCC NMI Refusal
+
+2.3.1.6   GPRA 2026 Target
+          Children: During GPRA Year 2026, achieve the target rate of 18.3% for the
+          proportion of patients age 6 months through 17 years who receive an influenza
+          immunization.
+
+          Adults: During GPRA Year 2026, achieve the target rate of 21.0% for the proportion
+          of patients ages 18 years and older who receive an influenza immunization.
+
+2.3.1.7   Patient Lists
+          •   List of patients ages 6 months to 17 years with influenza vaccination,
+              contraindication, or NMI refusal.
+          •   List of patients 6 months to 17 years without influenza vaccination,
+              contraindication, or NMI refusal.
+          •   List of patients 18 years and older with influenza vaccination, contraindication, or
+              NMI refusal.
+          •   List of patients 18 years and older without influenza vaccination, contraindication,
+              or NMI refusal.
+

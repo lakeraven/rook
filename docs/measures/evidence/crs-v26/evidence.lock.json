@@ -17,6 +17,7 @@
     "dental.txt": "e397f42b05e933f633c5bc759d5e8065fcd2b9795b9a3dda7983c9f1d66ad56b",
     "depression-screening.txt": "7977df9aec1f531beb4a2de635b765f7b6fd7042bfd546153184bc308ea92b14",
     "diabetes-glycemic-control.txt": "a31f1c3eaa79b267635105b114e796143259f19f4bfcbdb00c0fcfd214fed056",
+    "influenza.txt": "3044b2b83e71ec7525a422eb0687403848d5620559988076ff4362463792ace7",
     "populations.txt": "e6a87d53272bdde7039ac17127a75dca48264d484e8f951c9a9cf2657b9b25f4"
   },
   "sections": {
@@ -33,6 +34,9 @@
     ],
     "diabetes-glycemic-control.txt": [
       "2.1.2"
+    ],
+    "influenza.txt": [
+      "2.3.1"
     ],
     "populations.txt": [
       "1.2.1",

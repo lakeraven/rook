@@ -27,6 +27,30 @@ module Rook
         reference.sub(HISTORY_SUFFIX, "").split("/").reject(&:empty?).last
       end
 
+      # True when +reference+ names a Patient: a String whose resource-type
+      # segment, when present, is +Patient+, and which has an id (so
+      # "Patient/" names no one).
+      def self.patient_reference?(reference)
+        return false unless reference.is_a?(String)
+
+        stripped = reference.sub(HISTORY_SUFFIX, "")
+        segments = stripped.split("/").reject(&:empty?)
+        return false if segments.empty? || stripped.end_with?("/")
+
+        segments.size < 2 || segments[-2] == "Patient"
+      end
+
+      # The patient id an Immunization or AllergyIntolerance +patient+ element
+      # names: nil unless it is a Hash whose +type+ (when present) is Patient
+      # and whose reference names a Patient (see .patient_reference?).
+      def self.patient_reference_id(container)
+        return nil unless container.is_a?(Hash)
+        return nil if !container["type"].nil? && container["type"] != "Patient"
+        return nil unless patient_reference?(container["reference"])
+
+        reference_id(container["reference"])
+      end
+
       # Counted Encounters carrying the undetermined marker whose subject
       # resolves to no Patient in the set. They cannot be attributed, so any
       # patient could be affected.
@@ -47,6 +71,11 @@ module Rook
 
       private
 
+      # Only these resource types name their patient, and only by
+      # +patient.reference+ (never subject or beneficiary); every other type
+      # attributes by subject or beneficiary.
+      PATIENT_REFERENCE_TYPES = %w[Immunization AllergyIntolerance].freeze
+
       def build_records(resources)
         by_type = resources.group_by { |r| r["resourceType"] }
         # A Patient with a blank or nil id gets no record: no reference can
@@ -55,7 +84,8 @@ module Rook
         records = patients.to_h { |p| [ p.fetch("id").to_s, PatientRecord.new(p) ] }
         {
           "Encounter" => :add_encounter, "Condition" => :add_condition,
-          "Observation" => :add_observation, "Procedure" => :add_procedure
+          "Observation" => :add_observation, "Procedure" => :add_procedure,
+          "Immunization" => :add_immunization, "AllergyIntolerance" => :add_allergy_intolerance
         }.each do |type, adder|
           (by_type[type] || []).each do |resource|
             record = records[subject_id(resource)]
@@ -72,6 +102,10 @@ module Rook
       # The patient id a resource refers to (see .reference_id), or nil when
       # nothing resolves.
       def subject_id(resource)
+        if PATIENT_REFERENCE_TYPES.include?(resource["resourceType"])
+          return self.class.patient_reference_id(resource["patient"])
+        end
+
         self.class.reference_id(resource.dig("subject", "reference") || resource.dig("beneficiary", "reference"))
       end
     end
@@ -79,7 +113,8 @@ module Rook
     # One patient's CRS-relevant facts plus the derived population/measure
     # predicates. Date handling: FHIR date/dateTime strings compared as Date.
     class PatientRecord
-      attr_reader :id, :encounters, :conditions, :observations, :procedures
+      attr_reader :id, :encounters, :conditions, :observations, :procedures,
+                  :immunizations, :allergy_intolerances
 
       def initialize(patient)
         @patient = patient
@@ -88,6 +123,8 @@ module Rook
         @conditions = []
         @observations = []
         @procedures = []
+        @immunizations = []
+        @allergy_intolerances = []
         @undetermined = false
       end
 
@@ -127,6 +164,8 @@ module Rook
       def add_condition(r) = @conditions << r
       def add_observation(r) = @observations << r
       def add_procedure(r) = @procedures << r
+      def add_immunization(r) = @immunizations << r
+      def add_allergy_intolerance(r) = @allergy_intolerances << r
 
       # -- Registration facts -------------------------------------------------
 
@@ -184,6 +223,17 @@ module Rook
         scaled = days * 4
         sign = scaled.negative? ? -1 : 1
         sign * (scaled.abs / 1461)
+      end
+
+      # CRS age in completed calendar months as of +date+ ($$AGE^BGP0D36 with
+      # type 2): 12*(y2-y1) + (m2-m1), less one when the day of month is
+      # earlier than the birth day. Integer year/month/day arithmetic, not
+      # Date#>> (which clamps to month end). Nil when +date+ is before birth.
+      def crs_age_in_months_on(date)
+        born = birth_date
+        return nil if date < born
+
+        12 * (date.year - born.year) + (date.month - born.month) - (date.day < born.day ? 1 : 0)
       end
 
       # Alive on the last day of the Report Period (populations.md).
@@ -507,9 +557,51 @@ module Rook
         nil
       end
 
+      # -- Influenza (§2.3.1; FLU^BGP0D37, NMIREF^BGP0UTL1; rook#256) ----------
+
+      # A documented influenza vaccine (Immunization CVX, CPT/HCPCS Procedure
+      # or ICD-9 POV) in the vaccine window, an Anaphylaxis contraindication,
+      # or an NMI refusal, the last two dated from birth through the period
+      # end. Undated or malformed-dated records never count.
+      def influenza_vaccinated_or_excepted?(period)
+        window = influenza_vaccine_window(period)
+        influenza_evidence.any? do |kind, raw_date|
+          date = self.class.parse_fhir_date(raw_date)
+          next false unless date
+
+          kind == :vaccine ? window.cover?(date) : influenza_history_window(period).cover?(date)
+        end
+      end
+
+      # Otherwise-qualifying influenza records with no parseable date.
+      def undetermined_influenza_record_count
+        influenza_evidence.count { |_kind, raw_date| self.class.parse_fhir_date(raw_date).nil? }
+      end
+
+      # Immunizations (not entered-in-error) with no CVX coding carrying a
+      # String code: Rook cannot tell whether they are influenza.
+      def unclassified_immunization_count
+        immunizations.count do |r|
+          r["status"] != "entered-in-error" &&
+            codings_of(r["vaccineCode"]).none? do |c|
+              c["system"] == Terminology::CVX && c["code"].is_a?(String)
+            end
+        end
+      end
+
+      # True when the influenza answer for this patient is not known: an
+      # undated influenza record, an unclassified Immunization, or an
+      # influenza-coded Immunization or Procedure dated in the vaccine window
+      # whose status is unknown (see #unknown_status_influenza_record?).
+      def undetermined_influenza_evidence?(period)
+        undetermined_influenza_record_count.positive? || unclassified_immunization_count.positive? ||
+          unknown_status_influenza_record?(period)
+      end
+
       private
 
       DENTAL_EXAM_STATUSES = %w[final amended corrected].freeze
+      IMMUNIZATION_STATUSES = %w[completed entered-in-error not-done].freeze
       # FHIR R4 value sets; matched exactly, with no case or whitespace folding.
       PROCEDURE_STATUSES = %w[
         preparation in-progress not-done on-hold stopped completed entered-in-error unknown
@@ -619,6 +711,251 @@ module Rook
             (d = parse_date(p["performedDateTime"])) && period.cover?(d) &&
             !qualifying_visit_on?(p.dig("encounter", "reference"), d)
         end
+      end
+
+      # Influenza evidence as [kind, raw date] pairs, classified by status or
+      # form and code BEFORE the date is read. :vaccine records are dated by the
+      # vaccine window; :history records (contraindication, NMI refusal) from
+      # birth through the period end.
+      def influenza_evidence
+        vaccines = immunizations.select { |r| r["status"] == "completed" && influenza_cvx_coded?(r["vaccineCode"]) }
+        refusals = immunizations.select { |r| nmi_influenza_refusal?(r) }
+        cpts = influenza_procedures.select { |r| r["status"] == "completed" && influenza_cpt_coded?(r["code"]) }
+        povs = influenza_povs.select { |c| verification_state(c) == :verified && influenza_dx_coded?(c["code"]) }
+        contraindications = allergy_intolerances.select { |r| influenza_contraindication?(r) }
+        [ [ vaccines, :vaccine, "occurrenceDateTime" ], [ cpts, :vaccine, "performedDateTime" ],
+          [ povs, :vaccine, "recordedDate" ], [ refusals, :history, "occurrenceDateTime" ],
+          [ contraindications, :history, "recordedDate" ] ].flat_map do |records, kind, key|
+          records.map { |r| [ kind, r[key] ] }
+        end
+      end
+
+      # Influenza records that would qualify but cannot be read reliably: the
+      # patient's answer is unknown, not "no". Each is dated in the window its
+      # arm uses, or has no parseable date.
+      #   - an influenza-coded Immunization or Procedure whose status is
+      #     outside its FHIR R4 value set, "unknown", absent or not a String
+      #     (vaccine window), or an NMI-reason influenza Immunization with such
+      #     a status (birth..period end);
+      #   - conflicting codings (an influenza code beside a non-influenza one
+      #     in the one system the arm classifies by) on an Immunization (CVX),
+      #     a completed Procedure (CPT), a verified POV (ICD-9) or an active,
+      #     confirmed contraindication (CVX, or the Anaphylaxis reason beside
+      #     another in the contraindication system); refusal reasons mixing
+      #     N with another code. Codings in other systems are ignored;
+      #   - a verificationStatus that is present but malformed on an
+      #     influenza POV. A contraindication that is not active and
+      #     confirmed is a "no", never undetermined.
+      def unknown_status_influenza_record?(period)
+        vaccine = vaccine_window_test(period)
+        history = history_window_test(period)
+        unknown_status_immunization?(vaccine, history) ||
+          influenza_procedures.any? do |r|
+            unknown_dental_status?(r, PROCEDURE_STATUSES) && vaccine.call(r["performedDateTime"], strict: true) &&
+              !cpt_agreement(r["code"]).nil?
+          end ||
+          conflicting_immunization?(vaccine, history) || conflicting_procedure?(vaccine) ||
+          conflicting_pov?(vaccine) || conflicting_contraindication?(history) ||
+          malformed_verification_influenza_record?(vaccine)
+      end
+
+      # A lambda: true when the raw date is parseable and in the window, or
+      # (unless +strict+) not parseable at all.
+      def window_test(window)
+        lambda do |raw, strict: false|
+          date = self.class.parse_fhir_date(raw)
+          date ? window.cover?(date) : !strict
+        end
+      end
+
+      def vaccine_window_test(period) = window_test(influenza_vaccine_window(period))
+      def history_window_test(period) = window_test(influenza_history_window(period))
+
+      def unknown_status_immunization?(vaccine, history)
+        immunizations.any? do |r|
+          next false unless unknown_dental_status?(r, IMMUNIZATION_STATUSES)
+
+          (!cvx_agreement(r["vaccineCode"]).nil? && vaccine.call(r["occurrenceDateTime"], strict: true)) ||
+            (!cvx_agreement(r["vaccineCode"]).nil? && n_reason_coded?(r["statusReason"]) &&
+              history.call(r["occurrenceDateTime"], strict: true))
+        end
+      end
+
+      def conflicting_immunization?(vaccine, history)
+        immunizations.any? do |r|
+          (r["status"] == "completed" && conflicting_cvx?(r["vaccineCode"]) &&
+            vaccine.call(r["occurrenceDateTime"])) ||
+            (r["status"] == "not-done" && n_reason_coded?(r["statusReason"]) &&
+              (conflicting_cvx?(r["vaccineCode"]) || (influenza_cvx_coded?(r["vaccineCode"]) &&
+                conflicting_reasons?(r["statusReason"]))) &&
+              history.call(r["occurrenceDateTime"]))
+        end
+      end
+
+      def conflicting_procedure?(vaccine)
+        influenza_procedures.any? do |r|
+          r["status"] == "completed" && conflicting_cpt?(r["code"]) && vaccine.call(r["performedDateTime"])
+        end
+      end
+
+      def conflicting_pov?(vaccine)
+        influenza_povs.any? do |c|
+          verification_state(c) == :verified && conflicting_dx?(c["code"]) && vaccine.call(c["recordedDate"])
+        end
+      end
+
+      # An active, confirmed contraindication whose CVX codings or whose
+      # reasons conflict.
+      def conflicting_contraindication?(history)
+        allergy_intolerances.any? do |r|
+          active_confirmed?(r) &&
+            ((conflicting_cvx?(r["code"]) && anaphylaxis_reasons?(r)) ||
+              (influenza_cvx_coded?(r["code"]) && conflicting_reasons_of?(r))) &&
+            history.call(r["recordedDate"])
+        end
+      end
+
+      def malformed_verification_influenza_record?(vaccine)
+        influenza_povs.any? { |c| verification_state(c) == :malformed && vaccine.call(c["recordedDate"]) }
+      end
+
+      # The Report Period intersected with FLU^BGP0D37's ED-365..ED window.
+      def influenza_vaccine_window(period)
+        [ period.start_date, period.end_date - 365 ].max..period.end_date
+      end
+
+      # FLCONT / NMIREF: from the date of birth through the period end. No
+      # usable birth date gives an empty window.
+      def influenza_history_window(period)
+        born = self.class.parse_fhir_date(@patient["birthDate"])
+        born ? born..period.end_date : (1..0)
+      end
+
+      # The code values of a CodeableConcept's codings in +system+.
+      def codes_in(concept, system)
+        codings_of(concept).select { |c| c["system"] == system }.map { |c| c["code"] }
+      end
+
+      # How the codes of one system agree on influenza (+flu+ is the code
+      # test): :influenza when there is at least one and all are influenza,
+      # :conflict when an influenza code sits beside another, else nil. Every
+      # arm classifies this way, by the one system it reads; codings in other
+      # systems are ignored.
+      def influenza_agreement(codes, &flu)
+        hits = codes.count(&flu)
+        return nil if hits.zero?
+
+        hits == codes.size ? :influenza : :conflict
+      end
+
+      def cvx_agreement(concept)
+        influenza_agreement(codes_in(concept, Terminology::CVX)) { |code| Terminology.influenza_cvx?(Terminology::CVX, code) }
+      end
+
+      def cpt_agreement(concept)
+        influenza_agreement(codes_in(concept, Terminology::CPT)) { |code| Terminology.influenza_cpt?(Terminology::CPT, code) }
+      end
+
+      def dx_agreement(concept)
+        influenza_agreement(codes_in(concept, Terminology::ICD9)) { |code| Terminology.influenza_dx?(Terminology::ICD9, code) }
+      end
+
+      def influenza_cvx_coded?(concept) = cvx_agreement(concept) == :influenza
+      def conflicting_cvx?(concept) = cvx_agreement(concept) == :conflict
+      def influenza_cpt_coded?(concept) = cpt_agreement(concept) == :influenza
+      def conflicting_cpt?(concept) = cpt_agreement(concept) == :conflict
+      def influenza_dx_coded?(concept) = dx_agreement(concept) == :influenza
+      def conflicting_dx?(concept) = dx_agreement(concept) == :conflict
+
+      def refusal_reasons(concept)
+        codings_of(concept).select { |c| c["system"] == Terminology::PCC_REFUSAL_REASON_SYSTEM }.map { |c| c["code"] }
+      end
+
+      # Every PCC refusal reason coding is N (at least one).
+      def nmi_reason?(concept)
+        reasons = refusal_reasons(concept)
+        !reasons.empty? && reasons.all?("N")
+      end
+
+      def n_reason_coded?(concept) = refusal_reasons(concept).include?("N")
+
+      def conflicting_reasons?(concept) = n_reason_coded?(concept) && !nmi_reason?(concept)
+
+      # A not-done Immunization of an influenza vaccine whose status reason is
+      # PCC refusal reason N (NOT MEDICALLY INDICATED).
+      def nmi_influenza_refusal?(immunization)
+        immunization["status"] == "not-done" && influenza_cvx_coded?(immunization["vaccineCode"]) &&
+          nmi_reason?(immunization["statusReason"])
+      end
+
+      # An AllergyIntolerance contraindicating an influenza vaccine with the
+      # reason exactly "Anaphylaxis" (FLCONT^BGP0D37), active and confirmed.
+      # FLCONT reads no status: requiring both is stricter, an owner decision
+      # (docs/measures/influenza.md).
+      def influenza_contraindication?(allergy)
+        active_confirmed?(allergy) && influenza_cvx_coded?(allergy["code"]) &&
+          reason_agreement(allergy) == :anaphylaxis
+      end
+
+      # clinicalStatus has a coding in the allergyintolerance-clinical system
+      # and every coding, in any or no system, is "active"; verificationStatus
+      # likewise with "confirmed". Any other shape is a no.
+      def active_confirmed?(allergy)
+        status_all?(allergy["clinicalStatus"], Terminology::ALLERGY_CLINICAL_SYSTEM, "active") &&
+          status_all?(allergy["verificationStatus"], Terminology::ALLERGY_VERIFICATION_SYSTEM, "confirmed")
+      end
+
+      def status_all?(concept, system, wanted)
+        list = concept.is_a?(Hash) ? concept["coding"] : nil
+        return false unless list.is_a?(Array) && list.all?(Hash)
+
+        list.any? { |c| c["system"] == system } && list.all? { |c| c["code"] == wanted }
+      end
+
+      # The reason codes of every reaction manifestation, in the
+      # contraindication system.
+      def reason_codes(allergy)
+        reactions = allergy["reaction"]
+        return [] unless reactions.is_a?(Array)
+
+        reactions.flat_map do |reaction|
+          manifestations = reaction.is_a?(Hash) ? reaction["manifestation"] : nil
+          next [] unless manifestations.is_a?(Array)
+
+          manifestations.flat_map { |m| codes_in(m, Terminology::IMMUNIZATION_CONTRAINDICATION_SYSTEM) }
+        end
+      end
+
+      def reason_agreement(allergy)
+        influenza_agreement(reason_codes(allergy)) { |code| code == "Anaphylaxis" }&.then do |a|
+          a == :influenza ? :anaphylaxis : a
+        end
+      end
+
+      def anaphylaxis_reasons?(allergy) = !reason_agreement(allergy).nil?
+      def conflicting_reasons_of?(allergy) = reason_agreement(allergy) == :conflict
+
+      # The Hash codings of a CodeableConcept; [] for anything else.
+      def codings_of(concept)
+        list = concept.is_a?(Hash) ? concept["coding"] : nil
+        list.is_a?(Array) ? list.grep(Hash) : []
+      end
+
+      # :verified for an absent verificationStatus or a Hash with no +coding+
+      # key (text only, or {}) or whose coding Array of Hashes has no
+      # entered-in-error or refuted code; :refuted when such a code is present
+      # in an Array; :malformed for any other present shape.
+      def verification_state(resource)
+        status = resource["verificationStatus"]
+        return :verified if status.nil?
+        return :malformed unless status.is_a?(Hash)
+        return :verified unless status.key?("coding")
+
+        coding = status["coding"]
+        return :malformed unless coding.is_a?(Array)
+        return :refuted if coding.any? { |c| c.is_a?(Hash) && REFUTED_VERIFICATION.include?(c["code"]) }
+
+        coding.all?(Hash) ? :verified : :malformed
       end
 
       # Encounter-diagnosis Conditions with no verificationStatus coding of
@@ -814,6 +1151,39 @@ module Rook
 
       def condition_category(condition)
         condition.dig("category", 0, "coding", 0, "code")
+      end
+
+      # Shape-safe reading for the influenza path, which never raises on a
+      # malformed Condition.
+      def safe_condition_category(condition)
+        category = condition["category"]
+        concept = category.is_a?(Array) ? category.first : nil
+        coding = concept.is_a?(Hash) && concept["coding"].is_a?(Array) ? concept["coding"].first : nil
+        coding.is_a?(Hash) ? coding["code"] : nil
+      end
+
+      # Encounter-diagnosis Conditions of a Patient carrying an influenza
+      # ICD-9 code (alone or beside another), whatever their
+      # verificationStatus.
+      def influenza_povs
+        conditions.select do |c|
+          names_patient_subject?(c) && safe_condition_category(c) == "encounter-diagnosis" &&
+            !dx_agreement(c["code"]).nil?
+        end
+      end
+
+      # Procedures whose +subject+ names a Patient.
+      def influenza_procedures
+        procedures.select { |r| names_patient_subject?(r) }
+      end
+
+      # Influenza arms only: +subject.type+, when present, must be Patient
+      # (as for an Immunization's +patient.type+); trio and dental
+      # attribution is unchanged.
+      def names_patient_subject?(resource)
+        subject = resource["subject"]
+        subject.is_a?(Hash) && (subject["type"].nil? || subject["type"] == "Patient") &&
+          Population.patient_reference?(subject["reference"])
       end
 
       def condition_date(condition)
