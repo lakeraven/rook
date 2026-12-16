@@ -38,6 +38,11 @@ module Rook
     TRIBAL_ENTITY_SYSTEM = "http://terminology.hl7.org/CodeSystem/v3-TribalEntityUS"
     AIAN = "1002-5"
     OMB_RACE_CATEGORIES = %w[1002-5 2028-9 2054-5 2076-8 2106-3].freeze
+    # An ombCategory coded unknown or asked-but-declined reports no race and
+    # is ignored; any other coding Rook cannot read fails closed (see
+    # .race_aian_stratum).
+    NULL_FLAVOR_SYSTEM = "http://terminology.hl7.org/CodeSystem/v3-NullFlavor"
+    RACE_NULL_FLAVORS = %w[UNK ASKU].freeze
 
     # Stratifiers that partition the group: every denominator patient lands in
     # exactly one stratum, so their strata must add up to the group totals
@@ -97,22 +102,37 @@ module Rook
 
     module_function
 
-    # One of RACE_AIAN_STRATA for a FHIR Patient Hash, from the distinct OMB
-    # categories in every us-core-race ombCategory sub-extension. Codings
-    # from a system outside OMB_RACE_SYSTEMS, codes outside the five OMB categories (NullFlavor
-    # UNK/ASKU included), and the detailed and text sub-extensions are
-    # ignored.
+    # One of RACE_AIAN_STRATA for a FHIR Patient Hash, from every us-core-race
+    # ombCategory sub-extension. Each one whose valueCoding is a Hash is
+    # classified as:
+    # - readable: a system in OMB_RACE_SYSTEMS and a code in
+    #   OMB_RACE_CATEGORIES;
+    # - a null flavor (NullFlavor UNK or ASKU): ignored, it reports no race;
+    # - unreadable: anything else (an unknown or missing system, a code
+    #   outside the five OMB categories, an OMB code under another system).
+    # Unreadable entries fail closed: something other than AI/AN was
+    # reported beside a readable 1002-5, so "alone" cannot be claimed
+    # (aian-in-combination); without a readable 1002-5 the entry could be
+    # AI/AN, so neither not-aian nor aian-alone can be claimed (unknown).
+    # An ombCategory whose valueCoding is not a Hash, and the detailed and
+    # text sub-extensions, are ignored.
     def race_aian_stratum(patient_hash)
-      categories = sub_extensions(patient_hash, US_CORE_RACE, "ombCategory").filter_map do |entry|
+      readable = []
+      unreadable = false
+      sub_extensions(patient_hash, US_CORE_RACE, "ombCategory").each do |entry|
         coding = entry["valueCoding"]
-        next unless coding.is_a?(Hash) && OMB_RACE_SYSTEMS.include?(coding["system"])
+        next unless coding.is_a?(Hash)
 
-        coding["code"] if OMB_RACE_CATEGORIES.include?(coding["code"])
-      end.uniq
+        case race_coding_kind(coding)
+        when :readable then readable << coding["code"]
+        when :unreadable then unreadable = true
+        end
+      end
+      readable.uniq!
 
-      if categories.empty? then "unknown"
-      elsif categories == [ AIAN ] then "aian-alone"
-      elsif categories.include?(AIAN) then "aian-in-combination"
+      if readable.include?(AIAN)
+        readable.size > 1 || unreadable ? "aian-in-combination" : "aian-alone"
+      elsif unreadable || readable.empty? then "unknown"
       else "not-aian"
       end
     end
@@ -171,6 +191,17 @@ module Rook
     def hash_entries(value)
       value.is_a?(Array) ? value.grep(Hash) : []
     end
-    private_class_method :sub_extensions, :hash_entries
+
+    # :readable, :null_flavor or :unreadable for an ombCategory valueCoding
+    # Hash (see #race_aian_stratum).
+    def race_coding_kind(coding)
+      system = coding["system"]
+      code = coding["code"]
+      if OMB_RACE_SYSTEMS.include?(system) && OMB_RACE_CATEGORIES.include?(code) then :readable
+      elsif system == NULL_FLAVOR_SYSTEM && RACE_NULL_FLAVORS.include?(code) then :null_flavor
+      else :unreadable
+      end
+    end
+    private_class_method :sub_extensions, :hash_entries, :race_coding_kind
   end
 end
