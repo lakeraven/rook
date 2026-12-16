@@ -55,35 +55,40 @@ module Rook
 
       def load(config)
         started = Time.now
+        publisher = config.publisher
         data, statuses = read_all(config)
         print_statuses(statuses)
         code = exit_code(statuses)
         if code == FAILED
-          log_run(config, started, "load", code, statuses)
+          log_run(publisher, config, started, code, statuses)
           @out.puts "load: nothing published; the previous tables are unchanged"
           return code
         end
 
         report = WeeklyProviderReport.new(encounters: data["encounters"], appointments: data["appointments"], rules: config.rules)
-        tables = build_tables(report, data, statuses)
-        path = Publisher.new(config.publish_folder).publish(tables)
-        log_run(config, started, "load", code, statuses)
+        tables = Tables.build(report, data, statuses)
+        where = publisher.publish(tables)
+        log_run(publisher, config, started, code, statuses)
         print_comparison(tables)
-        @out.puts "load: published #{tables.size} tables to #{path}"
+        @out.puts "load: published #{tables.size} tables to #{where}"
         code
-      rescue SystemCallError => e
-        @err.puts "load failed: #{e.class.name.split('::').last}; the previous tables are unchanged"
+      rescue SystemCallError, PostgresPublisher::PublishError => e
+        @err.puts "load failed: #{e.message}; the previous tables are unchanged"
+        FAILED
+      rescue StandardError => e
+        raise unless defined?(PG::Error) && e.is_a?(PG::Error)
+
+        @err.puts "load failed: database error (#{e.class.name.split('::').last}); the previous tables are unchanged"
         FAILED
       end
 
       def status(config)
-        path = File.join(config.publish_folder, "run_log.csv")
-        unless File.exist?(path)
+        last = config.publisher.last_run
+        unless last
           @out.puts "status: no runs yet"
           return OK
         end
 
-        last = CSV.read(path, headers: true)[-1]
         @out.puts "last run: #{last['finished_at']} #{last['command']} exit #{last['exit_code']}: " \
                   "#{last['files_loaded']} files loaded, #{last['files_rejected']} rejected"
         Integer(last["exit_code"])
@@ -112,35 +117,9 @@ module Rook
         OK
       end
 
-      def build_tables(report, data, statuses)
-        tables = {
-          "provider_week" => report.provider_weeks.map do |r|
-            { week_start: r.week_start.iso8601, provider_id: r.provider_id, provider_name: r.provider_name,
-              department: r.department, completed_visits: r.completed_visits, no_shows: r.no_shows,
-              work_rvus: r.work_rvus.round(2) }
-          end,
-          "clinic_week" => report.clinic_weeks.map { |w| { week_start: w[:week_start].iso8601, completed_visits: w[:completed_visits] } },
-          "file_status" => statuses.map do |s|
-            { source: s.role, file: s.file, layout: s.layout, status: s.status, reason: s.reason, rows: s.rows,
-              superseded_rows: s.superseded, earliest_date: s.earliest&.iso8601, latest_date: s.latest&.iso8601 }
-          end
-        }
-        published = data["published_provider_week"]
-        if published && !published.empty?
-          tables["provider_week_check"] = report.compare_providers(published).map { |row| iso_dates(row) }
-          clinic = data["published_clinic_week"]
-          if clinic && !clinic.empty?
-            tables["clinic_week_check"] = report.compare_clinic(clinic, published).map { |row| iso_dates(row) }
-          end
-        end
-        tables
-      end
-
-      def iso_dates(row) = row.transform_values { |v| v.is_a?(Date) ? v.iso8601 : v }
-
-      def log_run(config, started, command, code, statuses)
-        Publisher.new(config.publish_folder).append_run_log(
-          started_at: started.iso8601, finished_at: Time.now.iso8601, site: config.site, command: command,
+      def log_run(publisher, config, started, code, statuses)
+        publisher.append_run_log(
+          started_at: started.iso8601, finished_at: Time.now.iso8601, site: config.site, command: "load",
           exit_code: code, files_loaded: statuses.count { |s| s.status == "loaded" },
           files_rejected: statuses.count { |s| s.status == "rejected" }, rook_version: Rook::VERSION
         )

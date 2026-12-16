@@ -19,3 +19,10 @@ end
 group :parity do
   gem "rpms-rpc", git: "https://github.com/lakeraven/rpms-rpc", ref: "0125cdb0ee00f6cafbc4b51737195b3d442486fc", require: false
 end
+
+# The workstation runner's PostgreSQL publisher (ADR 0003, rook#161). It is a
+# runner dependency, never a gem one: the CSV publisher needs nothing, and a
+# host that only computes measures must not pull a database driver.
+group :runner do
+  gem "pg", "~> 1.5", require: false
+end
