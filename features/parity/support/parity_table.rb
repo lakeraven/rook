@@ -30,7 +30,10 @@ module ParityHarness
       "Good Glycemic Control",
       "Controlling High Blood Pressure",
       "Depression Screening 12-17",
-      "Depression Screening 18+"
+      "Depression Screening 18+",
+      "Dental Access",
+      "Dental Sealants",
+      "Topical Fluoride"
     ].freeze
     PLATFORMS = PopulationRenderer::PLATFORMS
     CAUSES = %w[supplemental-fact rook-bug crs-bug intentional-modernization].freeze
