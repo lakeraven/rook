@@ -152,7 +152,7 @@ Then("each stratifier's denominators sum to the group denominator") do
   end
 end
 
-Given(/^(p\d+) has beneficiary class "(\d+)" and (p\d+) has beneficiary class "(\d+)"$/) do |a, a_class, b, b_class|
+Given(/^(p\d+) has beneficiary class "([^"]*)" and (p\d+) has beneficiary class "([^"]*)"$/) do |a, a_class, b, b_class|
   @beneficiary_classes[a] = a_class
   @beneficiary_classes[b] = b_class
 end
