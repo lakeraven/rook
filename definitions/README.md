@@ -104,9 +104,9 @@ records each code literally as printed (wildcards such as `E10.*` kept). The run
   I22.0, not I21.A1), nor a number inside a description (`CPT 3044F represents A1c less than
   (<) 7`: 3044F only);
 - makes `through` or `to` (also printed glued, `through77049`) and a second code a range,
-  `{code, through}`; a hyphenated code whose two sides have the same length is a range too
-  (`200-202`, `I23.0-I23.6`), one with unequal sides is a single code (the LOINC code
-  `17855-8`);
+  `{code, through}`; a hyphenated code whose two sides are codes is a range too, whatever
+  their lengths (`200-202`, `I23.0-I23.6`, `F10.220-F10.29`), unless it has the LOINC shape
+  (digits, a hyphen, one check digit: `17855-8`), which is one code;
 - after a label that introduces a list "containing" strings and codes (`Patient Education
   codes containing`, `Patient education code containing`; a leading `All` is not part of the
   label, which is recorded as printed from `Patient`), skips the printed strings and words

@@ -17,8 +17,9 @@ module Rook
       #   - reads a code (a token holding a digit made of A-Z 0-9 . * -) wherever one may begin
       #     an entry: first, after a code, after a comma, or after "or" / "and" following one;
       #   - makes a code followed by `through` or `to` (also glued: through77049) and a second
-      #     code a range, and a hyphenated code whose two sides have the same length (200-202,
-      #     I23.0-I23.6) a range too; a hyphenated code with unequal sides (17855-8) is one code;
+      #     code a range, and a hyphenated code (200-202, I23.0-I23.6,
+      #     F10.220-F10.29) a range too, whatever the side lengths, unless it has the LOINC shape
+      #     (digits, a hyphen, one check digit: 17855-8), which is one code;
       #   - skips parenthesised text, "(old code)" annotations and a bare "old codes", which are
       #     never read as codes, and the description words printed after a code, so numbers inside
       #     a description are not codes either;
@@ -72,6 +73,8 @@ module Rook
         GLUED_RANGE_WORD = /\A(through|to)([A-Z0-9.*-]*[0-9][A-Z0-9.*-]*[,;.)]*)\z/
         # A list bullet or dash: a new printed entry starts, so the run ends.
         BULLET = /\A[•–−]\z/
+        # Digits, a hyphen and one check digit (17855-8): one code, not a range.
+        LOINC_SHAPE = /\A\d+-\d\z/
         FOOTNOTE_NUMERAL = /\A\d{1,2}\z/
 
         module_function
@@ -281,7 +284,7 @@ module Rook
 
         # [code, closing punctuation or nil, tokens used, range end or nil] for a code at tokens[index],
         # else nil. A code broken after a hyphen at a line end ("2335-" "8") is read as printed,
-        # joined. A hyphenated code whose two sides are codes of the same length is a range.
+        # joined. A hyphenated code whose two sides are codes is a range unless LOINC-shaped.
         def read_code(tokens, index)
           token = tokens[index].to_s
           following = tokens[index + 1]
@@ -299,11 +302,12 @@ module Rook
           [ lower || core, closing, width, upper ]
         end
 
-        # [lower, upper] when `code` is two codes of the same length joined by one hyphen.
+        # [lower, upper] when `code` is two codes joined by one hyphen, unless it has the LOINC shape.
         def hyphen_range(code)
+          return nil if code.match?(LOINC_SHAPE)
+
           sides = code.split("-", -1)
           return nil unless sides.size == 2 && sides.all? { |side| side.match?(CODE) && !side.include?("-") }
-          return nil unless sides.first.size == sides.last.size
 
           sides
         end

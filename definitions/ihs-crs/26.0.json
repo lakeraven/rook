@@ -12434,8 +12434,8 @@
             },
             {
               "label": "Patient Education codes containing",
-              "code": "F10.220-F10.29",
-              "through": null
+              "code": "F10.220",
+              "through": "F10.29"
             },
             {
               "label": "Patient Education codes containing",

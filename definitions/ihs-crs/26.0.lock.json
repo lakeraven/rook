@@ -1,10 +1,10 @@
 {
   "release": "26.0",
   "files": {
-    "26.0.json": "105a6a7514c6813229b189a281362ba4cea67402c33d301b18cf5bdae9019b2e",
+    "26.0.json": "29e13f2e37c72ba690f3a3d0709d52592758c2f7de68f50f73a7b47450023365",
     "26.0/access-to-dental-services.yaml": "b24eb58382e4044d59094481bcbd9cf147d738362966ab8060294d1609f0728b",
     "26.0/adult-immunizations.yaml": "645370ca667cc50ec44065c14217530e40f657d76950a64b92c770217ef4ac5a",
-    "26.0/alcohol-screening.yaml": "6c73746ce2f94dd329de668df7329f8622f3d1f649646edf5d11f29fff32fc9e",
+    "26.0/alcohol-screening.yaml": "fac5228fbfec31221e806085b6e2a125431fcec8710623511f67ee550e09fe05",
     "26.0/breastfeeding-rates.yaml": "8fc9acf5520b5b524992c2264e373751d652f83218af410f984078e99304e640",
     "26.0/cancer-screening-mammogram-rates.yaml": "fc1a9115159feda420d59ee04154795a84ddf63ea682030f36516bfaa872f4fd",
     "26.0/cervical-cancer-screening.yaml": "8108799c1b5ec518bc055989d35015a4ecf107c7b2c682baaee46866baa7fe5d",
