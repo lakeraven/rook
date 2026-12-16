@@ -47,6 +47,10 @@ module Rook
 
       private
 
+      # Only these resource types name their patient with +patient.reference+;
+      # every other type attributes by subject or beneficiary.
+      PATIENT_REFERENCE_TYPES = %w[Immunization AllergyIntolerance].freeze
+
       def build_records(resources)
         by_type = resources.group_by { |r| r["resourceType"] }
         # A Patient with a blank or nil id gets no record: no reference can
@@ -73,10 +77,13 @@ module Rook
       # The patient id a resource refers to (see .reference_id), or nil when
       # nothing resolves.
       def subject_id(resource)
-        self.class.reference_id(
-          resource.dig("subject", "reference") || resource.dig("beneficiary", "reference") ||
-          resource.dig("patient", "reference")
-        )
+        containers = %w[subject beneficiary]
+        containers << "patient" if PATIENT_REFERENCE_TYPES.include?(resource["resourceType"])
+        reference = containers.filter_map do |key|
+          container = resource[key]
+          container["reference"] if container.is_a?(Hash)
+        end.first
+        self.class.reference_id(reference)
       end
     end
 
@@ -727,7 +734,7 @@ module Rook
       # An AllergyIntolerance contraindicating an influenza vaccine with the
       # reason exactly "Anaphylaxis" (FLCONT^BGP0D37).
       def influenza_contraindication?(allergy)
-        return false if refuted?(allergy) || !influenza_cvx_coded?(allergy["code"])
+        return false if !verified?(allergy) || !influenza_cvx_coded?(allergy["code"])
 
         reactions = allergy["reaction"]
         reactions.is_a?(Array) && reactions.any? do |reaction|
@@ -746,15 +753,22 @@ module Rook
         list.is_a?(Array) ? list.grep(Hash) : []
       end
 
-      # A verificationStatus coding of entered-in-error or refuted.
-      def refuted?(resource)
-        codings_of(resource["verificationStatus"]).any? { |c| REFUTED_VERIFICATION.include?(c["code"]) }
+      # True only for an absent verificationStatus or a Hash whose coding is an
+      # Array of Hashes with no entered-in-error or refuted code. Any other
+      # present shape is malformed and is NOT verified.
+      def verified?(resource)
+        status = resource["verificationStatus"]
+        return true if status.nil?
+        return false unless status.is_a?(Hash)
+
+        coding = status["coding"]
+        coding.is_a?(Array) && coding.all?(Hash) &&
+          coding.none? { |c| REFUTED_VERIFICATION.include?(c["code"]) }
       end
 
-      # Encounter-diagnosis Conditions with no verificationStatus coding of
-      # entered-in-error or refuted.
+      # Encounter-diagnosis Conditions that are verified (see #verified?).
       def verified_povs
-        povs.reject { |c| refuted?(c) }
+        povs.select { |c| verified?(c) }
       end
 
       # A Procedure of +system+ whose code satisfies the block and whose
@@ -932,13 +946,16 @@ module Rook
       end
 
       def coded?(condition, predicate)
-        Array(condition.dig("code", "coding")).any? do |coding|
+        codings_of(condition["code"]).any? do |coding|
           Terminology.public_send(predicate, coding["system"], coding["code"])
         end
       end
 
       def condition_category(condition)
-        condition.dig("category", 0, "coding", 0, "code")
+        category = condition["category"]
+        concept = category.is_a?(Array) ? category.first : nil
+        coding = concept.is_a?(Hash) && concept["coding"].is_a?(Array) ? concept["coding"].first : nil
+        coding.is_a?(Hash) ? coding["code"] : nil
       end
 
       def condition_date(condition)

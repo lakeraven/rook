@@ -25,7 +25,7 @@ CRS-relevant information shows up as a parity break. Entries marked
 | Influenza vaccine (V IMMUNIZATION) | `Immunization` — `patient.reference`, `status` `completed`, `vaccineCode.coding` system `http://hl7.org/fhir/sid/cvx` with a String code (exact match), `occurrenceDateTime`; any other or absent status never counts *(provisional)* |
 | Influenza NMI refusal (PCC refusal) | `Immunization` — `status` `not-done`, a CVX in the influenza list, `statusReason.coding` system `https://terminology.lakeraven.com/CodeSystem/pcc-refusal-reason` code `N` (NOT MEDICALLY INDICATED), `occurrenceDateTime` = refusal date; any other reason never counts *(provisional)* |
 | Influenza contraindication (Immunization package) | `AllergyIntolerance` — `patient.reference`, `code.coding` CVX = the contraindicated vaccine, `reaction.manifestation.coding` system `https://terminology.lakeraven.com/CodeSystem/rpms-immunization-contraindication` code exactly `Anaphylaxis`, `recordedDate` = contraindication date; rejected when a `verificationStatus` coding is `entered-in-error` or `refuted` *(provisional)* |
-| Influenza POV (old ICD-9) | `Condition` — category `encounter-diagnosis`, system `http://hl7.org/fhir/sid/icd-9-cm` code `V04.8` or `V04.81`, `recordedDate` only *(provisional)* |
+| Influenza POV (old ICD-9) | `Condition` — category `encounter-diagnosis`, system `http://hl7.org/fhir/sid/icd-9-cm` code `V04.8` or `V04.81`, `recordedDate` only; rejected when a `verificationStatus` coding is `entered-in-error` or `refuted` (see the verification rule below) *(provisional)* |
 | BP (V MEASUREMENT) | `Observation` — vital-signs, LOINC `85354-9` with `8480-6`/`8462-4` components, `effectiveDateTime`, `encounter` reference (class/clinic determine ER exclusion) |
 | PHQ-9 / PHQ-T / EPDS (V MEASUREMENT) | `Observation` — survey; LOINC `44261-6` (PHQ-9 total) or system `https://terminology.lakeraven.com/CodeSystem/rpms-measurement-type` code `PHQ9`/`PHQT`/`EPDS` *(provisional)*, `valueQuantity`, `effectiveDateTime` |
 | Exam (V EXAM / BH exam 36) | `Observation` — system `https://terminology.lakeraven.com/CodeSystem/bh-exam` code `36`, `valueCodeableConcept` from `…/CodeSystem/bh-exam-result` (`P`/`N`/`R`), `effectiveDateTime` *(provisional)* |
@@ -33,6 +33,15 @@ CRS-relevant information shows up as a parity break. Entries marked
 | Dental (V DENTAL) | `Procedure` — system `https://terminology.lakeraven.com/CodeSystem/rpms-dental-ada`, code as RPMS stores it (`0000`, `D1351`, `1206`), `performedDateTime` = visit date, optional `encounter` reference; only `status` `completed` counts, and the code must be a String *(provisional)*. A D-code counts as CPT only in the CPT system; in this system it is V DENTAL |
 | Dental exam (PCC V EXAM 30) | `Observation` — system `https://terminology.lakeraven.com/CodeSystem/pcc-exam` code `30`, `effectiveDateTime`; only status `final`, `amended` or `corrected` counts *(provisional)* |
 | Currently-pregnant (Reproductive Factors) | `Observation` — LOINC `82810-3` (pregnancy status), `valueCodeableConcept` SNOMED `77386006` (pregnant), `effectiveDateTime` in period |
+
+**Verification rule.** A `verificationStatus` is verified only when absent, or a Hash whose `coding` is an Array of
+Hashes with no `entered-in-error` or `refuted` code. Anything else present (a String, a Hash whose `coding` is not an
+Array, a non-Hash entry) is malformed and NOT verified: the record never counts and nothing raises. It applies to
+influenza contraindications, influenza POVs and dental POVs.
+
+**Attribution.** A resource attaches to a patient by `subject.reference` or `beneficiary.reference`;
+`Immunization` and `AllergyIntolerance` attach by `patient.reference` only. A `patient` on any other resource type
+attaches it to no one, and a reference container that is not a Hash attributes nothing and never raises.
 
 **Known contract gaps (loud — from review, tracked for the adapter design):**
 

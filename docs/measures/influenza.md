@@ -14,6 +14,10 @@
   | `BGP0UTL1.m` | `3f0df88ef9a0059ebf0948f47fe736ef8b553c8b0617eddf16a4b34e7070c1e0` |
   | `BGP0DU.m` | `a838b97e8908e4347411193c35603bf37f06d615c5457cfe0f8126769b6a4bbb` |
 
+  `BGP0DU.m` is evidence for `CPT^BGP0DU` / `TRAN^BGP0DU`: the `[BGP CPT FLU]` arm, V CPT and V TRANSACTION, dated by
+  visit, with BD defaulting to ED-365. `CPT^BGPXDU` (`BGPXDU.m`) is the superseded earlier form of `CPT^BGP0DU`
+  (pinned in `evidence/crs-v25/evidence.lock.json`, superseded by CRS 26.0); the parity feature header cites it as
+  such, as `dental.feature` does.
 - Taxonomies: `[BGP FLU IZ CVX CODES]`, `[BGP CPT FLU]`, `[BGP FLU IZ DXS]` (→ #83–#85). The code lists are the
   §2.3.1.5 text; the twin's taxonomies (`^ATXAX`, read-only) match two of the three exactly and add CVX 338 to
   `[BGP FLU IZ CVX CODES]` (Divergence flags; open question 1).
@@ -64,24 +68,29 @@ CVX 338, a zero-padded CVX such as `015`, CPT 90665, 90667, 90675, Q2040 and ICD
 
 ## Window decision (open question 2)
 
-The text says the vaccine must be documented during the Report Period (§2.3.1.5); `FLU^BGP0D37` reads
-`BD=ED-365` to `ED`. For the one-year GPRA period the two are the same day range up to a leap day. Rook uses the
-intersection, `[max(period start, period end - 365 days), period end]`, inclusive, so it never counts a vaccine CRS
-would not, and never one outside the Report Period. Twin parity (rook#150 style) must decide whether this differs for
-periods longer than a year.
+The text says the vaccine must be documented during the Report Period (§2.3.1.5); `FLU^BGP0D37` sets `BD=ED-365`
+(inclusive) to `ED`. Rook uses the intersection, `[max(period start, period end - 365 days), period end]`, inclusive,
+so it never counts a vaccine outside the Report Period. For a one-year period ending Dec 31 the window start, ED-365,
+is one day before the period start in every year where the 365 days before ED contain no Feb 29 (3 years in 4); in
+those years CRS counts a vaccine dated the day before the period start and Rook does not (Divergence flags). For
+periods longer than a year the window start is later than the period start and Rook follows CRS.
 
 ## Divergence flags
 
 - **CVX 338 (open question 1).** The twin's `[BGP FLU IZ CVX CODES]` adds CVX 338 to the §2.3.1.5 text. Rook keeps the
   text: a 338 Immunization does not count. `[BGP CPT FLU]` and `[BGP FLU IZ DXS]` match the text.
-- Window: see above.
+- **Window start, one day (recurring).** In 3 years in 4 (no Feb 29 in the 365 days before ED) CRS counts a vaccine
+  dated the day before the period start of a one-year period ending Dec 31 (BD=ED-365 inclusive); Rook does not. A
+  recurring one-day parity divergence: fail closed, contract-mandated (the Report Period governs). Pinned by
+  `test_vaccine_window_edges_in_a_one_year_period`.
 
 ## Fail-closed rules
 
 - Status: an Immunization counts as a vaccine only with `status` `completed`; the only other counted form is the
   NMI-refusal Immunization (`not-done` with the NMI reason). `entered-in-error`, any other status, or none never
-  counts. A Procedure counts only with status `completed`. A POV or contraindication with a `verificationStatus`
-  coding `entered-in-error` or `refuted` never counts. Codes must be Strings and match exactly (no padding or
+  counts. A Procedure counts only with status `completed`. A POV or contraindication that is not verified never
+  counts: a `verificationStatus` coding `entered-in-error` or `refuted`, or a malformed status (not a Hash, `coding`
+  not an Array, a non-Hash entry), is rejected (`docs/measures/fhir-mapping.md`, verification rule). Codes must be Strings and match exactly (no padding or
   whitespace folding), under the declared system.
 - Dates are read with `PatientRecord.parse_fhir_date` after the record is classified by status or form and code. A
   qualifying influenza record with no parseable date (missing or malformed) never counts, never raises, and is counted
