@@ -97,3 +97,49 @@ Feature: Controlling High Blood Pressure — Million Hearts (CRS 26.0; §2.6.2)
     And "H-NOBP" has no BP reading during the report period
     When the National GPRA report is run
     Then "H-NOBP" is not in the "Controlling High Blood Pressure" GPRA numerator
+
+  Scenario: A BP reading on an encounter not in the data does not count
+    Given a qualifying GPRA hypertensive patient "H-DANGLE"
+    And "H-DANGLE" has a BP reading of 124/80 on 2025-11-01 referencing an encounter not in the data
+    When the National GPRA report is run
+    Then "H-DANGLE" is not in the "Controlling High Blood Pressure" GPRA numerator
+    And the report counts 1 unresolved BP reading
+
+  Scenario: A BP reading with no encounter reference is not placed on an encounter with no id
+    Given a qualifying GPRA hypertensive patient "H-NOREF"
+    And "H-NOREF" has an ambulatory visit with no id on 2025-11-01
+    And "H-NOREF" has a BP reading of 124/80 on 2025-11-01 with no encounter reference
+    When the National GPRA report is run
+    Then "H-NOREF" is not in the "Controlling High Blood Pressure" GPRA numerator
+    And the report counts 1 unresolved BP reading
+
+  Scenario: A BP reading with no encounter reference is not excluded by an ER visit with no id
+    Given a qualifying GPRA hypertensive patient "H-NOREF-ER"
+    And "H-NOREF-ER" has an ER visit with no id on 2025-11-01
+    And "H-NOREF-ER" has a BP reading of 124/80 on 2025-11-01 with no encounter reference
+    When the National GPRA report is run
+    Then "H-NOREF-ER" is not in the "Controlling High Blood Pressure" GPRA numerator
+    And the report counts 1 unresolved BP reading
+
+  Scenario: An unplaced BP reading after the last placed reading fails the numerator closed
+    Given a qualifying GPRA hypertensive patient "H-UNPLACED-LATE"
+    And "H-UNPLACED-LATE" has a BP reading of 124/80 on 2025-06-01 at an ambulatory visit
+    And "H-UNPLACED-LATE" has a BP reading of 124/80 on 2025-11-01 referencing an encounter not in the data
+    When the National GPRA report is run
+    Then "H-UNPLACED-LATE" is not in the "Controlling High Blood Pressure" GPRA numerator
+    And the report counts 1 unresolved BP reading
+
+  Scenario: An unplaced BP reading before the last placed reading does not change it
+    Given a qualifying GPRA hypertensive patient "H-UNPLACED-EARLY"
+    And "H-UNPLACED-EARLY" has a BP reading of 152/96 on 2025-06-01 referencing an encounter not in the data
+    And "H-UNPLACED-EARLY" has a BP reading of 124/80 on 2025-11-01 at an ambulatory visit
+    When the National GPRA report is run
+    Then "H-UNPLACED-EARLY" is in the "Controlling High Blood Pressure" GPRA numerator
+    And the report counts 1 unresolved BP reading
+
+  Scenario: Every BP reading placed on a known visit reports none unresolved
+    Given a qualifying GPRA hypertensive patient "H-PLACED"
+    And "H-PLACED" has a BP reading of 124/80 on 2025-11-01 at an ambulatory visit
+    When the National GPRA report is run
+    Then "H-PLACED" is in the "Controlling High Blood Pressure" GPRA numerator
+    And the report counts 0 unresolved BP readings
