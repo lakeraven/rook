@@ -19,6 +19,9 @@ class ReleaseClaimsParityTest < Minitest::Test
   README_PATH = File.join(ROOT, "README.md").freeze
   CHANGELOG_PATH = File.join(ROOT, "CHANGELOG.md").freeze
   PARITY_TABLE_JSON = File.join(ROOT, "features/parity/report/parity_table.json").freeze
+  # rook#255: the committed table now proves every measure. The synthetic
+  # cases start from the pre-#255 table, which proves none (frozen fixture).
+  FIXTURE_TABLE_JSON = File.join(ROOT, "test/fixtures/release_claims/parity_table_before_rook255.json").freeze
   RECORDING_PATH = File.join(ROOT, "features/parity/golden/crs-v26-2025-01-01_2025-12-31.json").freeze
 
   CLAIMS = ReadmeHarness::ReadmeClaims
@@ -38,6 +41,10 @@ class ReleaseClaimsParityTest < Minitest::Test
     JSON.parse(File.read(PARITY_TABLE_JSON, encoding: "UTF-8"))
   end
 
+  def fixture_table
+    JSON.parse(File.read(FIXTURE_TABLE_JSON, encoding: "UTF-8"))
+  end
+
   def recording
     @recording ||= JSON.parse(File.read(RECORDING_PATH, encoding: "UTF-8"))
   end
@@ -50,10 +57,10 @@ class ReleaseClaimsParityTest < Minitest::Test
     }
   end
 
-  # The committed table with the recording's metadata on golden_master, so the
+  # The pre-#255 table with the recording's metadata on golden_master, so the
   # synthetic cases do not depend on the committed JSON being regenerated.
   def base_table
-    table = committed_table
+    table = fixture_table
     table["golden_master"] = table.fetch("golden_master").merge(recording_metadata)
     table
   end
@@ -184,8 +191,11 @@ class ReleaseClaimsParityTest < Minitest::Test
 
   # --- B. proven_measures: single source of truth ---------------------------
 
-  def test_proven_measures_is_empty_for_committed_table
-    assert_equal [], proven(committed_table)
+  # rook#255: every platform matches CRS, so the committed table proves all
+  # five measures. The pre-#255 fixture still proves none.
+  def test_proven_measures_is_every_measure_for_committed_table
+    assert_equal TABLE::MEASURES, proven(committed_table)
+    assert_equal [], proven(fixture_table)
     assert_equal [], proven(base_table)
   end
 
@@ -395,7 +405,7 @@ class ReleaseClaimsParityTest < Minitest::Test
 
   def test_changelog_accepts_no_match_statement_when_table_proves_nothing
     validate_changelog!(NO_MATCH, base_table)
-    validate_changelog!(NO_MATCH, committed_table)
+    validate_changelog!(NO_MATCH, fixture_table)
   end
 
   # --- committed files ------------------------------------------------------

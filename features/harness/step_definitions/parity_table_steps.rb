@@ -39,45 +39,10 @@ module ParityTableHarnessWorld
     end
   end
 
-  def supplemental_note
-    @supplemental_note ||= begin
-      data = YAML.safe_load_file(COMMITTED_CAUSES, permitted_classes: [ Date ], aliases: false)
-      data.fetch("causes").first.fetch("note")
-    end
-  end
-
+  # rook#255: every commercial platform reads its supplemental facts and
+  # matches the golden master, so no commercial cause is recorded any more.
   def commercial_causes_yaml
-    commercial = ParityHarness::PopulationRenderer::PLATFORMS - %w[rpms]
-    golden = YAML.safe_load_file(golden_master_path, permitted_classes: [ Date ], aliases: false)
-    entries = []
-    TABLE::MEASURES.product(commercial).each do |measure, platform|
-      row = golden.fetch("measures").fetch(measure)
-      denom = row.fetch("denominator").sort
-      numer = row.fetch("numerator").sort
-      unless denom.empty?
-        entries << {
-          "measure" => measure,
-          "platform" => platform,
-          "population" => "denominator",
-          "rook" => "out",
-          "parity_ids" => denom,
-          "cause" => "supplemental-fact",
-          "note" => supplemental_note
-        }
-      end
-      next if numer.empty?
-
-      entries << {
-        "measure" => measure,
-        "platform" => platform,
-        "population" => "numerator",
-        "rook" => "out",
-        "parity_ids" => numer,
-        "cause" => "supplemental-fact",
-        "note" => supplemental_note
-      }
-    end
-    { "causes" => entries }
+    { "causes" => [] }
   end
 
   def golden_master_path

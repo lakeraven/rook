@@ -12,8 +12,12 @@ require_relative "../features/readme/support/readme_claims"
 # "mismatch" is never read as a claim of "match".
 class ReleaseClaimsRound6Test < Minitest::Test
   ROOT = File.expand_path("..", __dir__).freeze
-  README_PATH = File.join(ROOT, "README.md").freeze
-  PARITY_TABLE_JSON = File.join(ROOT, "features/parity/report/parity_table.json").freeze
+  # rook#255 makes every platform match CRS, so the committed table proves all
+  # five measures and the committed README and CHANGELOG list them. These guard
+  # cases keep the pre-#255 README, CHANGELOG and table, which prove no measure,
+  # as frozen fixtures under test/fixtures/release_claims/.
+  README_PATH = File.join(ROOT, "test/fixtures/release_claims/readme_before_rook255.md").freeze
+  PARITY_TABLE_JSON = File.join(ROOT, "test/fixtures/release_claims/parity_table_before_rook255.json").freeze
 
   CLAIMS = ReadmeHarness::ReadmeClaims
   CRS = %w[crs].freeze

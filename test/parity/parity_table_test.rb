@@ -408,25 +408,24 @@ class ParityTableTest < Minitest::Test
     end
   end
 
-  def test_full_renderings_with_commercial_causes_succeed_with_expected_shape
+  # rook#255: commercial platforms read beneficiary class, GPRA community and
+  # clinic code from the supplemental feed, so every platform column carries
+  # the rpms numbers and no mismatch.
+  def test_full_renderings_match_the_golden_master_on_every_platform
     Dir.mktmpdir do |root|
       render_all_platforms(root)
-      causes_path = write_causes(root, commercial_causes_yaml)
-      table = generate_table(renderings_root: root, causes_path: causes_path)
+      table = generate_table(renderings_root: root, causes_path: empty_causes_path(root))
 
       TABLE::MEASURES.each do |measure|
-        COMMERCIAL.each do |platform|
+        counts = RPMS_COUNTS.fetch(measure)
+        TABLE::PLATFORMS.each do |platform|
           cell = table.cell(measure, platform)
-          assert_equal "determined", cell.fetch("status")
-          assert_equal 0, cell.fetch("denominator")
-          assert_equal 0, cell.fetch("numerator")
+          assert_equal "determined", cell.fetch("status"), "#{measure} #{platform}"
+          assert_equal counts.fetch(:denominator), cell.fetch("denominator"), "#{measure} #{platform}"
+          assert_equal counts.fetch(:numerator), cell.fetch("numerator"), "#{measure} #{platform}"
           assert_nil cell.fetch("exclusion")
-          expected_ids = golden_parity_ids_for_measure(measure).sort
-          assert_equal expected_ids.size, cell.fetch("mismatch_count")
-          mismatches = cell.fetch("mismatches")
-          assert mismatches.all? { |row| row.fetch("cause") == "supplemental-fact" }
-          assert mismatches.all? { |row| row.fetch("note") == supplemental_note }
-          assert_equal expected_ids.sort, mismatches.map { |r| r.fetch("parity_id") }.uniq.sort
+          assert_equal 0, cell.fetch("mismatch_count"), "#{measure} #{platform}"
+          assert_empty cell.fetch("mismatches"), "#{measure} #{platform}"
         end
       end
 
@@ -465,7 +464,7 @@ class ParityTableTest < Minitest::Test
 
         @renderer.render(platform, root: root)
       end
-      causes_path = write_causes(root, commercial_causes_yaml)
+      causes_path = write_causes(root, platform_causes_yaml("cerner"))
 
       table = generate_table(renderings_root: root, causes_path: causes_path)
 
@@ -542,16 +541,18 @@ class ParityTableTest < Minitest::Test
       golden = fixture_golden_master
       golden["measures"]["Poor Glycemic Control"]["denominator"] = %w[RP001 RP008 RP015 RP018]
       golden_path = write_yaml(root, "golden.yml", golden)
-      yaml = commercial_causes_yaml_for_golden(golden)
-      yaml["causes"] << {
-        "measure" => "Poor Glycemic Control",
-        "platform" => "rpms",
-        "population" => "denominator",
-        "rook" => "in",
-        "parity_ids" => [ "RP014" ],
-        "cause" => "intentional-modernization",
-        "note" => "Golden fixture omits RP014 from the denominator for this scenario."
-      }
+      # rook#255: every platform now finds RP014, so each needs the cause.
+      yaml = { "causes" => TABLE::PLATFORMS.map { |platform|
+        {
+          "measure" => "Poor Glycemic Control",
+          "platform" => platform,
+          "population" => "denominator",
+          "rook" => "in",
+          "parity_ids" => [ "RP014" ],
+          "cause" => "intentional-modernization",
+          "note" => "Golden fixture omits RP014 from the denominator for this scenario."
+        }
+      } }
       yaml["causes"] << {
         "measure" => "Poor Glycemic Control",
         "platform" => "rpms",
@@ -664,8 +665,10 @@ class ParityTableTest < Minitest::Test
   def test_fixture_markdown_mismatch_lines_use_golden_not_crs_labels
     Dir.mktmpdir do |root|
       render_all_platforms(root)
-      table = generate_table(renderings_root: root, causes_path: write_causes(root, commercial_causes_yaml))
+      golden_path, causes_path = explained_mismatch_inputs(root)
+      table = generate_table(renderings_root: root, golden_master_path: golden_path, causes_path: causes_path)
       md = table.to_markdown
+      refute_empty mismatch_bullets(md), "expected mismatch lines to check"
       mismatch_bullets(md).each do |line|
         refute_match(/\bCRS (in|out)\b/, line, "fixture mismatch line should not label CRS side: #{line}")
         assert_match(/\bgolden (in|out)\b/, line, "expected golden in/out on: #{line}")
@@ -676,7 +679,7 @@ class ParityTableTest < Minitest::Test
   def test_crs_bug_cause_raises_argument_error_naming_causes_file
     Dir.mktmpdir do |root|
       render_all_platforms(root)
-      yaml = commercial_causes_yaml
+      yaml = platform_causes_yaml("epic")
       yaml["causes"].first["cause"] = "crs-bug"
       causes_path = write_causes(root, yaml)
 
@@ -701,7 +704,8 @@ class ParityTableTest < Minitest::Test
   def test_markdown_states_fixture_source_complete_flag_and_mismatch_lines
     Dir.mktmpdir do |root|
       render_all_platforms(root)
-      table = generate_table(renderings_root: root, causes_path: write_causes(root, commercial_causes_yaml))
+      golden_path, causes_path = explained_mismatch_inputs(root)
+      table = generate_table(renderings_root: root, golden_master_path: golden_path, causes_path: causes_path)
       md = table.to_markdown
 
       TABLE::PLATFORMS.each { |platform| assert_includes md, platform }
@@ -710,11 +714,12 @@ class ParityTableTest < Minitest::Test
       refute_match(/\bCRS output\b/, md.gsub("not CRS output", ""))
       assert_includes md, "Complete: no"
 
-      sample = table.cell("Poor Glycemic Control", "epic").fetch("mismatches").first
-      assert_includes md, "Poor Glycemic Control"
+      sample = table.cell("Depression Screening 18+", "epic").fetch("mismatches").first
+      refute_nil sample, "expected an explained mismatch on epic"
+      assert_includes md, "Depression Screening 18+"
       assert_includes md, "epic"
       assert_includes md, sample.fetch("parity_id")
-      assert_includes md, "supplemental-fact"
+      assert_includes md, "rook-bug"
     end
 
     Dir.mktmpdir do |root|
@@ -856,13 +861,6 @@ class ParityTableTest < Minitest::Test
 
   private
 
-  def supplemental_note
-    @supplemental_note ||= begin
-      data = YAML.safe_load_file(COMMITTED_CAUSES, permitted_classes: [ Date ], aliases: false)
-      data.fetch("causes").first.fetch("note")
-    end
-  end
-
   def mismatch_bullets(md)
     md.each_line.select { |line| line.start_with?("- ") && line.include?("|") }
   end
@@ -914,6 +912,16 @@ class ParityTableTest < Minitest::Test
     end
   end
 
+  def synthetic_note
+    "Synthetic cause recorded for a harness test."
+  end
+
+  # rook#255: every commercial platform matches the golden master, so no
+  # commercial cause is recorded any more.
+  def commercial_causes_yaml
+    { "causes" => [] }
+  end
+
   def valid_cause_entry
     {
       "measure" => "Poor Glycemic Control",
@@ -922,44 +930,44 @@ class ParityTableTest < Minitest::Test
       "rook" => "out",
       "parity_ids" => [ "RP001" ],
       "cause" => "supplemental-fact",
-      "note" => supplemental_note
+      "note" => synthetic_note
     }
   end
 
-  def commercial_causes_yaml
-    commercial_causes_yaml_for_golden(fixture_golden_master)
-  end
-
-  def commercial_causes_yaml_for_golden(golden)
-    entries = []
-    TABLE::MEASURES.product(COMMERCIAL).each do |measure, platform|
+  # Rook-out causes on +platform+ for every golden id of every measure. They
+  # are stale wherever +platform+ is rendered and matches.
+  def platform_causes_yaml(platform)
+    golden = fixture_golden_master
+    entries = TABLE::MEASURES.flat_map do |measure|
       row = golden.fetch("measures").fetch(measure)
-      denom = row.fetch("denominator").sort
-      numer = row.fetch("numerator").sort
-      unless denom.empty?
-        entries << {
-          "measure" => measure,
-          "platform" => platform,
-          "population" => "denominator",
-          "rook" => "out",
-          "parity_ids" => denom,
-          "cause" => "supplemental-fact",
-          "note" => supplemental_note
+      %w[denominator numerator].filter_map do |population|
+        ids = row.fetch(population).sort
+        next if ids.empty?
+
+        {
+          "measure" => measure, "platform" => platform, "population" => population,
+          "rook" => "out", "parity_ids" => ids, "cause" => "rook-bug", "note" => synthetic_note
         }
       end
-      next if numer.empty?
-
-      entries << {
-        "measure" => measure,
-        "platform" => platform,
-        "population" => "numerator",
-        "rook" => "out",
-        "parity_ids" => numer,
-        "cause" => "supplemental-fact",
-        "note" => supplemental_note
-      }
     end
     { "causes" => entries }
+  end
+
+  # A fixture golden master with RP009 added to the Depression Screening 18+
+  # numerator, and a rook-bug cause for it on every platform, so each platform
+  # carries one explained mismatch.
+  def explained_mismatch_inputs(root)
+    golden = fixture_golden_master
+    dep = golden.fetch("measures").fetch("Depression Screening 18+")
+    dep["numerator"] = (dep.fetch("numerator") + [ "RP009" ]).uniq
+    golden_path = write_yaml(root, "golden.yml", golden)
+    causes = TABLE::PLATFORMS.map { |platform|
+      {
+        "measure" => "Depression Screening 18+", "platform" => platform, "population" => "numerator",
+        "rook" => "out", "parity_ids" => [ "RP009" ], "cause" => "rook-bug", "note" => synthetic_note
+      }
+    }
+    [ golden_path, write_causes(root, { "causes" => causes }) ]
   end
 
   def parity_id_on_patient(patient)
@@ -968,12 +976,6 @@ class ParityTableTest < Minitest::Test
 
       ident["value"]
     }.first
-  end
-
-  def golden_parity_ids_for_measure(measure)
-    data = fixture_golden_master
-    row = data.fetch("measures").fetch(measure)
-    (row.fetch("denominator") + row.fetch("numerator")).uniq
   end
 
   def render_all_platforms(root)

@@ -16,12 +16,15 @@ Feature: Build continuity runs from National GPRA evaluations of FHIR data
     Then the affected patients leave the "Depression Screening 18+" denominator
     And each affected patient's difference is explained and its reasons include "unmapped clinic"
 
-  Scenario: A lost beneficiary status is explained
-    Given the Epic-sourced FHIR data has 1 patient whose beneficiary status was lost
+  # rook#255: a missing beneficiary class is "could not determine", never
+  # "not 01", so the patient is held out and the run cannot be compared.
+  Scenario: A lost beneficiary status is not determined
+    Given the Epic-sourced FHIR data loses the beneficiary status of 1 patient
     When a run is built from each FHIR data set
-    And the runs are compared
-    Then the affected patients leave the "Depression Screening 18+" denominator
-    And each affected patient's difference is explained and its reasons include "absent beneficiary status"
+    Then the Epic-sourced run built from the FHIR data is unreadable
+    And the Epic-sourced run's reason says "1 patients could not be determined"
+    When the runs are compared
+    Then every measure reads "not determined"
 
   Scenario: A patient missing from the Epic-sourced data is unexplained
     Given the Epic-sourced FHIR data has no Patient resource for 1 patient present before

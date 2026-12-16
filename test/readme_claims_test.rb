@@ -650,10 +650,12 @@ class ReadmeClaimsTest < Minitest::Test
     assert errors.matches_errors.any? { |line| line.include?(GLYCEMIC) && line.include?("more than once") }
   end
 
+  # rook#255: the committed README now claims measures, so it is checked
+  # against the sources the release gate accepts, not the synthetic test one.
   def test_real_readme_passes_claim_checker
     readme = File.read(File.expand_path("../README.md", __dir__))
     table = JSON.parse(File.read(File.expand_path("../features/parity/report/parity_table.json", __dir__)))
-    errors = validate(readme, table, crs_sources: ACCEPTED_SOURCES)
+    errors = validate(readme, table, crs_sources: ReadmeHarness::ReadmeClaims::CRS_SOURCES)
     assert_empty errors.matches_errors, errors.matches_errors.join("\n")
   end
 

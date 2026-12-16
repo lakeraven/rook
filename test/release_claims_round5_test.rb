@@ -13,8 +13,12 @@ require_relative "../features/readme/support/readme_claims"
 # text, so a name wrapped across two lines is found.
 class ReleaseClaimsRound5Test < Minitest::Test
   ROOT = File.expand_path("..", __dir__).freeze
-  README_PATH = File.join(ROOT, "README.md").freeze
-  PARITY_TABLE_JSON = File.join(ROOT, "features/parity/report/parity_table.json").freeze
+  # rook#255 makes every platform match CRS, so the committed table proves all
+  # five measures and the committed README and CHANGELOG list them. These guard
+  # cases keep the pre-#255 README, CHANGELOG and table, which prove no measure,
+  # as frozen fixtures under test/fixtures/release_claims/.
+  README_PATH = File.join(ROOT, "test/fixtures/release_claims/readme_before_rook255.md").freeze
+  PARITY_TABLE_JSON = File.join(ROOT, "test/fixtures/release_claims/parity_table_before_rook255.json").freeze
 
   CLAIMS = ReadmeHarness::ReadmeClaims
   CRS = %w[crs].freeze
@@ -100,7 +104,7 @@ class ReleaseClaimsRound5Test < Minitest::Test
 
   # --- guards -------------------------------------------------------------------
 
-  def test_guard_committed_readme_validates
+  def test_guard_fixture_readme_validates
     assert_empty CLAIMS.validate(readme, table, crs_sources: CRS).all_errors
   end
 

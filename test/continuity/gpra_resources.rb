@@ -46,11 +46,14 @@ module ContinuityGpraResources
   end
 
   # A User Population adult unless told otherwise. beneficiary: nil drops the
-  # beneficiary extension; community: false drops the GPRA community one.
+  # beneficiary extension; community: false records a GPRA community extension
+  # of false (a known non-resident). A missing community fact is "could not
+  # determine" and holds the patient out (rook#255), so it is never used to
+  # mean "not a resident".
   def patient(id, dob: Date.new(1980, 5, 5), beneficiary: "01", community: true, identifiers: nil)
     extension = []
     extension << { "url" => T::IHS_BENEFICIARY_EXT, "valueCode" => beneficiary } unless beneficiary.nil?
-    extension << { "url" => T::GPRA_COMMUNITY_EXT, "valueBoolean" => true } if community
+    extension << { "url" => T::GPRA_COMMUNITY_EXT, "valueBoolean" => community == true }
     resource = {
       "resourceType" => "Patient", "id" => id, "gender" => "female",
       "birthDate" => dob.iso8601, "extension" => extension

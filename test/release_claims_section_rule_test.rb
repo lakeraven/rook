@@ -30,8 +30,12 @@ require_relative "../features/readme/support/readme_claims"
 # the committed parity table, which proves no measure.
 class ReleaseClaimsSectionRuleTest < Minitest::Test
   ROOT = File.expand_path("..", __dir__).freeze
-  README_PATH = File.join(ROOT, "README.md").freeze
-  PARITY_TABLE_JSON = File.join(ROOT, "features/parity/report/parity_table.json").freeze
+  # rook#255 makes every platform match CRS, so the committed table proves all
+  # five measures and the committed README and CHANGELOG list them. These guard
+  # cases keep the pre-#255 README, CHANGELOG and table, which prove no measure,
+  # as frozen fixtures under test/fixtures/release_claims/.
+  README_PATH = File.join(ROOT, "test/fixtures/release_claims/readme_before_rook255.md").freeze
+  PARITY_TABLE_JSON = File.join(ROOT, "test/fixtures/release_claims/parity_table_before_rook255.json").freeze
 
   CLAIMS = ReadmeHarness::ReadmeClaims
   CRS = %w[crs].freeze
@@ -116,15 +120,15 @@ class ReleaseClaimsSectionRuleTest < Minitest::Test
 
   # --- guards: these pass today and must keep passing -------------------------
 
-  def test_guard_committed_table_proves_no_measure
+  def test_guard_fixture_table_proves_no_measure
     assert_empty CLAIMS.proven_measures(table, crs_sources: CRS)
   end
 
-  def test_guard_committed_readme_validates
+  def test_guard_fixture_readme_validates
     assert_readme_accepted readme, what: "the committed README"
   end
 
-  def test_guard_committed_readme_has_no_html_entity
+  def test_guard_fixture_readme_has_no_html_entity
     refute_match(/&(?:#\d+|#x\h+|[a-zA-Z][a-zA-Z0-9]*);/, readme)
   end
 
