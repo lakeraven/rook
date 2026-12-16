@@ -270,6 +270,22 @@ Given(/^"([^"]*)" has a BP reading of (\d+)\/(\d+) on (#{DATE}) at an ambulatory
   add_bp_observation(patient, encounter_id, sys.to_i, dia.to_i, date)
 end
 
+# rook#251: readings Rook cannot place on exactly one of the patient's own
+# visits. The dangling id and the id-less visits are synthetic seeds.
+Given(/^"([^"]*)" has a BP reading of (\d+)\/(\d+) on (#{DATE}) referencing an encounter not in the data$/) do |patient, sys, dia, date|
+  add_bp_observation(patient, "#{patient}-not-in-data", sys.to_i, dia.to_i, date)
+end
+
+Given(/^"([^"]*)" has a BP reading of (\d+)\/(\d+) on (#{DATE}) with no encounter reference$/) do |patient, sys, dia, date|
+  add_bp_observation(patient, nil, sys.to_i, dia.to_i, date)
+  resources.last.delete("encounter")
+end
+
+Given(/^"([^"]*)" has an? (ambulatory|ER) visit with no id on (#{DATE})$/) do |patient, kind, date|
+  add_visit(patient, Date.parse(date), clinic: kind == "ER" ? "30" : "01")
+  resources.last.delete("id")
+end
+
 Given(/^"([^"]*)" has no BP reading during the report period$/) do |_patient|
   # Absence — seed nothing.
 end
@@ -320,6 +336,12 @@ Then(/^"([^"]*)" is (not )?in the "([^"]*)" (?:GPRA )?(numerator|denominator)$/)
   expected = negated.nil?
   parity_assert(member == expected,
     "expected #{patient} #{expected ? 'in' : 'NOT in'} the #{label.inspect} #{population}")
+end
+
+Then(/^the report counts (\d+) unresolved BP readings?$/) do |count|
+  actual = report.unresolved_bp_readings
+  parity_assert(actual == count.to_i,
+    "expected #{count} unresolved BP reading(s), got #{actual}")
 end
 
 Then(/^"([^"]*)" is (not )?on the "([^"]*)" patient list$/) do |patient, negated, list|

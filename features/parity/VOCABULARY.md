@@ -66,6 +66,10 @@ facts; not pregnant.
 | `has <n> ambulatory visit(s) during the report period` | `<n>` visits, svc cat A, clinic 01, evenly spaced from `period_start + 60d` |
 | `has <n> hospitalization(s) during the report period` | `<n>` visits, class `IMP` (svc cat H), clinic 01, evenly spaced from `period_start + 60d` |
 | `has a BP reading of <s>/<d> on <date> at an ER visit` | Same BP fact on a visit with **clinic 30** (excluded setting) |
+| `has a BP reading of <s>/<d> on <date> referencing an encounter not in the data` | Same BP fact whose visit link points at a visit id that is not in the data (rook#251: unresolved, never counted) |
+| `has a BP reading of <s>/<d> on <date> with no encounter reference` | Same BP fact with no visit link at all (rook#251: unresolved, never counted) |
+| `has an ambulatory visit with no id on <date>` | Visit svc cat A, clinic 01, dated `<date>`, emitted with no Encounter id (nothing can reference it) |
+| `has an ER visit with no id on <date>` | Visit svc cat A, **clinic 30**, dated `<date>`, emitted with no Encounter id (nothing can reference it) |
 | `died on <date>` | `Patient.deceasedDateTime` = `<date>` |
 | `has a PHQ-9 measurement recorded <date>` | V MEASUREMENT type **PHQ9** (score 4) on an ambulatory visit dated `<date>` |
 | `has a mood disorder POV recorded <date>` | V POV ICD-10 **F32.9**, ambulatory visit dated `<date>` (distinct visit per step) |
