@@ -1014,6 +1014,120 @@ class CrsDentalMeasuresTest < Minitest::Test
                                          case_name: "unlinked V DENTAL D2391 dated 2025-06-01")
   end
 
+  # == Amendment 6 (owner continue) ============================================
+  #
+  # A. New rules.
+
+  # -- A1. Statuses are an allow-list; anything else cannot be determined -----------
+  #
+  # A dental record's status is known only when it is a String in its resource's
+  # FHIR R4 value set (Procedure.status or Observation.status), matched exactly.
+  # Any other value (a different case, a near miss, an empty String, a status
+  # from the other resource's value set, or a non-String) is status unknown: it is
+  # never evidence, and each measure that accepts its code gets the exact
+  # "status is unknown" reason. The absence text stays for a recognised
+  # non-evidence status only. No normalisation beyond the allow-list.
+
+  STATUS_TEXT = {
+    ACCESS => "A dental record's status is unknown; cannot determine whether a dental visit was " \
+              "documented in the measurement period",
+    SEALANTS => "A dental record's status is unknown; cannot determine whether an intact dental sealant " \
+                "was documented in the measurement period",
+    FLUORIDE => "A dental record's status is unknown; cannot determine whether a topical fluoride " \
+                "application was received in the measurement period"
+  }.freeze
+
+  ACCESS_UNDATED_TEXT = "A dental record has no date; cannot determine whether a dental visit was " \
+                        "documented in the measurement period"
+  ACCESS_UNLINKED_TEXT = "A dental code's visit could not be confirmed; cannot determine whether a dental " \
+                         "visit was documented in the measurement period"
+
+  def assert_exact_status_reasons(report, id, status_unknown:, case_name:)
+    reasons = gap_reasons_for(report, id)
+    DENTAL_LABELS.each do |label|
+      assert_counts false, report, id, label, case_name
+      expected = status_unknown.include?(label) ? STATUS_TEXT.fetch(label) : ABSENCE_TEXT.fetch(label)
+      assert_equal expected, reasons.fetch(label), "#{case_name}: #{label} gap reason"
+    end
+    assert_equal 0, report.undetermined_dental_records, "#{case_name}: the undated count is unchanged"
+  end
+
+  def test_unrecognised_string_statuses_cannot_be_determined
+    day = Date.new(2025, 6, 1)
+    cases = %w[Completed COMPLETED complete done].push("").map do |status|
+      [ dental("st-unrec", "0000", day, status: status), [ ACCESS ], "V DENTAL 0000 status #{status.inspect}" ]
+    end
+    cases << [ cpt("st-unrec", "99188", day, status: "Completed"), [ FLUORIDE ], "CPT 99188 status \"Completed\"" ]
+    %w[FINAL Final completed].push("").each do |status|
+      cases << [ exam30("st-unrec", day, status: status), [ ACCESS ], "exam 30 status #{status.inspect}" ]
+    end
+    cases.each do |evidence, status_unknown, case_name|
+      report = report_for(patient("st-unrec", AGE_9), evidence)
+      assert_exact_status_reasons(report, "st-unrec", status_unknown: status_unknown, case_name: case_name)
+    end
+  end
+
+  def test_a_status_from_the_other_resource_value_set_is_unrecognised
+    day = Date.new(2025, 6, 1)
+    [
+      [ dental("st-cross", "0000", day, status: "final"), "V DENTAL 0000 (Procedure) status \"final\"" ],
+      [ exam30("st-cross", day, status: "completed"), "exam 30 (Observation) status \"completed\"" ]
+    ].each do |evidence, case_name|
+      report = report_for(patient("st-cross", AGE_9), evidence)
+      assert_exact_status_reasons(report, "st-cross", status_unknown: [ ACCESS ], case_name: case_name)
+    end
+  end
+
+  # Pins the non-String branch. Integer, true, Array, Hash and Symbol statuses are
+  # all non-nil, so a gate weakened from `!status.is_a?(String)` to `status.nil?`
+  # would treat every case here as a known non-event and fail with the absence
+  # text (the Integer 1 and Array ["completed"] cases at the least).
+  def test_non_string_status_cannot_be_determined
+    day = Date.new(2025, 6, 1)
+    cases = [ 1, true, [ "completed" ], { "code" => "completed" } ].map do |status|
+      [ dental("st-nonstr", "0000", day, status: status), "V DENTAL 0000 status #{status.inspect}" ]
+    end
+    cases << [ exam30("st-nonstr", day, status: :final), "exam 30 status :final (Symbol)" ]
+    cases.each do |evidence, case_name|
+      report = report_for(patient("st-nonstr", AGE_9), evidence)
+      assert_exact_status_reasons(report, "st-nonstr", status_unknown: [ ACCESS ], case_name: case_name)
+    end
+  end
+
+  # -- A2. Reason precedence: undated, then status unknown, then unlinked ------------
+
+  def precedence_records(undated:, status_unknown:)
+    id = "prec"
+    records = []
+    if undated
+      record = dental(id, "0000", nil)
+      record["id"] = "proc-prec-0000-undated"
+      records << record
+    end
+    if status_unknown
+      record = dental(id, "0000", Date.new(2025, 6, 1), status: "unknown")
+      record["id"] = "proc-prec-0000-unknown"
+      records << record
+    end
+    # Dated in the period, but its encounter reference resolves to nothing, as in
+    # test_access_arm_five_fails_closed_on_an_unresolvable_encounter_reference.
+    records << dental(id, "D2391", Date.new(2025, 6, 1), encounter: "Encounter/no-such-visit")
+    records
+  end
+
+  def test_access_reason_precedence_when_several_gaps_apply
+    [
+      [ true, true, ACCESS_UNDATED_TEXT, "undated + status unknown + unlinked DVADA" ],
+      [ false, true, STATUS_TEXT.fetch(ACCESS), "status unknown + unlinked DVADA" ],
+      [ false, false, ACCESS_UNLINKED_TEXT, "unlinked DVADA only" ]
+    ].each do |undated, status_unknown, expected, case_name|
+      report = report_for(patient("prec", AGE_9), precedence_records(undated: undated, status_unknown: status_unknown))
+      assert report.in_denominator?("prec", ACCESS), "#{case_name}: Access denominator"
+      assert_counts false, report, "prec", ACCESS, case_name
+      assert_equal expected, gap_reasons_for(report, "prec").fetch(ACCESS), "#{case_name}: Access gap reason"
+    end
+  end
+
   private
 
   # A sentinel for "leave this key out of the resource entirely".
