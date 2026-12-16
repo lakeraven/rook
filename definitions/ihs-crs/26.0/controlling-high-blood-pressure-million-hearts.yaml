@@ -1,0 +1,716 @@
+schema_version: "1"
+kind: "topic"
+program: "ihs-crs"
+release: "26.0"
+slug: "controlling-high-blood-pressure-million-hearts"
+source:
+  file: "GPRAMeasuresV260.txt"
+  sha256: "eb9e00ad82a4847bcbefdb92e46e53f6f36f27fc31bce33c21ce052bf1fdc909"
+  extractor:
+    tool: "rook measure-definitions"
+    version: "1.0.0"
+section: "2.6.2"
+title: "Controlling High Blood Pressure – Million Hearts"
+group: "Cardiovascular Disease Related Group"
+owner_program: null
+national_reporting:
+  id: "controlling-high-blood-pressure-million-hearts#national-reporting"
+  section: "2.6.2.2"
+  page: 77
+  pdf_page: 80
+  marker: null
+  text: "NATIONAL (included in IHS Performance Report; reported to OMB and Congress)"
+  taxonomies: []
+  codes: []
+denominators:
+  - id: "controlling-high-blood-pressure-million-hearts#denominator-1"
+    section: "2.6.2.3"
+    page: 77
+    pdf_page: 80
+    marker: "GPRA"
+    text: "Million Hearts (National Quality Forum [NQF] 0018): User Population patients ages 18 through 85 years diagnosed with hypertension and no documented history of ESRD or current diagnosis of pregnancy."
+    taxonomies: []
+    codes: []
+  - id: "controlling-high-blood-pressure-million-hearts#denominator-2"
+    section: "2.6.2.3"
+    page: 77
+    pdf_page: 80
+    marker: null
+    text: "User Population patients ages 18 through 59 years diagnosed with hypertension and no documented history of ESRD or current diagnosis of pregnancy."
+    taxonomies: []
+    codes: []
+  - id: "controlling-high-blood-pressure-million-hearts#denominator-3"
+    section: "2.6.2.3"
+    page: 77
+    pdf_page: 80
+    marker: null
+    text: "User Population patients ages 60 through 85 years diagnosed with hypertension and no documented history of ESRD or current diagnosis of pregnancy."
+    taxonomies: []
+    codes: []
+numerators:
+  - id: "controlling-high-blood-pressure-million-hearts#numerator-1"
+    section: "2.6.2.4"
+    page: 77
+    pdf_page: 80
+    marker: "GPRA"
+    text: "Million Hearts (NQF 0018): Patients with blood pressure less than (<) 140/90, i.e., the systolic value is less than (<) 140 and the diastolic value is less than (<) 90 (with Denominator 1)."
+    taxonomies: []
+    codes: []
+  - id: "controlling-high-blood-pressure-million-hearts#numerator-2"
+    section: "2.6.2.4"
+    page: 77
+    pdf_page: 80
+    marker: null
+    text: "Patients with blood pressure less than (<) 140/90 (i.e., the systolic value is less than 140 and the diastolic value is less than 90) (with Denominator 2)."
+    taxonomies: []
+    codes: []
+  - id: "controlling-high-blood-pressure-million-hearts#numerator-3"
+    section: "2.6.2.4"
+    page: 77
+    pdf_page: 80
+    marker: null
+    text: "Patients with blood pressure less than (<) 150/90 (i.e., the systolic value is less than 150 and the diastolic value is less than 90) (with Denominator 3)."
+    taxonomies: []
+    codes: []
+definitions:
+  - id: "controlling-high-blood-pressure-million-hearts#definition-age"
+    section: "2.6.2.5"
+    page: 77
+    pdf_page: 80
+    marker: null
+    text: "Age Age of the patient is calculated as of the end of the Report Period."
+    taxonomies: []
+    codes: []
+  - id: "controlling-high-blood-pressure-million-hearts#definition-hypertension"
+    section: "2.6.2.5"
+    page: 77
+    pdf_page: 80
+    marker: null
+    text: "Hypertension Diagnosis (POV or Problem List entry where the status is not Inactive or Deleted): • ICD-9: 401.*; ICD-10: I10 [BGP HYPERTENSION DXS] during the Report Period or the year prior to the Report Period. • SNOMED data set PXRM ESSENTIAL HYPERTENSION (Problem List only)."
+    taxonomies:
+      - "BGP HYPERTENSION DXS"
+    codes:
+      - label: "ICD-9"
+        code: "401.*"
+        through: null
+      - label: "ICD-10"
+        code: "I10"
+        through: null
+  - id: "controlling-high-blood-pressure-million-hearts#definition-esrd"
+    section: "2.6.2.5"
+    page: 78
+    pdf_page: 81
+    marker: null
+    text: "ESRD Any of the following ever: • CPT 36145 (old code), 36147, 36800, 36810, 36815, 36818, 36819, 36820, 36821, 36831 through 36833, 50300, 50320, 50340, 50360, 50365, 50370, 50380, 90918 through 90925 (old codes), 90935, 90937, 90939 (old code), 90940, 90945, 90947, 90951 through 90970, 90989, 90993, 90997, 90999, 99512, 3066F, G0257, G9231, M1187, M1188, S2065, S9339 [BGP ESRD CPTS] • Diagnosis (POV or Problem List entry where the status is not Deleted): – ICD-9: 585.6, V42.0, V45.1 (old code), V45.11 V45.12, V56.*; ICD-10: I12.0, I13.11, I13.2, N18.5, N18.6, N19., Z48.22, Z49.*, Z91.15, Z94.0, Z99.2 [BGP ESRD PMS DXS] – SNOMED data set PXRM END STAGE RENAL DISEASE (Problem List only) • Procedure ICD-9: 38.95, 39.27, 39.42, 39.43, 39.53, 39.93 through 39.95, 54.98, 55.6*; ICD-10 5A1D70Z, 5A1D80Z, 5A1D90Z [BGP ESRD PROCS]"
+    taxonomies:
+      - "BGP ESRD CPTS"
+      - "BGP ESRD PMS DXS"
+      - "BGP ESRD PROCS"
+    codes:
+      - label: "CPT"
+        code: "36145"
+        through: null
+      - label: "CPT"
+        code: "36147"
+        through: null
+      - label: "CPT"
+        code: "36800"
+        through: null
+      - label: "CPT"
+        code: "36810"
+        through: null
+      - label: "CPT"
+        code: "36815"
+        through: null
+      - label: "CPT"
+        code: "36818"
+        through: null
+      - label: "CPT"
+        code: "36819"
+        through: null
+      - label: "CPT"
+        code: "36820"
+        through: null
+      - label: "CPT"
+        code: "36821"
+        through: null
+      - label: "CPT"
+        code: "36831"
+        through: "36833"
+      - label: "CPT"
+        code: "50300"
+        through: null
+      - label: "CPT"
+        code: "50320"
+        through: null
+      - label: "CPT"
+        code: "50340"
+        through: null
+      - label: "CPT"
+        code: "50360"
+        through: null
+      - label: "CPT"
+        code: "50365"
+        through: null
+      - label: "CPT"
+        code: "50370"
+        through: null
+      - label: "CPT"
+        code: "50380"
+        through: null
+      - label: "CPT"
+        code: "90918"
+        through: "90925"
+      - label: "CPT"
+        code: "90935"
+        through: null
+      - label: "CPT"
+        code: "90937"
+        through: null
+      - label: "CPT"
+        code: "90939"
+        through: null
+      - label: "CPT"
+        code: "90940"
+        through: null
+      - label: "CPT"
+        code: "90945"
+        through: null
+      - label: "CPT"
+        code: "90947"
+        through: null
+      - label: "CPT"
+        code: "90951"
+        through: "90970"
+      - label: "CPT"
+        code: "90989"
+        through: null
+      - label: "CPT"
+        code: "90993"
+        through: null
+      - label: "CPT"
+        code: "90997"
+        through: null
+      - label: "CPT"
+        code: "90999"
+        through: null
+      - label: "CPT"
+        code: "99512"
+        through: null
+      - label: "CPT"
+        code: "3066F"
+        through: null
+      - label: "CPT"
+        code: "G0257"
+        through: null
+      - label: "CPT"
+        code: "G9231"
+        through: null
+      - label: "CPT"
+        code: "M1187"
+        through: null
+      - label: "CPT"
+        code: "M1188"
+        through: null
+      - label: "CPT"
+        code: "S2065"
+        through: null
+      - label: "CPT"
+        code: "S9339"
+        through: null
+      - label: "ICD-9"
+        code: "585.6"
+        through: null
+      - label: "ICD-9"
+        code: "V42.0"
+        through: null
+      - label: "ICD-9"
+        code: "V45.1"
+        through: null
+      - label: "ICD-9"
+        code: "V45.11"
+        through: null
+      - label: "ICD-9"
+        code: "V45.12"
+        through: null
+      - label: "ICD-9"
+        code: "V56.*"
+        through: null
+      - label: "ICD-10"
+        code: "I12.0"
+        through: null
+      - label: "ICD-10"
+        code: "I13.11"
+        through: null
+      - label: "ICD-10"
+        code: "I13.2"
+        through: null
+      - label: "ICD-10"
+        code: "N18.5"
+        through: null
+      - label: "ICD-10"
+        code: "N18.6"
+        through: null
+      - label: "ICD-10"
+        code: "N19."
+        through: null
+      - label: "ICD-10"
+        code: "Z48.22"
+        through: null
+      - label: "ICD-10"
+        code: "Z49.*"
+        through: null
+      - label: "ICD-10"
+        code: "Z91.15"
+        through: null
+      - label: "ICD-10"
+        code: "Z94.0"
+        through: null
+      - label: "ICD-10"
+        code: "Z99.2"
+        through: null
+      - label: "Procedure ICD-9"
+        code: "38.95"
+        through: null
+      - label: "Procedure ICD-9"
+        code: "39.27"
+        through: null
+      - label: "Procedure ICD-9"
+        code: "39.42"
+        through: null
+      - label: "Procedure ICD-9"
+        code: "39.43"
+        through: null
+      - label: "Procedure ICD-9"
+        code: "39.53"
+        through: null
+      - label: "Procedure ICD-9"
+        code: "39.93"
+        through: "39.95"
+      - label: "Procedure ICD-9"
+        code: "54.98"
+        through: null
+      - label: "Procedure ICD-9"
+        code: "55.6*"
+        through: null
+      - label: "ICD-10"
+        code: "5A1D70Z"
+        through: null
+      - label: "ICD-10"
+        code: "5A1D80Z"
+        through: null
+      - label: "ICD-10"
+        code: "5A1D90Z"
+        through: null
+  - id: "controlling-high-blood-pressure-million-hearts#definition-pregnancy-definition"
+    section: "2.6.2.5"
+    page: 78
+    pdf_page: 81
+    marker: null
+    text: "Pregnancy Definition Any of the following: • The Currently Pregnant field in Reproductive Factors file set to “Yes” during the Report Period. • At least one visit during the Report Period, where the primary provider is not a CHR (Provider code 53) with any of the following: – Diagnosis (POV or active Problem List entry if added in the past 20 months) ICD-10: O00.1 through O00.91, O09.00 through O10.019, O10.111 through O10.119, O10.211 through O10.219, O10.311 through O10.319, O10.411 through O10.419, O10.911 through O10.919, O11.1 through O15.03, O16.1 through O24.019, O24.111 through O24.119, O24.311 through O24.319, O24.41*, O24.811 through O24.819, O24.911 through O24.919, O25.10 through O25.13, O26.00 through O26.619, O26.711 through O26.719, O26.811 through O26.93, O28.*, O29.011 through O30.93, O31.* through O36.73X9, O36.812 through O48.*, O60.0*, O71.00 through O71.03, O88.011 through O88.019, O88.111 through O88.119, O88.211 through O88.219, O88.311 through O88.319, O88.811 through O88.819, O90.3, O91.011 through O91.019, O91.111 through O91.119, O91.211 through O91.219, O92.011 through O92.019, O92.11*, O92.20, O92.29, O98.011 through O98.019, O98.111 through O98.119, O98.211 through O98.219, O98.311 through O98.319, O98.411 through O98.419, O98.511 through O98.519, O98.611 through O98.619, O98.711 through O98.719, O98.811 through O98.819, O98.911 through O98.919, O99.011 through O99.019, O99.111 through O99.119, O99.210 through O99.213, O99.280 through O99.283, O99.310 through O99.313, O99.320 through O99.323, O99.330 through O99.333, O99.340 through O99.343, O99.350 through O99.353, O99.411 through O99.419, O99.511 through O99.519, O99.611 through O99.619, O99.711 through O99.719, O99.810, O99.820, O99.830, O99.840 through O99.843, O99.89, O9A.111 through O9A.119, O9A.211 through O9A.219, O9A.311 through O9A.319, O9A.411 through O9A.419, O9A.511 through O9A.519, Z33.1, Z33.3, Z34.*, Z36.* [BGP PREGNANCY DIAGNOSES 2] – CPT 59000-59076, 59300, 59320, 59400-59426, 59510, 59514, 59610, 59612, 59618, 59620, 76801-76828 [BGP PREGNANCY CPT CODES] – Miscarriage or abortion (see definitions below) Pharmacy-only visits (clinic code 39) will not count toward this visit. If the patient has more than one pregnancy-related visit during the Report Period, CRS will use the first visit in the Report Period. • Miscarriage definition: – POV ICD-10: O03.9 [BGP MISCARRIAGE/ABORTION DXS] – CPT 59812, 59820, 59821, 59830 [BGP CPT MISCARRIAGE] • Abortion definition: – POV ICD-10: O00.* through O03.89, O04.*, Z33.2 [BGP MISCARRIAGE/ABORTION DXS] – CPT 59100, 59120, 59130, 59136, 59150, 59151, 59840, 59841, 59850, 59851, 59852, 59855, 59856, 59857, S2260 through S2267 [BGP CPT ABORTION] – Procedure ICD-10: 0WHR73Z, 0WHR7YZ, 10A0***, 3E1K78Z, 3E1K88Z [BGP ABORTION PROCEDURES]"
+    taxonomies:
+      - "BGP PREGNANCY DIAGNOSES 2"
+      - "BGP PREGNANCY CPT CODES"
+      - "BGP MISCARRIAGE/ABORTION DXS"
+      - "BGP CPT MISCARRIAGE"
+      - "BGP CPT ABORTION"
+      - "BGP ABORTION PROCEDURES"
+    codes:
+      - label: "Provider code"
+        code: "53"
+        through: null
+      - label: "ICD-10"
+        code: "O00.1"
+        through: "O00.91"
+      - label: "ICD-10"
+        code: "O09.00"
+        through: "O10.019"
+      - label: "ICD-10"
+        code: "O10.111"
+        through: "O10.119"
+      - label: "ICD-10"
+        code: "O10.211"
+        through: "O10.219"
+      - label: "ICD-10"
+        code: "O10.311"
+        through: "O10.319"
+      - label: "ICD-10"
+        code: "O10.411"
+        through: "O10.419"
+      - label: "ICD-10"
+        code: "O10.911"
+        through: "O10.919"
+      - label: "ICD-10"
+        code: "O11.1"
+        through: "O15.03"
+      - label: "ICD-10"
+        code: "O16.1"
+        through: "O24.019"
+      - label: "ICD-10"
+        code: "O24.111"
+        through: "O24.119"
+      - label: "ICD-10"
+        code: "O24.311"
+        through: "O24.319"
+      - label: "ICD-10"
+        code: "O24.41*"
+        through: null
+      - label: "ICD-10"
+        code: "O24.811"
+        through: "O24.819"
+      - label: "ICD-10"
+        code: "O24.911"
+        through: "O24.919"
+      - label: "ICD-10"
+        code: "O25.10"
+        through: "O25.13"
+      - label: "ICD-10"
+        code: "O26.00"
+        through: "O26.619"
+      - label: "ICD-10"
+        code: "O26.711"
+        through: "O26.719"
+      - label: "ICD-10"
+        code: "O26.811"
+        through: "O26.93"
+      - label: "ICD-10"
+        code: "O28.*"
+        through: null
+      - label: "ICD-10"
+        code: "O29.011"
+        through: "O30.93"
+      - label: "ICD-10"
+        code: "O31.*"
+        through: "O36.73X9"
+      - label: "ICD-10"
+        code: "O36.812"
+        through: "O48.*"
+      - label: "ICD-10"
+        code: "O60.0*"
+        through: null
+      - label: "ICD-10"
+        code: "O71.00"
+        through: "O71.03"
+      - label: "ICD-10"
+        code: "O88.011"
+        through: "O88.019"
+      - label: "ICD-10"
+        code: "O88.111"
+        through: "O88.119"
+      - label: "ICD-10"
+        code: "O88.211"
+        through: "O88.219"
+      - label: "ICD-10"
+        code: "O88.311"
+        through: "O88.319"
+      - label: "ICD-10"
+        code: "O88.811"
+        through: "O88.819"
+      - label: "ICD-10"
+        code: "O90.3"
+        through: null
+      - label: "ICD-10"
+        code: "O91.011"
+        through: "O91.019"
+      - label: "ICD-10"
+        code: "O91.111"
+        through: "O91.119"
+      - label: "ICD-10"
+        code: "O91.211"
+        through: "O91.219"
+      - label: "ICD-10"
+        code: "O92.011"
+        through: "O92.019"
+      - label: "ICD-10"
+        code: "O92.11*"
+        through: null
+      - label: "ICD-10"
+        code: "O92.20"
+        through: null
+      - label: "ICD-10"
+        code: "O92.29"
+        through: null
+      - label: "ICD-10"
+        code: "O98.011"
+        through: "O98.019"
+      - label: "ICD-10"
+        code: "O98.111"
+        through: "O98.119"
+      - label: "ICD-10"
+        code: "O98.211"
+        through: "O98.219"
+      - label: "ICD-10"
+        code: "O98.311"
+        through: "O98.319"
+      - label: "ICD-10"
+        code: "O98.411"
+        through: "O98.419"
+      - label: "ICD-10"
+        code: "O98.511"
+        through: "O98.519"
+      - label: "ICD-10"
+        code: "O98.611"
+        through: "O98.619"
+      - label: "ICD-10"
+        code: "O98.711"
+        through: "O98.719"
+      - label: "ICD-10"
+        code: "O98.811"
+        through: "O98.819"
+      - label: "ICD-10"
+        code: "O98.911"
+        through: "O98.919"
+      - label: "ICD-10"
+        code: "O99.011"
+        through: "O99.019"
+      - label: "ICD-10"
+        code: "O99.111"
+        through: "O99.119"
+      - label: "ICD-10"
+        code: "O99.210"
+        through: "O99.213"
+      - label: "ICD-10"
+        code: "O99.280"
+        through: "O99.283"
+      - label: "ICD-10"
+        code: "O99.310"
+        through: "O99.313"
+      - label: "ICD-10"
+        code: "O99.320"
+        through: "O99.323"
+      - label: "ICD-10"
+        code: "O99.330"
+        through: "O99.333"
+      - label: "ICD-10"
+        code: "O99.340"
+        through: "O99.343"
+      - label: "ICD-10"
+        code: "O99.350"
+        through: "O99.353"
+      - label: "ICD-10"
+        code: "O99.411"
+        through: "O99.419"
+      - label: "ICD-10"
+        code: "O99.511"
+        through: "O99.519"
+      - label: "ICD-10"
+        code: "O99.611"
+        through: "O99.619"
+      - label: "ICD-10"
+        code: "O99.711"
+        through: "O99.719"
+      - label: "ICD-10"
+        code: "O99.810"
+        through: null
+      - label: "ICD-10"
+        code: "O99.820"
+        through: null
+      - label: "ICD-10"
+        code: "O99.830"
+        through: null
+      - label: "ICD-10"
+        code: "O99.840"
+        through: "O99.843"
+      - label: "ICD-10"
+        code: "O99.89"
+        through: null
+      - label: "ICD-10"
+        code: "O9A.111"
+        through: "O9A.119"
+      - label: "ICD-10"
+        code: "O9A.211"
+        through: "O9A.219"
+      - label: "ICD-10"
+        code: "O9A.311"
+        through: "O9A.319"
+      - label: "ICD-10"
+        code: "O9A.411"
+        through: "O9A.419"
+      - label: "ICD-10"
+        code: "O9A.511"
+        through: "O9A.519"
+      - label: "ICD-10"
+        code: "Z33.1"
+        through: null
+      - label: "ICD-10"
+        code: "Z33.3"
+        through: null
+      - label: "ICD-10"
+        code: "Z34.*"
+        through: null
+      - label: "ICD-10"
+        code: "Z36.*"
+        through: null
+      - label: "CPT"
+        code: "59000"
+        through: "59076"
+      - label: "CPT"
+        code: "59300"
+        through: null
+      - label: "CPT"
+        code: "59320"
+        through: null
+      - label: "CPT"
+        code: "59400"
+        through: "59426"
+      - label: "CPT"
+        code: "59510"
+        through: null
+      - label: "CPT"
+        code: "59514"
+        through: null
+      - label: "CPT"
+        code: "59610"
+        through: null
+      - label: "CPT"
+        code: "59612"
+        through: null
+      - label: "CPT"
+        code: "59618"
+        through: null
+      - label: "CPT"
+        code: "59620"
+        through: null
+      - label: "CPT"
+        code: "76801"
+        through: "76828"
+      - label: "clinic code"
+        code: "39"
+        through: null
+      - label: "POV ICD-10"
+        code: "O03.9"
+        through: null
+      - label: "CPT"
+        code: "59812"
+        through: null
+      - label: "CPT"
+        code: "59820"
+        through: null
+      - label: "CPT"
+        code: "59821"
+        through: null
+      - label: "CPT"
+        code: "59830"
+        through: null
+      - label: "POV ICD-10"
+        code: "O00.*"
+        through: "O03.89"
+      - label: "POV ICD-10"
+        code: "O04.*"
+        through: null
+      - label: "POV ICD-10"
+        code: "Z33.2"
+        through: null
+      - label: "CPT"
+        code: "59100"
+        through: null
+      - label: "CPT"
+        code: "59120"
+        through: null
+      - label: "CPT"
+        code: "59130"
+        through: null
+      - label: "CPT"
+        code: "59136"
+        through: null
+      - label: "CPT"
+        code: "59150"
+        through: null
+      - label: "CPT"
+        code: "59151"
+        through: null
+      - label: "CPT"
+        code: "59840"
+        through: null
+      - label: "CPT"
+        code: "59841"
+        through: null
+      - label: "CPT"
+        code: "59850"
+        through: null
+      - label: "CPT"
+        code: "59851"
+        through: null
+      - label: "CPT"
+        code: "59852"
+        through: null
+      - label: "CPT"
+        code: "59855"
+        through: null
+      - label: "CPT"
+        code: "59856"
+        through: null
+      - label: "CPT"
+        code: "59857"
+        through: null
+      - label: "CPT"
+        code: "S2260"
+        through: "S2267"
+      - label: "Procedure ICD-10"
+        code: "0WHR73Z"
+        through: null
+      - label: "Procedure ICD-10"
+        code: "0WHR7YZ"
+        through: null
+      - label: "Procedure ICD-10"
+        code: "10A0***"
+        through: null
+      - label: "Procedure ICD-10"
+        code: "3E1K78Z"
+        through: null
+      - label: "Procedure ICD-10"
+        code: "3E1K88Z"
+        through: null
+  - id: "controlling-high-blood-pressure-million-hearts#definition-bp-values"
+    section: "2.6.2.5"
+    page: 79
+    pdf_page: 82
+    marker: null
+    text: "BP Values Exclusions: When calculating all BPs, the following visits will be excluded: • Service Category H (Hospitalization), I (In Hospital), S (Day Surgery), or O (Observation) • Clinic code 23 (Surgical), 30 (ER), 44 (Day Surgery), 79 (Triage), C1 (Neurosurgery), or D4 (Anesthesiology) CRS uses the last blood pressure documented during the Report Period. If a patient has more than one blood pressure documented on the same day, CRS will first look for a blood pressure less than (<) 140/90 on that day, and if not found, will look for a blood pressure less than (<) 150/90."
+    taxonomies: []
+    codes:
+      - label: "Clinic code"
+        code: "23"
+        through: null
+      - label: "Clinic code"
+        code: "30"
+        through: null
+      - label: "Clinic code"
+        code: "44"
+        through: null
+      - label: "Clinic code"
+        code: "79"
+        through: null
+      - label: "Clinic code"
+        code: "C1"
+        through: null
+      - label: "Clinic code"
+        code: "D4"
+        through: null
+target:
+  id: "controlling-high-blood-pressure-million-hearts#target"
+  section: "2.6.2.6"
+  page: 80
+  pdf_page: 83
+  marker: null
+  text: "During GPRA Year 2026, achieve the target rate of 48.2% for the proportion of patients with blood pressure less than (<) 140/90."
+  taxonomies: []
+  codes: []
+patient_lists:
+  - id: "controlling-high-blood-pressure-million-hearts#patient-list-1"
+    section: "2.6.2.7"
+    page: 80
+    pdf_page: 83
+    marker: null
+    text: "List of hypertensive patients with BP less than (<) 140/90."
+    taxonomies: []
+    codes: []
+  - id: "controlling-high-blood-pressure-million-hearts#patient-list-2"
+    section: "2.6.2.7"
+    page: 80
+    pdf_page: 83
+    marker: null
+    text: "List of hypertensive patients with BP greater than or equal to (≥) 140/90."
+    taxonomies: []
+    codes: []
+notes: []

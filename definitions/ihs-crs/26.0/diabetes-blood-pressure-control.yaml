@@ -1,0 +1,233 @@
+schema_version: "1"
+kind: "topic"
+program: "ihs-crs"
+release: "26.0"
+slug: "diabetes-blood-pressure-control"
+source:
+  file: "GPRAMeasuresV260.txt"
+  sha256: "eb9e00ad82a4847bcbefdb92e46e53f6f36f27fc31bce33c21ce052bf1fdc909"
+  extractor:
+    tool: "rook measure-definitions"
+    version: "1.0.0"
+section: "2.1.3"
+title: "Diabetes: Blood Pressure Control"
+group: "Diabetes Group"
+owner_program: null
+national_reporting:
+  id: "diabetes-blood-pressure-control#national-reporting"
+  section: "2.1.3.2"
+  page: 12
+  pdf_page: 15
+  marker: null
+  text: "NATIONAL (included in IHS Performance Report; reported to OMB and Congress)"
+  taxonomies: []
+  codes: []
+denominators:
+  - id: "diabetes-blood-pressure-control#denominator-1"
+    section: "2.1.3.3"
+    page: 12
+    pdf_page: 15
+    marker: "GPRAMA"
+    text: "User Pop Diabetic patients, defined as User Population patients diagnosed with diabetes prior to the Report Period, and at least two visits during the Report Period, and two DM-related visits ever or DM entry on the Problem List."
+    taxonomies: []
+    codes: []
+  - id: "diabetes-blood-pressure-control#denominator-2"
+    section: "2.1.3.3"
+    page: 12
+    pdf_page: 15
+    marker: null
+    text: "Active Diabetic patients, defined as Active Clinical patients diagnosed with diabetes prior to the Report Period, and at least two visits during the Report Period, and two DM-related visits ever or DM entry on the Problem List."
+    taxonomies: []
+    codes: []
+numerators:
+  - id: "diabetes-blood-pressure-control#numerator-1"
+    section: "2.1.3.4"
+    page: 12
+    pdf_page: 15
+    marker: null
+    text: "Patients with blood pressure documented during the Report Period."
+    taxonomies: []
+    codes: []
+  - id: "diabetes-blood-pressure-control#numerator-2"
+    section: "2.1.3.4"
+    page: 12
+    pdf_page: 15
+    marker: "GPRAMA"
+    text: "Patients with blood pressure less than (<) 140/90, i.e., the mean systolic value is less than (<) 140 and the mean diastolic value is less than (<) 90."
+    taxonomies: []
+    codes: []
+definitions:
+  - id: "diabetes-blood-pressure-control#definition-diabetes"
+    section: "2.1.3.5"
+    page: 12
+    pdf_page: 15
+    marker: null
+    text: "Diabetes First DM POV recorded in the V POV file or Problem List Entry where the status is not Deleted with Date of Onset or Date Entered prior to the Report Period: • ICD-9: 250.00 through 250.93 or ICD-10: E10.* through E13.* [SURVEILLANCE DIABETES] • SNOMED data set PXRM DIABETES (Problem List only)"
+    taxonomies:
+      - "SURVEILLANCE DIABETES"
+    codes:
+      - label: "ICD-9"
+        code: "250.00"
+        through: "250.93"
+      - label: "ICD-10"
+        code: "E10.*"
+        through: "E13.*"
+  - id: "diabetes-blood-pressure-control#definition-exclusions"
+    section: "2.1.3.5"
+    page: 12
+    pdf_page: 15
+    marker: null
+    text: "Exclusions When calculating all BPs (using vital measurements or CPT codes), the following visits will be excluded: • Service Category H (Hospitalization), I (In Hospital), S (Day Surgery), or O (Observation) • Clinic code 23 (Surgical), 30 (Emergency Room [ER]), 44 (Day Surgery), 79 (Triage), C1 (Neurosurgery), or D4 (Anesthesiology)"
+    taxonomies: []
+    codes:
+      - label: "Clinic code"
+        code: "23"
+        through: null
+      - label: "Clinic code"
+        code: "30"
+        through: null
+      - label: "Clinic code"
+        code: "44"
+        through: null
+      - label: "Clinic code"
+        code: "79"
+        through: null
+      - label: "Clinic code"
+        code: "C1"
+        through: null
+      - label: "Clinic code"
+        code: "D4"
+        through: null
+  - id: "diabetes-blood-pressure-control#definition-bp-documented"
+    section: "2.1.3.5"
+    page: 12
+    pdf_page: 15
+    marker: null
+    text: "BP Documented CRS uses the mean of the last three BPs documented during the Report Period. If three BPs are not available, it uses the mean of the last two BPs, or one BP if only one is documented. If a visit contains more than one BP, the lowest BP will be used, defined as having the lowest systolic value. The mean systolic value is calculated by adding the last three (or two) systolic values and dividing by three (or two). The mean diastolic value is calculated by adding the diastolic values from the last three (or two) BPs and dividing by three (or two). If the systolic and diastolic values do not both meet the criteria for controlled, then the value is considered not controlled. If CRS is not able to calculate a mean BP, it will search for CPT 0001F, 2000F, 3074F through 3080F, G9273, G9274 [BGP BP MEASURED CPT, BGP SYSTOLIC BP CPTS, BGP DIASTOLIC BP CPTS] documented during the Report Period."
+    taxonomies:
+      - "BGP BP MEASURED CPT"
+      - "BGP SYSTOLIC BP CPTS"
+      - "BGP DIASTOLIC BP CPTS"
+    codes:
+      - label: "CPT"
+        code: "0001F"
+        through: null
+      - label: "CPT"
+        code: "2000F"
+        through: null
+      - label: "CPT"
+        code: "3074F"
+        through: "3080F"
+      - label: "CPT"
+        code: "G9273"
+        through: null
+      - label: "CPT"
+        code: "G9274"
+        through: null
+  - id: "diabetes-blood-pressure-control#definition-controlled-bp"
+    section: "2.1.3.5"
+    page: 13
+    pdf_page: 16
+    marker: null
+    text: "Controlled BP CRS uses a mean, as described above where BP is less than (<) 140/90. If the mean systolic and diastolic values do not both meet the criteria for controlled, then the value is considered not controlled."
+    taxonomies: []
+    codes: []
+  - id: "diabetes-blood-pressure-control#definition-bp-documented-and-controlled-bp"
+    section: "2.1.3.5"
+    page: 13
+    pdf_page: 16
+    marker: null
+    text: "BP Documented and Controlled BP If CRS is not able to calculate a mean BP from BP measurements, it will search for the most recent of any of the following codes documented during the Report Period: • BP Documented: CPT 0001F, 2000F, G9273, G9274 [BGP BP MEASURED CPT]; or • Systolic: CPT 3074F, 3075F, or 3077F [BGP SYSTOLIC BP CPTS] WITH Diastolic: CPT 3078F, 3079F, or 3080F [BGP DIASTOLIC BP CPTS]. The systolic and diastolic values do not have to be recorded on the same day. If there are multiple values on the same day, the CPT indicating the lowest value will be used. • The following combinations represent BP less than (<) 140/90 and will be included in the Controlled BP numerator: CPT 3074F or 3075F and 3078F or 3079F, or G9273. All other combinations will not be included in the Controlled BP numerator."
+    taxonomies:
+      - "BGP BP MEASURED CPT"
+      - "BGP SYSTOLIC BP CPTS"
+      - "BGP DIASTOLIC BP CPTS"
+    codes:
+      - label: "CPT"
+        code: "0001F"
+        through: null
+      - label: "CPT"
+        code: "2000F"
+        through: null
+      - label: "CPT"
+        code: "G9273"
+        through: null
+      - label: "CPT"
+        code: "G9274"
+        through: null
+      - label: "CPT"
+        code: "3074F"
+        through: null
+      - label: "CPT"
+        code: "3075F"
+        through: null
+      - label: "CPT"
+        code: "3077F"
+        through: null
+      - label: "CPT"
+        code: "3078F"
+        through: null
+      - label: "CPT"
+        code: "3079F"
+        through: null
+      - label: "CPT"
+        code: "3080F"
+        through: null
+      - label: "CPT"
+        code: "3074F"
+        through: null
+      - label: "CPT"
+        code: "3075F"
+        through: null
+      - label: "CPT"
+        code: "3078F"
+        through: null
+      - label: "CPT"
+        code: "3079F"
+        through: null
+      - label: "CPT"
+        code: "G9273"
+        through: null
+target:
+  id: "diabetes-blood-pressure-control#target"
+  section: "2.1.3.6"
+  page: 13
+  pdf_page: 16
+  marker: null
+  text: "During GPRA Year 2026, achieve the target rate of 57.5% for the proportion of patients with diagnosed diabetes who have achieved blood pressure control (defined as less than [<] 140/90)."
+  taxonomies: []
+  codes: []
+patient_lists:
+  - id: "diabetes-blood-pressure-control#patient-list-1"
+    section: "2.1.3.7"
+    page: 14
+    pdf_page: 17
+    marker: null
+    text: "List of diabetic patients with controlled BP, defined as below 140/90."
+    taxonomies: []
+    codes: []
+  - id: "diabetes-blood-pressure-control#patient-list-2"
+    section: "2.1.3.7"
+    page: 14
+    pdf_page: 17
+    marker: null
+    text: "List of diabetic patients with BP that is not controlled, defined as at or above 140/90."
+    taxonomies: []
+    codes: []
+  - id: "diabetes-blood-pressure-control#patient-list-3"
+    section: "2.1.3.7"
+    page: 14
+    pdf_page: 17
+    marker: null
+    text: "List of diabetic patients who had their BP assessed."
+    taxonomies: []
+    codes: []
+  - id: "diabetes-blood-pressure-control#patient-list-4"
+    section: "2.1.3.7"
+    page: 14
+    pdf_page: 17
+    marker: null
+    text: "List of diabetic patients who did not have their BP assessed."
+    taxonomies: []
+    codes: []
+notes: []
