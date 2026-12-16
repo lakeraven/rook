@@ -11,7 +11,11 @@ module Rook
     # populations.yaml, index.yaml, <release>.json and <release>.lock.json.
     #
     # Program-specific parsing sits behind a layout, one per program and release
-    # layout, registered with Extract.register. A layout responds to:
+    # layout, registered with Extract.register. A release registered with `committed: false`
+    # is known to the extractor (it can be extracted, and fails closed while its inputs are
+    # missing) but its definitions are not committed yet, so Lock demands no lock for it and any
+    # file under it stays unlisted. This is declared at registration, never inferred from the
+    # files on disk, so deleting a committed release's files and lock still fails. A layout responds to:
     #
     #   default_rendering, default_provenance  paths of the committed inputs
     #   rendering_name                         the rendering's file name, recorded in every file
@@ -27,22 +31,26 @@ module Rook
       @layouts = {}
 
       class << self
-        def register(program:, release:, layout:)
-          @layouts[[ program, release ]] = layout
+        def register(program:, release:, layout:, committed: true)
+          @layouts[[ program, release ]] = { layout: layout, committed: committed }
         end
 
         # The registered [program, release] pairs.
         def registered = @layouts.keys
 
+        # The registered pairs whose definitions are committed (and so locked).
+        def committed = @layouts.select { |_, entry| entry[:committed] }.keys
+
         def programs = registered.map(&:first).uniq.sort
 
         def layout_for(program, release)
-          @layouts.fetch([ program, release ]) do
+          entry = @layouts.fetch([ program, release ]) do
             known = @layouts.keys.select { |known_program, _| known_program == program }.map(&:last)
             raise ExtractionError, "unknown program #{program.inspect}" if known.empty?
 
             raise ExtractionError, "unknown release #{release.inspect} of #{program} (known: #{known.sort.join(', ')})"
           end
+          entry.fetch(:layout)
         end
 
         # Writes the release under `out` and returns the sorted paths written, relative to `out`.
