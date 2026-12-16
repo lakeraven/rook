@@ -934,6 +934,86 @@ class CrsDentalMeasuresTest < Minitest::Test
                                             case_name: "undated CPT D1354")
   end
 
+  # == Amendment 5 (continue round 2) ==========================================
+  #
+  # A. New rules.
+
+  # -- A1. A dental record whose status is unknown cannot be determined -------------
+  #
+  # A Procedure with status "unknown" or no status, or a PCC exam 30 Observation
+  # with status "unknown" or no status, is neither evidence nor proof of absence.
+  # It never enters a numerator, but each measure that would accept its code gets
+  # a "cannot determine" reason that names the status. The undated count is
+  # unchanged (undated records only), so these dated records give 0.
+
+  def test_unknown_or_missing_status_cannot_be_determined
+    day = Date.new(2025, 6, 1)
+    exam_no_status = exam30("st-unk", day)
+    exam_no_status.delete("status")
+    [
+      [ dental("st-unk", "0000", day, status: "unknown"), [ ACCESS ], [ SEALANTS, FLUORIDE ],
+        "V DENTAL 0000 status unknown" ],
+      [ dental("st-unk", "0000", day, status: OMIT), [ ACCESS ], [ SEALANTS, FLUORIDE ],
+        "V DENTAL 0000 with no status" ],
+      [ cpt("st-unk", "99188", day, status: "unknown"), [ FLUORIDE ], [ ACCESS, SEALANTS ],
+        "CPT 99188 status unknown" ],
+      [ dental("st-unk", "D1351", day, status: OMIT), [ SEALANTS, ACCESS ], [ FLUORIDE ],
+        "V DENTAL D1351 with no status" ],
+      [ exam30("st-unk", day, status: "unknown"), [ ACCESS ], [ SEALANTS, FLUORIDE ],
+        "exam 30 status unknown" ],
+      [ exam_no_status, [ ACCESS ], [ SEALANTS, FLUORIDE ], "exam 30 with no status key" ]
+    ].each do |evidence, cannot, absent, case_name|
+      report = report_for(patient("st-unk", AGE_9), evidence)
+      DENTAL_LABELS.each { |label| assert_counts false, report, "st-unk", label, case_name }
+      assert_equal 0, report.undetermined_dental_records, "#{case_name}: the undated count is unchanged"
+      assert_gap_reasons(report, "st-unk", cannot_determine: cannot, absent: absent, case_name: case_name)
+      reasons = gap_reasons_for(report, "st-unk")
+      cannot.each do |label|
+        assert_includes reasons.fetch(label), "status",
+                        "#{case_name}: #{label} gap must name the status, got #{reasons.fetch(label).inspect}"
+      end
+    end
+  end
+
+  def test_known_non_evidence_statuses_keep_the_absence_text
+    day = Date.new(2025, 6, 1)
+    %w[not-done entered-in-error preparation in-progress on-hold stopped].each do |status|
+      report = report_for(patient("st-known", AGE_9), dental("st-known", "0000", day, status: status))
+      assert_gap_reasons(report, "st-known", cannot_determine: [], absent: DENTAL_LABELS,
+                                             case_name: "V DENTAL 0000 status #{status}")
+    end
+    %w[entered-in-error preliminary registered cancelled].each do |status|
+      report = report_for(patient("st-known", AGE_9), exam30("st-known", day, status: status))
+      assert_gap_reasons(report, "st-known", cannot_determine: [], absent: DENTAL_LABELS,
+                                             case_name: "exam 30 status #{status}")
+    end
+  end
+
+  # B. Guards.
+
+  def test_undated_exam_30_and_dental_povs_are_per_measure_undetermined
+    [
+      [ exam30("und-pm", nil), [ ACCESS ], [ SEALANTS, FLUORIDE ], "undated final exam 30" ],
+      [ pov("und-pm", "Z01.20", nil, verification: "confirmed"), [ ACCESS ], [ SEALANTS, FLUORIDE ],
+        "undated confirmed POV Z01.20" ],
+      [ pov("und-pm", "Z29.3", nil), [ ACCESS, FLUORIDE ], [ SEALANTS ], "undated POV Z29.3" ]
+    ].each do |evidence, cannot, absent, case_name|
+      report = report_for(patient("und-pm", AGE_9), evidence)
+      assert_gap_reasons(report, "und-pm", cannot_determine: cannot, absent: absent, case_name: case_name)
+    end
+  end
+
+  def test_unlinked_dvada_reason_is_only_for_codes_in_the_period
+    [ Date.new(2024, 6, 1), Date.new(2026, 2, 1) ].each do |date|
+      report = report_for(patient("dv-out", AGE_9), dental("dv-out", "D2391", date))
+      assert_gap_reasons(report, "dv-out", cannot_determine: [], absent: DENTAL_LABELS,
+                                           case_name: "unlinked V DENTAL D2391 dated #{date} (2025 period)")
+    end
+    report = report_for(patient("dv-out", AGE_9), dental("dv-out", "D2391", Date.new(2025, 6, 1)))
+    assert_gap_reasons(report, "dv-out", cannot_determine: [ ACCESS ], absent: [ SEALANTS, FLUORIDE ],
+                                         case_name: "unlinked V DENTAL D2391 dated 2025-06-01")
+  end
+
   private
 
   # A sentinel for "leave this key out of the resource entirely".
