@@ -28,7 +28,8 @@ require "date"
 # 4. A flu POV or Anaphylaxis contraindication in its window whose
 #    verificationStatus is present but malformed, and an NMI-reason flu
 #    Immunization with an unknown or absent status dated birth..period end,
-#    never count and give a "cannot determine" gap.
+#    never count and give a "cannot determine" gap. (Amended in round 4: the
+#    malformed contraindication is a "no", with the absence text.)
 #
 # Synthetic patients only.
 class CrsInfluenzaMeasuresRound3Test < Minitest::Test
@@ -46,6 +47,7 @@ class CrsInfluenzaMeasuresRound3Test < Minitest::Test
   REFUSAL_REASON = "https://terminology.lakeraven.com/CodeSystem/pcc-refusal-reason"
   CONDITION_VER = "http://terminology.hl7.org/CodeSystem/condition-ver-status"
   ALLERGY_VER = "http://terminology.hl7.org/CodeSystem/allergyintolerance-verification"
+  ALLERGY_CLINICAL = "http://terminology.hl7.org/CodeSystem/allergyintolerance-clinical"
 
   PEDS = "Influenza 6 months-17"
   ADULT = "Influenza 18+"
@@ -347,7 +349,11 @@ class CrsInfluenzaMeasuresRound3Test < Minitest::Test
     end
   end
 
-  def test_contraindication_with_a_malformed_verification_is_undetermined
+  # Amended in round 4 (rook#256): a contraindication counts only when active
+  # and confirmed, and anything else is a "no". A malformed verificationStatus
+  # is not confirmed, so the gap is now the absence text, not "cannot
+  # determine". It still never counts.
+  def test_contraindication_with_a_malformed_verification_is_a_no
     MALFORMED_FLU_VERIFICATIONS.each do |shape, value|
       [ CONTRA_DATE, ADULT_40, PERIOD.end ].each do |date|
         record = contraindication("r3-va", "150", date)
@@ -355,7 +361,7 @@ class CrsInfluenzaMeasuresRound3Test < Minitest::Test
         report = report_for(patient("r3-va", ADULT_40), record)
         what = "contraindication #{date}, verificationStatus #{shape}"
         refute report.in_numerator?("r3-va", ADULT), "#{what} must not count"
-        assert_includes flu_gap_reason(report, "r3-va", ADULT), "cannot determine", what
+        assert_equal ABSENCE_TEXT, flu_gap_reason(report, "r3-va", ADULT), what
       end
     end
   end
@@ -468,7 +474,10 @@ class CrsInfluenzaMeasuresRound3Test < Minitest::Test
     resource
   end
 
-  def contraindication(patient_id, cvx, date)
+  # Amended in round 4 (rook#256): active and confirmed by default, since only
+  # an active, confirmed contraindication counts; +clinical+ / +verification+
+  # nil leaves that status out.
+  def contraindication(patient_id, cvx, date, clinical: "active", verification: "confirmed")
     resource = {
       "resourceType" => "AllergyIntolerance", "id" => "ai-#{patient_id}-#{next_seq}",
       "patient" => { "reference" => "Patient/#{patient_id}" },
@@ -476,6 +485,8 @@ class CrsInfluenzaMeasuresRound3Test < Minitest::Test
       "reaction" => [ { "manifestation" => [ { "coding" => [ { "system" => CONTRAINDICATION, "code" => "Anaphylaxis" } ] } ] } ]
     }
     resource["recordedDate"] = iso(date) unless date.nil?
+    resource["clinicalStatus"] = { "coding" => [ { "system" => ALLERGY_CLINICAL, "code" => clinical } ] } if clinical
+    resource["verificationStatus"] = { "coding" => [ { "system" => ALLERGY_VER, "code" => verification } ] } if verification
     resource
   end
 

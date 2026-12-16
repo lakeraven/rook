@@ -39,6 +39,7 @@ class CrsInfluenzaMeasuresTest < Minitest::Test
   REFUSAL_REASON = "https://terminology.lakeraven.com/CodeSystem/pcc-refusal-reason"
   CONDITION_VER = "http://terminology.hl7.org/CodeSystem/condition-ver-status"
   ALLERGY_VER = "http://terminology.hl7.org/CodeSystem/allergyintolerance-verification"
+  ALLERGY_CLINICAL = "http://terminology.hl7.org/CodeSystem/allergyintolerance-clinical"
 
   PEDS = "Influenza 6 months-17"
   ADULT = "Influenza 18+"
@@ -772,8 +773,11 @@ class CrsInfluenzaMeasuresTest < Minitest::Test
 
   # Immunization-package contraindication: AllergyIntolerance whose code is the
   # contraindicated vaccine and whose reaction manifestation is the reason.
+  # Amended in round 4 (rook#256): only an active, confirmed contraindication
+  # counts, so the default is clinicalStatus active and verificationStatus
+  # confirmed; +clinical+ / +verification+ nil leaves that status out.
   def contraindication(patient_id, cvx, date, reason: "Anaphylaxis", reason_system: CONTRAINDICATION,
-                       vaccine_system: CVX, verification: nil)
+                       vaccine_system: CVX, clinical: %w[active], verification: %w[confirmed])
     resource = {
       "resourceType" => "AllergyIntolerance", "id" => "ai-#{patient_id}-#{next_seq}",
       "patient" => { "reference" => "Patient/#{patient_id}" },
@@ -781,9 +785,14 @@ class CrsInfluenzaMeasuresTest < Minitest::Test
       "reaction" => [ { "manifestation" => [ { "coding" => [ { "system" => reason_system, "code" => reason } ] } ] } ]
     }
     resource["recordedDate"] = iso(date) unless date.nil?
+    if clinical
+      resource["clinicalStatus"] = {
+        "coding" => Array(clinical).map { |code| { "system" => ALLERGY_CLINICAL, "code" => code } }
+      }
+    end
     if verification
       resource["verificationStatus"] = {
-        "coding" => verification.map { |code| { "system" => ALLERGY_VER, "code" => code } }
+        "coding" => Array(verification).map { |code| { "system" => ALLERGY_VER, "code" => code } }
       }
     end
     resource

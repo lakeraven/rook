@@ -13,7 +13,8 @@ require "date"
 # 3. A malformed verificationStatus (not a Hash, a Hash whose +coding+ is not
 #    an Array, or a +coding+ Array holding a non-Hash entry) is rejected: the
 #    record never counts and nothing raises. Well-formed +confirmed+ or absent
-#    still counts.
+#    still counts on a POV; round 4 requires a contraindication to be active
+#    and confirmed.
 # 4. A malformed POV +code+ never raises on the influenza path and never
 #    counts.
 # 5. Influenza records never move the trio, the dental measures, the patient
@@ -35,6 +36,7 @@ class CrsInfluenzaMeasuresRound1Test < Minitest::Test
   REFUSAL_REASON = "https://terminology.lakeraven.com/CodeSystem/pcc-refusal-reason"
   CONDITION_VER = "http://terminology.hl7.org/CodeSystem/condition-ver-status"
   ALLERGY_VER = "http://terminology.hl7.org/CodeSystem/allergyintolerance-verification"
+  ALLERGY_CLINICAL = "http://terminology.hl7.org/CodeSystem/allergyintolerance-clinical"
 
   PEDS = "Influenza 6 months-17"
   ADULT = "Influenza 18+"
@@ -251,12 +253,19 @@ class CrsInfluenzaMeasuresRound1Test < Minitest::Test
     end
   end
 
+  # Amended in round 4 (rook#256): a contraindication counts only when active
+  # and confirmed, so an absent verificationStatus on a contraindication is
+  # now a "no"; POVs (influenza and dental) still count with it absent.
   def test_confirmed_or_absent_verification_still_counts
     [ nil, "confirmed" ].each do |verification|
       what = verification || "absent"
       ai = report_for(patient("r1-cai", ADULT_40),
                       contraindication("r1-cai", "150", Date.new(2019, 3, 1), verification: verification))
-      assert ai.in_numerator?("r1-cai", ADULT), "contraindication #{what}"
+      if verification
+        assert ai.in_numerator?("r1-cai", ADULT), "contraindication #{what}"
+      else
+        refute ai.in_numerator?("r1-cai", ADULT), "contraindication #{what}: not confirmed, so a no (round 4)"
+      end
 
       flu = report_for(patient("r1-cpov", ADULT_40), pov("r1-cpov", "V04.81", IN_PERIOD, verification: verification))
       assert flu.in_numerator?("r1-cpov", ADULT), "flu POV #{what}"
@@ -437,7 +446,10 @@ class CrsInfluenzaMeasuresRound1Test < Minitest::Test
     resource
   end
 
-  def contraindication(patient_id, cvx, date, verification: nil)
+  # Amended in round 4 (rook#256): active and confirmed by default, since only
+  # an active, confirmed contraindication counts; +clinical+ / +verification+
+  # nil leaves that status out.
+  def contraindication(patient_id, cvx, date, clinical: "active", verification: "confirmed")
     resource = {
       "resourceType" => "AllergyIntolerance", "id" => "ai-#{patient_id}-#{next_seq}",
       "patient" => { "reference" => "Patient/#{patient_id}" },
@@ -445,6 +457,7 @@ class CrsInfluenzaMeasuresRound1Test < Minitest::Test
       "reaction" => [ { "manifestation" => [ { "coding" => [ { "system" => CONTRAINDICATION, "code" => "Anaphylaxis" } ] } ] } ]
     }
     resource["recordedDate"] = iso(date) unless date.nil?
+    resource["clinicalStatus"] = { "coding" => [ { "system" => ALLERGY_CLINICAL, "code" => clinical } ] } if clinical
     resource["verificationStatus"] = { "coding" => [ { "system" => ALLERGY_VER, "code" => verification } ] } if verification
     resource
   end

@@ -39,6 +39,7 @@ class CrsInfluenzaMeasuresRound2Test < Minitest::Test
   REFUSAL_REASON = "https://terminology.lakeraven.com/CodeSystem/pcc-refusal-reason"
   CONDITION_VER = "http://terminology.hl7.org/CodeSystem/condition-ver-status"
   ALLERGY_VER = "http://terminology.hl7.org/CodeSystem/allergyintolerance-verification"
+  ALLERGY_CLINICAL = "http://terminology.hl7.org/CodeSystem/allergyintolerance-clinical"
 
   PEDS = "Influenza 6 months-17"
   ADULT = "Influenza 18+"
@@ -177,6 +178,9 @@ class CrsInfluenzaMeasuresRound2Test < Minitest::Test
     end
   end
 
+  # Amended in round 4 (rook#256): a contraindication counts only when its
+  # verificationStatus holds a confirmed coding, so a codingless one is now a
+  # "no" (the absence text) on the contraindication; the POV still counts.
   def test_codingless_verification_verifies_a_dated_influenza_pov_and_contraindication
     CODINGLESS_VERIFICATIONS.each do |shape, value|
       condition = pov("r2-fv", "V04.81", IN_PERIOD)
@@ -185,7 +189,9 @@ class CrsInfluenzaMeasuresRound2Test < Minitest::Test
       allergy["verificationStatus"] = value
       report = report_for(patient("r2-fv", ADULT_40), condition, patient("r2-av", ADULT_40), allergy)
       assert report.in_numerator?("r2-fv", ADULT), "V04.81 POV with verificationStatus #{shape} must count"
-      assert report.in_numerator?("r2-av", ADULT), "Anaphylaxis contraindication with verificationStatus #{shape} must count"
+      refute report.in_numerator?("r2-av", ADULT),
+             "Anaphylaxis contraindication with verificationStatus #{shape} is not confirmed (round 4)"
+      assert_equal ABSENCE_TEXT, flu_gap_reason(report, "r2-av", ADULT), "contraindication #{shape} (round 4)"
     end
   end
 
@@ -197,11 +203,13 @@ class CrsInfluenzaMeasuresRound2Test < Minitest::Test
       assert_equal 1, pov_report.undetermined_influenza_records, "undated V04.81 POV, verificationStatus #{shape}"
       assert_includes flu_gap_reason(pov_report, "r2-fu", ADULT), "cannot determine", "undated POV #{shape}"
 
+      # Amended in round 4 (rook#256): an undated contraindication that is not
+      # active and confirmed is a "no", not undetermined.
       allergy = contraindication("r2-au", "150", nil)
       allergy["verificationStatus"] = value
       ai_report = report_for(patient("r2-au", ADULT_40), allergy)
-      assert_equal 1, ai_report.undetermined_influenza_records, "undated contraindication, verificationStatus #{shape}"
-      assert_includes flu_gap_reason(ai_report, "r2-au", ADULT), "cannot determine", "undated contraindication #{shape}"
+      assert_equal 0, ai_report.undetermined_influenza_records, "undated contraindication, verificationStatus #{shape}"
+      assert_equal ABSENCE_TEXT, flu_gap_reason(ai_report, "r2-au", ADULT), "undated contraindication #{shape}"
     end
   end
 
@@ -416,7 +424,10 @@ class CrsInfluenzaMeasuresRound2Test < Minitest::Test
     resource
   end
 
-  def contraindication(patient_id, cvx, date)
+  # Amended in round 4 (rook#256): active and confirmed by default, since only
+  # an active, confirmed contraindication counts; +clinical+ / +verification+
+  # nil leaves that status out.
+  def contraindication(patient_id, cvx, date, clinical: "active", verification: "confirmed")
     resource = {
       "resourceType" => "AllergyIntolerance", "id" => "ai-#{patient_id}-#{next_seq}",
       "patient" => { "reference" => "Patient/#{patient_id}" },
@@ -424,6 +435,8 @@ class CrsInfluenzaMeasuresRound2Test < Minitest::Test
       "reaction" => [ { "manifestation" => [ { "coding" => [ { "system" => CONTRAINDICATION, "code" => "Anaphylaxis" } ] } ] } ]
     }
     resource["recordedDate"] = iso(date) unless date.nil?
+    resource["clinicalStatus"] = { "coding" => [ { "system" => ALLERGY_CLINICAL, "code" => clinical } ] } if clinical
+    resource["verificationStatus"] = { "coding" => [ { "system" => ALLERGY_VER, "code" => verification } ] } if verification
     resource
   end
 

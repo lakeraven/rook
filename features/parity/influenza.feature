@@ -37,6 +37,13 @@ Feature: Influenza GPRA measures (CRS 26.0; §2.3.1)
     Then "FLU-CONTRA" is in the "Influenza 18+" GPRA denominator
     And "FLU-CONTRA" is in the "Influenza 18+" GPRA numerator
 
+  Scenario: An inactive anaphylaxis contraindication does not count
+    Given a User Population patient "FLU-CONTRA-INACTIVE" aged 40 at period end
+    And "FLU-CONTRA-INACTIVE" has an inactive "Anaphylaxis" contraindication to influenza vaccine recorded 2019-03-01
+    When the National GPRA report is run
+    Then "FLU-CONTRA-INACTIVE" is in the "Influenza 18+" GPRA denominator
+    And "FLU-CONTRA-INACTIVE" is not in the "Influenza 18+" GPRA numerator
+
   Scenario: A refusal that is not NMI does not count
     Given a User Population patient "FLU-REFUSED" aged 40 at period end
     And "FLU-REFUSED" has an influenza vaccine refusal with reason "R" recorded 2025-10-01

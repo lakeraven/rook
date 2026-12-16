@@ -15,6 +15,8 @@ module InfluenzaParityDriver
   CVX_SYSTEM = "http://hl7.org/fhir/sid/cvx"
   CONTRAINDICATION_SYSTEM = "https://terminology.lakeraven.com/CodeSystem/rpms-immunization-contraindication"
   REFUSAL_REASON_SYSTEM = "https://terminology.lakeraven.com/CodeSystem/pcc-refusal-reason"
+  ALLERGY_CLINICAL_SYSTEM = "http://terminology.hl7.org/CodeSystem/allergyintolerance-clinical"
+  ALLERGY_VERIFICATION_SYSTEM = "http://terminology.hl7.org/CodeSystem/allergyintolerance-verification"
   # CVX 88: influenza virus vaccine, unspecified formulation (in §2.3.1.5).
   REFUSED_OR_CONTRAINDICATED_CVX = "88"
 
@@ -48,11 +50,16 @@ module InfluenzaParityDriver
   end
 
   # Immunization-package contraindication to influenza vaccine (CVX 88) with
-  # reason +reason+, dated +date+: an AllergyIntolerance. No visit.
-  def add_influenza_contraindication(patient, reason, date)
+  # reason +reason+, dated +date+: an AllergyIntolerance. No visit. Only an
+  # active, confirmed contraindication counts (rook#256 round 4), so the
+  # clinicalStatus is +clinical+ ("active" unless a step says otherwise) and
+  # the verificationStatus is confirmed.
+  def add_influenza_contraindication(patient, reason, date, clinical: "active")
     resources << {
       "resourceType" => "AllergyIntolerance", "id" => "ai-#{next_id}",
       "patient" => { "reference" => "Patient/#{patient}" },
+      "clinicalStatus" => { "coding" => [ { "system" => ALLERGY_CLINICAL_SYSTEM, "code" => clinical } ] },
+      "verificationStatus" => { "coding" => [ { "system" => ALLERGY_VERIFICATION_SYSTEM, "code" => "confirmed" } ] },
       "code" => { "coding" => [ { "system" => CVX_SYSTEM, "code" => REFUSED_OR_CONTRAINDICATED_CVX } ] },
       "reaction" => [
         { "manifestation" => [ { "coding" => [ { "system" => CONTRAINDICATION_SYSTEM, "code" => reason } ] } ] }
@@ -78,6 +85,10 @@ end
 
 Given(/^"([^"]*)" has an "([^"]*)" contraindication to influenza vaccine recorded (#{INFLUENZA_STEP_DATE})$/) do |patient, reason, date|
   add_influenza_contraindication(patient, reason, Date.parse(date))
+end
+
+Given(/^"([^"]*)" has an inactive "([^"]*)" contraindication to influenza vaccine recorded (#{INFLUENZA_STEP_DATE})$/) do |patient, reason, date|
+  add_influenza_contraindication(patient, reason, Date.parse(date), clinical: "inactive")
 end
 
 Then(/^the run counts (\d+) undetermined influenza records?$/) do |count|
