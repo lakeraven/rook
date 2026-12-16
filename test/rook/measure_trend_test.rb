@@ -250,6 +250,151 @@ class Rook::MeasureTrendTest < Minitest::Test
     assert_raises(ArgumentError) { build_trend(measure: nil) }
   end
 
+  def test_rejects_nil_patients
+    assert_raises(ArgumentError) { build_trend(patients: nil) }
+  end
+
+  def test_rejects_a_hash_of_patients
+    patient = rising_patients.first
+
+    assert_raises(ArgumentError) { build_trend(patients: { "trend-rise-01" => patient }) }
+  end
+
+  def test_rejects_a_measure_that_is_not_a_measure_definition
+    assert_raises(ArgumentError) { build_trend(measure: Object.new) }
+  end
+
+  def test_rejects_a_nil_baseline_period
+    assert_raises(ArgumentError) { build_trend(baseline_period: nil) }
+  end
+
+  def test_rejects_a_baseline_range_of_date_times
+    measure = RecordingMeasure.new
+
+    assert_raises(ArgumentError) do
+      build_trend(measure: measure, baseline_period: DateTime.new(2024, 1, 1)..DateTime.new(2024, 12, 31))
+    end
+    assert_empty measure.calls, "a DateTime baseline period must be rejected before the measure is evaluated"
+  end
+
+  # Rejected up front by MeasureTrend.new, before any evaluation: a String
+  # period must not reach the measure (where a Date/String comparison would
+  # raise an unrelated ArgumentError).
+  def test_rejects_a_baseline_range_of_strings
+    measure = RecordingMeasure.new
+
+    assert_raises(ArgumentError) { build_trend(measure: measure, baseline_period: "2024-01-01".."2024-12-31") }
+    assert_empty measure.calls, "a String baseline period must be rejected before the measure is evaluated"
+  end
+
+  def test_rejects_an_endless_baseline_range
+    assert_raises(ArgumentError) { build_trend(baseline_period: Date.new(2024, 1, 1)..) }
+  end
+
+  def test_baseline_period_accepts_a_reporting_period
+    trend = build_trend(baseline_period: RISING_BASELINE)
+
+    assert_equal RISING_BASELINE, trend.baseline.period
+    assert_equal 50.0, trend.baseline_rate
+  end
+
+  def test_baseline_period_accepts_an_exclusive_end_date_range
+    trend = build_trend(baseline_period: Date.new(2024, 1, 1)...Date.new(2025, 1, 1))
+
+    assert_equal RISING_BASELINE, trend.baseline.period
+    assert_equal "2024-12-31", trend.baseline.to_fhir.period.end
+    assert_equal 50.0, trend.baseline_rate
+  end
+
+  # -- Single-pass patient source ------------------------------------------------
+
+  # Enumerable whose #each yields the patients the first time only, like a
+  # stream or cursor. Counts every #each call.
+  class SinglePassPatients
+    include Enumerable
+
+    attr_reader :each_calls
+
+    def initialize(patients)
+      @patients = patients
+      @each_calls = 0
+    end
+
+    def each(&block)
+      @each_calls += 1
+      return enum_for(:each) unless block
+      return self if @each_calls > 1
+
+      @patients.each(&block)
+      self
+    end
+  end
+
+  def test_a_single_pass_patient_source_is_read_once_and_matches_an_array
+    source = SinglePassPatients.new(rising_patients)
+    streamed = build_trend(patients: source)
+    expected = rising_trend
+
+    assert_equal expected.baseline.denominator, streamed.baseline.denominator
+    assert_equal expected.baseline.numerator, streamed.baseline.numerator
+    assert_equal 20, streamed.baseline.denominator
+    assert_equal 50.0, streamed.baseline_rate
+    assert_equal expected.months.map { |e| e.result.denominator }, streamed.months.map { |e| e.result.denominator }
+    assert_equal expected.months.map { |e| e.result.numerator }, streamed.months.map { |e| e.result.numerator }
+    assert_equal [ 52.0, 55.0, 60.0 ], streamed.months.map(&:rate)
+    assert_equal [ 2.0, 5.0, 10.0 ], streamed.months.map(&:change)
+    assert_equal 1, source.each_calls, "the patient source must be read exactly once"
+  end
+
+  # -- Known 0% ------------------------------------------------------------------
+
+  ZERO_MONTH_ENDS = [ Date.new(2025, 6, 30) ].freeze
+
+  # Baseline 2024: 2 eligible, 1 controlled (50.0%). Month 2025-06-30
+  # (2024-07-01..2025-06-30): 2 eligible, none controlled (0.0%).
+  def test_a_month_with_patients_but_no_numerator_is_a_known_zero
+    slices = [ [ Date.new(2024, 6, 15), 2, 1 ], [ Date.new(2025, 3, 15), 2, 0 ] ]
+    month = slice_trend(slices, "trend-zero", baseline_period: RISING_BASELINE, month_ends: ZERO_MONTH_ENDS).months.first
+
+    assert_equal 2, month.result.denominator
+    assert_equal 0, month.result.numerator
+    refute_nil month.rate, "a real 0% is known, not unknown"
+    assert_equal 0.0, month.rate
+    refute_nil month.change
+    assert_equal(-50.0, month.change)
+  end
+
+  # Baseline 2024: 2 eligible, none controlled (0.0%). Month 2025-06-30:
+  # 2 eligible, 1 controlled (50.0%).
+  def test_a_baseline_with_patients_but_no_numerator_is_a_known_zero
+    slices = [ [ Date.new(2024, 6, 15), 2, 0 ], [ Date.new(2025, 3, 15), 2, 1 ] ]
+    trend = slice_trend(slices, "trend-zero", baseline_period: RISING_BASELINE, month_ends: ZERO_MONTH_ENDS)
+
+    assert_equal 2, trend.baseline.denominator
+    refute_nil trend.baseline_rate, "a real 0% baseline is known, not unknown"
+    assert_equal 0.0, trend.baseline_rate
+    assert_equal 50.0, trend.months.first.rate
+    refute_nil trend.months.first.change
+    assert_equal 50.0, trend.months.first.change
+  end
+
+  # -- Rounding ------------------------------------------------------------------
+
+  # Baseline 2024: 1/3 (33.3%). 2025-06-30 (2024-07-01..2025-06-30): 1/2
+  # (50.0%). 2025-12-31 (2025-01-01..2025-12-31): 2/3 (66.7%). Change is taken
+  # from the displayed one-decimal rates: 50.0-33.3 = 16.7, 66.7-33.3 = 33.4.
+  def test_change_is_the_rounded_difference_of_the_displayed_rates
+    slices = [ [ Date.new(2024, 6, 15), 3, 1 ], [ Date.new(2025, 3, 15), 2, 1 ], [ Date.new(2025, 9, 15), 1, 1 ] ]
+    trend = slice_trend(slices, "trend-round", baseline_period: RISING_BASELINE,
+      month_ends: [ Date.new(2025, 6, 30), Date.new(2025, 12, 31) ])
+
+    assert_equal 33.3, trend.baseline_rate
+    assert_equal [ 2, 3 ], trend.months.map { |e| e.result.denominator }
+    assert_equal [ 50.0, 66.7 ], trend.months.map(&:rate)
+    assert_equal [ 16.7, 33.4 ], trend.months.map(&:change)
+    trend.months.each { |entry| assert_kind_of Float, entry.change }
+  end
+
   # -- Real CRS measure ----------------------------------------------------------
 
   CHBP_BASELINE = Date.new(2024, 1, 1)..Date.new(2024, 6, 30)
@@ -289,10 +434,18 @@ class Rook::MeasureTrendTest < Minitest::Test
 
   private
 
-  def build_trend(measure: SyntheticControlMeasure.new, month_ends: RISING_MONTH_ENDS)
+  def build_trend(measure: SyntheticControlMeasure.new, month_ends: RISING_MONTH_ENDS,
+                  patients: rising_patients, baseline_period: RISING_BASELINE)
     Rook::MeasureTrend.new(
-      measure: measure, patients: rising_patients, baseline_period: RISING_BASELINE,
+      measure: measure, patients: patients, baseline_period: baseline_period,
       month_ends: month_ends
+    )
+  end
+
+  def slice_trend(slices, prefix, baseline_period:, month_ends:)
+    Rook::MeasureTrend.new(
+      measure: SyntheticControlMeasure.new, patients: patients_from(slices, prefix),
+      baseline_period: baseline_period, month_ends: month_ends
     )
   end
 
