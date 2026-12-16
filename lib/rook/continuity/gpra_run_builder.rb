@@ -264,17 +264,17 @@ module Rook
         records = report.patient_records.to_h { |record| [ record.id, record ] }
         patient_resources.to_h do |patient|
           id = patient["id"].to_s
-          [ keys.fetch(id), facts_for(patient, records.fetch(id)) ]
+          [ keys.fetch(id), facts_for(records.fetch(id)) ]
         end
       end
 
-      def facts_for(patient, record)
+      def facts_for(record)
         encounters = record.encounters.map { |encounter| [ encounter, start_date(record, encounter) ] }
         {
           "visit" => (visit = visit?(encounters)),
           "clinic_mapped" => clinic_mapped(encounters, visit),
           "lab_in_taxonomy" => lab_in_taxonomy(record),
-          "beneficiary_status" => beneficiary_status?(patient)
+          "beneficiary_status" => beneficiary_status?(record)
         }
       end
 
@@ -364,10 +364,10 @@ module Rook
         date_value(record, observation["issued"]) || date_value(record, observation["effectiveDateTime"])
       end
 
-      # The first beneficiary extension decides, as the evaluation reads it.
-      def beneficiary_status?(patient)
-        extension = list(patient["extension"]).find { |entry| entry["url"] == T::IHS_BENEFICIARY_EXT }
-        !extension.nil? && extension["valueCode"].is_a?(String) && !extension["valueCode"].empty?
+      # True when the evaluation determined a beneficiary class (rook#255):
+      # missing, conflicting or unreadable classes hold the patient out.
+      def beneficiary_status?(record)
+        record.fact_determination("beneficiary-class").determined?
       end
 
       def dict(value)

@@ -560,8 +560,9 @@ module ParityHarness
 
           require_population_hash!(platform, root, population)
           require_supplemental_feed!(platform, root)
-          resources = Rook::Ingest.load(*renderer.feeds_for(platform, root: root))
-          out[platform] = rook_by_measure(resources, population, platform)
+          feeds = renderer.feeds_for(platform, root: root)
+          resources = Rook::Ingest.load(*feeds)
+          out[platform] = rook_by_measure(resources, population, platform, feeds.map(&:source))
         end
       end
 
@@ -591,8 +592,10 @@ module ParityHarness
         File.foreach(path).any? { |line| !line.strip.empty? }
       end
 
-      def rook_by_measure(resources, population, platform)
-        report = Rook::Crs::NationalGpraReport.new(resources: resources, period: population.period)
+      # +sources+: the descriptors of the feeds +resources+ came from, so the
+      # report reads their supplemental facts (rook#255).
+      def rook_by_measure(resources, population, platform, sources = [])
+        report = Rook::Crs::NationalGpraReport.new(resources: resources, period: population.period, sources: sources)
         held_out = report.undetermined_patients
         unless held_out.empty?
           raise ArgumentError, "#{platform} patients could not be determined by the site profile: #{held_out.join(" ")}"

@@ -89,25 +89,22 @@ The population is synthetic, and the RPMS twin used for a live run is synthetic.
 
 ## Matches CRS
 
-No measure is listed yet. This list is empty.
+- Poor Glycemic Control (CRS 26.0, BGP build IHS CLINICAL REPORTING 26.0, twin image ghcr.io/lakeraven/openrpms:bcer-9.0-20261203-78e84d9-ydb)
+- Good Glycemic Control (CRS 26.0, BGP build IHS CLINICAL REPORTING 26.0, twin image ghcr.io/lakeraven/openrpms:bcer-9.0-20261203-78e84d9-ydb)
+- Controlling High Blood Pressure (CRS 26.0, BGP build IHS CLINICAL REPORTING 26.0, twin image ghcr.io/lakeraven/openrpms:bcer-9.0-20261203-78e84d9-ydb)
+- Depression Screening 12-17 (CRS 26.0, BGP build IHS CLINICAL REPORTING 26.0, twin image ghcr.io/lakeraven/openrpms:bcer-9.0-20261203-78e84d9-ydb)
+- Depression Screening 18+ (CRS 26.0, BGP build IHS CLINICAL REPORTING 26.0, twin image ghcr.io/lakeraven/openrpms:bcer-9.0-20261203-78e84d9-ydb)
 
-The population is synthetic. The committed table is `features/parity/report/parity_table.md` (JSON beside it at `features/parity/report/parity_table.json`). In that table `golden_master.source` is `crs`. `complete` is true: the recording covers all five measures. No measure is listed because the other platforms still mismatch (see below).
+The population is synthetic. The committed table is `features/parity/report/parity_table.md` (JSON beside it at `features/parity/report/parity_table.json`). In that table `golden_master.source` is `crs`. `complete` is true: the recording covers all five measures. Every platform cell is determined and no platform has a mismatch.
 
-A measure is listed here only when the committed table's `crs_parity` reads "matches CRS", the golden master is the CRS recording whose CRS version, BGP build and twin image the entry names, and every platform matches it: the table is complete, every platform cell is determined, and no platform has a mismatch. An entry is the measure name followed, in parentheses, by the CRS version, BGP build and twin image, with the values taken from the table's `golden_master`. Today `crs_parity` reads "matches CRS" for all five measures on rpms only, so none is listed.
+A measure is listed here only when the committed table's `crs_parity` reads "matches CRS", the golden master is the CRS recording whose CRS version, BGP build and twin image the entry names, and every platform matches it: the table is complete, every platform cell is determined, and no platform has a mismatch. An entry is the measure name followed, in parentheses, by the CRS version, BGP build and twin image, with the values taken from the table's `golden_master`.
 
 ## Built, not yet shown to match CRS
 
-These measures are implemented in `Rook::Crs`. Their current per-platform results and recorded mismatch causes are in `features/parity/report/parity_table.md`.
-
-- Poor Glycemic Control
-- Good Glycemic Control
-- Controlling High Blood Pressure
-- Depression Screening 12-17
-- Depression Screening 18+
+None. Every measure implemented in `Rook::Crs` is listed above. Per-platform results are in `features/parity/report/parity_table.md`.
 
 ## Designed, not built
 
-- #148 CRS golden-master parity on every platform. The twin recording covers all five measures and the rpms cells show no mismatch against it. The other platforms still mismatch on the supplemental feed.
 - #121 and #150 Dental measures. `Rook::Crs::Measures` has none.
 - #139 The rest of the CRS national GPRA measure set. The engine today implements the five measures listed above.
 - #98 Area and National export flat file.
@@ -117,7 +114,7 @@ These measures are implemented in `Rook::Crs`. Their current per-platform result
 - #134 Small-count suppression.
 - #135 Reviewer hold.
 - #141 Run comparison and continuity report.
-- #157 Supplemental file. `Rook::Crs::Population` does not read supplemental-feed facts. The supplemental-data port is a host interface, not that file.
+- #157 Supplemental file. `Rook::Crs::Population` reads beneficiary class, GPRA community and clinic code from supplemental-fact Observations on the supplemental channel (see `docs/measures/fhir-mapping.md`); the file itself and the other supplemental-data port facts are not built. The supplemental-data port is a host interface, not that file.
 - #162 and #164 Scheduled loading and a product CLI.
 - #177 SMART Backend Services.
 - #137 Customer-defined measures supplied outside this gem's code.
