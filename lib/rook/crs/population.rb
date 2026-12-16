@@ -124,6 +124,13 @@ module Rook
         end
       end
 
+      # The FHIR Patient Hash this record was built from, as given. Read by
+      # the race and tribal-affiliation stratifiers (rook#133); never by the
+      # population or measure predicates.
+      def fhir_patient
+        @patient
+      end
+
       def add_condition(r) = @conditions << r
       def add_observation(r) = @observations << r
       def add_procedure(r) = @procedures << r
