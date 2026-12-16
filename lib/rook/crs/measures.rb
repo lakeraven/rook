@@ -154,6 +154,85 @@ module Rook
           "No depression screening or mood disorder diagnosis in the measurement period"
         end
       end
+
+      # GPRA: Access to Dental Services (§2.2.1; dossier dental.md). User
+      # Population, no age limit (BGP0D21 I9: `I '$G(BGPACTUP) S BGPSTOP=1 Q`);
+      # numerator: a documented dental visit in the period
+      # (DENTSRVD^BGP0D211).
+      class DentalAccess < MeasureDefinition
+        def id = "crs-v26-dental-access"
+        def title = "Access to Dental Services"
+        def interpretation = "Higher is better. Numerator = documented dental visit during the Report Period."
+
+        def in_denominator?(patient, period)
+          patient.user_population?(period)
+        end
+
+        def in_numerator?(patient, period)
+          patient.dental_visit_documented?(period)
+        end
+
+        def care_gap?(patient, period)
+          !in_numerator?(patient, period)
+        end
+
+        def gap_reason(_patient, _period)
+          "No documented dental visit in the measurement period"
+        end
+      end
+
+      # GPRA: Dental Sealants (§2.2.2; dossier dental.md). User Population
+      # ages 2-15: I10^BGP0D3 BGPD7 is `BGPAGEB>1,BGPAGEB<16` with
+      # BGPAGEB=$$AGE^AUPNPAT(DFN,BGPBDATE) (BGP0D1), the CRS age at the
+      # period start. Numerator: an intact sealant (I10/I101^BGP0D3,
+      # SEAL/SEALR/SEALDEV^BGP0D3A).
+      class DentalSealants < MeasureDefinition
+        def id = "crs-v26-dental-sealants"
+        def title = "Dental Sealants"
+        def interpretation = "Higher is better. Numerator = at least one intact dental sealant."
+
+        def in_denominator?(patient, period)
+          patient.user_population?(period) && (2..15).cover?(patient.crs_age_on(period.start_date))
+        end
+
+        def in_numerator?(patient, period)
+          patient.intact_sealant?(period)
+        end
+
+        def care_gap?(patient, period)
+          !in_numerator?(patient, period)
+        end
+
+        def gap_reason(_patient, _period)
+          "No intact dental sealant documented"
+        end
+      end
+
+      # GPRA: Topical Fluoride (§2.2.3; dossier dental.md). User Population
+      # ages 1-15: I11^BGP0D3 BGPD2 is `BGPAGEB>0,BGPAGEB<16` (CRS age at the
+      # period start). Numerator: one or more topical fluoride applications
+      # in the period (TF^BGP0D3A; I11^BGP0D3 BGPN3 is the TF count > 0).
+      class TopicalFluoride < MeasureDefinition
+        def id = "crs-v26-topical-fluoride"
+        def title = "Topical Fluoride"
+        def interpretation = "Higher is better. Numerator = one or more topical fluoride applications during the Report Period."
+
+        def in_denominator?(patient, period)
+          patient.user_population?(period) && (1..15).cover?(patient.crs_age_on(period.start_date))
+        end
+
+        def in_numerator?(patient, period)
+          patient.topical_fluoride?(period)
+        end
+
+        def care_gap?(patient, period)
+          !in_numerator?(patient, period)
+        end
+
+        def gap_reason(_patient, _period)
+          "No topical fluoride application in the measurement period"
+        end
+      end
     end
   end
 end

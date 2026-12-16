@@ -23,6 +23,8 @@ module Rook
       BH_EXAM_SYSTEM = "https://terminology.lakeraven.com/CodeSystem/bh-exam"
       BH_EXAM_RESULT_SYSTEM = "https://terminology.lakeraven.com/CodeSystem/bh-exam-result"
       BHS_PROBLEM_SYSTEM = "https://terminology.lakeraven.com/CodeSystem/bhs-problem-code"
+      RPMS_DENTAL_SYSTEM = "https://terminology.lakeraven.com/CodeSystem/rpms-dental-ada"
+      PCC_EXAM_SYSTEM = "https://terminology.lakeraven.com/CodeSystem/pcc-exam"
 
       # [SURVEILLANCE DIABETES]: ICD-10 E10.* through E13.* (§2.1.2.5).
       DIABETES_ICD10_PREFIXES = %w[E10 E11 E12 E13].freeze
@@ -64,6 +66,54 @@ module Rook
       PHQ9_LOINC = "44261-6"
       DEPRESSION_MEASUREMENT_TYPES = %w[PHQ9 PHQT EPDS].freeze
 
+      # -- Dental (§2.2; rook#121; M: CRS 26.0 BGP0D211, BGP0D3, BGP0D3A) -----
+      # The twin build holds no entries for these taxonomies, so the lists come
+      # from the §2.2 text (docs/measures/dental.md, open question for #150).
+
+      # IHS Dental Tracking codes 0000 and 0190: arms 1 and 2 of
+      # DENTSRVD^BGP0D211 (§2.2.1.5).
+      DENTAL_VISIT_TRACKING_CODES = %w[0000 0190].freeze
+
+      # PCC exam code 30: arm 4 of DENTSRVD^BGP0D211 (`LAST EXAM 30`).
+      DENTAL_EXAM_CODE = "30"
+
+      # [BGP DENTAL VISIT DXS]: ICD-10 POVs, arm 5 of DENTSRVD^BGP0D211
+      # (LASTDX^BGP0UTL1; §2.2.1.5).
+      DENTAL_VISIT_DXS = %w[Z01.20 Z01.21 Z13.84 Z29.3].freeze
+
+      # [BGP DENTAL VISIT CPT CODES] (CPT^BGP0DU; §2.2.1.5): D0110–D0390,
+      # D0415–D9952, D9970–D9974, D9995, D9996, D9999.
+      DENTAL_VISIT_CPT_RANGES = [ 110..390, 415..9952, 9970..9974, 9995..9996, 9999..9999 ].freeze
+
+      # DVADA^BGP0D211 ranges (the M, which matches the §2.2.1.5 prose list).
+      # Numeric RPMS Dental/ADA codes: 110–390, 415–471, 601–603, 999–9974,
+      # 9995, 9996, 9999.
+      DVADA_NUMERIC_RANGES = [ 110..390, 415..471, 601..603, 999..9974, 9995..9996, 9999..9999 ].freeze
+      # D-codes: D0120–D0389, D0415–D0470, D0701–D0804, D0999–D9974, D9995,
+      # D9996, D9999.
+      DVADA_D_RANGES = [ 120..389, 415..470, 701..804, 999..9974, 9995..9996, 9999..9999 ].freeze
+
+      # SEAL/SEALR^BGP0D3A: RPMS Dental/ADA sealant codes (§2.2.2.5).
+      SEALANT_ADA_CODES = %w[1351 1352 1353 D1351 D1352 D1353].freeze
+      # SEAL/SEALR^BGP0D3A: CPT sealant codes (§2.2.2.5).
+      SEALANT_CPT_CODES = %w[D1351 D1352 D1353].freeze
+      # IHS Dental Tracking code 0007, read by SEALDEV^BGP0D3A over the 1,096
+      # days (FMADD(BGPEDATE,-1096)) ending at the period end; the prose says
+      # "past three years" and M wins.
+      SEALANT_TRACKING_CODE = "0007"
+      SEALANT_TRACKING_DAYS = 1096
+
+      # [BGP TOPICAL FLUORIDE ADA CODES] (TF^BGP0D3A; §2.2.3.5). TF also
+      # hard-codes D1201, D1203, D1204, D1205, D1206, D1208, 1354 and D5986
+      # but reads them with $$VAL^XBDIQ1(9999999.31,Y,.01), Y being the V
+      # DENTAL entry number and not the ADA pointer: Rook does not encode that
+      # arm (fail closed), so V DENTAL 1354 and D1201–D1205 do not count.
+      FLUORIDE_ADA_CODES = %w[1201 1203 1204 1205 1206 1208 5986 D1206 D1208 D1354 D5986].freeze
+      # [BGP CPT TOPICAL FLUORIDE] (TF^BGP0D3A; §2.2.3.5).
+      FLUORIDE_CPT_CODES = %w[D1201 D1203 D1204 D1205 D1206 D1208 D5986 99188 0792T].freeze
+      # [BGP TOPICAL FLUORIDE DXS] (TF^BGP0D3A; §2.2.3.5).
+      FLUORIDE_DXS = %w[Z29.3].freeze
+
       module_function
 
       def diabetes_code?(system, code)
@@ -94,6 +144,35 @@ module Rook
       def depression_measurement?(system, code)
         (system == LOINC && code == PHQ9_LOINC) ||
           (system == MEASUREMENT_TYPE_SYSTEM && DEPRESSION_MEASUREMENT_TYPES.include?(code))
+      end
+
+      # CPT^BGP0DU over [BGP DENTAL VISIT CPT CODES]: D plus four digits.
+      def dental_visit_cpt?(code)
+        d_code_in?(code, DENTAL_VISIT_CPT_RANGES)
+      end
+
+      # DVADA^BGP0D211: an RPMS Dental/ADA code, numeric or D-prefixed, in the
+      # accepted ranges. Anything else does not qualify.
+      def dvada_code?(code)
+        text = code.to_s
+        if (match = /\A\d+\z/.match(text))
+          DVADA_NUMERIC_RANGES.any? { |range| range.cover?(match[0].to_i) }
+        else
+          d_code_in?(text, DVADA_D_RANGES)
+        end
+      end
+
+      def dental_visit_dx?(system, code)
+        system == ICD10 && DENTAL_VISIT_DXS.include?(code)
+      end
+
+      def fluoride_dx?(system, code)
+        system == ICD10 && FLUORIDE_DXS.include?(code)
+      end
+
+      def d_code_in?(code, ranges)
+        match = /\AD(\d{4})\z/.match(code.to_s)
+        !match.nil? && ranges.any? { |range| range.cover?(match[1].to_i) }
       end
     end
   end

@@ -26,6 +26,8 @@ CRS-relevant information shows up as a parity break. Entries marked
 | PHQ-9 / PHQ-T / EPDS (V MEASUREMENT) | `Observation` — survey; LOINC `44261-6` (PHQ-9 total) or system `https://terminology.lakeraven.com/CodeSystem/rpms-measurement-type` code `PHQ9`/`PHQT`/`EPDS` *(provisional)*, `valueQuantity`, `effectiveDateTime` |
 | Exam (V EXAM / BH exam 36) | `Observation` — system `https://terminology.lakeraven.com/CodeSystem/bh-exam` code `36`, `valueCodeableConcept` from `…/CodeSystem/bh-exam-result` (`P`/`N`/`R`), `effectiveDateTime` *(provisional)* |
 | BHS problem code (e.g. 14.1) | `Observation` — system `https://terminology.lakeraven.com/CodeSystem/bhs-problem-code` code `14.1`, `effectiveDateTime` *(provisional)* |
+| Dental (V DENTAL) | `Procedure` — system `https://terminology.lakeraven.com/CodeSystem/rpms-dental-ada`, code as RPMS stores it (`0000`, `D1351`, `1206`), `performedDateTime` = visit date, optional `encounter` reference *(provisional)*. A D-code counts as CPT only in the CPT system; in this system it is V DENTAL |
+| Dental exam (PCC V EXAM 30) | `Observation` — system `https://terminology.lakeraven.com/CodeSystem/pcc-exam` code `30`, `effectiveDateTime` *(provisional)* |
 | Currently-pregnant (Reproductive Factors) | `Observation` — LOINC `82810-3` (pregnancy status), `valueCodeableConcept` SNOMED `77386006` (pregnant), `effectiveDateTime` in period |
 
 **Known contract gaps (loud — from review, tracked for the adapter design):**
