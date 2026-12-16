@@ -77,6 +77,10 @@ facts; not pregnant.
 | `has a BH depression screening exam recorded <date> with result "<r>"` | BHS record, exam code 36, result `<r>` (`^AMHREC` result field), dated `<date>` |
 | `has no depression screening during the report period` | Absence — seed nothing |
 | `has no hypertension Problem List entry` | Absence — seed nothing |
+| `has RPMS dental code "<c>" recorded <date>` | V DENTAL, RPMS Dental/ADA code `<c>` exactly as RPMS stores it (e.g. `0000`, `0007`, `D1351`), on an ambulatory visit (svc cat A, clinic 01) dated `<date>`; the `Procedure` (system `https://terminology.lakeraven.com/CodeSystem/rpms-dental-ada`) references that visit |
+| `has a dental exam recorded <date>` | V EXAM, PCC exam code **30** (dental exam), on an ambulatory visit dated `<date>` (`Observation`, system `https://terminology.lakeraven.com/CodeSystem/pcc-exam`) |
+| `has a topical fluoride POV recorded <date>` | V POV ICD-10 **Z29.3**, ambulatory visit dated `<date>` |
+| `has a topical fluoride application with no date` | V DENTAL RPMS Dental/ADA code **D1206** with no visit date (no visit seeded, no `performedDateTime`): an undetermined dental record |
 
 ## Problem status filed on the twin
 
@@ -140,3 +144,11 @@ replay driver.
   (denominator, numerator) strata of §2.5.4 (one numerator definition applied
   per denominator; the suffix names the stratum, not a separate spec numerator)
 - `diabetic patients without a documented A1c` — patient list (§2.1.2.7)
+- `Dental Access` / `Dental Sealants` / `Topical Fluoride` — the GPRA
+  (denominator, numerator) pairs of §2.2.1, §2.2.2 and §2.2.3
+
+## Run counts (Then side)
+
+- `the run counts <n> undetermined dental record(s)` — the number of dental
+  records (V DENTAL, dental CPT, V EXAM 30, dental POV) across the run that
+  carry no date: undetermined, never counted toward a numerator

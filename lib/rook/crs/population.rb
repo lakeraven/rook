@@ -431,7 +431,265 @@ module Rook
             .uniq.size
       end
 
+      # -- Dental evidence (§2.2; rook#121; CRS 26.0 BGP0D211, BGP0D3, BGP0D3A) --
+
+      # DENTSRVD^BGP0D211, all dated within the period: V DENTAL 0000 or 0190;
+      # CPT in [BGP DENTAL VISIT CPT CODES] (CPT^BGP0DU, no service-category
+      # exclusion); PCC exam 30; POV [BGP DENTAL VISIT DXS]; then any other V
+      # DENTAL code accepted by DVADA^BGP0D211. M skips chart-review (C) and
+      # telephone (T) visits for that last arm; the Encounter contract cannot
+      # show those categories, so the arm counts a code only when its
+      # Procedure's encounter reference resolves to one of this patient's
+      # Encounters of a QUALIFYING_CLASSES class (fail closed). An undated
+      # record never counts.
+      def dental_visit_documented?(period)
+        dental_ada_procedure?(period) { |code| Terminology::DENTAL_VISIT_TRACKING_CODES.include?(code) } ||
+          dental_cpt_procedure?(period) { |code| Terminology.dental_visit_cpt?(code) } ||
+          dental_exam_30?(period) ||
+          dental_pov?(period, :dental_visit_dx?) ||
+          dvada_on_qualifying_visit?(period)
+      end
+
+      # I10/I101^BGP0D3 with SEAL/SEALR/SEALDEV^BGP0D3A: a sealant code
+      # (V DENTAL or CPT) in the period, or IHS Dental Tracking 0007 within
+      # the 1,096 days ending at the period end (FMADD(BGPEDATE,-1096)),
+      # inclusive.
+      def intact_sealant?(period)
+        tracking_window = (period.end_date - Terminology::SEALANT_TRACKING_DAYS)..period.end_date
+        dental_ada_procedure?(period) { |code| Terminology::SEALANT_ADA_CODES.include?(code) } ||
+          dental_cpt_procedure?(period) { |code| Terminology::SEALANT_CPT_CODES.include?(code) } ||
+          dental_ada_procedure?(tracking_window) { |code| code == Terminology::SEALANT_TRACKING_CODE }
+      end
+
+      # TF^BGP0D3A, dated in the period: V DENTAL in [BGP TOPICAL FLUORIDE ADA
+      # CODES] (the hard-coded VAL^XBDIQ1 arm is not encoded), CPT in
+      # [BGP CPT TOPICAL FLUORIDE], or POV [BGP TOPICAL FLUORIDE DXS].
+      def topical_fluoride?(period)
+        dental_ada_procedure?(period) { |code| Terminology::FLUORIDE_ADA_CODES.include?(code) } ||
+          dental_cpt_procedure?(period) { |code| Terminology::FLUORIDE_CPT_CODES.include?(code) } ||
+          dental_pov?(period, :fluoride_dx?)
+      end
+
+      # Dental records one of the three dental measures would read but that
+      # carry no date: they never satisfy a numerator. Counted per record,
+      # after the same status gate the numerators use: a V DENTAL Procedure, a
+      # CPT Procedure in a dental CPT set, a PCC exam 30 Observation, or an
+      # encounter-diagnosis Condition with a dental POV code that the engine
+      # cannot date (#dental_pov_date is nil).
+      def undetermined_dental_record_count
+        dental_cpt_sets = [ Terminology::FLUORIDE_CPT_CODES, Terminology::SEALANT_CPT_CODES ]
+        undated_procedures = dental_procedures.count do |procedure, system, code|
+          dental = system == Terminology::RPMS_DENTAL_SYSTEM ||
+                   (system == Terminology::CPT &&
+                    (Terminology.dental_visit_cpt?(code) || dental_cpt_sets.any? { |set| set.include?(code) }))
+          dental && parse_date(procedure["performedDateTime"]).nil?
+        end
+        undated_exams = dental_exams.count { |o| obs_date(o).nil? }
+        undated_povs = dental_povs.count do |c|
+          (coded?(c, :dental_visit_dx?) || coded?(c, :fluoride_dx?)) && dental_pov_date(c).nil?
+        end
+        undated_procedures + undated_exams + undated_povs
+      end
+
+      # Why a dental measure cannot be determined for this patient, or nil:
+      # :undated when a record that measure could accept carries no date;
+      # :status_unknown when such a record's status is outside its FHIR R4
+      # value set, "unknown", or absent
+      # (never evidence, but not known to be a non-event either);
+      # :unlinked (Access only) when a V DENTAL code accepted by DVADA is in the
+      # period but its visit link fails. +measure+ is :access, :sealants or
+      # :fluoride.
+      def undetermined_dental_reason(measure, period)
+        return :undated if undated_dental_for?(measure)
+        return :status_unknown if status_unknown_dental_for?(measure)
+        return :unlinked if measure == :access && unlinked_dvada_code?(period)
+
+        nil
+      end
+
       private
+
+      DENTAL_EXAM_STATUSES = %w[final amended corrected].freeze
+      # FHIR R4 value sets; matched exactly, with no case or whitespace folding.
+      PROCEDURE_STATUSES = %w[
+        preparation in-progress not-done on-hold stopped completed entered-in-error unknown
+      ].freeze
+      OBSERVATION_STATUSES = %w[
+        registered preliminary final amended corrected cancelled entered-in-error unknown
+      ].freeze
+      # Access accepts, for V DENTAL, the tracking codes (arms 1 and 2) and any
+      # code DVADA accepts (arm 6): an RPMS V DENTAL entry is dated by its
+      # visit, so an undated DVADA code is not evidence of absence.
+      DENTAL_ACCEPTED = {
+        access: {
+          procedures: [
+            [ Terminology::RPMS_DENTAL_SYSTEM,
+              ->(c) { Terminology::DENTAL_VISIT_TRACKING_CODES.include?(c) || Terminology.dvada_code?(c) } ],
+            [ Terminology::CPT, ->(c) { Terminology.dental_visit_cpt?(c) } ]
+          ],
+          exam: true, pov: :dental_visit_dx?
+        },
+        sealants: {
+          procedures: [
+            [ Terminology::RPMS_DENTAL_SYSTEM,
+              ->(c) { Terminology::SEALANT_ADA_CODES.include?(c) || c == Terminology::SEALANT_TRACKING_CODE } ],
+            [ Terminology::CPT, ->(c) { Terminology::SEALANT_CPT_CODES.include?(c) } ]
+          ],
+          exam: false, pov: nil
+        },
+        fluoride: {
+          procedures: [
+            [ Terminology::RPMS_DENTAL_SYSTEM, ->(c) { Terminology::FLUORIDE_ADA_CODES.include?(c) } ],
+            [ Terminology::CPT, ->(c) { Terminology::FLUORIDE_CPT_CODES.include?(c) } ]
+          ],
+          exam: false, pov: :fluoride_dx?
+        }
+      }.freeze
+      private_constant :DENTAL_ACCEPTED
+
+      REFUTED_VERIFICATION = %w[entered-in-error refuted].freeze
+
+      # The one status gate for dental evidence. Procedures: status
+      # "completed" with String system and code, as [procedure, system, code].
+      def dental_procedures
+        procedures.filter_map do |p|
+          next unless p["status"] == "completed"
+
+          coding = p.dig("code", "coding", 0)
+          system = coding.is_a?(Hash) ? coding["system"] : nil
+          code = coding.is_a?(Hash) ? coding["code"] : nil
+          [ p, system, code ] if system.is_a?(String) && code.is_a?(String)
+        end
+      end
+
+      # PCC exam 30 Observations with status final, amended or corrected.
+      def dental_exams
+        observations.select do |o|
+          DENTAL_EXAM_STATUSES.include?(o["status"]) &&
+            obs_code(o) == [ Terminology::PCC_EXAM_SYSTEM, Terminology::DENTAL_EXAM_CODE ]
+        end
+      end
+
+      # A status that neither confirms nor refutes a record: outside its FHIR
+      # R4 value set (+known+), "unknown", or absent (not a String).
+      def unknown_dental_status?(record, known)
+        status = record["status"]
+        !status.is_a?(String) || status == "unknown" || !known.include?(status)
+      end
+
+      # Dental Procedures and exam 30 Observations a measure would accept by
+      # code but whose status is outside its FHIR R4 value set, "unknown", or
+      # absent. Their dates are not read.
+      def status_unknown_dental_for?(measure)
+        accepted = DENTAL_ACCEPTED.fetch(measure)
+        return true if procedures.any? do |p|
+          next false unless unknown_dental_status?(p, PROCEDURE_STATUSES)
+
+          coding = p.dig("code", "coding", 0)
+          system = coding.is_a?(Hash) ? coding["system"] : nil
+          code = coding.is_a?(Hash) ? coding["code"] : nil
+          system.is_a?(String) && code.is_a?(String) &&
+            accepted[:procedures].any? { |sys, test| system == sys && test.call(code) }
+        end
+
+        accepted[:exam] && observations.any? do |o|
+          unknown_dental_status?(o, OBSERVATION_STATUSES) && obs_code(o) == [ Terminology::PCC_EXAM_SYSTEM, Terminology::DENTAL_EXAM_CODE ]
+        end
+      end
+
+      # Undated gated records one measure could accept (the undated count's
+      # per-measure form). Records are classified by system and code before
+      # their date is read.
+      def undated_dental_for?(measure)
+        accepted = DENTAL_ACCEPTED.fetch(measure)
+        undated = dental_procedures.any? do |p, system, code|
+          accepted[:procedures].any? { |sys, test| system == sys && test.call(code) } &&
+            parse_date(p["performedDateTime"]).nil?
+        end
+        undated ||= accepted[:exam] && dental_exams.any? { |o| obs_date(o).nil? }
+        undated || (accepted[:pov] && dental_povs.any? do |c|
+          coded?(c, accepted[:pov]) && dental_pov_date(c).nil?
+        end)
+      end
+
+      # An in-period V DENTAL code accepted by DVADA whose visit link fails.
+      def unlinked_dvada_code?(period)
+        dental_procedures.any? do |p, system, code|
+          system == Terminology::RPMS_DENTAL_SYSTEM && Terminology.dvada_code?(code) &&
+            (d = parse_date(p["performedDateTime"])) && period.cover?(d) &&
+            !qualifying_visit_on?(p.dig("encounter", "reference"), d)
+        end
+      end
+
+      # Encounter-diagnosis Conditions with no verificationStatus coding of
+      # entered-in-error or refuted.
+      def dental_povs
+        povs.reject do |c|
+          codings = c.dig("verificationStatus", "coding")
+          codings.is_a?(Array) && codings.any? do |coding|
+            coding.is_a?(Hash) && REFUTED_VERIFICATION.include?(coding["code"])
+          end
+        end
+      end
+
+      # A Procedure of +system+ whose code satisfies the block and whose
+      # performedDateTime is a date within +window+ (a period or Range).
+      def dated_procedure?(system, window)
+        dental_procedures.any? do |p, procedure_system, code|
+          procedure_system == system && yield(code) &&
+            (d = parse_date(p["performedDateTime"])) && window.cover?(d)
+        end
+      end
+
+      def dental_ada_procedure?(window, &)
+        dated_procedure?(Terminology::RPMS_DENTAL_SYSTEM, window, &)
+      end
+
+      def dental_cpt_procedure?(window, &)
+        dated_procedure?(Terminology::CPT, window, &)
+      end
+
+      def dental_exam_30?(period)
+        dental_exams.any? { |o| (d = obs_date(o)) && period.cover?(d) }
+      end
+
+      def dental_pov?(period, predicate)
+        dental_povs.any? do |c|
+          coded?(c, predicate) && (d = dental_pov_date(c)) && period.cover?(d)
+        end
+      end
+
+      # Dental POVs are dated by recordedDate only; an onset date is not the
+      # visit date (condition_date, which other measures use, is unchanged).
+      def dental_pov_date(condition)
+        parse_date(condition["recordedDate"])
+      end
+
+      # DVADA arm: a V DENTAL code accepted by DVADA^BGP0D211 on a visit that
+      # is not chart review or telephone. The Procedure's encounter reference
+      # must name an Encounter of this patient, of a QUALIFYING_CLASSES class,
+      # with status "finished" (the visit happened), starting on the
+      # Procedure's date (DENTSRVD links the V DENTAL entry to
+      # its visit).
+      def dvada_on_qualifying_visit?(period)
+        dental_procedures.any? do |p, system, code|
+          system == Terminology::RPMS_DENTAL_SYSTEM && Terminology.dvada_code?(code) &&
+            (d = parse_date(p["performedDateTime"])) && period.cover?(d) &&
+            qualifying_visit_on?(p.dig("encounter", "reference"), d)
+        end
+      end
+
+      def qualifying_visit_on?(reference, date)
+        return false unless reference.is_a?(String)
+
+        segments = reference.sub(Population::HISTORY_SUFFIX, "").split("/").reject(&:empty?)
+        return false unless segments.size >= 2 && segments[-2] == "Encounter"
+
+        encounters.any? do |e|
+          e["status"] == "finished" && e["id"] == segments.last && QUALIFYING_CLASSES.include?(e.dig("class", "code")) &&
+            encounter_date(e) == date
+        end
+      end
 
       # First Coding in clinic-code-system order across every +type+ concept.
       # A coding in another system is not a clinic. A non-array +type+, or a
