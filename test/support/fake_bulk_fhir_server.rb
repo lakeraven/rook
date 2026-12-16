@@ -92,6 +92,13 @@ class FakeBulkFhirServer
     @download_http_status_type = nil
     @omit_manifest_error = false
     @manifest_operation_outcome_output = false
+    @kickoff_busy = []
+    @kickoff_busy_outcome_body = false
+    @status_busy = []
+    @status_busy_repeat = false
+    @status_busy_outcome_body = false
+    @download_busy = {}
+    @extra_output_types = []
   end
 
   def base_origin
@@ -285,6 +292,48 @@ class FakeBulkFhirServer
     self
   end
 
+  # Answers the next kick-offs with each +[status, retry_after]+ pair in
+  # turn (e.g. +[[429, "2"]]+), then behaves normally. A nil retry_after
+  # omits the header; any other value is sent verbatim via +to_s+. With
+  # +operation_outcome_body+ each busy answer carries an OperationOutcome.
+  def configure_kickoff_busy(responses, operation_outcome_body: false)
+    @kickoff_busy = responses.map(&:dup)
+    @kickoff_busy_outcome_body = operation_outcome_body
+    self
+  end
+
+  # Answers status polls with each +[status, retry_after]+ pair in turn
+  # before the normal poll sequence. With +repeat: true+ the first pair is
+  # returned forever.
+  def configure_status_busy(responses, repeat: false, operation_outcome_body: false)
+    @status_busy = responses.map(&:dup)
+    @status_busy_repeat = repeat
+    @status_busy_outcome_body = operation_outcome_body
+    self
+  end
+
+  # Answers every download of +resource_type+ with +status+ (e.g. 429 or
+  # 503) and the given Retry-After.
+  def configure_download_busy(resource_type:, status:, retry_after: "1")
+    @download_busy[resource_type] = [ status, retry_after ]
+    self
+  end
+
+  # Adds a manifest output entry of +type+ (count 1) whose file holds one
+  # synthetic resource of that type.
+  def configure_additional_output_type(type)
+    @extra_output_types << type
+    self
+  end
+
+  def output_url_for(type)
+    @custom_output_urls[type] || "#{@base_url}/bulk-output/#{type}.ndjson?sig=#{SYNTHETIC_SIG_PARAM}"
+  end
+
+  def download_requests
+    @requests.select { |r| output_path?(URI.parse(r[:url])) }
+  end
+
   def configure_resource_without_id(resource_type: "Patient")
     @resource_without_id_type = resource_type
     self
@@ -472,6 +521,11 @@ class FakeBulkFhirServer
   end
 
   def handle_kickoff(_uri, url)
+    unless @kickoff_busy.empty?
+      status, retry_after = @kickoff_busy.shift
+      return busy_response(status, retry_after, @kickoff_busy_outcome_body)
+    end
+
     if @kickoff_200_with_content_location
       @job_seq += 1
       location_ref = @content_location_header || "#{@base_url}/$bulk-status/job-#{@job_seq}"
@@ -517,6 +571,11 @@ class FakeBulkFhirServer
   end
 
   def handle_status_poll
+    unless @status_busy.empty?
+      status, retry_after = @status_busy_repeat ? @status_busy.first : @status_busy.shift
+      return busy_response(status, retry_after, @status_busy_outcome_body)
+    end
+
     if @status_generic_error_body
       return Response.new(
         status: @status_outcome_http_status,
@@ -637,11 +696,14 @@ class FakeBulkFhirServer
     if @observation_per_patient.positive?
       outputs << output_entry("Observation", observation_ndjson_lines)
     end
+    @extra_output_types.each do |type|
+      outputs << output_entry(type, extra_output_resources(type))
+    end
     outputs
   end
 
   def output_entry(type, lines, include_count: nil)
-    url = @custom_output_urls[type] || "#{@base_url}/bulk-output/#{type}.ndjson?sig=#{SYNTHETIC_SIG_PARAM}"
+    url = output_url_for(type)
     entry = { "type" => type, "url" => url }
     omit_count = @omit_output_count && (@unverifiable_type.nil? || @unverifiable_type == type)
     show_count = include_count.nil? ? !omit_count : include_count
@@ -651,6 +713,11 @@ class FakeBulkFhirServer
 
   def handle_output_download(uri, url)
     type = output_type_for(url, uri)
+    if @download_busy.key?(type)
+      status, retry_after = @download_busy[type]
+      return busy_response(status, retry_after, false)
+    end
+
     if type == @download_generic_error_type
       return Response.new(
         status: @download_http_status,
@@ -734,7 +801,7 @@ class FakeBulkFhirServer
     when "Patient" then patient_resources
     when "Observation" then observation_resources
     when "OperationOutcome" then [ { "resourceType" => "OperationOutcome", "id" => "syn-oo-1" } ]
-    else []
+    else @extra_output_types.include?(type) ? extra_output_resources(type) : []
     end
   end
 
@@ -768,6 +835,24 @@ class FakeBulkFhirServer
       end
     end
     resources
+  end
+
+  def extra_output_resources(type)
+    [ { "resourceType" => type, "id" => "syn-#{type.downcase}-1" } ]
+  end
+
+  def busy_response(status, retry_after, outcome_body)
+    headers = {}
+    headers["retry-after"] = retry_after.to_s unless retry_after.nil?
+    body = ""
+    if outcome_body
+      body = JSON.generate(
+        "resourceType" => "OperationOutcome",
+        "issue" => [ { "severity" => "error", "code" => "throttled", "diagnostics" => SYNTHETIC_DIAGNOSTIC } ]
+      )
+      headers["content-type"] = "application/fhir+json"
+    end
+    Response.new(status: status, headers: headers, body: body)
   end
 
   def operation_outcome_response(status, code_or_codes)
