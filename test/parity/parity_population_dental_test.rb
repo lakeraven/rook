@@ -23,10 +23,10 @@ class ParityPopulationDentalTest < Minitest::Test
   def test_shipped_population_carries_the_four_dental_patients
     population = POP.load
     expected = {
-      "RP022" => [ "ZZROOKPARITY,VESPER", "F", Date.new(2015, 6, 1), "ZZROOKPARITY ALPHA", %w[dental] ],
+      "RP022" => [ "ZZROOKPARITY,VELL", "F", Date.new(2015, 6, 1), "ZZROOKPARITY ALPHA", %w[dental] ],
       "RP023" => [ "ZZROOKPARITY,WREN", "M", Date.new(1988, 7, 1), "ZZROOKPARITY BRAVO", %w[dental] ],
       "RP024" => [ "ZZROOKPARITY,XARA", "F", Date.new(2009, 6, 1), "ZZROOKPARITY ALPHA", %w[age-boundary dental] ],
-      "RP025" => [ "ZZROOKPARITY,YARROW", "M", Date.new(2023, 9, 1), "ZZROOKPARITY BRAVO", %w[age-boundary dental] ]
+      "RP025" => [ "ZZROOKPARITY,YEW", "M", Date.new(2023, 9, 1), "ZZROOKPARITY BRAVO", %w[age-boundary dental] ]
     }
     expected.each do |parity_id, (name, sex, dob, community, cohorts)|
       patient = shipped(population, parity_id)

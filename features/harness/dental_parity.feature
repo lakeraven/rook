@@ -2,9 +2,9 @@
 @harness @parity-table
 Feature: Dental parity
 
-  Scenario: Dental membership is recorded from CRS
-    Given the parity population includes dental visits, sealants and fluoride
-    When the golden master is recorded on a configured twin
+  Scenario: The committed CRS golden master lists dental membership
+    Given the parity population includes a dental visit, a dental exam and sealant and fluoride age-edge patients
+    When the committed golden master recorded from the twin is read
     Then it lists patient-level membership for access, sealants and topical fluoride
 
   Scenario: A dental mismatch without a cause fails the table

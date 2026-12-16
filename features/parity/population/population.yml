@@ -384,7 +384,7 @@ patients:
       - { type: PHQ9, score: 4, visit: v1 }
 
   - parity_id: RP022
-    name: "ZZROOKPARITY,VESPER"
+    name: "ZZROOKPARITY,VELL"
     sex: F
     dob: 2015-06-01
     beneficiary: "01"
@@ -430,7 +430,7 @@ patients:
     vitals: []
 
   - parity_id: RP025
-    name: "ZZROOKPARITY,YARROW"
+    name: "ZZROOKPARITY,YEW"
     sex: M
     dob: 2023-09-01
     beneficiary: "01"

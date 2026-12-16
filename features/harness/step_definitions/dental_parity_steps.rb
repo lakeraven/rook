@@ -4,7 +4,8 @@
 #
 # The CRS golden master is recorded from the twin (rake parity:record_golden
 # on a configured twin) and committed; these steps read that committed
-# recording and never run the twin. "When the parity table is generated" is
+# recording and the committed parity table, and never run the twin. An empty
+# CRS numerator is absence of data, so it must never read "matches CRS". "When the parity table is generated" is
 # the parity_table_steps.rb step: it reads render_root, @golden_master_path
 # and @causes_path, which the Given steps here set.
 
@@ -22,6 +23,8 @@ module DentalParityHarnessWorld
   RENDERER = ParityHarness::PopulationRenderer
   DENTAL_LABELS = [ "Dental Access", "Dental Sealants", "Topical Fluoride" ].freeze
   SEALANTS = "Dental Sealants"
+  EMPTY_NUMERATOR_LABELS = [ "Dental Sealants", "Topical Fluoride" ].freeze
+  COMMITTED_TABLE = File.expand_path("../../parity/report/parity_table.json", __dir__).freeze
   CRS_FIXTURE = File.expand_path("../../../test/fixtures/parity/crs-v26-2025-01-01_2025-12-31.json", __dir__).freeze
   COMMITTED_CAUSES = File.expand_path("../../parity/mismatch_causes.yml", __dir__).freeze
 
@@ -46,6 +49,11 @@ module DentalParityHarnessWorld
     JSON.parse(File.read(path, encoding: "UTF-8"))
   end
 
+  def dental_committed_parity_table
+    dental_assert(File.file?(COMMITTED_TABLE), "committed parity_table.json is missing")
+    JSON.parse(File.read(COMMITTED_TABLE, encoding: "UTF-8"))
+  end
+
   def dental_rook_in_denominator?(platform, parity_id, label)
     Dir.mktmpdir("dental-parity-render-") do |root|
       feeds = RENDERER.new(dental_population).render(platform, root: root)
@@ -68,7 +76,7 @@ end
 
 World(DentalParityHarnessWorld)
 
-Given("the parity population includes dental visits, sealants and fluoride") do
+Given("the parity population includes a dental visit, a dental exam and sealant and fluoride age-edge patients") do
   dental = dental_population.patients.select { |patient| Array(patient.cohorts).include?("dental") }
   dental_assert(dental.map(&:parity_id) == %w[RP022 RP023 RP024 RP025],
     "expected RP022-RP025 in the dental cohort, got #{dental.map(&:parity_id).inspect}")
@@ -82,7 +90,7 @@ Given("the parity population includes dental visits, sealants and fluoride") do
     "sealant and fluoride denominator patients must be CRS age 9, 15 and 1, got #{ages.inspect}")
 end
 
-When("the golden master is recorded on a configured twin") do
+When("the committed golden master recorded from the twin is read") do
   @dental_golden = dental_committed_golden
   dental_assert(@dental_golden.fetch("source") == "crs", "the golden master must be a CRS recording")
   dental_assert(@dental_golden.fetch("population_hash") == dental_population.content_hash,
@@ -101,6 +109,19 @@ Then("it lists patient-level membership for access, sealants and topical fluorid
       dental_assert((list - ids).empty?, "#{label} #{kind} names ids outside the population: #{(list - ids).inspect}")
     end
     dental_assert(!row.fetch("denominator").empty?, "#{label} denominator is empty")
+  end
+  access = measures.fetch("Dental Access").fetch("numerator")
+  dental_assert((%w[RP022 RP023] - access).empty?,
+    "RP022 (V DENTAL 0180) and RP023 (V EXAM 30) must be in the Dental Access numerator, got #{access.inspect}")
+  report = dental_committed_parity_table
+  DentalParityHarnessWorld::EMPTY_NUMERATOR_LABELS.each do |label|
+    numerator = measures.fetch(label).fetch("numerator")
+    dental_assert(numerator.empty?, "#{label} numerator must be empty on the twin, got #{numerator.inspect}")
+    entry = report.fetch("measures").find { |item| item.fetch("measure") == label }
+    dental_assert(entry, "committed parity table lacks #{label}")
+    dental_assert(entry.fetch("crs_parity") != DentalParityHarnessWorld::TABLE::MATCHES_CRS,
+      "#{label} has an empty CRS numerator, so the committed parity table must not read " \
+      "#{DentalParityHarnessWorld::TABLE::MATCHES_CRS.inspect}")
   end
 end
 
