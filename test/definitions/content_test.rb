@@ -60,7 +60,12 @@ class DefinitionsContentTest < Minitest::Test
       clauses.each do |c|
         assert_equal D::CLAUSE_KEYS, c.keys, "#{c['id']}: clause keys must be in the fixed order"
         assert c["id"].start_with?("#{slug}#"), "#{c['id']} must start with #{slug}#"
-        assert_match(/\A#{Regexp.escape(topic['section'])}\.\d+\z/, c["section"], "#{c['id']} section")
+        if c["id"].include?("#note-") && c["section"] == topic["section"]
+          # A note printed under the topic heading, before its first subsection.
+        else
+          assert_match(/\A#{Regexp.escape(topic['section'])}\.\d+\z/, c["section"], "#{c['id']} section")
+        end
+        refute c["section"].end_with?(".0"), "#{c['id']}: section #{c['section']} is invented, not printed"
         assert_kind_of Integer, c["page"], "#{c['id']} page"
         assert_kind_of Integer, c["pdf_page"], "#{c['id']} pdf_page"
         assert_includes D::MARKERS, c["marker"], "#{c['id']} marker"
@@ -180,8 +185,9 @@ class DefinitionsContentTest < Minitest::Test
     clauses.each do |c|
       names = c["taxonomies"]
       assert_equal names.uniq, names, "#{c['id']} taxonomies repeat"
+      assert_equal D.expected_taxonomies(c["text"]), names,
+                   "#{c['id']}: taxonomies are the bracketed taxonomy names of its text, in order"
       names.each do |name|
-        assert_includes c["text"], "[#{name}]", "#{c['id']} taxonomy #{name} is not bracketed in its text"
         assert_match(/[A-Za-z]/, name, "#{c['id']}: #{name.inspect} is a bracketed symbol, not a taxonomy name")
         refute_equal "owner and contact omitted", name
       end
@@ -241,10 +247,42 @@ class DefinitionsContentTest < Minitest::Test
     end
     criteria.each { |c| assert_equal D::CLAUSE_KEYS, c.keys, "#{c['id']} keys" }
 
+    refute criteria.any? { |c| c["section"].end_with?(".0") }, "no invented .0 section"
+
     beneficiary = clause(criteria, "populations#criterion-1.2.2.1-3")
     assert_equal [ "1.2.2.1", 6, nil ], beneficiary.values_at("section", "page", "marker")
     assert_equal "Must be American Indian/Alaska Native (AI/AN); defined as Beneficiary 01.", beneficiary["text"]
     assert_equal 8, clause(criteria, "populations#criterion-1.2.4.2-1")["page"]
+  end
+
+  POPULATION_SECTIONS = [
+    [ "1.2.1", "For All Denominators" ],
+    [ "1.2.2", "Active Clinical Population" ],
+    [ "1.2.2.1", "National GPRA/GPRAMA Reporting" ],
+    [ "1.2.2.2", "Local Reports" ],
+    [ "1.2.3", "User Population" ],
+    [ "1.2.3.1", "National GPRA/GPRAMA Reporting" ],
+    [ "1.2.3.2", "Local Reports" ],
+    [ "1.2.4", "Active Clinical Plus Behavioral Health (BH) Population" ],
+    [ "1.2.4.1", "National GPRA/GPRAMA Reporting" ],
+    [ "1.2.4.2", "Local Reports" ]
+  ].freeze
+
+  # Amendment: the printed population titles are kept, not only the criteria.
+  def test_populations_keep_every_numbered_heading_with_its_title_and_page
+    populations = committed_populations
+    sections = populations["sections"]
+    assert_kind_of Array, sections, "populations.yaml must have a sections list"
+    sections.each { |entry| assert_equal D::POPULATION_SECTION_KEYS, entry.keys, "#{entry['section']} keys" }
+    expected = POPULATION_SECTIONS.map do |section, title|
+      page, pdf_page = D.line_location(/\A#{Regexp.escape(section)}\s+#{Regexp.escape(title)}\s*\z/)
+      { "section" => section, "title" => title, "page" => page, "pdf_page" => pdf_page }
+    end
+    assert_equal expected, sections
+    headings = sections.map { |entry| entry["section"] }
+    populations["criteria"].each do |c|
+      assert_includes headings, c["section"], "#{c['id']}: its section is one of the printed headings"
+    end
   end
 
   def test_release_json_holds_the_same_release_as_the_yaml

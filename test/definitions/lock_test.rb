@@ -77,6 +77,64 @@ class DefinitionsLockTest < Minitest::Test
     end
   end
 
+  # Amendment: a second lock pins the shared files, and every file under
+  # definitions/ is covered by some lock (the locks themselves excepted).
+  def shared_lock
+    path = definitions_path(D::SHARED_LOCK_REL)
+    assert File.file?(path), "definitions/#{D::SHARED_LOCK_REL} is not committed"
+    JSON.parse(File.read(path, encoding: "UTF-8"))
+  end
+
+  def test_shared_lock_pins_the_shared_files
+    data = shared_lock
+    assert_equal %w[files], data.keys
+    assert_equal D::SHARED_LOCKED_RELS, data["files"].keys, "the shared lock lists exactly the shared files, keys sorted"
+    data["files"].each do |rel, sha|
+      assert_equal Digest::SHA256.file(definitions_path(rel)).hexdigest, sha, "#{rel} checksum"
+    end
+  end
+
+  def test_every_committed_file_is_covered_by_a_lock
+    release = lock["files"].keys.map { |rel| "#{D::PROGRAM}/#{rel}" }
+    covered = release + shared_lock["files"].keys + [ D::SHARED_LOCK_REL, D::LOCK_REL ]
+    uncovered = D.files_under(D::DEFINITIONS_ROOT) - covered
+    assert_empty uncovered, "files under definitions/ that no lock covers"
+  end
+
+  D::SHARED_LOCKED_RELS.each do |rel|
+    define_method("test_a_hand_edit_to_shared_#{rel.gsub(/[^a-z0-9]+/i, '_')}_fails_naming_it") do
+      require_definitions_api!
+      with_tmpdir do |tmp|
+        root = D.copy_definitions(tmp)
+        File.open(File.join(root, rel), "a") { |file| file.write(rel.end_with?(".json") ? " " : "\n") }
+        offenses = Rook::Definitions::Lock.offenses(root)
+        assert offenses.any? { |o| o.include?(rel) }, "a hand edit to #{rel} must be named:\n#{offenses.join("\n")}"
+      end
+    end
+  end
+
+  def test_an_unlocked_file_anywhere_fails_naming_it
+    require_definitions_api!
+    with_tmpdir do |tmp|
+      root = D.copy_definitions(tmp)
+      FileUtils.mkdir_p(File.join(root, "ihs-crs/27.0"))
+      File.write(File.join(root, "ihs-crs/27.0/stray.yaml"), "schema_version: \"1\"\n")
+      File.write(File.join(root, "NOTICE.md"), "Unlocked.\n")
+      offenses = Rook::Definitions::Lock.offenses(root)
+      assert offenses.any? { |o| o.include?("ihs-crs/27.0/stray.yaml") }, "stray.yaml must be named:\n#{offenses.join("\n")}"
+      assert offenses.any? { |o| o.include?("NOTICE.md") }, "NOTICE.md must be named:\n#{offenses.join("\n")}"
+    end
+  end
+
+  def test_the_lock_files_themselves_are_exempt
+    require_definitions_api!
+    offenses = Rook::Definitions::Lock.offenses(D::DEFINITIONS_ROOT)
+    [ D::SHARED_LOCK_REL, D::LOCK_REL ].each do |rel|
+      assert File.file?(definitions_path(rel)), "definitions/#{rel} is not committed"
+      refute offenses.any? { |o| o.include?(rel) }, "#{rel} is a lock, not a locked file:\n#{offenses.join("\n")}"
+    end
+  end
+
   def test_a_missing_release_file_fails_naming_it
     require_definitions_api!
     with_tmpdir do |tmp|

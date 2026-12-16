@@ -7,7 +7,7 @@ require_relative "../support/definitions_test_helpers"
 class DefinitionsSelfContainmentTest < Minitest::Test
   include DefinitionsTestHelpers
 
-  OUTSIDE_PATH = %r{\.\./|(?<![\w.:/-])/(?:home|usr|tmp|etc|var|opt|root)/|(?<![\w./-])(?:docs|lib|test|bin|features|\.github)/}
+  OUTSIDE_PATH = %r{file://|\.\./|(?<![\w.:/-])/(?:home|usr|tmp|etc|var|opt|root)/|(?<![\w./-])(?:docs|lib|test|bin|features|\.github)/}
 
   def test_readme_and_cc0_license_exist
     readme = definitions_path("README.md")
@@ -65,6 +65,23 @@ class DefinitionsSelfContainmentTest < Minitest::Test
       assert offenses.any? { |o| o.include?("abs.md") }, "an absolute path must fail:\n#{offenses.join("\n")}"
       assert offenses.any? { |o| o.include?("repo.md") }, "a repository path must fail:\n#{offenses.join("\n")}"
       refute offenses.any? { |o| o.include?("url.md") }, "a URL is allowed:\n#{offenses.join("\n")}"
+    end
+  end
+
+  # Amendment: file URLs and repository paths behind a prefix are not self-contained.
+  def test_a_file_url_or_a_nested_docs_path_fails
+    require_definitions_api!
+    with_tmpdir do |tmp|
+      root = D.copy_definitions(tmp)
+      File.write(File.join(root, "file_url.md"), "Rendered from file:///srv/build/GPRAMeasuresV260.txt today.\n")
+      File.write(File.join(root, "nested.md"), "Background in rook/docs/measures/x.md.\n")
+      File.write(File.join(root, "web_link.md"), "Source: https://example.org/docs/a.pdf\n")
+      offenses = Rook::Definitions::SelfContainment.offenses(root)
+      assert offenses.any? { |o| o.include?("file_url.md") && o.include?("file://") },
+             "a file:// URL must fail naming file and reference:\n#{offenses.join("\n")}"
+      assert offenses.any? { |o| o.include?("nested.md") && o.include?("docs/") },
+             "a path containing /docs/ must fail:\n#{offenses.join("\n")}"
+      refute offenses.any? { |o| o.include?("web_link.md") }, "an https URL is allowed:\n#{offenses.join("\n")}"
     end
   end
 end

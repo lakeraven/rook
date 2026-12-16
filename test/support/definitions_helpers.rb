@@ -77,9 +77,13 @@ module DefinitionsSpec
   CODE_KEYS = %w[label code through].freeze
   SOURCE_KEYS = %w[file sha256 extractor].freeze
   EXTRACTOR_KEYS = %w[tool version].freeze
-  POPULATIONS_KEYS = %w[schema_version kind program release source section title criteria].freeze
+  POPULATIONS_KEYS = %w[schema_version kind program release source section title sections criteria].freeze
+  POPULATION_SECTION_KEYS = %w[section title page pdf_page].freeze
   INDEX_KEYS = %w[schema_version kind program release source topics].freeze
   INDEX_ENTRY_KEYS = %w[slug file section title group markers].freeze
+  # The lock of the files shared by every program and release (rook#232 amendment).
+  SHARED_LOCK_REL = "definitions.lock.json"
+  SHARED_LOCKED_RELS = [ "LICENSE", "README.md", "ihs-crs/program.yaml", SCHEMA_REL ].sort.freeze
   RELEASE_JSON_KEYS = %w[schema_version kind program release source populations index topics].freeze
   MARKERS = [ "GPRA", "GPRAMA", "+", "§", nil ].freeze
 
@@ -93,6 +97,16 @@ module DefinitionsSpec
   PAGE_HEADER = /\AIHS Clinical Reporting System\s+Version 26\.0\z/
   FOOTER_FIRST_LINE = "National GPRA/GPRAMA Report"
   HEADING = /\A\d+(?:\.\d+)+\s{2,}\S/
+  # Any numbered heading printed at the left margin (one space or more after the number).
+  NUMBERED_HEADING = /\A\d+(?:\.\d+)+\s+\S/
+  # A page footnote starts with its number alone on a line printed left of the body
+  # margin (columns 0-4); the footnote block runs from there to the page footer.
+  FOOTNOTE_NUMBER = /\A {0,4}\d{1,2}\s*\z/
+  # A taxonomy name as the design defines it: capitals, digits and / . - and spaces,
+  # at least two space-separated words.
+  TAXONOMY_NAME = %r{\A[A-Z][A-Z0-9/.\- ]*\z}
+  # Text that ends section 2 (the back matter after the last topic).
+  SECTION_TWO_END = /\AAcronyms\s*\z/
 
   module_function
 
@@ -244,7 +258,7 @@ module DefinitionsSpec
     pages.fetch(pdf_page - 1).lines.map(&:strip).reject(&:empty?).last
   end
 
-  # The page's lines without its header line and footer block.
+  # The page's lines without its header line and footer block (footnotes included).
   def body_lines(pdf_page)
     lines = pages.fetch(pdf_page - 1).lines.map(&:chomp)
     header = lines.index { |line| line.strip.match?(PAGE_HEADER) }
@@ -259,8 +273,27 @@ module DefinitionsSpec
     text.to_s.split("\n").map { |line| line.strip.gsub(/[ \t]+/, " ") }.reject(&:empty?).join(" ")
   end
 
+  # [body lines without the footnote block, footnote block lines] of a page.
+  def split_footnotes(pdf_page)
+    lines = body_lines(pdf_page)
+    start = lines.index { |line| line.match?(FOOTNOTE_NUMBER) }
+    start ? [ lines[0...start], lines[start..] ] : [ lines, [] ]
+  end
+
+  # The page's footnotes, each normalised with its leading number ("1 Validation study ...").
+  def footnotes(pdf_page)
+    split_footnotes(pdf_page).last.slice_before { |line| line.match?(FOOTNOTE_NUMBER) }
+                             .map { |lines| normalize(lines.join("\n")) }
+  end
+
+  # Normalised page bodies with page chrome and footnote blocks removed.
   def normalized_bodies
-    @normalized_bodies ||= (1..pages.size).map { |n| normalize(body_lines(n).join("\n")) }.freeze
+    @normalized_bodies ||= (1..pages.size).map { |n| normalize(split_footnotes(n).first.join("\n")) }.freeze
+  end
+
+  # A note that holds one page footnote verbatim (its text starts with the footnote number).
+  def footnote_note?(clause)
+    clause["id"].to_s.include?("#note-") && clause["text"].to_s.match?(/\A\d{1,2} \S/)
   end
 
   # nil when the clause text is printed verbatim starting on its pdf_page, else why not.
@@ -272,6 +305,12 @@ module DefinitionsSpec
     expected_folio = folio(pdf_page)
     return "#{clause['id']}: page #{clause['page'].inspect} is not the folio #{expected_folio} of pdf_page #{pdf_page}" unless
       clause["page"].to_s == expected_folio
+
+    if footnote_note?(clause)
+      return nil if footnotes(pdf_page).include?(normalize(clause["text"]))
+
+      return "#{clause['id']}: text is not a footnote printed on pdf_page #{pdf_page}"
+    end
 
     haystack = normalized_bodies[(pdf_page - 1)..].join(" ")
     needles = case clause["marker"]
@@ -305,6 +344,34 @@ module DefinitionsSpec
     changed
   end
 
+  # `text` with `from` (which must occur exactly once) replaced by `to`.
+  def tamper(text, from, to)
+    count = text.scan(from).size
+    raise "tamper target #{from.inspect} occurs #{count} times in the rendering, not once" unless count == 1
+
+    text.sub(from) { to }
+  end
+
+  # Writes a tampered rendering plus a PROVENANCE.md copy that pins it (so the hash
+  # check passes and the structure check decides); returns [rendering, provenance].
+  def write_tampered_fixture(dir)
+    rendering = File.join(dir, RENDERING_NAME)
+    File.write(rendering, yield(rendering_text))
+    provenance = File.join(dir, "PROVENANCE.md")
+    File.write(provenance, provenance_with_rendering_sha(Digest::SHA256.file(rendering).hexdigest))
+    [ rendering, provenance ]
+  end
+
+  # [printed page, pdf_page] of the line in the rendering that matches `pattern`.
+  def line_location(pattern)
+    pages.each_with_index do |page, index|
+      next unless page.lines.any? { |line| line.chomp.match?(pattern) }
+
+      return [ Integer(folio(index + 1)), index + 1 ]
+    end
+    raise "no line of the rendering matches #{pattern.inspect}"
+  end
+
   # Writes rendering + provenance fixtures into dir; returns [rendering, provenance, expected_sha, actual_sha].
   def write_mismatched_fixture(dir)
     rendering = File.join(dir, RENDERING_NAME)
@@ -318,6 +385,68 @@ module DefinitionsSpec
     provenance = File.join(dir, "PROVENANCE.md")
     File.write(provenance, provenance_with_rendering_sha(Digest::SHA256.file(rendering).hexdigest))
     [ rendering, provenance ]
+  end
+
+  # --- coverage --------------------------------------------------------------
+
+  # Whitespace normalisation that also ignores bullets and dashes used as bullets.
+  def coverage_normalize(text)
+    text.to_s.gsub(/[•–−▪◦]/, " ").gsub(/\s+/, " ").strip
+  end
+
+  # [[pdf_page, line], ...] of every body line (chrome removed, footnotes kept).
+  def body_line_sequence
+    @body_line_sequence ||= (1..pages.size).flat_map { |n| body_lines(n).map { |line| [ n, line ] } }.freeze
+  end
+
+  # The body lines printed under a section-2 topic: from after its heading (and the
+  # heading's wrapped title) up to the next topic heading or the end of section 2,
+  # with numbered headings and the owner omission marker removed.
+  def topic_body_lines(section)
+    sequence = body_line_sequence
+    sections = TOPICS.map(&:first)
+    start = sequence.index { |_, line| line.match?(/\A#{Regexp.escape(section)}\s+\S/) } or
+      raise "the rendering has no #{section} heading"
+    following = sections[sections.index(section) + 1]
+    stop = if following
+      sequence.index { |_, line| line.match?(/\A#{Regexp.escape(following)}\s+\S/) }
+    else
+      sequence.index { |_, line| line.match?(SECTION_TWO_END) }
+    end
+    raise "no end found for topic #{section}" unless stop
+
+    title = TOPICS.find { |s, _, _| s == section }[1]
+    span = sequence[(start + 1)...stop]
+    heading = sequence[start][1].sub(/\A\S+\s+/, "").strip
+    while heading != title && span.any? && title.start_with?("#{heading} #{span.first[1].strip}")
+      heading = "#{heading} #{span.shift[1].strip}"
+    end
+    span.reject { |_, line| line.strip.empty? || line.match?(NUMBERED_HEADING) || line.strip == OMISSION_MARKER }
+  end
+
+  # Body lines of the topic whose words (item number, GPRA/GPRAMA marker and bullets
+  # ignored) are inside no clause of the topic.
+  def coverage_offenses(topic)
+    haystacks = topic_clauses(topic).map { |c| coverage_normalize(c["text"]) }
+    topic_body_lines(topic["section"]).filter_map do |pdf_page, line|
+      words = coverage_normalize(line.strip.sub(/\A\d+\.\s+/, "").sub(/\A(?:GPRAMA|GPRA):\s*/, "").sub(/\A[+§]\s*/, ""))
+      next if words.empty? || haystacks.any? { |h| h.include?(words) }
+
+      "#{topic['slug']}: pdf_page #{pdf_page}: #{words.inspect} is in no clause"
+    end
+  end
+
+  # --- taxonomies -------------------------------------------------------------
+
+  # The taxonomy names the design reads from a clause text: bracket contents with a
+  # line-end hyphen rejoined, split on ", " and " and ", kept when the part is a
+  # capitalised name of two or more words; in order, no duplicates.
+  def expected_taxonomies(text)
+    text.to_s.scan(/\[([^\[\]]*)\]/).flatten
+        .flat_map { |inside| inside.gsub(/-\s+/, "-").split(/, | and /) }
+        .map(&:strip)
+        .select { |part| part.match?(TAXONOMY_NAME) && part.split(" ").size >= 2 }
+        .uniq
   end
 
   # --- running the extractor -----------------------------------------------

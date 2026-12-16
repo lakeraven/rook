@@ -77,6 +77,60 @@ class DefinitionsExtractionTest < Minitest::Test
     end
   end
 
+  # Amendment: fail closed on numbering and on stray text, naming the section.
+  def assert_tampered_extraction_fails(naming:)
+    require_definitions_api!
+    with_tmpdir do |dir|
+      rendering, provenance = D.write_tampered_fixture(dir) { |text| yield text }
+      out = File.join(dir, "out")
+      FileUtils.mkdir_p(out)
+      error = assert_raises(Rook::Definitions::ExtractionError) do
+        D.extract(out, rendering: rendering, provenance: provenance)
+      end
+      refute_includes error.message, D.rendering_sha256, "the hash check must pass; the structure check fails"
+      Array(naming).each { |needle| assert_match needle, error.message }
+      assert_nothing_written(out)
+    end
+  end
+
+  def test_an_out_of_sequence_item_number_fails_naming_section_and_number
+    assert_tampered_extraction_fails(naming: [ /2\.1\.2\.4/, /(?<![\d.])5(?![\d.])/ ]) do |text|
+      D.tamper(text, "          4. Good control: A1c less than (<) 8.", "          5. Good control: A1c less than (<) 8.")
+    end
+  end
+
+  def test_a_stray_sentence_before_item_one_fails_naming_the_section
+    assert_tampered_extraction_fails(naming: /2\.1\.2\.4/) do |text|
+      D.tamper(text, "          1. Hemoglobin A1c documented during the Report Period.\n",
+               "          Patients are counted once.\n          1. Hemoglobin A1c documented during the Report Period.\n")
+    end
+  end
+
+  def test_a_stray_line_under_a_topic_heading_fails_naming_the_topic
+    assert_tampered_extraction_fails(naming: /2\.4\.3/) do |text|
+      D.tamper(text, "2.4.3     Colorectal Cancer Screening\n",
+               "2.4.3     Colorectal Cancer Screening\n          Patients are counted once.\n")
+    end
+  end
+
+  def test_a_heading_printed_with_one_space_is_still_recognised
+    require_definitions_api!
+    with_tmpdir do |dir|
+      rendering, provenance = D.write_tampered_fixture(dir) do |text|
+        D.tamper(text, "2.1.2.6   GPRA 2026 Target\n", "2.1.2.6 GPRA 2026 Target\n")
+      end
+      out = File.join(dir, "out")
+      FileUtils.mkdir_p(out)
+      D.extract(out, rendering: rendering, provenance: provenance)
+      topic = D.load_data(File.join(out, D.topic_rel("diabetes-glycemic-control")))
+      target = topic["target"]
+      refute_nil target, "2.1.2.6 GPRA 2026 Target is a heading even with one space"
+      assert_equal glycemic["target"].values_at("id", "section", "page", "pdf_page", "text"),
+                   target.values_at("id", "section", "page", "pdf_page", "text")
+      assert_equal glycemic["patient_lists"], topic["patient_lists"], "2.1.2.7 is not swallowed by the target"
+    end
+  end
+
   def test_an_unknown_program_or_release_is_refused_by_name
     require_definitions_api!
     with_tmpdir do |out|

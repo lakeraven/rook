@@ -83,6 +83,43 @@ class DefinitionsSchemaTest < Minitest::Test
     end
   end
 
+  # Amendment: required lists may not be empty.
+  %w[denominators numerators definitions patient_lists].each do |key|
+    define_method("test_a_topic_with_empty_#{key}_fails") do
+      require_json_schemer!
+      with_tmpdir do |tmp|
+        root = D.copy_definitions(tmp)
+        rel = D.topic_rel("diabetes-glycemic-control")
+        path = File.join(root, rel)
+        topic = D.load_data(path)
+        topic[key] = []
+        File.write(path, JSON.pretty_generate(topic) + "\n")
+        offenses = D.schema_offenses(root, only: [ rel ])
+        assert offenses.any? { |o| o.include?("/#{key}") }, "an empty #{key} list must fail naming it:\n#{offenses.join("\n")}"
+      end
+    end
+  end
+
+  def test_an_empty_notes_list_is_allowed
+    require_json_schemer!
+    rel = D.topic_rel("diabetes-glycemic-control")
+    assert_empty committed(rel)["notes"]
+    assert_empty D.schema_offenses(D::DEFINITIONS_ROOT, only: [ rel ])
+  end
+
+  def test_a_release_without_topics_fails
+    require_json_schemer!
+    with_tmpdir do |tmp|
+      root = D.copy_definitions(tmp)
+      path = File.join(root, D::RELEASE_JSON_REL)
+      release = D.load_data(path)
+      release["topics"] = []
+      File.write(path, JSON.pretty_generate(release) + "\n")
+      offenses = D.schema_offenses(root, only: [ D::RELEASE_JSON_REL ])
+      assert offenses.any? { |o| o.include?("/topics") }, "a release with topics: [] must fail:\n#{offenses.join("\n")}"
+    end
+  end
+
   def test_an_unknown_kind_fails_closed
     require_json_schemer!
     with_tmpdir do |tmp|
