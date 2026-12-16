@@ -1,0 +1,17 @@
+# Epic Reporting Workbench "Encounter Core" extract, as a site pulls it from
+# its host's SFTP drop. Only the columns the weekly provider report reads are
+# declared; every other column may be present and is ignored.
+name: epic_encounter_core
+version: "1"
+description: One row per encounter. Completed visits are counted from here.
+banner_lines:
+  - "This report does not show real-time data."
+key: encounter_id
+columns:
+  - { field: encounter_id, header: "Contact Serial Number", blank: false }
+  - { field: visit_date, header: "Appointment Date", type: date, format: "%m/%d/%Y", blank: false }
+  - { field: appt_status, header: "Appt Status", blank: false }
+  - { field: department_id, header: "Dept ID" }
+  - { field: department, header: "Department Name" }
+  - { field: provider_id, header: "Prov ID" }
+  - { field: provider_name, header: "Visit Provider" }

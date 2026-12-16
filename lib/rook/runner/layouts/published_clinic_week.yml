@@ -1,0 +1,8 @@
+# A site's published clinic total of completed visits per week, saved as CSV.
+name: published_clinic_week
+version: "1"
+description: A site's published weekly clinic totals, for comparison.
+key: week_start
+columns:
+  - { field: week_start, header: "Week start", type: date, format: "%Y-%m-%d", blank: false }
+  - { field: completed_visits, header: "Completed visits", type: decimal }
