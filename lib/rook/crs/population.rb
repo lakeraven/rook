@@ -29,6 +29,17 @@ module Rook
         reference.sub(HISTORY_SUFFIX, "").split("/").reject(&:empty?).last
       end
 
+      # The id a reference points at only when it names resource type +type+:
+      # a relative +Type/id+, optionally with one trailing +/_history/<vid>+,
+      # or an absolute URL ending in +/Type/id+. Nil for another type, a bare
+      # id with no type, or a reference that is not a String (fail closed).
+      def self.typed_reference_id(reference, type)
+        return nil unless reference.is_a?(String)
+
+        *, named_type, id = reference.sub(HISTORY_SUFFIX, "").split("/").reject(&:empty?)
+        id if named_type == type
+      end
+
       # Counted Encounters carrying the undetermined marker whose subject
       # resolves to no Patient in the set. They cannot be attributed, so any
       # patient could be affected.
@@ -36,7 +47,8 @@ module Rook
 
       # Supplemental-fact Observations that were not read: not on a
       # :supplemental source in +sources:+, a fact name outside
-      # SupplementalFacts::FACT_NAMES, or a subject that is no Patient in the set.
+      # SupplementalFacts::FACT_NAMES, or a subject.reference that does not
+      # name type Patient (see .typed_reference_id) or names no Patient in the set.
       attr_reader :ignored_supplemental_facts
 
       # +sources:+ is an Array of Rook::SourceDescriptor with distinct ids: the
@@ -111,7 +123,7 @@ module Rook
 
         source_id = supplemental_source_id(resource)
         names = SupplementalFacts.fact_codes(resource) & SupplementalFacts::FACT_NAMES
-        record = records[subject_id(resource)]
+        record = records[self.class.typed_reference_id(resource.dig("subject", "reference"), "Patient")]
         return @ignored_supplemental_facts += 1 unless source_id && record && !names.empty?
 
         names.each { |name| record.add_fact(name, source_id, resource, ambiguous: names.size > 1) }
@@ -192,7 +204,7 @@ module Rook
         value = ambiguous ? SupplementalFacts::UNREADABLE : SupplementalFacts.fact_value(name, resource)
         reading = SupplementalFacts::Reading.new(source: source_id, value: value)
         if name == "clinic-code"
-          encounter_id = Population.reference_id(SupplementalFacts.dict(resource["encounter"])["reference"])
+          encounter_id = Population.typed_reference_id(SupplementalFacts.dict(resource["encounter"])["reference"], "Encounter")
           (@clinic_readings[encounter_id] ||= []) << reading
         else
           (@fact_readings[name] ||= []) << reading
@@ -315,8 +327,12 @@ module Rook
       # User Population (National GPRA): seen at least once in the three
       # years prior to period end via an ambulatory / hospitalization /
       # telemedicine visit; alive at period end; AI/AN (Beneficiary 01);
-      # GPRA community residency.
+      # GPRA community residency. A patient with a fact its sources could not
+      # determine (#undetermined_facts, e.g. a clinic-code fact naming no
+      # Encounter of theirs) is held out, so never in it.
       def user_population?(period)
+        return false unless undetermined_facts.empty?
+
         window = (period.end << 36)..period.end
         qualifying = encounters.any? do |e|
           klass = e.dig("class", "code")

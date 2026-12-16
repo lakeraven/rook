@@ -81,7 +81,20 @@ the resources were loaded from (an Array, distinct ids; anything else is
 A fact with no `meta.source`, an id not in `sources:`, a `primary_fhir` or
 `report_extract` descriptor, a fact code outside the three above, or a subject
 that is no Patient in the set is not read and is counted in
-`ignored_supplemental_facts`.
+`ignored_supplemental_facts`. `Rook::Continuity::Run.from_gpra` and
+`Rook::Continuity::GpraRunBuilder.build` take the same `sources:` (default
+none, validated the same way) and pass it to `NationalGpraReport`, so a
+continuity run reads the same facts; without it no fact is read.
+
+**Reference types.** A fact's `subject.reference` must name type Patient: a
+relative `Patient/ID`, optionally with one trailing `/_history/VERSION`, or an
+absolute URL ending in `/Patient/ID`. A reference to any other type (for
+example `Practitioner/ID` or `Group/ID`) or a bare id with no type is not read
+and is counted in `ignored_supplemental_facts`. A `clinic-code` fact's
+`encounter.reference` must name type Encounter in the same forms; one that
+does not names no Encounter of the patient, so the patient is held out under
+`clinic-code`. Other resources (Encounter, Condition, clinical Observations,
+Procedure) still resolve their subject by its last segment.
 
 **Status.** `final`, `amended` and `corrected` are read. `entered-in-error`
 and `cancelled` are dropped as if absent (not counted). Any other status, or

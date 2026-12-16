@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- `Rook::Crs::Population` reads beneficiary class, GPRA community and IHS clinic code from supplemental-fact Observations (`Rook::Crs::Terminology::SUPPLEMENTAL_FACT_SYSTEM`), but only from resources whose `meta.source` names a `sources:` descriptor on the supplemental channel; any other such Observation is ignored and counted in `ignored_supplemental_facts`. `NationalGpraReport` takes `sources:` and passes it through. A missing, conflicting or unreadable fact (extension against fact, or two facts) is could not determine: the patient is held out and counted in `undetermined_fact_counts`, never treated as not 01, not a resident or a default clinic. The parity harness passes each platform's feed sources, so every platform column of the parity table now carries the rpms numbers with no mismatch, and `mismatch_causes.yml` lists no cause (rook#255).
+- `Rook::Crs::Population` reads beneficiary class, GPRA community and IHS clinic code from supplemental-fact Observations (`Rook::Crs::Terminology::SUPPLEMENTAL_FACT_SYSTEM`), but only from resources whose `meta.source` names a `sources:` descriptor on the supplemental channel; any other such Observation is ignored and counted in `ignored_supplemental_facts`. `NationalGpraReport`, `Rook::Continuity::Run.from_gpra` and `Rook::Continuity::GpraRunBuilder.build` take `sources:` (default none, validated as `Population` validates it) and pass it through, so a continuity run reads the same facts. A fact is attached only when its `subject.reference` names type Patient (`Patient/ID`, optionally with `/_history/VERSION`, or an absolute URL ending in `/Patient/ID`); a reference to another type or a bare id is ignored and counted. A clinic-code fact whose `encounter.reference` does not name type Encounter holds the patient out under clinic-code. A missing, conflicting or unreadable fact (extension against fact, or two facts) is could not determine: the patient is held out and counted in `undetermined_fact_counts`, never treated as not 01, not a resident or a default clinic. The parity harness passes each platform's feed sources, so every platform column of the parity table now carries the rpms numbers with no mismatch, and `mismatch_causes.yml` lists no cause (rook#255).
 
 - The 26.0 dental GPRA measures (Access to Dental Services, Dental Sealants, Topical Fluoride; section 2.2) are computed by `Rook::Crs::NationalGpraReport` (`DENTAL_MEASURES`, `dental_results`, `undetermined_dental_records`) and are not yet twin-verified (rook#150); they stay out of `results`, `memberships`, the renderers and the golden master. Dental records with no date are counted and never satisfy a numerator; V DENTAL `1354` and D1201 to D1205 do not count toward fluoride. Evidence: `docs/measures/dental.md`.
 
@@ -43,11 +43,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Matches CRS
 
-- Poor Glycemic Control (CRS 26.0, BGP build IHS CLINICAL REPORTING 26.0, twin image ghcr.io/lakeraven/openrpms:bcer-9.0-20261203-78e84d9-ydb)
-- Good Glycemic Control (CRS 26.0, BGP build IHS CLINICAL REPORTING 26.0, twin image ghcr.io/lakeraven/openrpms:bcer-9.0-20261203-78e84d9-ydb)
-- Controlling High Blood Pressure (CRS 26.0, BGP build IHS CLINICAL REPORTING 26.0, twin image ghcr.io/lakeraven/openrpms:bcer-9.0-20261203-78e84d9-ydb)
-- Depression Screening 12-17 (CRS 26.0, BGP build IHS CLINICAL REPORTING 26.0, twin image ghcr.io/lakeraven/openrpms:bcer-9.0-20261203-78e84d9-ydb)
-- Depression Screening 18+ (CRS 26.0, BGP build IHS CLINICAL REPORTING 26.0, twin image ghcr.io/lakeraven/openrpms:bcer-9.0-20261203-78e84d9-ydb)
+No measure is yet shown to match CRS.
 
 ### Added
 

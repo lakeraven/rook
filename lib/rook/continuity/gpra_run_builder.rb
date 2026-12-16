@@ -65,15 +65,18 @@ module Rook
         "Procedure" => [ *CODE_CODING, [ %w[period], :hash ], *REFERENCES ]
       }.freeze
 
-      def self.build(resources:, period:, source:, patient_key:)
-        new(resources, period, source, patient_key).build
+      # +sources:+ (an Array of Rook::SourceDescriptor, default none) is passed
+      # to NationalGpraReport, so supplemental-channel facts are read (rook#255).
+      def self.build(resources:, period:, source:, patient_key:, sources: [])
+        new(resources, period, source, patient_key, sources: sources).build
       end
 
-      def initialize(resources, period, source, patient_key)
+      def initialize(resources, period, source, patient_key, sources: [])
         @resources = resources
         @period = wrap_period(period)
         @source = source
         @patient_key = patient_key
+        @sources = sources
         validate_arguments!
       end
 
@@ -112,12 +115,23 @@ module Rook
       end
 
       def validate_arguments!
+        validate_sources!
         unless @source.is_a?(String) && !@source.empty?
           raise ArgumentError, "source must be a non-empty String"
         end
         return if @patient_key == :resource_id || (@patient_key.is_a?(String) && !@patient_key.empty?)
 
         raise ArgumentError, "patient_key must be :resource_id or a non-empty identifier system String"
+      end
+
+      # As Rook::Crs::Population validates it, before any data is read.
+      def validate_sources!
+        unless @sources.is_a?(Array) && @sources.all?(Rook::SourceDescriptor)
+          raise ArgumentError, "sources: must be an Array of Rook::SourceDescriptor"
+        end
+        return if @sources.map(&:id).uniq.size == @sources.size
+
+        raise ArgumentError, "sources: must not share an id"
       end
 
       def resource_problem
@@ -178,7 +192,7 @@ module Rook
       end
 
       def report
-        @report ||= Rook::Crs::NationalGpraReport.new(resources: @resources, period: @period)
+        @report ||= Rook::Crs::NationalGpraReport.new(resources: @resources, period: @period, sources: @sources)
       end
 
       # An Encounter, Condition, Observation or Procedure the evaluation would
