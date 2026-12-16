@@ -298,6 +298,25 @@ class Rook::MeasureTrendTest < Minitest::Test
     assert_equal 50.0, trend.baseline_rate
   end
 
+  # A ReportingPeriod is only as good as its endpoints: both must be plain
+  # Dates (instance_of?, so a DateTime subclass is refused), rejected up front
+  # by MeasureTrend.new before the measure is evaluated.
+  def test_rejects_a_reporting_period_baseline_of_date_times
+    measure = RecordingMeasure.new
+    period = Rook::ReportingPeriod.new(DateTime.new(2024, 1, 1, 12), DateTime.new(2024, 12, 31))
+
+    assert_raises(ArgumentError) { build_trend(measure: measure, baseline_period: period) }
+    assert_empty measure.calls, "a DateTime ReportingPeriod baseline must be rejected before the measure is evaluated"
+  end
+
+  def test_rejects_a_reporting_period_baseline_with_a_date_time_end
+    measure = RecordingMeasure.new
+    period = Rook::ReportingPeriod.new(Date.new(2024, 1, 1), DateTime.new(2024, 12, 31))
+
+    assert_raises(ArgumentError) { build_trend(measure: measure, baseline_period: period) }
+    assert_empty measure.calls, "a mixed Date/DateTime ReportingPeriod baseline must be rejected before evaluation"
+  end
+
   def test_baseline_period_accepts_an_exclusive_end_date_range
     trend = build_trend(baseline_period: Date.new(2024, 1, 1)...Date.new(2025, 1, 1))
 
@@ -344,6 +363,30 @@ class Rook::MeasureTrendTest < Minitest::Test
     assert_equal [ 52.0, 55.0, 60.0 ], streamed.months.map(&:rate)
     assert_equal [ 2.0, 5.0, 10.0 ], streamed.months.map(&:change)
     assert_equal 1, source.each_calls, "the patient source must be read exactly once"
+  end
+
+  # -- Caller's patients are left alone -------------------------------------------
+
+  # The trend keeps its own copy: the caller's Array is neither frozen nor
+  # mutated, and a later append to it does not change the trend's results.
+  def test_the_callers_patients_array_is_not_frozen_and_later_appends_do_not_change_the_trend
+    patients = rising_patients
+    original_size = patients.size
+    trend = build_trend(patients: patients)
+    baseline_denominator = trend.baseline.denominator
+    month_denominators = trend.months.map { |e| e.result.denominator }
+
+    refute patients.frozen?, "MeasureTrend.new must not freeze the caller's patients Array"
+    assert_equal original_size, patients.size
+    extra = TrendPatient.new(id: "trend-rise-extra", name: "Synthetic Patient Extra",
+      eligible_on: Date.new(2024, 6, 15), controlled: true)
+    patients << extra
+
+    assert_includes patients, extra
+    assert_equal 20, baseline_denominator
+    assert_equal [ 25, 40, 45 ], month_denominators
+    assert_equal baseline_denominator, trend.baseline.denominator
+    assert_equal month_denominators, trend.months.map { |e| e.result.denominator }
   end
 
   # -- Known 0% ------------------------------------------------------------------
