@@ -9,7 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- The 26.0 dental GPRA measures (Access to Dental Services, Dental Sealants, Topical Fluoride; section 2.2) are computed by `Rook::Crs::NationalGpraReport` (`DENTAL_MEASURES`, `dental_results`, `undetermined_dental_records`) and are not yet twin-verified (rook#150); they stay out of `results`, `memberships`, the renderers and the golden master. Dental records with no date are counted and never satisfy a numerator; V DENTAL `1354` and D1201 to D1205 do not count toward fluoride. Evidence: `docs/measures/dental.md`.
+- The 26.0 dental GPRA measures (section 2.2) are computed by `Rook::Crs::NationalGpraReport` (`DENTAL_MEASURES`, `dental_results`, `undetermined_dental_records`). Dental records with no date are counted and never satisfy a numerator; V DENTAL `1354` and D1201 to D1205 do not count toward fluoride. Evidence: `docs/measures/dental.md`.
+
+- The parity population gains synthetic dental facts (a V DENTAL 0180, a V EXAM 30, and patients at the sealant and fluoride age edges), seeded on the twin through DDR FILER, and the golden master and the parity table carry the three dental rows (rook#150). No sealant or fluoride numerator fact is seeded yet: the twin's ADA and CPT files lack those codes.
+
+- Rook::Crs measures (built, not yet shown to match CRS): Dental Access, Dental Sealants, Topical Fluoride.
 
 - `Rook::MeasureTrend` evaluates a measure over a baseline period and the trailing 12 months to each given month end, through `MeasureDefinition#evaluate`, and reports each month's rate and change from the baseline in percentage points. A baseline or month with an empty denominator has a nil rate, never 0% and never carried forward (rook#124).
 
