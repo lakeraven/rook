@@ -732,6 +732,131 @@ class CrsDentalMeasuresTest < Minitest::Test
     assert_equal 1, report.undetermined_dental_records
   end
 
+  # == Amendment 3 (gate round 3) ==============================================
+  #
+  # A. New rules.
+
+  # -- A1. "Cannot determine" is per measure -----------------------------------------
+
+  def gap_reasons_for(report, id)
+    record = report.patient_records.find { |r| r.id == id }
+    MEASURE_CLASSES.transform_values { |klass| klass.new.gap_reason(record, PERIOD) }
+  end
+
+  def assert_gap_reasons(report, id, cannot_determine:, absent:, case_name:)
+    reasons = gap_reasons_for(report, id)
+    cannot_determine.each do |label|
+      refute report.in_numerator?(id, label), "#{case_name}: #{label} numerator"
+      assert_includes reasons.fetch(label), "cannot determine",
+                      "#{case_name}: #{label} gap must say it cannot determine, got #{reasons.fetch(label).inspect}"
+    end
+    absent.each do |label|
+      assert_equal ABSENCE_TEXT.fetch(label), reasons.fetch(label),
+                   "#{case_name}: #{label} gap must keep the absence text"
+    end
+  end
+
+  def test_cannot_determine_is_per_measure_for_undated_records
+    [
+      [ dental("pm", "0000", nil), [ ACCESS ], [ SEALANTS, FLUORIDE ], "undated V DENTAL 0000" ],
+      [ cpt("pm", "99188", nil), [ FLUORIDE ], [ ACCESS, SEALANTS ], "undated CPT 99188" ],
+      [ dental("pm", "0007", nil), [ SEALANTS ], [ ACCESS, FLUORIDE ], "undated V DENTAL 0007" ]
+    ].each do |evidence, cannot, absent, case_name|
+      report = report_for(patient("pm", AGE_9), evidence)
+      assert_gap_reasons(report, "pm", cannot_determine: cannot, absent: absent, case_name: case_name)
+    end
+  end
+
+  def test_undated_code_no_measure_accepts_keeps_absence_text_everywhere
+    report = report_for(patient("pm-0472", AGE_9), dental("pm-0472", "0472", nil))
+    assert_gap_reasons(report, "pm-0472", cannot_determine: [], absent: DENTAL_LABELS,
+                                          case_name: "undated V DENTAL 0472")
+    assert_equal 1, report.undetermined_dental_records, "the undated count's definition is unchanged"
+  end
+
+  def test_dvada_code_with_a_failed_visit_link_cannot_be_determined_for_access
+    report = report_for(patient("pm-link", AGE_9), dental("pm-link", "D2391", Date.new(2025, 6, 1)))
+    assert_gap_reasons(report, "pm-link", cannot_determine: [ ACCESS ], absent: [ SEALANTS, FLUORIDE ],
+                                          case_name: "D2391 with no encounter reference")
+  end
+
+  def test_dated_sealant_hit_with_undated_fluoride_record
+    report = report_for(patient("pm-mix", AGE_9),
+                        dental("pm-mix", "0007", Date.new(2024, 6, 1)),
+                        dental("pm-mix", "D1206", nil))
+    assert report.in_numerator?("pm-mix", SEALANTS), "0007 on 2024-06-01 is an intact sealant"
+    sealants = report.dental_results.find { |r| r.measure.id == "crs-v26-dental-sealants" }
+    refute_includes sealants.care_gaps.map { |g| g.patient.id }, "pm-mix", "Sealants must not be a gap"
+    assert_gap_reasons(report, "pm-mix", cannot_determine: [ FLUORIDE ], absent: [ ACCESS ],
+                                         case_name: "dated 0007 plus undated D1206")
+  end
+
+  # -- A2. Any refuting verificationStatus coding rejects the POV --------------------
+
+  def test_pov_rejected_when_any_verification_coding_is_entered_in_error
+    condition = pov("pov-ver", "Z29.3", Date.new(2025, 5, 5))
+    condition["verificationStatus"] = {
+      "coding" => [
+        { "system" => "urn:example:local", "code" => "x" },
+        { "system" => "http://terminology.hl7.org/CodeSystem/condition-ver-status", "code" => "entered-in-error" }
+      ]
+    }
+    report = report_for(patient("pov-ver", AGE_9), condition)
+    assert_counts false, report, "pov-ver", FLUORIDE, "Z29.3 with a second, entered-in-error verification coding"
+    assert_counts false, report, "pov-ver", ACCESS, "Z29.3 with a second, entered-in-error verification coding"
+  end
+
+  # B. Strengthening.
+
+  def test_other_procedure_statuses_are_not_evidence
+    %w[in-progress preparation on-hold stopped unknown].each do |status|
+      fluoride = report_for(patient("pst", AGE_9), dental("pst", "D1206", Date.new(2025, 5, 5), status: status))
+      assert_counts false, fluoride, "pst", FLUORIDE, "V DENTAL D1206 #{status}"
+      access = report_for(patient("pst", AGE_9), cpt("pst", "D0120", Date.new(2025, 5, 5), status: status))
+      assert_counts false, access, "pst", ACCESS, "CPT D0120 #{status}"
+    end
+  end
+
+  def test_dvada_visit_class_must_qualify
+    [ "EMER", "FLD", "PRENC", nil ].each do |klass|
+      visit = encounter("dv-cls", "enc-dv-cls-visit", Date.new(2025, 7, 7), klass: klass || "AMB")
+      visit.delete("class") if klass.nil?
+      report = report_for(patient("dv-cls", AGE_9), visit,
+                          dental("dv-cls", "D2391", Date.new(2025, 7, 7), encounter: "Encounter/enc-dv-cls-visit"))
+      assert_counts false, report, "dv-cls", ACCESS, "D2391 on a finished visit of class #{klass.inspect}"
+    end
+  end
+
+  def test_dvada_visit_the_day_after_does_not_count
+    visit = encounter("dv-next", "enc-dv-next-visit", Date.new(2025, 7, 8))
+    report = report_for(patient("dv-next", AGE_9), visit,
+                        dental("dv-next", "D2391", Date.new(2025, 7, 7), encounter: "Encounter/enc-dv-next-visit"))
+    assert_counts false, report, "dv-next", ACCESS, "D2391 on 2025-07-07 linked to a 2025-07-08 visit"
+  end
+
+  def test_dvada_visit_status_triaged_or_unknown_does_not_count
+    %w[triaged unknown].each do |status|
+      visit = encounter("dv-tri", "enc-dv-tri-visit", Date.new(2025, 7, 7), status: status)
+      report = report_for(patient("dv-tri", AGE_9), visit,
+                          dental("dv-tri", "D2391", Date.new(2025, 7, 7), encounter: "Encounter/enc-dv-tri-visit"))
+      assert_counts false, report, "dv-tri", ACCESS, "D2391 on a same-date AMB visit with status #{status}"
+    end
+  end
+
+  def test_dvada_before_the_period_does_not_count
+    visit = encounter("dv-early", "enc-dv-early-visit", Date.new(2024, 6, 1))
+    report = report_for(patient("dv-early", AGE_9), visit,
+                        dental("dv-early", "D2391", Date.new(2024, 6, 1), encounter: "Encounter/enc-dv-early-visit"))
+    assert_counts false, report, "dv-early", ACCESS, "D2391 on 2024-06-01 (2025 period)"
+  end
+
+  def test_tracking_code_0007_inside_the_period_counts
+    [ Date.new(2025, 1, 1), Date.new(2025, 6, 1), Date.new(2025, 12, 31) ].each do |date|
+      report = report_for(patient("seal-in", AGE_9), dental("seal-in", "0007", date))
+      assert_counts true, report, "seal-in", SEALANTS, "0007 dated #{date}"
+    end
+  end
+
   private
 
   # A sentinel for "leave this key out of the resource entirely".
