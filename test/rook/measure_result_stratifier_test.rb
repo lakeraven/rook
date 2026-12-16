@@ -166,32 +166,34 @@ class Rook::MeasureResultStratifierTest < Minitest::Test
 
   # -- ArgumentError cases ---------------------------------------------------
 
+  # Per-stratum rules use the non-partition tribal-affiliation code so the
+  # partition sum rule cannot be what raises.
   def test_rejects_non_integer_or_negative_stratum_counts
     [ -1, 1.0, "1", nil ].each do |bad|
       assert_rejected("denominator #{bad.inspect}") do
-        build([ { code: "site", strata: { "site-1" => { denominator: bad, numerator: 0 } } } ])
+        build([ { code: "tribal-affiliation", strata: { "TE-DEMO-A" => { denominator: bad, numerator: 0 } } } ])
       end
       assert_rejected("numerator #{bad.inspect}") do
-        build([ { code: "site", strata: { "site-1" => { denominator: 2, numerator: bad } } } ])
+        build([ { code: "tribal-affiliation", strata: { "TE-DEMO-A" => { denominator: 2, numerator: bad } } } ])
       end
     end
   end
 
   def test_rejects_stratum_numerator_above_its_denominator
     assert_rejected do
-      build([ { code: "site", strata: { "site-1" => { denominator: 1, numerator: 2 } } } ])
+      build([ { code: "tribal-affiliation", strata: { "TE-DEMO-A" => { denominator: 1, numerator: 2 } } } ])
     end
   end
 
   def test_rejects_stratum_denominator_above_group_denominator
     assert_rejected do
-      build([ { code: "site", strata: { "site-1" => { denominator: 11, numerator: 0 } } } ])
+      build([ { code: "tribal-affiliation", strata: { "TE-DEMO-A" => { denominator: 11, numerator: 0 } } } ])
     end
   end
 
   def test_rejects_stratum_numerator_above_group_numerator
     assert_rejected do
-      build([ { code: "site", strata: { "site-1" => { denominator: 6, numerator: 5 } } } ])
+      build([ { code: "tribal-affiliation", strata: { "TE-DEMO-A" => { denominator: 6, numerator: 5 } } } ])
     end
   end
 
@@ -210,7 +212,7 @@ class Rook::MeasureResultStratifierTest < Minitest::Test
   def test_rejects_blank_stratum_key
     [ "", "  ", nil ].each do |key|
       assert_rejected("key #{key.inspect}") do
-        build([ { code: "site", strata: { key => { denominator: 1, numerator: 0 } } } ])
+        build([ { code: "tribal-affiliation", strata: { key => { denominator: 1, numerator: 0 } } } ])
       end
     end
   end
@@ -218,21 +220,83 @@ class Rook::MeasureResultStratifierTest < Minitest::Test
   def test_rejects_other_or_multiracial_for_race_aian
     %w[other multiracial Other aian not-recorded].each do |key|
       error = assert_rejected("key #{key.inspect}") do
-        build([ { code: "race-aian", strata: { key => { denominator: 1, numerator: 0 } } } ])
+        build([ { code: "race-aian", strata: { key => { denominator: 10, numerator: 4 } } } ])
       end
       assert_includes error.message, key
     end
   end
 
   def test_other_is_allowed_as_a_key_for_non_race_stratifiers
-    result = build([ { code: "site", strata: { "other" => { denominator: 1, numerator: 0 } } } ])
+    strata = { "site-1" => { denominator: 9, numerator: 4 }, "other" => { denominator: 1, numerator: 0 } }
+    result = build([ { code: "site", strata: strata } ])
 
-    assert_equal({ "other" => { denominator: 1, numerator: 0 } }, result.stratifier("site"))
+    assert_equal strata, result.stratifier("site")
   end
 
   def test_race_aian_accepts_exactly_the_standard_strata
     assert_equal Rook::Stratification::RACE_AIAN_STRATA, RACE[:strata].keys
     assert_equal RACE[:strata], build([ RACE ]).stratifier("race-aian")
+  end
+
+  # -- partition stratifiers add up exactly ---------------------------------
+
+  def test_partition_stratifiers_constant
+    assert_equal %w[race-aian site], Rook::Stratification::PARTITION_STRATIFIERS
+    assert_predicate Rook::Stratification::PARTITION_STRATIFIERS, :frozen?
+  end
+
+  def test_rejects_race_aian_denominators_summing_short_of_the_group
+    short = { code: "race-aian", strata: {
+      "aian-alone" => { denominator: 4, numerator: 1 },
+      "aian-in-combination" => { denominator: 3, numerator: 2 },
+      "not-aian" => { denominator: 2, numerator: 1 }
+    } }
+
+    error = assert_rejected { build([ short ]) }
+    assert_includes error.message, "race-aian"
+  end
+
+  def test_rejects_race_aian_denominators_summing_above_the_group
+    above = { code: "race-aian", strata: {
+      "aian-alone" => { denominator: 6, numerator: 2 },
+      "not-aian" => { denominator: 6, numerator: 2 }
+    } }
+
+    error = assert_rejected { build([ above ]) }
+    assert_includes error.message, "race-aian"
+  end
+
+  def test_rejects_site_numerators_not_summing_to_the_group
+    mismatch = { code: "site", strata: {
+      "site-1" => { denominator: 6, numerator: 2 },
+      "site-2" => { denominator: 4, numerator: 1 }
+    } }
+
+    error = assert_rejected { build([ mismatch ]) }
+    assert_includes error.message, "site"
+  end
+
+  def test_rejects_empty_site_strata_with_a_positive_group_denominator
+    error = assert_rejected { build([ { code: "site", strata: {} } ]) }
+    assert_includes error.message, "site"
+  end
+
+  def test_accepts_empty_partition_strata_with_a_zero_group_denominator
+    result = build([ { code: "site", strata: {} }, { code: "race-aian", strata: {} } ],
+      denominator: 0, numerator: 0)
+
+    assert_equal %w[site race-aian], result.stratifier_codes
+  end
+
+  def test_accepts_tribal_strata_summing_above_the_group
+    # A patient with two affiliations sits in both strata.
+    multi = { code: "tribal-affiliation", strata: {
+      "TE-DEMO-A" => { denominator: 6, numerator: 3 },
+      "TE-DEMO-B" => { denominator: 6, numerator: 3 },
+      "not-recorded" => { denominator: 4, numerator: 1 }
+    } }
+
+    assert_equal multi[:strata], build([ multi ]).stratifier("tribal-affiliation")
   end
 
   private

@@ -20,6 +20,7 @@ class Rook::StratificationTest < Minitest::Test
   OMB = "urn:oid:2.16.840.1.113883.6.238"
   TRIBAL_SYSTEM = "http://terminology.hl7.org/CodeSystem/v3-TribalEntityUS"
   NULL_FLAVOR = "http://terminology.hl7.org/CodeSystem/v3-NullFlavor"
+  V3_RACE = "http://terminology.hl7.org/CodeSystem/v3-Race"
 
   StratPatient = Struct.new(:id, :keys, :fhir_patient, :site, keyword_init: true)
 
@@ -118,6 +119,23 @@ class Rook::StratificationTest < Minitest::Test
 
     ext["extension"] << omb("2106-3")
     assert_equal "not-aian", strat.race_aian_stratum(patient(ext))
+  end
+
+  def test_omb_race_systems_are_the_oid_and_the_hl7_canonical_url
+    assert_equal [ OMB, V3_RACE ], strat::OMB_RACE_SYSTEMS
+    assert_predicate strat::OMB_RACE_SYSTEMS, :frozen?
+  end
+
+  def test_aian_alone_under_the_v3_race_url
+    ext = { "url" => RACE_URL, "extension" => [ coded("ombCategory", V3_RACE, "1002-5") ] }
+
+    assert_equal "aian-alone", strat.race_aian_stratum(patient(ext))
+  end
+
+  def test_aian_in_combination_across_v3_race_url_and_oid
+    ext = { "url" => RACE_URL, "extension" => [ coded("ombCategory", V3_RACE, "1002-5"), omb("2106-3") ] }
+
+    assert_equal "aian-in-combination", strat.race_aian_stratum(patient(ext))
   end
 
   def test_code_outside_omb_categories_is_ignored
@@ -279,6 +297,33 @@ class Rook::StratificationTest < Minitest::Test
     assert_equal({}, stratifier.counts([], []))
   end
 
+  def test_stratifier_rejects_a_numerator_patient_outside_the_denominator
+    a = StratPatient.new(id: "a", keys: [ "k1" ])
+    outsider = StratPatient.new(id: "z", keys: [ "k1" ])
+    stratifier = strat::Stratifier.new(code: "demo") { |patient| patient.keys }
+
+    assert_raises(ArgumentError) { stratifier.counts([ a ], [ outsider ]) }
+  end
+
+  def test_stratifier_matches_numerator_patients_by_identity_not_equality
+    a = StratPatient.new(id: "a", keys: [ "k1" ])
+    equal_copy = StratPatient.new(id: "a", keys: [ "k1" ])
+    stratifier = strat::Stratifier.new(code: "demo") { |patient| patient.keys }
+
+    assert_equal a, equal_copy
+    assert_raises(ArgumentError) { stratifier.counts([ a ], [ equal_copy ]) }
+  end
+
+  def test_stratifier_rejects_a_patient_with_no_stratum_key
+    a = StratPatient.new(id: "a", keys: [ "k1" ])
+    [ nil, [] ].each do |none|
+      b = StratPatient.new(id: "b", keys: none)
+      stratifier = strat::Stratifier.new(code: "demo") { |patient| patient.keys }
+
+      assert_raises(ArgumentError, "keys #{none.inspect}") { stratifier.counts([ a, b ], []) }
+    end
+  end
+
   def test_race_aian_stratifier_reads_fhir_patient
     p1 = StratPatient.new(id: "p1", fhir_patient: patient(race_ext("1002-5")))
     p2 = StratPatient.new(id: "p2", fhir_patient: patient(race_ext("1002-5", "2106-3")))
@@ -336,7 +381,11 @@ class Rook::StratificationTest < Minitest::Test
   end
 
   def omb(code)
-    { "url" => "ombCategory", "valueCoding" => { "system" => OMB, "code" => code } }
+    coded("ombCategory", OMB, code)
+  end
+
+  def coded(url, system, code)
+    { "url" => url, "valueCoding" => { "system" => system, "code" => code } }
   end
 
   def race_ext(*codes)

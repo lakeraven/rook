@@ -68,11 +68,19 @@ class NationalGpraReportStratificationTest < Minitest::Test
     @report.results.each do |result|
       result.stratifier_codes.each do |code|
         strata = result.stratifier(code)
+        label = "#{result.measure.id} #{code}"
 
-        assert_equal result.denominator, strata.values.sum { |c| c[:denominator] },
-          "#{result.measure.id} #{code} denominators"
-        assert_equal result.numerator, strata.values.sum { |c| c[:numerator] },
-          "#{result.measure.id} #{code} numerators"
+        if %w[race-aian site].include?(code)
+          assert_equal result.denominator, strata.values.sum { |c| c[:denominator] }, "#{label} denominators"
+          assert_equal result.numerator, strata.values.sum { |c| c[:numerator] }, "#{label} numerators"
+        elsif code == "tribal-affiliation"
+          strata.each do |key, counts|
+            assert_operator counts[:denominator], :<=, result.denominator, "#{label} #{key} denominator"
+            assert_operator counts[:numerator], :<=, result.numerator, "#{label} #{key} numerator"
+          end
+          assert_operator strata.values.sum { |c| c[:denominator] }, :>=, result.denominator,
+            "#{label} strata cover every denominator patient"
+        end
       end
     end
   end
