@@ -1,5 +1,11 @@
 # Influenza Immunization (CRS 26.0; §2.3.1)
 
+Clause ids (CRS 26.0):
+
+- §2.3.1.3: `influenza#denominator-3`, `influenza#denominator-4`
+- §2.3.1.4: `influenza#numerator-1`
+- §2.3.1.5: `influenza#definition-influenza-vaccine`, `influenza#definition-contraindication-to-influenza-vaccine`
+
 - Spec: `evidence/crs-v26/spec/influenza.txt` (§2.3.1 Influenza)
 - Age rule: `evidence/crs-v26/spec/populations.txt` (§1.2.1)
 - M: the CRS 26.0 routines read from the CRS twin (`;;26.0;IHS CLINICAL REPORTING;;FEB 20, 2026;Build 18`,

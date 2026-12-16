@@ -1,5 +1,11 @@
 # Controlling High Blood Pressure — Million Hearts (CRS 26.0; §2.6.2)
 
+Clause ids (CRS 26.0):
+
+- §2.6.2.3: `controlling-high-blood-pressure-million-hearts#denominator-1`
+- §2.6.2.4: `controlling-high-blood-pressure-million-hearts#numerator-1`
+- §2.6.2.5: `controlling-high-blood-pressure-million-hearts#definition-age`, `controlling-high-blood-pressure-million-hearts#definition-hypertension`, `controlling-high-blood-pressure-million-hearts#definition-esrd`, `controlling-high-blood-pressure-million-hearts#definition-pregnancy-definition`, `controlling-high-blood-pressure-million-hearts#definition-bp-values`
+
 - Spec: `evidence/crs-v26/spec/controlling-high-blood-pressure.txt`
 - M: `BGPXD22.m` (`BPCPT`), `BGPXD21A.m` (`BPCPTD`), mean-BP logic reached from
   `BGPXD2.m` (`DMBP`, `MEANBP`) for the diabetic-BP variant; BGP v25.1 Build 98 (`evidence/crs-v25/evidence.lock.json`; v25 evidence, superseded by CRS 26.0)

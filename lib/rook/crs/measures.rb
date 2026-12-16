@@ -13,6 +13,13 @@ module Rook
     # M-verified rules — and is exercised by the parity features
     # (features/parity/) that the #99 harness also runs against real CRS.
     module Measures
+      # The measure classes, sorted by name.
+      def self.measure_classes
+        constants.map { |name| const_get(name, false) }
+                 .select { |value| value.is_a?(Class) && value < MeasureDefinition }
+                 .sort_by(&:name)
+      end
+
       # §2.1.2.3 denominator — GPRAMA: User Pop Diabetic (dossier
       # diabetes-glycemic-control.md). NO age band.
       module UserPopDiabetic
@@ -30,6 +37,11 @@ module Rook
       # (HGBA1C^BGPXD2 returns not-done; opposite of the UDS/eCQM
       # convention). CPT 3046F counts as > 9.
       class PoorGlycemicControl < MeasureDefinition
+        implements "diabetes-glycemic-control#denominator-1", release: "26.0"
+        implements "diabetes-glycemic-control#numerator-2", release: "26.0"
+        implements "diabetes-glycemic-control#definition-diabetes", release: "26.0"
+        implements "diabetes-glycemic-control#definition-a1c", release: "26.0"
+
         include UserPopDiabetic
 
         def id = "crs-v26-diabetes-poor-glycemic-control"
@@ -58,6 +70,11 @@ module Rook
       # Good control — A1c < 8 (§2.1.2.4 numerator 4; non-GPRA). CPT 3044F
       # and 3051F count in the < 8 numerator (§2.1.2.5).
       class GoodGlycemicControl < MeasureDefinition
+        implements "diabetes-glycemic-control#denominator-1", release: "26.0"
+        implements "diabetes-glycemic-control#numerator-4", release: "26.0"
+        implements "diabetes-glycemic-control#definition-diabetes", release: "26.0"
+        implements "diabetes-glycemic-control#definition-a1c", release: "26.0"
+
         include UserPopDiabetic
 
         def id = "crs-v26-diabetes-good-glycemic-control"
@@ -90,6 +107,14 @@ module Rook
       # (§2.6.2.5 exclusions apply to it); an unresolved in-period reading
       # dated after the last resolved one fails the numerator closed (rook#251).
       class ControllingHighBloodPressure < MeasureDefinition
+        implements "controlling-high-blood-pressure-million-hearts#denominator-1", release: "26.0"
+        implements "controlling-high-blood-pressure-million-hearts#numerator-1", release: "26.0"
+        implements "controlling-high-blood-pressure-million-hearts#definition-age", release: "26.0"
+        implements "controlling-high-blood-pressure-million-hearts#definition-hypertension", release: "26.0"
+        implements "controlling-high-blood-pressure-million-hearts#definition-esrd", release: "26.0"
+        implements "controlling-high-blood-pressure-million-hearts#definition-pregnancy-definition", release: "26.0"
+        implements "controlling-high-blood-pressure-million-hearts#definition-bp-values", release: "26.0"
+
         def id = "crs-v26-controlling-high-blood-pressure"
         def title = "Controlling High Blood Pressure — Million Hearts"
         def interpretation = "Higher is better. Numerator = last BP of the period below 140/90."
@@ -129,6 +154,12 @@ module Rook
       # a mood disorder (two visits) during the period, refusals excluded —
       # applied per User Population age stratum (12–17 and 18+).
       class DepressionScreening < MeasureDefinition
+        implements "depression-screening#denominator-3", release: "26.0"
+        implements "depression-screening#denominator-4", release: "26.0"
+        implements "depression-screening#numerator-1", release: "26.0"
+        implements "depression-screening#definition-depression-screening", release: "26.0"
+        implements "depression-screening#definition-mood-disorders", release: "26.0"
+
         def initialize(age_range:, stratum_label:, **options)
           super(**options)
           @age_range = age_range
@@ -183,6 +214,10 @@ module Rook
       # numerator: a documented dental visit in the period
       # (DENTSRVD^BGP0D211).
       class DentalAccess < MeasureDefinition
+        implements "access-to-dental-services#denominator-1", release: "26.0"
+        implements "access-to-dental-services#numerator-1", release: "26.0"
+        implements "access-to-dental-services#definition-documented-dental-visit", release: "26.0"
+
         include DentalGapReason
 
         def dental_key = :access
@@ -212,6 +247,10 @@ module Rook
       # period start. Numerator: an intact sealant (I10/I101^BGP0D3,
       # SEAL/SEALR/SEALDEV^BGP0D3A).
       class DentalSealants < MeasureDefinition
+        implements "dental-sealants#denominator-1", release: "26.0"
+        implements "dental-sealants#numerator-1", release: "26.0"
+        implements "dental-sealants#definition-intact-dental-sealant", release: "26.0"
+
         include DentalGapReason
 
         def dental_key = :sealants
@@ -240,6 +279,10 @@ module Rook
       # period start). Numerator: one or more topical fluoride applications
       # in the period (TF^BGP0D3A; I11^BGP0D3 BGPN3 is the TF count > 0).
       class TopicalFluoride < MeasureDefinition
+        implements "topical-fluoride#denominator-1", release: "26.0"
+        implements "topical-fluoride#numerator-1", release: "26.0"
+        implements "topical-fluoride#definition-topical-fluoride-application", release: "26.0"
+
         include DentalGapReason
 
         def dental_key = :fluoride
@@ -270,6 +313,12 @@ module Rook
       # vaccine in the vaccine window, an Anaphylaxis contraindication, or an
       # NMI refusal (FLU^BGP0D37 returns 1 or 3).
       class InfluenzaImmunization < MeasureDefinition
+        implements "influenza#denominator-3", release: "26.0"
+        implements "influenza#denominator-4", release: "26.0"
+        implements "influenza#numerator-1", release: "26.0"
+        implements "influenza#definition-influenza-vaccine", release: "26.0"
+        implements "influenza#definition-contraindication-to-influenza-vaccine", release: "26.0"
+
         def initialize(stratum:, **options)
           super(**options)
           @stratum = stratum

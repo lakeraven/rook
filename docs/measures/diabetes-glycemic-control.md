@@ -1,5 +1,11 @@
 # Diabetes: Glycemic Control (CRS 26.0; §2.1.2)
 
+Clause ids (CRS 26.0):
+
+- §2.1.2.3: `diabetes-glycemic-control#denominator-1`
+- §2.1.2.4: `diabetes-glycemic-control#numerator-2`, `diabetes-glycemic-control#numerator-4`
+- §2.1.2.5: `diabetes-glycemic-control#definition-diabetes`, `diabetes-glycemic-control#definition-a1c`
+
 - Spec: `evidence/crs-v26/spec/diabetes-glycemic-control.txt`
 - M: `BGPXD2.m` (labels `DMGC`, `HGBA1C`), helpers `BGPXDU.m`; BGP v25.1 Build 98 (`evidence/crs-v25/evidence.lock.json`; v25 evidence, superseded by CRS 26.0)
 - Taxonomies: `[SURVEILLANCE DIABETES]`, `PXRM DIABETES` (SNOMED, Problem List

@@ -21,6 +21,42 @@ module Rook
   #   #care_gap?(patient, period)       -> Boolean  (denom patient needing outreach)
   # plus #gap_reason(patient, period) for the care-gap worklist.
   class MeasureDefinition
+    # A declaration that a measure class implements one definition clause as of
+    # one release (rook#235, ADR 0004).
+    Citation = Data.define(:clause_id, :release)
+
+    CLAUSE_ID_PATTERN = /\A[a-z0-9]+(-[a-z0-9]+)*#[a-z0-9]+(-[a-z0-9]+)*\z/
+    RELEASE_PATTERN = /\A\d+\.\d+\z/
+
+    class << self
+      # Declares a definition clause this class implements and the release it
+      # was verified against, e.g. implements "topic#numerator-2", release: "26.0".
+      def implements(clause_id, release:)
+        validate_citation!(clause_id, release)
+        if own_citations.any? { |citation| citation.clause_id == clause_id }
+          raise ArgumentError, "#{clause_id} is already declared by #{name || inspect}"
+        end
+
+        @citations = (own_citations + [ Citation.new(clause_id: clause_id, release: release) ]).freeze
+      end
+
+      # This class's own declarations, in order (never inherited).
+      def citations = own_citations
+
+      private
+
+      def own_citations = @citations || [].freeze
+
+      def validate_citation!(clause_id, release)
+        unless clause_id.is_a?(String) && clause_id.match?(CLAUSE_ID_PATTERN)
+          raise ArgumentError, "clause id must be a String shaped slug#part, got #{clause_id.inspect}"
+        end
+        return if release.is_a?(String) && release.match?(RELEASE_PATTERN)
+
+        raise ArgumentError, "release must be a String shaped major.minor, got #{release.inspect}"
+      end
+    end
+
     def initialize(value_set_resolver: nil)
       @value_set_resolver = value_set_resolver
     end
