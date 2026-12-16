@@ -8,14 +8,18 @@ module Rook
     #
     #   measure-definitions extract <program> <release> [--out DIR] [--rendering PATH] [--provenance PATH]
     #   measure-definitions check <program> <release> [--root DIR] [--rendering PATH] [--provenance PATH]
+    #   measure-definitions lock [--root DIR]
     #
     # extract writes definitions/ (or DIR); check re-extracts in memory and names each
-    # committed file that differs, is missing, or is not an extractor output of the release.
-    # Both print errors to stderr and exit non-zero; a failed extract writes nothing.
+    # committed file that differs, is missing, or is not an extractor output of the release,
+    # and each file the locks (the release lock and the shared definitions.lock.json) do not
+    # match; lock writes definitions.lock.json, which pins the files no release lock pins.
+    # All print errors to stderr and exit non-zero; a failed extract writes nothing.
     class Cli
       USAGE = <<~TEXT
         usage: measure-definitions extract <program> <release> [--out DIR] [--rendering PATH] [--provenance PATH]
                measure-definitions check <program> <release> [--root DIR] [--rendering PATH] [--provenance PATH]
+               measure-definitions lock [--root DIR]
       TEXT
 
       def self.run(argv, stdout: $stdout, stderr: $stderr)
@@ -33,7 +37,7 @@ module Rook
         options = {}
         parser = option_parser(options)
         args = parser.parse(argv)
-        return usage unless %w[extract check].include?(command) && args.size == 2
+        return usage unless (%w[extract check].include?(command) && args.size == 2) || (command == "lock" && args.empty?)
 
         send(command, *args, options)
       rescue OptionParser::ParseError => e
@@ -78,14 +82,22 @@ module Rook
           elsif File.binread(path) != bytes.b then "#{rel}: differs from a fresh extraction"
           end
         end
+        differing.concat(Lock.offenses(root))
         if differing.empty?
-          @stdout.puts("#{program} #{release}: #{files.size} files match a fresh extraction")
+          @stdout.puts("#{program} #{release}: #{files.size} files match a fresh extraction; the locks hold")
           return 0
         end
 
-        @stderr.puts(differing)
-        @stderr.puts("re-run: measure-definitions extract #{program} #{release}")
+        @stderr.puts(differing.uniq)
+        @stderr.puts("re-run: measure-definitions extract #{program} #{release}, then measure-definitions lock")
         1
+      end
+
+      def lock(options)
+        root = options[:root] || Extract::DEFINITIONS_ROOT
+        path = Lock.write_shared(root)
+        @stdout.puts("wrote #{path}")
+        0
       end
     end
   end

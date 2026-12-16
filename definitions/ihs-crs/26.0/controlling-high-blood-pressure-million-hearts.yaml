@@ -29,8 +29,7 @@ denominators:
     pdf_page: 80
     marker: "GPRA"
     text: "Million Hearts (National Quality Forum [NQF] 0018): User Population patients ages 18 through 85 years diagnosed with hypertension and no documented history of ESRD or current diagnosis of pregnancy."
-    taxonomies:
-      - "NQF"
+    taxonomies: []
     codes: []
   - id: "controlling-high-blood-pressure-million-hearts#denominator-2"
     section: "2.6.2.3"
@@ -543,8 +542,8 @@ definitions:
         code: "Z36.*"
         through: null
       - label: "CPT"
-        code: "59000-59076"
-        through: null
+        code: "59000"
+        through: "59076"
       - label: "CPT"
         code: "59300"
         through: null
@@ -552,8 +551,8 @@ definitions:
         code: "59320"
         through: null
       - label: "CPT"
-        code: "59400-59426"
-        through: null
+        code: "59400"
+        through: "59426"
       - label: "CPT"
         code: "59510"
         through: null
@@ -573,8 +572,8 @@ definitions:
         code: "59620"
         through: null
       - label: "CPT"
-        code: "76801-76828"
-        through: null
+        code: "76801"
+        through: "76828"
       - label: "POV ICD-10"
         code: "O03.9"
         through: null
@@ -669,6 +668,21 @@ definitions:
     codes:
       - label: "Clinic code"
         code: "23"
+        through: null
+      - label: "Clinic code"
+        code: "30"
+        through: null
+      - label: "Clinic code"
+        code: "44"
+        through: null
+      - label: "Clinic code"
+        code: "79"
+        through: null
+      - label: "Clinic code"
+        code: "C1"
+        through: null
+      - label: "Clinic code"
+        code: "D4"
         through: null
 target:
   id: "controlling-high-blood-pressure-million-hearts#target"

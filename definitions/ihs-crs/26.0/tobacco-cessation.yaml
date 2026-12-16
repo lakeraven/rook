@@ -71,17 +71,7 @@ definitions:
     pdf_page: 65
     marker: null
     text: "Denominator Current Tobacco Users or Tobacco Users in Cessation: CRS will search first for all health factors documented in the TOBACCO (SMOKING) [C017], TOBACCO (SMOKELESS – CHEWING/DIP) [C016] and E-CIGARETTES [C019] categories during the Report Period. If health factor(s) are found and at least one of them is one of the health factors listed below, the patient is counted as a current tobacco user. The patient is not counted as receiving cessation counseling. Tobacco User Health Factors (TUHFs): • SMOKER category: – Current Smoker, status unknown [F002] – Current Smoker, every day [F108] – Current Smoker, some day [F109] – Heavy Tobacco Smoker [F121] – Light Tobacco Smoker [F122] • SMOKELESS category: – Current Smokeless [F003] • E-Cigarettes category: – Current E-cigarette user w/nicotine [F124] If no TUHF listed above was found in each of the three categories (SMOKER, SMOKELESS, and E-Cigarettes) during the specified time frame, CRS will then search for the most recent health factor in each category documented during an expanded time frame of any time prior to the Report Period. For example, a patient with the most recent health factor being documented five years prior to the Report Period. Note: If multiple health factors of the same category were documented on the same date and if any of them are TUHF(s), all the health factors of the same category will be considered as TUHF(s). If a health factor is found during the expanded time frame and is a TUHF, the patient will be considered a current tobacco user. If a TUHF is not found, the patient is considered a non-tobacco user and will not be included in the denominator. A patient is considered a smoker if any of the following health factors are found: Current Smoker, status unknown [F002]; Current Smoker, every day [F108]; Current Smoker, some day [F109]; Heavy Tobacco Smoker [F121]; Light Tobacco Smoker [F122]. A patient is considered a smokeless user if any of the following health factors are found: Current Smokeless [F003]. A patient is considered an E-Cigarette user if any of the following health factors are found: Current E-cigarette user w/nicotine [F124]."
-    taxonomies:
-      - "C017"
-      - "C016"
-      - "C019"
-      - "F002"
-      - "F108"
-      - "F109"
-      - "F121"
-      - "F122"
-      - "F003"
-      - "F124"
+    taxonomies: []
     codes: []
   - id: "tobacco-cessation#definition-tobacco-cessation-counseling"
     section: "2.4.5.5"
@@ -141,13 +131,7 @@ definitions:
     pdf_page: 67
     marker: null
     text: "Quit Tobacco Use In order to meet the Quit Tobacco Use numerator, the patient must quit all forms of tobacco for which s/he is a user. If the patient is a smoker, the last documented health factor must be one of the following: Previous (former) smoker [F004], Cessation-Smoker [F024]. If the patient is a smokeless user, the last documented health factor must be one of the following: Previous (former) smokeless [F005], Cessation-Smokeless [F023]. If the patient is an E-Cigarette user, the last documented health factor must be one of the following: Former E-cigarette user [F126], Cessation ENDS user [F125]."
-    taxonomies:
-      - "F004"
-      - "F024"
-      - "F005"
-      - "F023"
-      - "F126"
-      - "F125"
+    taxonomies: []
     codes: []
   - id: "tobacco-cessation#definition-health-factor-to-snomed-mapping"
     section: "2.4.5.5"

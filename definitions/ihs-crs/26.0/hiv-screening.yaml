@@ -327,8 +327,8 @@ definitions:
         code: "Z36.*"
         through: null
       - label: "CPT"
-        code: "59000-59076"
-        through: null
+        code: "59000"
+        through: "59076"
       - label: "CPT"
         code: "59300"
         through: null
@@ -336,8 +336,8 @@ definitions:
         code: "59320"
         through: null
       - label: "CPT"
-        code: "59400-59426"
-        through: null
+        code: "59400"
+        through: "59426"
       - label: "CPT"
         code: "59510"
         through: null
@@ -357,8 +357,8 @@ definitions:
         code: "59620"
         through: null
       - label: "CPT"
-        code: "76801-76828"
-        through: null
+        code: "76801"
+        through: "76828"
       - label: "POV ICD-10"
         code: "O03.9"
         through: null

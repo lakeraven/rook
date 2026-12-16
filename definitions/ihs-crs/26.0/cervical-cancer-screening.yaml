@@ -215,6 +215,12 @@ definitions:
       - label: "POV ICD-9"
         code: "V76.2"
         through: null
+      - label: "POV ICD-9"
+        code: "V72.32"
+        through: null
+      - label: "POV ICD-9"
+        code: "795.0*"
+        through: null
       - label: "ICD-10"
         code: "R87.61*"
         through: null

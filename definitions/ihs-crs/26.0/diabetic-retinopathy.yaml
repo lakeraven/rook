@@ -69,9 +69,8 @@ definitions:
     page: 24
     pdf_page: 27
     marker: null
-    text: "Qualified Retinal Evaluation • Diabetic retinal exam • Other eye exam • The following methods are qualifying for this measure: – Dilated retinal evaluation by an optometrist or ophthalmologist. 1 Validation study properly powered and controlled against the ETDRS gold standard (American Telemedicine Association validation category 3). – Seven standard fields stereoscopic photos (Early Treatment Diabetic Retinopathy Study [ETDRS]) evaluated by an optometrist or Ophthalmologist. – Any photographic method formally validated 2 to seven standard fields (ETDRS)."
-    taxonomies:
-      - "ETDRS"
+    text: "Qualified Retinal Evaluation • Diabetic retinal exam • Other eye exam • The following methods are qualifying for this measure: – Dilated retinal evaluation by an optometrist or ophthalmologist. – Seven standard fields stereoscopic photos (Early Treatment Diabetic Retinopathy Study [ETDRS]) evaluated by an optometrist or Ophthalmologist. – Any photographic method formally validated 2 to seven standard fields (ETDRS)."
+    taxonomies: []
     codes: []
   - id: "diabetic-retinopathy#definition-diabetic-retinal-exam"
     section: "2.1.6.5"
@@ -88,12 +87,54 @@ definitions:
       - label: "CPT"
         code: "2021F"
         through: null
+      - label: "CPT"
+        code: "2022F"
+        through: null
+      - label: "CPT"
+        code: "2023F"
+        through: null
+      - label: "CPT"
+        code: "G2102"
+        through: null
+      - label: "CPT"
+        code: "2024F"
+        through: null
+      - label: "CPT"
+        code: "2025F"
+        through: null
+      - label: "CPT"
+        code: "G2103"
+        through: null
+      - label: "CPT"
+        code: "2026F"
+        through: null
+      - label: "CPT"
+        code: "2033F"
+        through: null
+      - label: "CPT"
+        code: "G2104"
+        through: null
+      - label: "CPT"
+        code: "S0620"
+        through: null
+      - label: "CPT"
+        code: "S0621"
+        through: null
+      - label: "CPT"
+        code: "S3000"
+        through: null
+      - label: "CPT"
+        code: "M1220"
+        through: null
+      - label: "CPT"
+        code: "M1221"
+        through: null
   - id: "diabetic-retinopathy#definition-other-eye-exam"
     section: "2.1.6.5"
     page: 25
     pdf_page: 28
     marker: null
-    text: "Other Eye Exam • Non-DNKA (did not keep appointment) visits to ophthalmology or optometry clinics with an optometrist or ophthalmologist, or visits to formally validated 5 teleophthalmology retinal evaluation clinics. Searches for any of the following codes in the following order: – CPT 67028, 67038 (old code), 67039, 67040, 92002, 92004, 92012, 92014, 92018, 92019 [BGP DM EYE EXAM CPTS] – Clinic code A2 (Diabetic Retinopathy) 6 2 Ibid. 3 Validation study properly powered and controlled against the ETDRS gold standard (American Telemedicine Association validation category 3). 4 Ibid. 5 Validation study properly powered and controlled against the ETDRS gold standard (American Telemedicine Association validation category 3). 6 Validated photographic (teleretinal) retinal surveillance (American Telemedicine Association validation category 3). – Clinic codes 17 7 or 18 8 with Provider code 08, 24, or 79 or where the Service Category is not C (Chart Review) or T (Telecommunications)."
+    text: "Other Eye Exam • Non-DNKA (did not keep appointment) visits to ophthalmology or optometry clinics with an optometrist or ophthalmologist, or visits to formally validated 5 teleophthalmology retinal evaluation clinics. Searches for any of the following codes in the following order: – CPT 67028, 67038 (old code), 67039, 67040, 92002, 92004, 92012, 92014, 92018, 92019 [BGP DM EYE EXAM CPTS] – Clinic code A2 (Diabetic Retinopathy) 6 – Clinic codes 17 7 or 18 8 with Provider code 08, 24, or 79 or where the Service Category is not C (Chart Review) or T (Telecommunications)."
     taxonomies:
       - "BGP DM EYE EXAM CPTS"
     codes:
@@ -134,13 +175,7 @@ definitions:
         code: "17"
         through: null
       - label: "Clinic codes"
-        code: "7"
-        through: null
-      - label: "Clinic codes"
         code: "18"
-        through: null
-      - label: "Clinic codes"
-        code: "8"
         through: null
       - label: "Provider code"
         code: "08"
@@ -201,7 +236,6 @@ definitions:
     text: "Bilateral Blindness • Diagnosis (POV or Problem List entry where the status is not Deleted): − ICD-9: 369.01, 369.03, 369.04; ICD-10: H54.0* [BGP BILATERAL BLINDNESS DXS] − SNOMED data set PXRM BGP BILAT BLINDNESS (Problem List only) − SNOMED data set PXRM BGP BLINDNESS UNSPECIFIED with Laterality equal to Bilateral (Problem List only) − One code from (SNOMED data set PXRM BGP LEFT EYE BLIND [Problem List only] or SNOMED data set PXRM BGP BLINDNESS UNSPECIFIED with Laterality equal to Left [Problem List only]) and one code from (SNOMED data set PXRM BGP RIGHT EYE BLIND [Problem List only] or SNOMED data set PXRM BGP BLINDNESS UNSPECIFIED with Laterality equal to Right [Problem List only])"
     taxonomies:
       - "BGP BILATERAL BLINDNESS DXS"
-      - "Problem List only"
     codes:
       - label: "ICD-9"
         code: "369.01"
@@ -220,7 +254,7 @@ definitions:
     page: 26
     pdf_page: 29
     marker: null
-    text: "Bilateral Eye Enucleation − CPT 65091, 65093, 65101, 65103, 65105, 65110, 65112, 65114 with modifier 50 or 09950 (50 and 09950 modifiers indicate bilateral) − Two separate unilateral eye enucleations with visit dates at least 14 days apart with CPT 65091, 65093, 65101, 65103, 65105, 65110, 65112, 65114 − Left eye enucleation: Procedure ICD-10: 08B1*** and right eye enucleation: Procedure ICD-10: 08B0*** on either the same or different dates of service 7 Ophthalmology or Optometry clinic codes (17, 18) cannot be used for non-qualifying photographic DR examination methods5 unless a dilated retinal examination by an ophthalmologist or optometrist is also accomplished during the same encounter. 8 Ibid."
+    text: "Bilateral Eye Enucleation − CPT 65091, 65093, 65101, 65103, 65105, 65110, 65112, 65114 with modifier 50 or 09950 (50 and 09950 modifiers indicate bilateral) − Two separate unilateral eye enucleations with visit dates at least 14 days apart with CPT 65091, 65093, 65101, 65103, 65105, 65110, 65112, 65114 − Left eye enucleation: Procedure ICD-10: 08B1*** and right eye enucleation: Procedure ICD-10: 08B0*** on either the same or different dates of service"
     taxonomies: []
     codes:
       - label: "CPT"
@@ -303,4 +337,68 @@ patient_lists:
     text: "List of diabetic patients who did not receive any retinal screening."
     taxonomies: []
     codes: []
-notes: []
+notes:
+  - id: "diabetic-retinopathy#note-1"
+    section: "2.1.6.5"
+    page: 24
+    pdf_page: 27
+    marker: null
+    text: "1 Validation study properly powered and controlled against the ETDRS gold standard (American Telemedicine Association validation category 3)."
+    taxonomies: []
+    codes: []
+  - id: "diabetic-retinopathy#note-2"
+    section: "2.1.6.5"
+    page: 25
+    pdf_page: 28
+    marker: null
+    text: "2 Ibid."
+    taxonomies: []
+    codes: []
+  - id: "diabetic-retinopathy#note-3"
+    section: "2.1.6.5"
+    page: 25
+    pdf_page: 28
+    marker: null
+    text: "3 Validation study properly powered and controlled against the ETDRS gold standard (American Telemedicine Association validation category 3)."
+    taxonomies: []
+    codes: []
+  - id: "diabetic-retinopathy#note-4"
+    section: "2.1.6.5"
+    page: 25
+    pdf_page: 28
+    marker: null
+    text: "4 Ibid."
+    taxonomies: []
+    codes: []
+  - id: "diabetic-retinopathy#note-5"
+    section: "2.1.6.5"
+    page: 25
+    pdf_page: 28
+    marker: null
+    text: "5 Validation study properly powered and controlled against the ETDRS gold standard (American Telemedicine Association validation category 3)."
+    taxonomies: []
+    codes: []
+  - id: "diabetic-retinopathy#note-6"
+    section: "2.1.6.5"
+    page: 25
+    pdf_page: 28
+    marker: null
+    text: "6 Validated photographic (teleretinal) retinal surveillance (American Telemedicine Association validation category 3)."
+    taxonomies: []
+    codes: []
+  - id: "diabetic-retinopathy#note-7"
+    section: "2.1.6.5"
+    page: 26
+    pdf_page: 29
+    marker: null
+    text: "7 Ophthalmology or Optometry clinic codes (17, 18) cannot be used for non-qualifying photographic DR examination methods5 unless a dilated retinal examination by an ophthalmologist or optometrist is also accomplished during the same encounter."
+    taxonomies: []
+    codes: []
+  - id: "diabetic-retinopathy#note-8"
+    section: "2.1.6.5"
+    page: 26
+    pdf_page: 29
+    marker: null
+    text: "8 Ibid."
+    taxonomies: []
+    codes: []

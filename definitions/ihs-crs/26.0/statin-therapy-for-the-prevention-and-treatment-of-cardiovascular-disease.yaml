@@ -125,8 +125,20 @@ definitions:
         code: "I21.*"
         through: null
       - label: "ICD-10"
-        code: "I23.0-I23.6"
+        code: "I22.0"
         through: null
+      - label: "ICD-10"
+        code: "I22.1"
+        through: null
+      - label: "ICD-10"
+        code: "I22.8"
+        through: null
+      - label: "ICD-10"
+        code: "I22.9"
+        through: null
+      - label: "ICD-10"
+        code: "I23.0"
+        through: "I23.6"
       - label: "ICD-10"
         code: "I23.8"
         through: null
@@ -521,8 +533,7 @@ definitions:
     pdf_page: 87
     marker: null
     text: "Denominator Exceptions The patient is excluded from the denominator if they meet any of the following criteria and do not meet the numerator. • Patients with statin-associated muscle symptoms or an allergy to statin medication during the Report Period. • Patients with active liver disease or hepatic disease (including Hepatitis A or B [POV or Problem List entry where the status is not Inactive or Deleted]) or insufficiency. • Patients who are receiving hospice or palliative care during the Report Period. • Patients with end-stage renal disease (ESRD). • Patients with documentation of a medical reason for not being prescribed statin therapy during the Report Period."
-    taxonomies:
-      - "POV or Problem List entry where the status is not Inactive or Deleted"
+    taxonomies: []
     codes: []
   - id: "statin-therapy-for-the-prevention-and-treatment-of-cardiovascular-disease#definition-statin-associated-muscle-symptoms-or-an-allergy"
     section: "2.6.3.5"
@@ -533,7 +544,7 @@ definitions:
     taxonomies:
       - "BGP ASA ALLERGY 995.0-995.3"
       - "BGP ADV EFF CARDIOVASC NEC"
-      - "BGP ASA ALLERGY 995.0- 995.3 and BGP HX DRUG ALLERGY NEC"
+      - "BGP HX DRUG ALLERGY NEC"
     codes:
       - label: "POV ICD-10"
         code: "G72.0"
@@ -800,6 +811,63 @@ definitions:
       - label: "CPT"
         code: "90951"
         through: "90970"
+      - label: "CPT"
+        code: "90918"
+        through: "90925"
+      - label: "CPT"
+        code: "90935"
+        through: null
+      - label: "CPT"
+        code: "90937"
+        through: null
+      - label: "CPT"
+        code: "90939"
+        through: null
+      - label: "CPT"
+        code: "90940"
+        through: null
+      - label: "CPT"
+        code: "90945"
+        through: null
+      - label: "CPT"
+        code: "90947"
+        through: null
+      - label: "CPT"
+        code: "90989"
+        through: null
+      - label: "CPT"
+        code: "90993"
+        through: null
+      - label: "CPT"
+        code: "90997"
+        through: null
+      - label: "CPT"
+        code: "90999"
+        through: null
+      - label: "CPT"
+        code: "99512"
+        through: null
+      - label: "CPT"
+        code: "3066F"
+        through: null
+      - label: "CPT"
+        code: "G0257"
+        through: null
+      - label: "CPT"
+        code: "G9231"
+        through: null
+      - label: "CPT"
+        code: "M1187"
+        through: null
+      - label: "CPT"
+        code: "M1188"
+        through: null
+      - label: "CPT"
+        code: "S2065"
+        through: null
+      - label: "CPT"
+        code: "S9339"
+        through: null
       - label: "ICD-9"
         code: "585.6"
         through: null

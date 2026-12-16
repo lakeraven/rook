@@ -608,7 +608,7 @@ patient_lists:
     codes: []
 notes:
   - id: "colorectal-cancer-screening#note-1"
-    section: "2.4.3.0"
+    section: "2.4.3"
     page: 55
     pdf_page: 58
     marker: null

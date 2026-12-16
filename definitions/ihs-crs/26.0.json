@@ -26,6 +26,68 @@
     },
     "section": "1.2",
     "title": "CRS Denominator Definitions",
+    "sections": [
+      {
+        "section": "1.2.1",
+        "title": "For All Denominators",
+        "page": 6,
+        "pdf_page": 9
+      },
+      {
+        "section": "1.2.2",
+        "title": "Active Clinical Population",
+        "page": 6,
+        "pdf_page": 9
+      },
+      {
+        "section": "1.2.2.1",
+        "title": "National GPRA/GPRAMA Reporting",
+        "page": 6,
+        "pdf_page": 9
+      },
+      {
+        "section": "1.2.2.2",
+        "title": "Local Reports",
+        "page": 6,
+        "pdf_page": 9
+      },
+      {
+        "section": "1.2.3",
+        "title": "User Population",
+        "page": 7,
+        "pdf_page": 10
+      },
+      {
+        "section": "1.2.3.1",
+        "title": "National GPRA/GPRAMA Reporting",
+        "page": 7,
+        "pdf_page": 10
+      },
+      {
+        "section": "1.2.3.2",
+        "title": "Local Reports",
+        "page": 7,
+        "pdf_page": 10
+      },
+      {
+        "section": "1.2.4",
+        "title": "Active Clinical Plus Behavioral Health (BH) Population",
+        "page": 7,
+        "pdf_page": 10
+      },
+      {
+        "section": "1.2.4.1",
+        "title": "National GPRA/GPRAMA Reporting",
+        "page": 7,
+        "pdf_page": 10
+      },
+      {
+        "section": "1.2.4.2",
+        "title": "Local Reports",
+        "page": 8,
+        "pdf_page": 11
+      }
+    ],
     "criteria": [
       {
         "id": "populations#criterion-1.2.1-1",
@@ -34,9 +96,7 @@
         "pdf_page": 9,
         "marker": null,
         "text": "All patients with name “DEMO,PATIENT” or who are included in the RPMS Demo/Test Patient Search Template (the DPST option located in the Patient Care Component [PCC] Management Reports, Other section) will be excluded automatically for all denominators.",
-        "taxonomies": [
-          "PCC"
-        ],
+        "taxonomies": [],
         "codes": []
       },
       {
@@ -1049,13 +1109,36 @@
           "pdf_page": 15,
           "marker": null,
           "text": "Exclusions When calculating all BPs (using vital measurements or CPT codes), the following visits will be excluded: • Service Category H (Hospitalization), I (In Hospital), S (Day Surgery), or O (Observation) • Clinic code 23 (Surgical), 30 (Emergency Room [ER]), 44 (Day Surgery), 79 (Triage), C1 (Neurosurgery), or D4 (Anesthesiology)",
-          "taxonomies": [
-            "ER"
-          ],
+          "taxonomies": [],
           "codes": [
             {
               "label": "Clinic code",
               "code": "23",
+              "through": null
+            },
+            {
+              "label": "Clinic code",
+              "code": "30",
+              "through": null
+            },
+            {
+              "label": "Clinic code",
+              "code": "44",
+              "through": null
+            },
+            {
+              "label": "Clinic code",
+              "code": "79",
+              "through": null
+            },
+            {
+              "label": "Clinic code",
+              "code": "C1",
+              "through": null
+            },
+            {
+              "label": "Clinic code",
+              "code": "D4",
               "through": null
             }
           ]
@@ -1068,7 +1151,9 @@
           "marker": null,
           "text": "BP Documented CRS uses the mean of the last three BPs documented during the Report Period. If three BPs are not available, it uses the mean of the last two BPs, or one BP if only one is documented. If a visit contains more than one BP, the lowest BP will be used, defined as having the lowest systolic value. The mean systolic value is calculated by adding the last three (or two) systolic values and dividing by three (or two). The mean diastolic value is calculated by adding the diastolic values from the last three (or two) BPs and dividing by three (or two). If the systolic and diastolic values do not both meet the criteria for controlled, then the value is considered not controlled. If CRS is not able to calculate a mean BP, it will search for CPT 0001F, 2000F, 3074F through 3080F, G9273, G9274 [BGP BP MEASURED CPT, BGP SYSTOLIC BP CPTS, BGP DIASTOLIC BP CPTS] documented during the Report Period.",
           "taxonomies": [
-            "BGP BP MEASURED CPT, BGP SYSTOLIC BP CPTS, BGP DIASTOLIC BP CPTS"
+            "BGP BP MEASURED CPT",
+            "BGP SYSTOLIC BP CPTS",
+            "BGP DIASTOLIC BP CPTS"
           ],
           "codes": [
             {
@@ -1415,8 +1500,28 @@
             },
             {
               "label": "ICD-10",
-              "code": "I23.0-I23.6",
+              "code": "I22.0",
               "through": null
+            },
+            {
+              "label": "ICD-10",
+              "code": "I22.1",
+              "through": null
+            },
+            {
+              "label": "ICD-10",
+              "code": "I22.8",
+              "through": null
+            },
+            {
+              "label": "ICD-10",
+              "code": "I22.9",
+              "through": null
+            },
+            {
+              "label": "ICD-10",
+              "code": "I23.0",
+              "through": "I23.6"
             },
             {
               "label": "ICD-10",
@@ -2063,9 +2168,7 @@
           "pdf_page": 21,
           "marker": null,
           "text": "Denominator Exceptions The patient is excluded from the denominator if they meet any of the following criteria and do not meet the numerator. • Patients with statin-associated muscle symptoms or an allergy to statin medication during the Report Period. • Patients with active liver disease or hepatic disease (including Hepatitis A or B [POV or Problem List entry where the status is not Inactive or Deleted]) or insufficiency. • Patients who are receiving hospice or palliative care during the Report Period. • Patients with end-stage renal disease (ESRD). • Patients with documentation of a medical reason for not being prescribed statin therapy during the Report Period.",
-          "taxonomies": [
-            "POV or Problem List entry where the status is not Inactive or Deleted"
-          ],
+          "taxonomies": [],
           "codes": []
         },
         {
@@ -2078,7 +2181,7 @@
           "taxonomies": [
             "BGP ASA ALLERGY 995.0-995.3",
             "BGP ADV EFF CARDIOVASC NEC",
-            "BGP ASA ALLERGY 995.0- 995.3 and BGP HX DRUG ALLERGY NEC"
+            "BGP HX DRUG ALLERGY NEC"
           ],
           "codes": [
             {
@@ -2508,6 +2611,101 @@
               "label": "CPT",
               "code": "90951",
               "through": "90970"
+            },
+            {
+              "label": "CPT",
+              "code": "90918",
+              "through": "90925"
+            },
+            {
+              "label": "CPT",
+              "code": "90935",
+              "through": null
+            },
+            {
+              "label": "CPT",
+              "code": "90937",
+              "through": null
+            },
+            {
+              "label": "CPT",
+              "code": "90939",
+              "through": null
+            },
+            {
+              "label": "CPT",
+              "code": "90940",
+              "through": null
+            },
+            {
+              "label": "CPT",
+              "code": "90945",
+              "through": null
+            },
+            {
+              "label": "CPT",
+              "code": "90947",
+              "through": null
+            },
+            {
+              "label": "CPT",
+              "code": "90989",
+              "through": null
+            },
+            {
+              "label": "CPT",
+              "code": "90993",
+              "through": null
+            },
+            {
+              "label": "CPT",
+              "code": "90997",
+              "through": null
+            },
+            {
+              "label": "CPT",
+              "code": "90999",
+              "through": null
+            },
+            {
+              "label": "CPT",
+              "code": "99512",
+              "through": null
+            },
+            {
+              "label": "CPT",
+              "code": "3066F",
+              "through": null
+            },
+            {
+              "label": "CPT",
+              "code": "G0257",
+              "through": null
+            },
+            {
+              "label": "CPT",
+              "code": "G9231",
+              "through": null
+            },
+            {
+              "label": "CPT",
+              "code": "M1187",
+              "through": null
+            },
+            {
+              "label": "CPT",
+              "code": "M1188",
+              "through": null
+            },
+            {
+              "label": "CPT",
+              "code": "S2065",
+              "through": null
+            },
+            {
+              "label": "CPT",
+              "code": "S9339",
+              "through": null
             },
             {
               "label": "ICD-9",
@@ -3114,6 +3312,101 @@
               "through": "90970"
             },
             {
+              "label": "CPT",
+              "code": "90918",
+              "through": "90925"
+            },
+            {
+              "label": "CPT",
+              "code": "90935",
+              "through": null
+            },
+            {
+              "label": "CPT",
+              "code": "90937",
+              "through": null
+            },
+            {
+              "label": "CPT",
+              "code": "90939",
+              "through": null
+            },
+            {
+              "label": "CPT",
+              "code": "90940",
+              "through": null
+            },
+            {
+              "label": "CPT",
+              "code": "90945",
+              "through": null
+            },
+            {
+              "label": "CPT",
+              "code": "90947",
+              "through": null
+            },
+            {
+              "label": "CPT",
+              "code": "90989",
+              "through": null
+            },
+            {
+              "label": "CPT",
+              "code": "90993",
+              "through": null
+            },
+            {
+              "label": "CPT",
+              "code": "90997",
+              "through": null
+            },
+            {
+              "label": "CPT",
+              "code": "90999",
+              "through": null
+            },
+            {
+              "label": "CPT",
+              "code": "99512",
+              "through": null
+            },
+            {
+              "label": "CPT",
+              "code": "3066F",
+              "through": null
+            },
+            {
+              "label": "CPT",
+              "code": "G0257",
+              "through": null
+            },
+            {
+              "label": "CPT",
+              "code": "G9231",
+              "through": null
+            },
+            {
+              "label": "CPT",
+              "code": "M1187",
+              "through": null
+            },
+            {
+              "label": "CPT",
+              "code": "M1188",
+              "through": null
+            },
+            {
+              "label": "CPT",
+              "code": "S2065",
+              "through": null
+            },
+            {
+              "label": "CPT",
+              "code": "S9339",
+              "through": null
+            },
+            {
               "label": "ICD-9",
               "code": "585.6",
               "through": null
@@ -3382,10 +3675,8 @@
           "page": 24,
           "pdf_page": 27,
           "marker": null,
-          "text": "Qualified Retinal Evaluation • Diabetic retinal exam • Other eye exam • The following methods are qualifying for this measure: – Dilated retinal evaluation by an optometrist or ophthalmologist. 1 Validation study properly powered and controlled against the ETDRS gold standard (American Telemedicine Association validation category 3). – Seven standard fields stereoscopic photos (Early Treatment Diabetic Retinopathy Study [ETDRS]) evaluated by an optometrist or Ophthalmologist. – Any photographic method formally validated 2 to seven standard fields (ETDRS).",
-          "taxonomies": [
-            "ETDRS"
-          ],
+          "text": "Qualified Retinal Evaluation • Diabetic retinal exam • Other eye exam • The following methods are qualifying for this measure: – Dilated retinal evaluation by an optometrist or ophthalmologist. – Seven standard fields stereoscopic photos (Early Treatment Diabetic Retinopathy Study [ETDRS]) evaluated by an optometrist or Ophthalmologist. – Any photographic method formally validated 2 to seven standard fields (ETDRS).",
+          "taxonomies": [],
           "codes": []
         },
         {
@@ -3408,6 +3699,76 @@
               "label": "CPT",
               "code": "2021F",
               "through": null
+            },
+            {
+              "label": "CPT",
+              "code": "2022F",
+              "through": null
+            },
+            {
+              "label": "CPT",
+              "code": "2023F",
+              "through": null
+            },
+            {
+              "label": "CPT",
+              "code": "G2102",
+              "through": null
+            },
+            {
+              "label": "CPT",
+              "code": "2024F",
+              "through": null
+            },
+            {
+              "label": "CPT",
+              "code": "2025F",
+              "through": null
+            },
+            {
+              "label": "CPT",
+              "code": "G2103",
+              "through": null
+            },
+            {
+              "label": "CPT",
+              "code": "2026F",
+              "through": null
+            },
+            {
+              "label": "CPT",
+              "code": "2033F",
+              "through": null
+            },
+            {
+              "label": "CPT",
+              "code": "G2104",
+              "through": null
+            },
+            {
+              "label": "CPT",
+              "code": "S0620",
+              "through": null
+            },
+            {
+              "label": "CPT",
+              "code": "S0621",
+              "through": null
+            },
+            {
+              "label": "CPT",
+              "code": "S3000",
+              "through": null
+            },
+            {
+              "label": "CPT",
+              "code": "M1220",
+              "through": null
+            },
+            {
+              "label": "CPT",
+              "code": "M1221",
+              "through": null
             }
           ]
         },
@@ -3417,7 +3778,7 @@
           "page": 25,
           "pdf_page": 28,
           "marker": null,
-          "text": "Other Eye Exam • Non-DNKA (did not keep appointment) visits to ophthalmology or optometry clinics with an optometrist or ophthalmologist, or visits to formally validated 5 teleophthalmology retinal evaluation clinics. Searches for any of the following codes in the following order: – CPT 67028, 67038 (old code), 67039, 67040, 92002, 92004, 92012, 92014, 92018, 92019 [BGP DM EYE EXAM CPTS] – Clinic code A2 (Diabetic Retinopathy) 6 2 Ibid. 3 Validation study properly powered and controlled against the ETDRS gold standard (American Telemedicine Association validation category 3). 4 Ibid. 5 Validation study properly powered and controlled against the ETDRS gold standard (American Telemedicine Association validation category 3). 6 Validated photographic (teleretinal) retinal surveillance (American Telemedicine Association validation category 3). – Clinic codes 17 7 or 18 8 with Provider code 08, 24, or 79 or where the Service Category is not C (Chart Review) or T (Telecommunications).",
+          "text": "Other Eye Exam • Non-DNKA (did not keep appointment) visits to ophthalmology or optometry clinics with an optometrist or ophthalmologist, or visits to formally validated 5 teleophthalmology retinal evaluation clinics. Searches for any of the following codes in the following order: – CPT 67028, 67038 (old code), 67039, 67040, 92002, 92004, 92012, 92014, 92018, 92019 [BGP DM EYE EXAM CPTS] – Clinic code A2 (Diabetic Retinopathy) 6 – Clinic codes 17 7 or 18 8 with Provider code 08, 24, or 79 or where the Service Category is not C (Chart Review) or T (Telecommunications).",
           "taxonomies": [
             "BGP DM EYE EXAM CPTS"
           ],
@@ -3484,17 +3845,7 @@
             },
             {
               "label": "Clinic codes",
-              "code": "7",
-              "through": null
-            },
-            {
-              "label": "Clinic codes",
               "code": "18",
-              "through": null
-            },
-            {
-              "label": "Clinic codes",
-              "code": "8",
               "through": null
             },
             {
@@ -3585,8 +3936,7 @@
           "marker": null,
           "text": "Bilateral Blindness • Diagnosis (POV or Problem List entry where the status is not Deleted): − ICD-9: 369.01, 369.03, 369.04; ICD-10: H54.0* [BGP BILATERAL BLINDNESS DXS] − SNOMED data set PXRM BGP BILAT BLINDNESS (Problem List only) − SNOMED data set PXRM BGP BLINDNESS UNSPECIFIED with Laterality equal to Bilateral (Problem List only) − One code from (SNOMED data set PXRM BGP LEFT EYE BLIND [Problem List only] or SNOMED data set PXRM BGP BLINDNESS UNSPECIFIED with Laterality equal to Left [Problem List only]) and one code from (SNOMED data set PXRM BGP RIGHT EYE BLIND [Problem List only] or SNOMED data set PXRM BGP BLINDNESS UNSPECIFIED with Laterality equal to Right [Problem List only])",
           "taxonomies": [
-            "BGP BILATERAL BLINDNESS DXS",
-            "Problem List only"
+            "BGP BILATERAL BLINDNESS DXS"
           ],
           "codes": [
             {
@@ -3617,7 +3967,7 @@
           "page": 26,
           "pdf_page": 29,
           "marker": null,
-          "text": "Bilateral Eye Enucleation − CPT 65091, 65093, 65101, 65103, 65105, 65110, 65112, 65114 with modifier 50 or 09950 (50 and 09950 modifiers indicate bilateral) − Two separate unilateral eye enucleations with visit dates at least 14 days apart with CPT 65091, 65093, 65101, 65103, 65105, 65110, 65112, 65114 − Left eye enucleation: Procedure ICD-10: 08B1*** and right eye enucleation: Procedure ICD-10: 08B0*** on either the same or different dates of service 7 Ophthalmology or Optometry clinic codes (17, 18) cannot be used for non-qualifying photographic DR examination methods5 unless a dilated retinal examination by an ophthalmologist or optometrist is also accomplished during the same encounter. 8 Ibid.",
+          "text": "Bilateral Eye Enucleation − CPT 65091, 65093, 65101, 65103, 65105, 65110, 65112, 65114 with modifier 50 or 09950 (50 and 09950 modifiers indicate bilateral) − Two separate unilateral eye enucleations with visit dates at least 14 days apart with CPT 65091, 65093, 65101, 65103, 65105, 65110, 65112, 65114 − Left eye enucleation: Procedure ICD-10: 08B1*** and right eye enucleation: Procedure ICD-10: 08B0*** on either the same or different dates of service",
           "taxonomies": [],
           "codes": [
             {
@@ -3745,7 +4095,88 @@
           "codes": []
         }
       ],
-      "notes": []
+      "notes": [
+        {
+          "id": "diabetic-retinopathy#note-1",
+          "section": "2.1.6.5",
+          "page": 24,
+          "pdf_page": 27,
+          "marker": null,
+          "text": "1 Validation study properly powered and controlled against the ETDRS gold standard (American Telemedicine Association validation category 3).",
+          "taxonomies": [],
+          "codes": []
+        },
+        {
+          "id": "diabetic-retinopathy#note-2",
+          "section": "2.1.6.5",
+          "page": 25,
+          "pdf_page": 28,
+          "marker": null,
+          "text": "2 Ibid.",
+          "taxonomies": [],
+          "codes": []
+        },
+        {
+          "id": "diabetic-retinopathy#note-3",
+          "section": "2.1.6.5",
+          "page": 25,
+          "pdf_page": 28,
+          "marker": null,
+          "text": "3 Validation study properly powered and controlled against the ETDRS gold standard (American Telemedicine Association validation category 3).",
+          "taxonomies": [],
+          "codes": []
+        },
+        {
+          "id": "diabetic-retinopathy#note-4",
+          "section": "2.1.6.5",
+          "page": 25,
+          "pdf_page": 28,
+          "marker": null,
+          "text": "4 Ibid.",
+          "taxonomies": [],
+          "codes": []
+        },
+        {
+          "id": "diabetic-retinopathy#note-5",
+          "section": "2.1.6.5",
+          "page": 25,
+          "pdf_page": 28,
+          "marker": null,
+          "text": "5 Validation study properly powered and controlled against the ETDRS gold standard (American Telemedicine Association validation category 3).",
+          "taxonomies": [],
+          "codes": []
+        },
+        {
+          "id": "diabetic-retinopathy#note-6",
+          "section": "2.1.6.5",
+          "page": 25,
+          "pdf_page": 28,
+          "marker": null,
+          "text": "6 Validated photographic (teleretinal) retinal surveillance (American Telemedicine Association validation category 3).",
+          "taxonomies": [],
+          "codes": []
+        },
+        {
+          "id": "diabetic-retinopathy#note-7",
+          "section": "2.1.6.5",
+          "page": 26,
+          "pdf_page": 29,
+          "marker": null,
+          "text": "7 Ophthalmology or Optometry clinic codes (17, 18) cannot be used for non-qualifying photographic DR examination methods5 unless a dilated retinal examination by an ophthalmologist or optometrist is also accomplished during the same encounter.",
+          "taxonomies": [],
+          "codes": []
+        },
+        {
+          "id": "diabetic-retinopathy#note-8",
+          "section": "2.1.6.5",
+          "page": 26,
+          "pdf_page": 29,
+          "marker": null,
+          "text": "8 Ibid.",
+          "taxonomies": [],
+          "codes": []
+        }
+      ]
     },
     {
       "schema_version": "1",
@@ -4632,8 +5063,8 @@
             },
             {
               "label": "Immunization (CVX) codes",
-              "code": "200-202",
-              "through": null
+              "code": "200",
+              "through": "202"
             },
             {
               "label": "Immunization (CVX) codes",
@@ -5233,8 +5664,8 @@
             },
             {
               "label": "Immunization (CVX) codes",
-              "code": "200-202",
-              "through": null
+              "code": "200",
+              "through": "202"
             },
             {
               "label": "Immunization (CVX) codes",
@@ -7959,6 +8390,16 @@
               "through": null
             },
             {
+              "label": "POV ICD-9",
+              "code": "V72.32",
+              "through": null
+            },
+            {
+              "label": "POV ICD-9",
+              "code": "795.0*",
+              "through": null
+            },
+            {
               "label": "ICD-10",
               "code": "R87.61*",
               "through": null
@@ -9311,6 +9752,26 @@
               "through": "19307"
             },
             {
+              "label": "CPT",
+              "code": "19180",
+              "through": null
+            },
+            {
+              "label": "CPT",
+              "code": "19200",
+              "through": null
+            },
+            {
+              "label": "CPT",
+              "code": "19220",
+              "through": null
+            },
+            {
+              "label": "CPT",
+              "code": "19240",
+              "through": null
+            },
+            {
               "label": "Procedure ICD-9",
               "code": "85.42",
               "through": null
@@ -9483,6 +9944,26 @@
               "through": "19307"
             },
             {
+              "label": "CPT",
+              "code": "19180",
+              "through": null
+            },
+            {
+              "label": "CPT",
+              "code": "19200",
+              "through": null
+            },
+            {
+              "label": "CPT",
+              "code": "19220",
+              "through": null
+            },
+            {
+              "label": "CPT",
+              "code": "19240",
+              "through": null
+            },
+            {
               "label": "Procedure ICD-9",
               "code": "85.41",
               "through": null
@@ -9520,6 +10001,56 @@
             {
               "label": "CPT",
               "code": "77046",
+              "through": "77049"
+            },
+            {
+              "label": "CPT",
+              "code": "77052",
+              "through": "77059"
+            },
+            {
+              "label": "CPT",
+              "code": "77061",
+              "through": "77063"
+            },
+            {
+              "label": "CPT",
+              "code": "77065",
+              "through": "77067"
+            },
+            {
+              "label": "CPT",
+              "code": "76090",
+              "through": null
+            },
+            {
+              "label": "CPT",
+              "code": "76091",
+              "through": null
+            },
+            {
+              "label": "CPT",
+              "code": "76092",
+              "through": null
+            },
+            {
+              "label": "CPT",
+              "code": "G0206",
+              "through": null
+            },
+            {
+              "label": "CPT",
+              "code": "G0204",
+              "through": null
+            },
+            {
+              "label": "CPT",
+              "code": "G0202",
+              "through": null
+            },
+            {
+              "label": "CPT",
+              "code": "G0279",
               "through": null
             },
             {
@@ -9535,6 +10066,16 @@
             {
               "label": "POV ICD-9",
               "code": "793.80",
+              "through": null
+            },
+            {
+              "label": "POV ICD-9",
+              "code": "793.81",
+              "through": null
+            },
+            {
+              "label": "POV ICD-9",
+              "code": "793.89",
               "through": null
             },
             {
@@ -10600,7 +11141,7 @@
       "notes": [
         {
           "id": "colorectal-cancer-screening#note-1",
-          "section": "2.4.3.0",
+          "section": "2.4.3",
           "page": 55,
           "pdf_page": 58,
           "marker": null,
@@ -10711,11 +11252,6 @@
           "marker": null,
           "text": "Tobacco Screening At least one of the following: • Any Health Factor for category Tobacco [C004], TOBACCO (SMOKING) [C017], TOBACCO (SMOKELESS – CHEWING/DIP) [C016], E- CIGARETTES [C019], TOBACCO (EXPOSURE) [C015] • POV or Problem List entry where the status is not Inactive or Deleted: – ICD-10: F17.2*, O99.33*, Z71.6, Z72.0, Z87.891 [BGP TOBACCO DXS] – SNOMED data set PXRM BGP TOBACCO SCREENED (Problem List only) • RPMS Dental/ADA CDT code 1320, D1320 • Patient Education codes containing “TO-”, “-TO”, “-SHS,” 305.1, 305.1* (old codes), 649.00 through 649.04, V15.82, F17.2*, O99.33*, Z71.6, Z72.0, Z87.891, D1320, 99406, 99407, G0030, 1034F, 1035F, 1036F, 1000F, 4000F, 4001F, 4004F, G9016, G9275, G9276, G9458, or SNOMED 408939007 or data set PXRM BGP TOBACCO SCREENED • CPT D1320, 99406, 99407, G0030, G9016, G9275, G9276, G9458, 1034F (Current Tobacco Smoker), 1035F (Current Smokeless Tobacco User), 1036F (Current Tobacco Non-User), 1000F (Tobacco Use Assessed), 4000F, 4001F, 4004F [BGP TOBACCO SCREEN CPTS]",
           "taxonomies": [
-            "C004",
-            "C017",
-            "C016",
-            "C019",
-            "C015",
             "BGP TOBACCO DXS",
             "BGP TOBACCO SCREEN CPTS"
           ],
@@ -10799,6 +11335,36 @@
               "label": "CPT",
               "code": "1034F",
               "through": null
+            },
+            {
+              "label": "CPT",
+              "code": "1035F",
+              "through": null
+            },
+            {
+              "label": "CPT",
+              "code": "1036F",
+              "through": null
+            },
+            {
+              "label": "CPT",
+              "code": "1000F",
+              "through": null
+            },
+            {
+              "label": "CPT",
+              "code": "4000F",
+              "through": null
+            },
+            {
+              "label": "CPT",
+              "code": "4001F",
+              "through": null
+            },
+            {
+              "label": "CPT",
+              "code": "4004F",
+              "through": null
             }
           ]
         },
@@ -10810,14 +11376,6 @@
           "marker": null,
           "text": "Tobacco Users • Health Factors: Current Smokeless [F003]; Current Smoker and Smokeless [F030]; Current E-cigarette user w/nicotine [F124]; Current Smoker, status unknown [F002]; Current smoker, every day [F108]; Current smoker, some day [F109]; Heavy Tobacco Smoker [F121]; Light Tobacco Smoker [F122] • Diagnosis (POV or Problem List entry where the status is not Inactive or Deleted): – ICD-10: F17.2*0, F17.2*3, F17.2*8, F17.2*9, O99.33*, Z71.6, Z72.0 [BGP TOBACCO USER DXS] – SNOMED data set PXRM BGP CURRENT TOBACCO (Problem List only) • CPT 99406, 99407, 1034F, 1035F, 4000F, 4001F, G9016, G9276, G9458 [BGP TOBACCO USER CPTS]",
           "taxonomies": [
-            "F003",
-            "F030",
-            "F124",
-            "F002",
-            "F108",
-            "F109",
-            "F121",
-            "F122",
             "BGP TOBACCO USER DXS",
             "BGP TOBACCO USER CPTS"
           ],
@@ -10912,12 +11470,6 @@
           "marker": null,
           "text": "Current Smokers • Health Factors: Current Smoker and Smokeless [F030]; Current Smoker, status unknown [F002]; Current smoker, every day [F108]; Current smoker, some day [F109]; Heavy Tobacco Smoker [F121]; Light Tobacco Smoker [F122] • Diagnosis (POV or Problem List entry where the status is not Inactive or Deleted): – ICD-10: F17.200, F17.203 through F17.210, F17.213 through F17.219, F17.290, F17.293 through F17.299, O99.33* [BGP GPRA SMOKING DXS] – SNOMED data set PXRM BGP TOBACCO SMOKER (Problem List only) • CPT 99406, 99407, G9016, 1034F [BGP SMOKER CPTS]",
           "taxonomies": [
-            "F030",
-            "F002",
-            "F108",
-            "F109",
-            "F121",
-            "F122",
             "BGP GPRA SMOKING DXS",
             "BGP SMOKER CPTS"
           ],
@@ -10982,8 +11534,6 @@
           "marker": null,
           "text": "Current Smokeless • Health Factors: Current Smokeless [F003], Current Smoker and Smokeless [F030] • Diagnosis (POV or Problem List entry where the status is not Inactive or Deleted): – ICD-10: F17.220, F17.223 through F17.229 [BGP GPRA SMOKELESS DXS] – SNOMED data set PXRM BGP TOBACCO SMOKELESS (Problem List only) • CPT 1035F [BGP SMOKELESS TOBACCO CPTS]",
           "taxonomies": [
-            "F003",
-            "F030",
             "BGP GPRA SMOKELESS DXS",
             "BGP SMOKELESS TOBACCO CPTS"
           ],
@@ -11012,9 +11562,7 @@
           "pdf_page": 64,
           "marker": null,
           "text": "E-Cigarettes • Health Factors: Current E-cigarette user w/nicotine [F124]",
-          "taxonomies": [
-            "F124"
-          ],
+          "taxonomies": [],
           "codes": []
         },
         {
@@ -11024,9 +11572,7 @@
           "pdf_page": 64,
           "marker": null,
           "text": "Other substance • Health Factors: Current E-cig user w/other substance(s) [F155]",
-          "taxonomies": [
-            "F155"
-          ],
+          "taxonomies": [],
           "codes": []
         },
         {
@@ -11036,10 +11582,7 @@
           "pdf_page": 64,
           "marker": null,
           "text": "ETS Health Factors: Smoker in Home [F006], Exposure to Environmental Tobacco Smoke [F031]",
-          "taxonomies": [
-            "F006",
-            "F031"
-          ],
+          "taxonomies": [],
           "codes": []
         }
       ],
@@ -11168,18 +11711,7 @@
           "pdf_page": 65,
           "marker": null,
           "text": "Denominator Current Tobacco Users or Tobacco Users in Cessation: CRS will search first for all health factors documented in the TOBACCO (SMOKING) [C017], TOBACCO (SMOKELESS – CHEWING/DIP) [C016] and E-CIGARETTES [C019] categories during the Report Period. If health factor(s) are found and at least one of them is one of the health factors listed below, the patient is counted as a current tobacco user. The patient is not counted as receiving cessation counseling. Tobacco User Health Factors (TUHFs): • SMOKER category: – Current Smoker, status unknown [F002] – Current Smoker, every day [F108] – Current Smoker, some day [F109] – Heavy Tobacco Smoker [F121] – Light Tobacco Smoker [F122] • SMOKELESS category: – Current Smokeless [F003] • E-Cigarettes category: – Current E-cigarette user w/nicotine [F124] If no TUHF listed above was found in each of the three categories (SMOKER, SMOKELESS, and E-Cigarettes) during the specified time frame, CRS will then search for the most recent health factor in each category documented during an expanded time frame of any time prior to the Report Period. For example, a patient with the most recent health factor being documented five years prior to the Report Period. Note: If multiple health factors of the same category were documented on the same date and if any of them are TUHF(s), all the health factors of the same category will be considered as TUHF(s). If a health factor is found during the expanded time frame and is a TUHF, the patient will be considered a current tobacco user. If a TUHF is not found, the patient is considered a non-tobacco user and will not be included in the denominator. A patient is considered a smoker if any of the following health factors are found: Current Smoker, status unknown [F002]; Current Smoker, every day [F108]; Current Smoker, some day [F109]; Heavy Tobacco Smoker [F121]; Light Tobacco Smoker [F122]. A patient is considered a smokeless user if any of the following health factors are found: Current Smokeless [F003]. A patient is considered an E-Cigarette user if any of the following health factors are found: Current E-cigarette user w/nicotine [F124].",
-          "taxonomies": [
-            "C017",
-            "C016",
-            "C019",
-            "F002",
-            "F108",
-            "F109",
-            "F121",
-            "F122",
-            "F003",
-            "F124"
-          ],
+          "taxonomies": [],
           "codes": []
         },
         {
@@ -11271,14 +11803,7 @@
           "pdf_page": 67,
           "marker": null,
           "text": "Quit Tobacco Use In order to meet the Quit Tobacco Use numerator, the patient must quit all forms of tobacco for which s/he is a user. If the patient is a smoker, the last documented health factor must be one of the following: Previous (former) smoker [F004], Cessation-Smoker [F024]. If the patient is a smokeless user, the last documented health factor must be one of the following: Previous (former) smokeless [F005], Cessation-Smokeless [F023]. If the patient is an E-Cigarette user, the last documented health factor must be one of the following: Former E-cigarette user [F126], Cessation ENDS user [F125].",
-          "taxonomies": [
-            "F004",
-            "F024",
-            "F005",
-            "F023",
-            "F126",
-            "F125"
-          ],
+          "taxonomies": [],
           "codes": []
         },
         {
@@ -11497,9 +12022,6 @@
           "marker": null,
           "text": "Alcohol Screening Any of the following during the Report Period: • PCC Exam code 35 • Health Factors: – Any Cut Down, Annoyed, Guilty, and Eye Opener (CAGE) Health Factor [F018-F022] or CAGE-Adapted to Include Drugs (CAGE-AID) [F210- F214] – Any TAPS-Alcohol [F175-F179] • Behavioral Health System (BHS) problem code 29.1 (screening for alcoholism) • CPT 99408, 99409, G0396, G0397, G0442, G0443, G2011, G2196, G2197, H0049, H0050, 3016F [BGP ALCOHOL SCREENING CPTS] • Measurement of AUDT, AUDC, or CRFT",
           "taxonomies": [
-            "F018-F022",
-            "F210- F214",
-            "F175-F179",
             "BGP ALCOHOL SCREENING CPTS"
           ],
           "codes": [
@@ -11684,11 +12206,6 @@
           "marker": null,
           "text": "Positive Screen for Alcohol Use Any of the following for patients with alcohol screening: • Exam code 35 Alcohol Screening result of “Positive” • Health factor of CAGE or CAGE-AID result of 1/4, 2/4, 3/4, or 4/4 [F019- F022], [F211-F214] • TAPS-Alcohol health factors Alcohol-Problem Use [F176], Alcohol-High Risk [F177], or Alcohol-Early Remission, but at Risk [F179] • CPT G0396, G0397, G2011, G2197, 99408, 99409 [BGP ALCOHOL POSITIVE SCRN CPTS] • AUDT result of greater than or equal (≥) to 8, AUDC result of greater than or equal to (≥) 4 for men and greater than or equal to (≥) 3 for women, CRFT result of 2–6",
           "taxonomies": [
-            "F019- F022",
-            "F211-F214",
-            "F176",
-            "F177",
-            "F179",
             "BGP ALCOHOL POSITIVE SCRN CPTS"
           ],
           "codes": [
@@ -11946,9 +12463,6 @@
           "marker": null,
           "text": "Screening for Risky or Harmful Alcohol Use Any of the following: • Exam code 35 • Health Factors: – Any CAGE [F018-F022] or CAGE-AID [F210-F214] – Any TAPS-Alcohol [F175-F179] • CPT G0396, G0397, G0442, G0443, G2011, G2196, G2197, H0049, H0050, 99408, 99409, 3016F [BGP ALCOHOL SCREENING CPTS] • Measurement in PCC of AUDT, AUDC, CRFT",
           "taxonomies": [
-            "F018-F022",
-            "F210-F214",
-            "F175-F179",
             "BGP ALCOHOL SCREENING CPTS"
           ],
           "codes": [
@@ -12026,12 +12540,7 @@
           "pdf_page": 73,
           "marker": null,
           "text": "Positive Screen for Risky or Harmful Alcohol Use CRS will look for the most recent positive screen during the Report Period, if any. A positive screen is defined as any of the following for the screening performed: • Exam code 35 Alcohol Screening result of Positive • Health factor of CAGE or CAGE-AID result of 1/4, 2/4, 3/4, or 4/4 [F019- F022, F211-F214] • TAPS-Alcohol Health Factors: Alcohol-Problem Use [F176], Alcohol-High Risk [F177], or Alcohol-Early Remission, but at Risk [F179] • Any of the following: – AUDT result greater than or equal to (≥) 8 – AUDC result greater than or equal to (≥) 4 (men) – AUDC result greater than or equal to (≥) 3 (women) – CRFT result greater than or equal to (≥) 2 and CRFT result less than or equal to (≤) 6",
-          "taxonomies": [
-            "F019- F022, F211-F214",
-            "F176",
-            "F177",
-            "F179"
-          ],
+          "taxonomies": [],
           "codes": [
             {
               "label": "Exam code",
@@ -12932,9 +13441,7 @@
           "pdf_page": 80,
           "marker": "GPRA",
           "text": "Million Hearts (National Quality Forum [NQF] 0018): User Population patients ages 18 through 85 years diagnosed with hypertension and no documented history of ESRD or current diagnosis of pregnancy.",
-          "taxonomies": [
-            "NQF"
-          ],
+          "taxonomies": [],
           "codes": []
         },
         {
@@ -13757,8 +14264,8 @@
             },
             {
               "label": "CPT",
-              "code": "59000-59076",
-              "through": null
+              "code": "59000",
+              "through": "59076"
             },
             {
               "label": "CPT",
@@ -13772,8 +14279,8 @@
             },
             {
               "label": "CPT",
-              "code": "59400-59426",
-              "through": null
+              "code": "59400",
+              "through": "59426"
             },
             {
               "label": "CPT",
@@ -13807,8 +14314,8 @@
             },
             {
               "label": "CPT",
-              "code": "76801-76828",
-              "through": null
+              "code": "76801",
+              "through": "76828"
             },
             {
               "label": "POV ICD-10",
@@ -13964,6 +14471,31 @@
             {
               "label": "Clinic code",
               "code": "23",
+              "through": null
+            },
+            {
+              "label": "Clinic code",
+              "code": "30",
+              "through": null
+            },
+            {
+              "label": "Clinic code",
+              "code": "44",
+              "through": null
+            },
+            {
+              "label": "Clinic code",
+              "code": "79",
+              "through": null
+            },
+            {
+              "label": "Clinic code",
+              "code": "C1",
+              "through": null
+            },
+            {
+              "label": "Clinic code",
+              "code": "D4",
               "through": null
             }
           ]
@@ -14165,8 +14697,28 @@
             },
             {
               "label": "ICD-10",
-              "code": "I23.0-I23.6",
+              "code": "I22.0",
               "through": null
+            },
+            {
+              "label": "ICD-10",
+              "code": "I22.1",
+              "through": null
+            },
+            {
+              "label": "ICD-10",
+              "code": "I22.8",
+              "through": null
+            },
+            {
+              "label": "ICD-10",
+              "code": "I22.9",
+              "through": null
+            },
+            {
+              "label": "ICD-10",
+              "code": "I23.0",
+              "through": "I23.6"
             },
             {
               "label": "ICD-10",
@@ -14813,9 +15365,7 @@
           "pdf_page": 87,
           "marker": null,
           "text": "Denominator Exceptions The patient is excluded from the denominator if they meet any of the following criteria and do not meet the numerator. • Patients with statin-associated muscle symptoms or an allergy to statin medication during the Report Period. • Patients with active liver disease or hepatic disease (including Hepatitis A or B [POV or Problem List entry where the status is not Inactive or Deleted]) or insufficiency. • Patients who are receiving hospice or palliative care during the Report Period. • Patients with end-stage renal disease (ESRD). • Patients with documentation of a medical reason for not being prescribed statin therapy during the Report Period.",
-          "taxonomies": [
-            "POV or Problem List entry where the status is not Inactive or Deleted"
-          ],
+          "taxonomies": [],
           "codes": []
         },
         {
@@ -14828,7 +15378,7 @@
           "taxonomies": [
             "BGP ASA ALLERGY 995.0-995.3",
             "BGP ADV EFF CARDIOVASC NEC",
-            "BGP ASA ALLERGY 995.0- 995.3 and BGP HX DRUG ALLERGY NEC"
+            "BGP HX DRUG ALLERGY NEC"
           ],
           "codes": [
             {
@@ -15258,6 +15808,101 @@
               "label": "CPT",
               "code": "90951",
               "through": "90970"
+            },
+            {
+              "label": "CPT",
+              "code": "90918",
+              "through": "90925"
+            },
+            {
+              "label": "CPT",
+              "code": "90935",
+              "through": null
+            },
+            {
+              "label": "CPT",
+              "code": "90937",
+              "through": null
+            },
+            {
+              "label": "CPT",
+              "code": "90939",
+              "through": null
+            },
+            {
+              "label": "CPT",
+              "code": "90940",
+              "through": null
+            },
+            {
+              "label": "CPT",
+              "code": "90945",
+              "through": null
+            },
+            {
+              "label": "CPT",
+              "code": "90947",
+              "through": null
+            },
+            {
+              "label": "CPT",
+              "code": "90989",
+              "through": null
+            },
+            {
+              "label": "CPT",
+              "code": "90993",
+              "through": null
+            },
+            {
+              "label": "CPT",
+              "code": "90997",
+              "through": null
+            },
+            {
+              "label": "CPT",
+              "code": "90999",
+              "through": null
+            },
+            {
+              "label": "CPT",
+              "code": "99512",
+              "through": null
+            },
+            {
+              "label": "CPT",
+              "code": "3066F",
+              "through": null
+            },
+            {
+              "label": "CPT",
+              "code": "G0257",
+              "through": null
+            },
+            {
+              "label": "CPT",
+              "code": "G9231",
+              "through": null
+            },
+            {
+              "label": "CPT",
+              "code": "M1187",
+              "through": null
+            },
+            {
+              "label": "CPT",
+              "code": "M1188",
+              "through": null
+            },
+            {
+              "label": "CPT",
+              "code": "S2065",
+              "through": null
+            },
+            {
+              "label": "CPT",
+              "code": "S9339",
+              "through": null
             },
             {
               "label": "ICD-9",
@@ -16032,8 +16677,8 @@
             },
             {
               "label": "CPT",
-              "code": "59000-59076",
-              "through": null
+              "code": "59000",
+              "through": "59076"
             },
             {
               "label": "CPT",
@@ -16047,8 +16692,8 @@
             },
             {
               "label": "CPT",
-              "code": "59400-59426",
-              "through": null
+              "code": "59400",
+              "through": "59426"
             },
             {
               "label": "CPT",
@@ -16082,8 +16727,8 @@
             },
             {
               "label": "CPT",
-              "code": "76801-76828",
-              "through": null
+              "code": "76801",
+              "through": "76828"
             },
             {
               "label": "POV ICD-10",
@@ -17571,7 +18216,7 @@
       "notes": [
         {
           "id": "breastfeeding-rates#note-1",
-          "section": "2.8.1.0",
+          "section": "2.8.1",
           "page": 91,
           "pdf_page": 94,
           "marker": null,

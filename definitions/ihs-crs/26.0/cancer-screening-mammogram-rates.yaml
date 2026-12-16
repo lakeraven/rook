@@ -77,6 +77,18 @@ definitions:
       - label: "CPT"
         code: "19300"
         through: "19307"
+      - label: "CPT"
+        code: "19180"
+        through: null
+      - label: "CPT"
+        code: "19200"
+        through: null
+      - label: "CPT"
+        code: "19220"
+        through: null
+      - label: "CPT"
+        code: "19240"
+        through: null
       - label: "Procedure ICD-9"
         code: "85.42"
         through: null
@@ -187,6 +199,18 @@ definitions:
       - label: "CPT"
         code: "19300"
         through: "19307"
+      - label: "CPT"
+        code: "19180"
+        through: null
+      - label: "CPT"
+        code: "19200"
+        through: null
+      - label: "CPT"
+        code: "19220"
+        through: null
+      - label: "CPT"
+        code: "19240"
+        through: null
       - label: "Procedure ICD-9"
         code: "85.41"
         through: null
@@ -212,6 +236,36 @@ definitions:
     codes:
       - label: "CPT"
         code: "77046"
+        through: "77049"
+      - label: "CPT"
+        code: "77052"
+        through: "77059"
+      - label: "CPT"
+        code: "77061"
+        through: "77063"
+      - label: "CPT"
+        code: "77065"
+        through: "77067"
+      - label: "CPT"
+        code: "76090"
+        through: null
+      - label: "CPT"
+        code: "76091"
+        through: null
+      - label: "CPT"
+        code: "76092"
+        through: null
+      - label: "CPT"
+        code: "G0206"
+        through: null
+      - label: "CPT"
+        code: "G0204"
+        through: null
+      - label: "CPT"
+        code: "G0202"
+        through: null
+      - label: "CPT"
+        code: "G0279"
         through: null
       - label: "POV ICD-9"
         code: "V76.11"
@@ -221,6 +275,12 @@ definitions:
         through: null
       - label: "POV ICD-9"
         code: "793.80"
+        through: null
+      - label: "POV ICD-9"
+        code: "793.81"
+        through: null
+      - label: "POV ICD-9"
+        code: "793.89"
         through: null
       - label: "ICD-10"
         code: "R92.0"

@@ -242,6 +242,41 @@
         "$ref": "#/$defs/clause"
       }
     },
+    "clauses_required": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/clause"
+      }
+    },
+    "population_section": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "section",
+        "title",
+        "page",
+        "pdf_page"
+      ],
+      "properties": {
+        "section": {
+          "type": "string",
+          "pattern": "^[0-9]+(\\.[0-9]+)*$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1
+        },
+        "page": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "pdf_page": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
     "program_doc": {
       "type": "object",
       "additionalProperties": false,
@@ -425,13 +460,13 @@
           "$ref": "#/$defs/clause"
         },
         "denominators": {
-          "$ref": "#/$defs/clauses"
+          "$ref": "#/$defs/clauses_required"
         },
         "numerators": {
-          "$ref": "#/$defs/clauses"
+          "$ref": "#/$defs/clauses_required"
         },
         "definitions": {
-          "$ref": "#/$defs/clauses"
+          "$ref": "#/$defs/clauses_required"
         },
         "target": {
           "oneOf": [
@@ -444,7 +479,7 @@
           ]
         },
         "patient_lists": {
-          "$ref": "#/$defs/clauses"
+          "$ref": "#/$defs/clauses_required"
         },
         "notes": {
           "$ref": "#/$defs/clauses"
@@ -462,6 +497,7 @@
         "source",
         "section",
         "title",
+        "sections",
         "criteria"
       ],
       "properties": {
@@ -490,8 +526,15 @@
           "type": "string",
           "minLength": 1
         },
+        "sections": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/population_section"
+          }
+        },
         "criteria": {
-          "$ref": "#/$defs/clauses"
+          "$ref": "#/$defs/clauses_required"
         }
       }
     },
@@ -567,7 +610,8 @@
                 "uniqueItems": true
               }
             }
-          }
+          },
+          "minItems": 1
         }
       }
     },
@@ -612,7 +656,8 @@
           "type": "array",
           "items": {
             "$ref": "#/$defs/topic_doc"
-          }
+          },
+          "minItems": 1
         }
       }
     }

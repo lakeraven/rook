@@ -72,11 +72,6 @@ definitions:
     marker: null
     text: "Tobacco Screening At least one of the following: • Any Health Factor for category Tobacco [C004], TOBACCO (SMOKING) [C017], TOBACCO (SMOKELESS – CHEWING/DIP) [C016], E- CIGARETTES [C019], TOBACCO (EXPOSURE) [C015] • POV or Problem List entry where the status is not Inactive or Deleted: – ICD-10: F17.2*, O99.33*, Z71.6, Z72.0, Z87.891 [BGP TOBACCO DXS] – SNOMED data set PXRM BGP TOBACCO SCREENED (Problem List only) • RPMS Dental/ADA CDT code 1320, D1320 • Patient Education codes containing “TO-”, “-TO”, “-SHS,” 305.1, 305.1* (old codes), 649.00 through 649.04, V15.82, F17.2*, O99.33*, Z71.6, Z72.0, Z87.891, D1320, 99406, 99407, G0030, 1034F, 1035F, 1036F, 1000F, 4000F, 4001F, 4004F, G9016, G9275, G9276, G9458, or SNOMED 408939007 or data set PXRM BGP TOBACCO SCREENED • CPT D1320, 99406, 99407, G0030, G9016, G9275, G9276, G9458, 1034F (Current Tobacco Smoker), 1035F (Current Smokeless Tobacco User), 1036F (Current Tobacco Non-User), 1000F (Tobacco Use Assessed), 4000F, 4001F, 4004F [BGP TOBACCO SCREEN CPTS]"
     taxonomies:
-      - "C004"
-      - "C017"
-      - "C016"
-      - "C019"
-      - "C015"
       - "BGP TOBACCO DXS"
       - "BGP TOBACCO SCREEN CPTS"
     codes:
@@ -128,6 +123,24 @@ definitions:
       - label: "CPT"
         code: "1034F"
         through: null
+      - label: "CPT"
+        code: "1035F"
+        through: null
+      - label: "CPT"
+        code: "1036F"
+        through: null
+      - label: "CPT"
+        code: "1000F"
+        through: null
+      - label: "CPT"
+        code: "4000F"
+        through: null
+      - label: "CPT"
+        code: "4001F"
+        through: null
+      - label: "CPT"
+        code: "4004F"
+        through: null
   - id: "tobacco-use-and-exposure-assessment#definition-tobacco-users"
     section: "2.4.4.5"
     page: 60
@@ -135,14 +148,6 @@ definitions:
     marker: null
     text: "Tobacco Users • Health Factors: Current Smokeless [F003]; Current Smoker and Smokeless [F030]; Current E-cigarette user w/nicotine [F124]; Current Smoker, status unknown [F002]; Current smoker, every day [F108]; Current smoker, some day [F109]; Heavy Tobacco Smoker [F121]; Light Tobacco Smoker [F122] • Diagnosis (POV or Problem List entry where the status is not Inactive or Deleted): – ICD-10: F17.2*0, F17.2*3, F17.2*8, F17.2*9, O99.33*, Z71.6, Z72.0 [BGP TOBACCO USER DXS] – SNOMED data set PXRM BGP CURRENT TOBACCO (Problem List only) • CPT 99406, 99407, 1034F, 1035F, 4000F, 4001F, G9016, G9276, G9458 [BGP TOBACCO USER CPTS]"
     taxonomies:
-      - "F003"
-      - "F030"
-      - "F124"
-      - "F002"
-      - "F108"
-      - "F109"
-      - "F121"
-      - "F122"
       - "BGP TOBACCO USER DXS"
       - "BGP TOBACCO USER CPTS"
     codes:
@@ -201,12 +206,6 @@ definitions:
     marker: null
     text: "Current Smokers • Health Factors: Current Smoker and Smokeless [F030]; Current Smoker, status unknown [F002]; Current smoker, every day [F108]; Current smoker, some day [F109]; Heavy Tobacco Smoker [F121]; Light Tobacco Smoker [F122] • Diagnosis (POV or Problem List entry where the status is not Inactive or Deleted): – ICD-10: F17.200, F17.203 through F17.210, F17.213 through F17.219, F17.290, F17.293 through F17.299, O99.33* [BGP GPRA SMOKING DXS] – SNOMED data set PXRM BGP TOBACCO SMOKER (Problem List only) • CPT 99406, 99407, G9016, 1034F [BGP SMOKER CPTS]"
     taxonomies:
-      - "F030"
-      - "F002"
-      - "F108"
-      - "F109"
-      - "F121"
-      - "F122"
       - "BGP GPRA SMOKING DXS"
       - "BGP SMOKER CPTS"
     codes:
@@ -247,8 +246,6 @@ definitions:
     marker: null
     text: "Current Smokeless • Health Factors: Current Smokeless [F003], Current Smoker and Smokeless [F030] • Diagnosis (POV or Problem List entry where the status is not Inactive or Deleted): – ICD-10: F17.220, F17.223 through F17.229 [BGP GPRA SMOKELESS DXS] – SNOMED data set PXRM BGP TOBACCO SMOKELESS (Problem List only) • CPT 1035F [BGP SMOKELESS TOBACCO CPTS]"
     taxonomies:
-      - "F003"
-      - "F030"
       - "BGP GPRA SMOKELESS DXS"
       - "BGP SMOKELESS TOBACCO CPTS"
     codes:
@@ -267,8 +264,7 @@ definitions:
     pdf_page: 64
     marker: null
     text: "E-Cigarettes • Health Factors: Current E-cigarette user w/nicotine [F124]"
-    taxonomies:
-      - "F124"
+    taxonomies: []
     codes: []
   - id: "tobacco-use-and-exposure-assessment#definition-other-substance"
     section: "2.4.4.5"
@@ -276,8 +272,7 @@ definitions:
     pdf_page: 64
     marker: null
     text: "Other substance • Health Factors: Current E-cig user w/other substance(s) [F155]"
-    taxonomies:
-      - "F155"
+    taxonomies: []
     codes: []
   - id: "tobacco-use-and-exposure-assessment#definition-ets"
     section: "2.4.4.5"
@@ -285,9 +280,7 @@ definitions:
     pdf_page: 64
     marker: null
     text: "ETS Health Factors: Smoker in Home [F006], Exposure to Environmental Tobacco Smoke [F031]"
-    taxonomies:
-      - "F006"
-      - "F031"
+    taxonomies: []
     codes: []
 target: null
 patient_lists:

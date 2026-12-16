@@ -219,6 +219,63 @@ definitions:
       - label: "CPT"
         code: "90951"
         through: "90970"
+      - label: "CPT"
+        code: "90918"
+        through: "90925"
+      - label: "CPT"
+        code: "90935"
+        through: null
+      - label: "CPT"
+        code: "90937"
+        through: null
+      - label: "CPT"
+        code: "90939"
+        through: null
+      - label: "CPT"
+        code: "90940"
+        through: null
+      - label: "CPT"
+        code: "90945"
+        through: null
+      - label: "CPT"
+        code: "90947"
+        through: null
+      - label: "CPT"
+        code: "90989"
+        through: null
+      - label: "CPT"
+        code: "90993"
+        through: null
+      - label: "CPT"
+        code: "90997"
+        through: null
+      - label: "CPT"
+        code: "90999"
+        through: null
+      - label: "CPT"
+        code: "99512"
+        through: null
+      - label: "CPT"
+        code: "3066F"
+        through: null
+      - label: "CPT"
+        code: "G0257"
+        through: null
+      - label: "CPT"
+        code: "G9231"
+        through: null
+      - label: "CPT"
+        code: "M1187"
+        through: null
+      - label: "CPT"
+        code: "M1188"
+        through: null
+      - label: "CPT"
+        code: "S2065"
+        through: null
+      - label: "CPT"
+        code: "S9339"
+        through: null
       - label: "ICD-9"
         code: "585.6"
         through: null

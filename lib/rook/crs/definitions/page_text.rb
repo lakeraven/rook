@@ -8,15 +8,25 @@ module Rook
       # column of the body text under it.
       Heading = Struct.new(:number, :depth, :title, :column)
 
-      HEADING_LINE = /\A(?<number>\d+(?:\.\d+)+)(?<space>\s{2,})(?<title>\S.*)\z/
+      HEADING_LINE = /\A(?<number>\d+(?:\.\d+)+)(?<space>\s+)(?<title>\S.*)\z/
 
       # One non-blank body line of a page. `gap` is true when a blank line precedes it
       # on its page; a page break is not a gap, so a paragraph that runs over a page
       # break stays one paragraph.
-      Line = Struct.new(:text, :indent, :page, :gap) do
+      #
+      # `row` is the line's position on its page, so lines and footnotes sort in the order printed.
+      Line = Struct.new(:text, :indent, :page, :gap, :row) do
         def stripped = text.strip
 
         def pdf_page = page.pdf_page
+
+        def footnote? = false
+
+        # The footnote numbers printed on this line's page.
+        def footnote_numbers = page.footnote_numbers
+
+        # The same line with `rest` as its text: an item's first line without its number.
+        def with_text(rest) = Line.new(rest, indent, page, gap, row)
 
         def heading
           return @heading if defined?(@heading)
@@ -34,20 +44,53 @@ module Rook
         end
       end
 
+      # A page footnote: a footnote number alone on a line left of the body margin, then its
+      # text, printed at the foot of the page. `lines` are its printed lines, number first.
+      # It sits in the stream of lines after the last body line of its page, so the subsection
+      # open at the end of the page is the one it belongs to.
+      Footnote = Struct.new(:lines, :page) do
+        def number = lines.first.stripped
+
+        def stripped = lines.map(&:stripped).join(" ")
+
+        def first = lines.first
+
+        def pdf_page = page.pdf_page
+
+        def folio = first.folio
+
+        def row = first.row
+
+        def footnote? = true
+
+        def heading = nil
+
+        def indent = -1
+
+        def gap = true
+      end
+
       # A page of the rendering. `lines` are its body lines: header and footer
-      # block removed, blank lines dropped.
+      # block removed, blank lines dropped, footnotes taken out into `footnotes`.
       class Page
         # Text left of this column is a footnote or table caption in the page margin,
         # not part of the body column (headings start at column 0, body text at 10 or more).
         BODY_MIN_INDENT = 5
 
-        attr_reader :pdf_page, :folio, :lines
+        attr_reader :pdf_page, :folio, :lines, :footnotes
 
         def initialize(pdf_page, folio, lines)
           @pdf_page = pdf_page
           @folio = folio
           @lines = lines
+          @footnotes = []
         end
+
+        # The body lines followed by the footnotes, in the order printed.
+        def items = lines + footnotes
+
+        # The numbers of the footnotes printed on this page, as printed ("7").
+        def footnote_numbers = @footnote_numbers ||= footnotes.map(&:number).freeze
 
         # The column where this page's body text (definition titles, numbered items,
         # bullets) starts. pdftotext places it by the page's widest line, so it moves
@@ -66,6 +109,9 @@ module Rook
         HEADER = /\AIHS Clinical Reporting System\s+Version 26\.0\z/
         # The footer block at the end of a page: four lines, folio last. A body line that
         # happens to read "National GPRA/GPRAMA Report" is not a footer.
+        # A footnote number: only a one or two digit number, left of the body margin. The
+        # footnote block starts at the first such line and runs to the footer block.
+        FOOTNOTE_NUMBER = /\A {0,#{Page::BODY_MIN_INDENT - 1}}\d{1,2}\z/
         FOOTER = [
           /\ANational GPRA\/GPRAMA Report\z/,
           /\APerformance Measure List and Definitions(?:\s{2,}\S.*)?\z/,
@@ -109,15 +155,30 @@ module Rook
         def build(pdf_page, folio, rows)
           page = Page.new(pdf_page, folio, [])
           gap = false
-          rows.each do |row|
+          notes = false
+          rows.each_with_index do |row, position|
             if row.strip.empty?
               gap = !page.lines.empty? # blank lines at the top of the page are not a gap
               next
             end
-            page.lines << Line.new(row, row.size - row.lstrip.size, page, gap)
+            line = Line.new(row, row.size - row.lstrip.size, page, gap, position)
+            notes ||= row.match?(FOOTNOTE_NUMBER)
+            if notes then footnote_line(page, line)
+            else page.lines << line
+            end
             gap = false
           end
+          bare = page.footnotes.find { |footnote| footnote.lines.size < 2 }
+          raise ExtractionError, "pdf page #{pdf_page} footnote #{bare.number} has no text" if bare
+
           page
+        end
+
+        # A line of the page's footnote block: a number starts a footnote, the lines after it are its text.
+        def footnote_line(page, line)
+          if line.text.match?(FOOTNOTE_NUMBER) then page.footnotes << Footnote.new([ line ], page)
+          else page.footnotes.last.lines << line
+          end
         end
       end
     end

@@ -5,17 +5,29 @@ module Rook
     module Definitions
       # Reads the taxonomy names and codes a clause's printed text names.
       #
-      # Taxonomies are the names inside [ ] (the document's notation for "the
-      # taxonomy where the associated codes reside"); a name must hold a letter, so
-      # the comparison symbols [>] [<] [≥] are not taxonomies.
+      # Taxonomies are the taxonomy names inside [ ] (the document's notation for "the
+      # taxonomy where the associated codes reside"). The bracket's content, with a hyphen
+      # that ended a printed line rejoined, splits on ", " and " and "; a part is a name when
+      # it is capitals, digits and / . - and spaces, at least two words, so [ER], [ETDRS],
+      # [PCC], [Problem List only], [F003] and the symbols [>] [<] [≥] are not names.
       #
-      # Codes are recorded only after a printed code-system label from a closed list.
-      # A code is a token holding a digit made of A-Z 0-9 . * - ; a following
-      # `through` or `to` and a second code make a range; "(old code)" annotations are
-      # skipped. A run of codes ends at the first token that is not a code, a comma,
-      # `or`, `and`, `through`, `to` or "(old code)", or at a token that closes the
-      # list (trailing ; or . or )), or where the next label begins. Codes not preceded
-      # by a label are not recorded; the clause text keeps them verbatim.
+      # Codes are recorded only in a code run, which starts after a printed code-system label
+      # from a closed list and a code, and which:
+      #
+      #   - reads a code (a token holding a digit made of A-Z 0-9 . * -) wherever one may begin
+      #     an entry: first, after a code, after a comma, or after "or" / "and" following one;
+      #   - makes a code followed by `through` or `to` (also glued: through77049) and a second
+      #     code a range, and a hyphenated code whose two sides have the same length (200-202,
+      #     I23.0-I23.6) a range too; a hyphenated code with unequal sides (17855-8) is one code;
+      #   - skips parenthesised text, "(old code)" annotations and a bare "old codes", which are
+      #     never read as codes, and the description words printed after a code, so numbers inside
+      #     a description are not codes either;
+      #   - skips a bare number token that directly follows a code and is a footnote number
+      #     printed on the same page: a footnote reference, not a code;
+      #   - ends at a bracket, a list bullet or dash, the next label, a closing ; or ., an unmatched ),
+      #     or the end of a sentence or clause (. or :) in a description.
+      #
+      # Codes not in a run are not recorded; the clause text keeps them verbatim.
       module Codes
         # The code-system labels printed in the v26 definitions. "(s)" in the document is
         # printed as code or codes. A hyphen at a line end leaves "ICD- 10" in the joined text.
@@ -43,28 +55,67 @@ module Rook
         # A code holds a digit and nothing but capitals, digits, ".", "*" and "-".
         CODE = /\A[A-Z0-9.*-]*[0-9][A-Z0-9.*-]*\z/
         BRACKETED = /\[([^\[\]]+)\]/
+        TAXONOMY_NAME = %r{\A[A-Z][A-Z0-9/.\- ]*\z}
         # How many tokens a label can span; the longest has seven.
         LABEL_TOKENS = 8
+        # "through77049": the word and the code printed without a space.
+        GLUED_RANGE_WORD = /\A(through|to)([A-Z0-9.*-]*[0-9][A-Z0-9.*-]*[,;.)]*)\z/
+        # A list bullet or dash: a new printed entry starts, so the run ends.
+        BULLET = /\A[•–−]\z/
+        FOOTNOTE_NUMERAL = /\A\d{1,2}\z/
 
         module_function
 
         def taxonomies(text)
-          text.scan(BRACKETED).flatten.select { |name| name.match?(/[A-Za-z]/) }.uniq
+          text.scan(BRACKETED).flatten
+              .flat_map { |inside| inside.gsub(/-\s+/, "-").split(/, | and /) }
+              .map(&:strip)
+              .select { |name| name.match?(TAXONOMY_NAME) && name.split(" ").size >= 2 }
+              .uniq
         end
 
-        def codes(text)
-          tokens = text.split(" ")
+        # `footnotes` holds, for each space-separated word of `text`, the footnote numbers
+        # printed on the page that word is printed on.
+        def codes(text, footnotes: nil)
+          tokens, pages = tokenize(text, footnotes)
           found = []
           index = 0
           while index < tokens.size
             label, used = label_at(tokens, index)
             if label
-              index = run(tokens, index + used, label, found)
+              index = run(tokens, pages, index + used, label, found)
+            elsif tokens[index].start_with?("[")
+              index = past_bracket(tokens, index)
             else
               index += 1
             end
           end
           found
+        end
+
+        # [words, footnote numbers of each word's page], with a glued "through77049" split in two.
+        def tokenize(text, footnotes)
+          tokens = []
+          pages = []
+          text.split(" ").each_with_index do |token, index|
+            glued = GLUED_RANGE_WORD.match(token)
+            (glued ? [ glued[1], glued[2] ] : [ token ]).each do |word|
+              tokens << word
+              pages << (footnotes ? footnotes[index] : [])
+            end
+          end
+          [ tokens, pages ]
+        end
+
+        # The index after the bracket that opens at tokens[index].
+        def past_bracket(tokens, index)
+          depth = 0
+          while index < tokens.size
+            depth += tokens[index].count("[") - tokens[index].count("]")
+            index += 1
+            break unless depth.positive?
+          end
+          index
         end
 
         # [label as printed, tokens it spans] when a label starts at tokens[index].
@@ -77,40 +128,86 @@ module Rook
         end
 
         # Reads the code run starting at tokens[index]; returns the index of the token that ended it.
-        def run(tokens, index, label, found)
+        # `state` is :first (a code must come), :entry (a code may come) or :description (words
+        # printed after a code, until a comma); `bare` is true right after a code with no comma.
+        def run(tokens, pages, index, label, found)
+          state = :first
+          bare = false
+          depth = 0
           while index < tokens.size
             token = tokens[index]
-            break if label_at(tokens, index)
+            break if depth.zero? && (label_at(tokens, index) || token.start_with?("[") || token.match?(BULLET))
 
-            if token == "(old" && tokens[index + 1]&.match?(/\Acodes?\)[,;.]?\z/)
-              closing = tokens[index + 1][-1]
-              index += 2
-              break if %w[; .].include?(closing)
-            elsif %w[or and].include?(token)
+            if depth.positive? || token.start_with?("(")
+              depth += token.count("(") - token.count(")")
               index += 1
-            else
-              code, closing, width = read_code(tokens, index)
-              break unless code
+              next if depth.positive?
+              break if depth.negative?
+
+              closing = token[/[,;.]\z/]
+              break if closing && closing != ","
+
+              state, bare = :entry, false if closing == "," && state != :first
+              next
+            end
+
+            if %w[or and].include?(token) && state != :description
+              break if state == :first
+
+              index += 1
+              bare = false
+              next
+            end
+
+            code, closing, width, upper = read_code(tokens, index)
+            if code && state != :description
+              if bare && closing.nil? && upper.nil? && code.match?(FOOTNOTE_NUMERAL) && pages[index].include?(code)
+                index += 1 # a footnote reference after a code
+                next
+              end
 
               index += width
-              through = nil
-              if closing.nil? && %w[through to].include?(tokens[index])
-                upper, upper_closing, upper_width = read_code(tokens, index + 1)
-                if upper
-                  through = upper
-                  closing = upper_closing
-                  index += 1 + upper_width
+              through = upper
+              if through.nil? && closing.nil? && %w[through to].include?(tokens[index])
+                end_code, end_closing, end_width, end_upper = read_code(tokens, index + 1)
+                if end_code && end_upper.nil?
+                  through = end_code
+                  closing = end_closing
+                  index += 1 + end_width
                 end
               end
               found << { "label" => label, "code" => code, "through" => through }
               break if closing && closing != ","
+
+              state = :entry
+              bare = closing.nil?
+              next
             end
+
+            break if state == :first || token.count(")") > token.count("(")
+
+            if token == "old" && tokens[index + 1]&.match?(/\Acodes?[,;.]?\z/)
+              closing = tokens[index + 1][/[,;.]\z/]
+              index += 2
+              break if closing && closing != ","
+
+              state = :entry
+              bare = false
+              next
+            end
+
+            break if token.end_with?(".", ":")
+
+            index += 1
+            bare = false
+            state = token.match?(/[,;]\z/) ? :entry : :description
           end
           index
         end
 
-        # [code, closing punctuation or nil, tokens used] for a code at tokens[index], else nil.
-        # A code broken after a hyphen at a line end ("2335-" "8") is read as printed, joined.
+        # [code, closing punctuation or nil, tokens used, range end or nil] for a code at tokens[index],
+        # else nil. A code broken after a hyphen at a line end ("2335-" "8") is read as printed,
+        # joined. A hyphenated code whose two sides are codes of the same length is a range.
         def read_code(tokens, index)
           token = tokens[index].to_s
           following = tokens[index + 1]
@@ -124,7 +221,17 @@ module Rook
           core = closing ? token[0...-1] : token
           return nil unless core.match?(CODE)
 
-          [ core, closing, width ]
+          lower, upper = hyphen_range(core)
+          [ lower || core, closing, width, upper ]
+        end
+
+        # [lower, upper] when `code` is two codes of the same length joined by one hyphen.
+        def hyphen_range(code)
+          sides = code.split("-", -1)
+          return nil unless sides.size == 2 && sides.all? { |side| side.match?(CODE) && !side.include?("-") }
+          return nil unless sides.first.size == sides.last.size
+
+          sides
         end
       end
     end

@@ -10,6 +10,47 @@ source:
     version: "1.0.0"
 section: "1.2"
 title: "CRS Denominator Definitions"
+sections:
+  - section: "1.2.1"
+    title: "For All Denominators"
+    page: 6
+    pdf_page: 9
+  - section: "1.2.2"
+    title: "Active Clinical Population"
+    page: 6
+    pdf_page: 9
+  - section: "1.2.2.1"
+    title: "National GPRA/GPRAMA Reporting"
+    page: 6
+    pdf_page: 9
+  - section: "1.2.2.2"
+    title: "Local Reports"
+    page: 6
+    pdf_page: 9
+  - section: "1.2.3"
+    title: "User Population"
+    page: 7
+    pdf_page: 10
+  - section: "1.2.3.1"
+    title: "National GPRA/GPRAMA Reporting"
+    page: 7
+    pdf_page: 10
+  - section: "1.2.3.2"
+    title: "Local Reports"
+    page: 7
+    pdf_page: 10
+  - section: "1.2.4"
+    title: "Active Clinical Plus Behavioral Health (BH) Population"
+    page: 7
+    pdf_page: 10
+  - section: "1.2.4.1"
+    title: "National GPRA/GPRAMA Reporting"
+    page: 7
+    pdf_page: 10
+  - section: "1.2.4.2"
+    title: "Local Reports"
+    page: 8
+    pdf_page: 11
 criteria:
   - id: "populations#criterion-1.2.1-1"
     section: "1.2.1"
@@ -17,8 +58,7 @@ criteria:
     pdf_page: 9
     marker: null
     text: "All patients with name “DEMO,PATIENT” or who are included in the RPMS Demo/Test Patient Search Template (the DPST option located in the Patient Care Component [PCC] Management Reports, Other section) will be excluded automatically for all denominators."
-    taxonomies:
-      - "PCC"
+    taxonomies: []
     codes: []
   - id: "populations#criterion-1.2.1-2"
     section: "1.2.1"

@@ -88,9 +88,6 @@ definitions:
     marker: null
     text: "Screening for Risky or Harmful Alcohol Use Any of the following: • Exam code 35 • Health Factors: – Any CAGE [F018-F022] or CAGE-AID [F210-F214] – Any TAPS-Alcohol [F175-F179] • CPT G0396, G0397, G0442, G0443, G2011, G2196, G2197, H0049, H0050, 99408, 99409, 3016F [BGP ALCOHOL SCREENING CPTS] • Measurement in PCC of AUDT, AUDC, CRFT"
     taxonomies:
-      - "F018-F022"
-      - "F210-F214"
-      - "F175-F179"
       - "BGP ALCOHOL SCREENING CPTS"
     codes:
       - label: "Exam code"
@@ -138,11 +135,7 @@ definitions:
     pdf_page: 73
     marker: null
     text: "Positive Screen for Risky or Harmful Alcohol Use CRS will look for the most recent positive screen during the Report Period, if any. A positive screen is defined as any of the following for the screening performed: • Exam code 35 Alcohol Screening result of Positive • Health factor of CAGE or CAGE-AID result of 1/4, 2/4, 3/4, or 4/4 [F019- F022, F211-F214] • TAPS-Alcohol Health Factors: Alcohol-Problem Use [F176], Alcohol-High Risk [F177], or Alcohol-Early Remission, but at Risk [F179] • Any of the following: – AUDT result greater than or equal to (≥) 8 – AUDC result greater than or equal to (≥) 4 (men) – AUDC result greater than or equal to (≥) 3 (women) – CRFT result greater than or equal to (≥) 2 and CRFT result less than or equal to (≤) 6"
-    taxonomies:
-      - "F019- F022, F211-F214"
-      - "F176"
-      - "F177"
-      - "F179"
+    taxonomies: []
     codes:
       - label: "Exam code"
         code: "35"

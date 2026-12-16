@@ -239,11 +239,12 @@ end
 module DefinitionsTasks
   module_function
 
-  def run(command)
+  def run(command, release: true)
     require "rook/definitions"
     require "rook/crs/definitions"
 
-    status = Rook::Definitions::Cli.run([ command, ENV.fetch("PROGRAM", "ihs-crs"), ENV.fetch("RELEASE", "26.0") ])
+    argv = release ? [ command, ENV.fetch("PROGRAM", "ihs-crs"), ENV.fetch("RELEASE", "26.0") ] : [ command ]
+    status = Rook::Definitions::Cli.run(argv)
     abort unless status.zero?
   end
 end
@@ -254,7 +255,12 @@ namespace :definitions do
     DefinitionsTasks.run("extract")
   end
 
-  desc "Fail when the committed definitions differ from a fresh extraction (PROGRAM, RELEASE)"
+  desc "Write definitions/definitions.lock.json, which pins the files no release lock pins"
+  task :lock do
+    DefinitionsTasks.run("lock", release: false)
+  end
+
+  desc "Fail when the committed definitions differ from a fresh extraction or break a lock (PROGRAM, RELEASE)"
   task :check do
     DefinitionsTasks.run("check")
   end

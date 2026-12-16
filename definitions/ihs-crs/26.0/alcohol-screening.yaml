@@ -104,9 +104,6 @@ definitions:
     marker: null
     text: "Alcohol Screening Any of the following during the Report Period: • PCC Exam code 35 • Health Factors: – Any Cut Down, Annoyed, Guilty, and Eye Opener (CAGE) Health Factor [F018-F022] or CAGE-Adapted to Include Drugs (CAGE-AID) [F210- F214] – Any TAPS-Alcohol [F175-F179] • Behavioral Health System (BHS) problem code 29.1 (screening for alcoholism) • CPT 99408, 99409, G0396, G0397, G0442, G0443, G2011, G2196, G2197, H0049, H0050, 3016F [BGP ALCOHOL SCREENING CPTS] • Measurement of AUDT, AUDC, or CRFT"
     taxonomies:
-      - "F018-F022"
-      - "F210- F214"
-      - "F175-F179"
       - "BGP ALCOHOL SCREENING CPTS"
     codes:
       - label: "PCC Exam code"
@@ -222,11 +219,6 @@ definitions:
     marker: null
     text: "Positive Screen for Alcohol Use Any of the following for patients with alcohol screening: • Exam code 35 Alcohol Screening result of “Positive” • Health factor of CAGE or CAGE-AID result of 1/4, 2/4, 3/4, or 4/4 [F019- F022], [F211-F214] • TAPS-Alcohol health factors Alcohol-Problem Use [F176], Alcohol-High Risk [F177], or Alcohol-Early Remission, but at Risk [F179] • CPT G0396, G0397, G2011, G2197, 99408, 99409 [BGP ALCOHOL POSITIVE SCRN CPTS] • AUDT result of greater than or equal (≥) to 8, AUDC result of greater than or equal to (≥) 4 for men and greater than or equal to (≥) 3 for women, CRFT result of 2–6"
     taxonomies:
-      - "F019- F022"
-      - "F211-F214"
-      - "F176"
-      - "F177"
-      - "F179"
       - "BGP ALCOHOL POSITIVE SCRN CPTS"
     codes:
       - label: "Exam code"

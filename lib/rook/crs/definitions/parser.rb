@@ -36,12 +36,16 @@ module Rook
         ALTERNATE_TITLES = { "Definition" => "Definitions" }.freeze
         TARGET_TITLE = /\AGPRA \d{4} Target\z/
 
-        Subsection = Struct.new(:number, :title, :kind, :lines)
-        Topic = Struct.new(:number, :title, :group, :preamble, :subsections)
+        # `footnotes` are the page footnotes printed while the subsection (or, before the first
+        # subsection, the topic) was open.
+        Subsection = Struct.new(:number, :title, :kind, :lines, :footnotes)
+        Topic = Struct.new(:number, :title, :group, :preamble, :subsections, :footnotes)
+        TOC_LEADERS = /\s*\.{4,}\s*\d+\z/
+        TOC_ENTRY = /\A(?<number>\d+(?:\.\d+)+)\s+(?<title>\S.*)\z/
 
         def initialize(text, program:, release:, source:)
           @pages = PageText.pages(text)
-          @lines = @pages.flat_map(&:lines)
+          @lines = @pages.flat_map(&:items)
           @program = program
           @release = release
           @source = source
@@ -97,8 +101,13 @@ module Rook
           while index < lines.size
             line = lines[index]
             heading = line.heading
-            if heading
+            if line.footnote?
+              index += 1
+              (subsection || topic or raise ExtractionError,
+                                           "a footnote on pdf page #{line.pdf_page} is printed outside any topic").footnotes << line
+            elsif heading
               title, index = wrapped_title(lines, index)
+              verify_title(heading, title) if heading.depth <= 3
               case heading.depth
               when 2
                 group = title
@@ -106,7 +115,7 @@ module Rook
               when 3
                 raise ExtractionError, "topic #{heading.number} #{title} comes before any group heading" unless group
 
-                topic = Topic.new(heading.number, title, group, [], [])
+                topic = Topic.new(heading.number, title, group, [], [], [])
                 subsection = nil
                 topics << topic
               when 4
@@ -142,13 +151,49 @@ module Rook
           [ Clauses.normalize(title), index ]
         end
 
+        # A group or topic title must be the one the document's table of contents prints: a line
+        # under a heading at the heading's column is a wrapped title only if the contents say so.
+        def verify_title(heading, title)
+          expected = contents[heading.number]
+          raise ExtractionError, "#{heading.number} #{title}: not in the table of contents" unless expected
+          return if expected == title
+
+          raise ExtractionError,
+                "#{heading.number} #{title}: the title differs from the table of contents entry #{expected.inspect}"
+        end
+
+        # { number => title } of the table of contents: the entries (with dot leaders and a page
+        # number) printed before section 2, a title that wraps joined with a space.
+        def contents
+          @contents ||= begin
+            entries = {}
+            pending = nil
+            @lines[0...heading_index(CHAPTER)].each do |line|
+              text = line.stripped
+              entry = TOC_ENTRY.match(text)
+              if entry && entry[:title].match?(TOC_LEADERS)
+                entries[entry[:number]] = Clauses.normalize([ entry[:title].sub(TOC_LEADERS, "") ])
+                pending = nil
+              elsif entry
+                pending = [ entry[:number], entry[:title] ]
+              elsif pending && text.match?(TOC_LEADERS)
+                entries[pending.first] = Clauses.normalize([ pending.last, text.sub(TOC_LEADERS, "") ])
+                pending = nil
+              else
+                pending = nil
+              end
+            end
+            entries
+          end
+        end
+
         def open_subsection(topic, heading, title)
           raise ExtractionError, "subsection #{heading.number} #{title} is outside any topic" unless topic
           unless heading.number.start_with?("#{topic.number}.")
             raise ExtractionError, "subsection #{heading.number} #{title} does not belong to topic #{topic.number} #{topic.title}"
           end
 
-          subsection = Subsection.new(heading.number, title, kind_of(title, topic), [])
+          subsection = Subsection.new(heading.number, title, kind_of(title, topic), [], [])
           topic.subsections << subsection
           subsection
         end
@@ -168,12 +213,14 @@ module Rook
           check_owner(topic, subsections.fetch(:owner))
           slug = Rook::Definitions.slug(topic.title)
           built = {}
-          notes = Clauses.paragraphs(topic.preamble).map { |paragraph| [ paragraph.first, paragraph.map(&:stripped), "#{topic.number}.0" ] }
+          notes = preamble_notes(topic)
+          topic.footnotes.each { |footnote| notes << footnote_note(footnote, topic.number) }
           topic.subsections.each do |subsection|
             next if subsection.kind == :owner
 
             built[subsection.kind], found = send("build_#{subsection.kind}", topic, subsection, slug)
             notes.concat(found)
+            subsection.footnotes.each { |footnote| notes << footnote_note(footnote, subsection.number) }
           end
           header("topic").merge(
             "slug" => slug, "source" => @source, "section" => topic.number, "title" => topic.title,
@@ -184,11 +231,35 @@ module Rook
             "definitions" => built.fetch(:definitions),
             "target" => built[:target],
             "patient_lists" => built.fetch(:patient_lists),
-            "notes" => notes.each_with_index.map do |(line, texts, section), i|
-              Clauses.clause(id: "#{slug}#note-#{i + 1}", section: section, line: line, text: Clauses.normalize(texts))
-            end
+            "notes" => note_clauses(notes, slug)
           )
         end
+
+        # Notes in the order printed: [first line, lines, section] each become `<slug>#note-N`.
+        def note_clauses(notes, slug)
+          notes.sort_by { |(line, _lines, _section)| [ line.pdf_page, line.row ] }.each_with_index.map do |(line, lines, section), i|
+            Clauses.clause(id: "#{slug}#note-#{i + 1}", section: section, line: line, text: Clauses.normalize(lines), lines: lines)
+          end
+        end
+
+        # Text printed under the topic heading before its first subsection must be Notes; its
+        # section is the topic's own, no number is invented.
+        def preamble_notes(topic)
+          return [] if topic.preamble.empty?
+
+          paragraphs = Clauses.note_paragraphs(topic.preamble)
+          unless paragraphs
+            line = topic.preamble.first
+            raise ExtractionError,
+                  "#{topic.number} #{topic.title}: text under the topic heading that is not a Note (pdf page #{line.pdf_page})"
+          end
+
+          paragraphs.map { |paragraph| [ paragraph.first, paragraph, topic.number ] }
+        end
+
+        # A page footnote is a note of the topic: its text verbatim with its number, on the page
+        # where it is printed, in the section open there.
+        def footnote_note(footnote, section) = [ footnote.first, footnote.lines, section ]
 
         # { kind => subsection }; fails naming "<section> <title>" and the missing subsection.
         def index_subsections(topic)
@@ -221,7 +292,7 @@ module Rook
         end
 
         # Each build_<kind> returns [the subsection's clause(s), note entries].
-        # A note entry is [first line, text lines, section].
+        # A note entry is [first line, lines, section].
 
         def build_national_reporting(_topic, subsection, slug)
           [ Clauses.whole(subsection.lines, id: "#{slug}#national-reporting", section: subsection.number), [] ]
@@ -232,15 +303,14 @@ module Rook
         def build_numerators(topic, subsection, slug) = numbered_clauses(topic, subsection, slug, "numerator")
 
         def numbered_clauses(topic, subsection, slug, name)
-          items, notes = Clauses.numbered(subsection.lines)
-          if items.empty?
-            raise ExtractionError, "#{topic.number} #{topic.title}: #{subsection.title} (#{subsection.number}) has no numbered items"
-          end
+          where = "#{topic.number} #{topic.title}: #{subsection.number} #{subsection.title}"
+          items, notes = Clauses.numbered(subsection.lines, where: where)
+          raise ExtractionError, "#{where} has no numbered items" if items.empty?
 
           clauses = items.map do |item|
             marker, text = Clauses.marked(Clauses.normalize(item[:lines]))
             Clauses.clause(id: "#{slug}##{name}-#{item[:number]}", section: subsection.number, line: item[:line],
-                           text: text, marker: marker)
+                           text: text, marker: marker, lines: item[:lines])
           end
           [ clauses, notes.map { |note| [ note[:line], note[:lines], subsection.number ] } ]
         end
@@ -260,9 +330,9 @@ module Rook
             seen[base] += 1
             suffix = seen[base] > 1 ? "-#{seen[base]}" : ""
             Clauses.clause(id: "#{slug}#definition-#{base}#{suffix}", section: subsection.number, line: definition[:line],
-                           text: Clauses.normalize(definition[:lines]))
+                           text: Clauses.normalize(definition[:lines]), lines: definition[:lines])
           end
-          [ clauses, notes.map { |paragraph| [ paragraph.first, paragraph.map(&:stripped), subsection.number ] } ]
+          [ clauses, notes.map { |paragraph| [ paragraph.first, paragraph, subsection.number ] } ]
         end
 
         # The target is everything printed before a paragraph that starts with "Note"; that
@@ -271,7 +341,7 @@ module Rook
           lines = subsection.lines
           note_at = lines.each_index.find { |i| i.positive? && lines[i].gap && lines[i].stripped.match?(Clauses::NOTE) }
           target = note_at ? lines[0...note_at] : lines
-          notes = note_at ? [ [ lines[note_at], lines[note_at..].map(&:stripped), subsection.number ] ] : []
+          notes = note_at ? [ [ lines[note_at], lines[note_at..], subsection.number ] ] : []
           [ Clauses.whole(target, id: "#{slug}#target", section: subsection.number), notes ]
         end
 
@@ -287,11 +357,11 @@ module Rook
                   "#{topic.number} #{topic.title}: #{subsection.number} Patient Lists is not a Note followed by bullets, or one paragraph"
           end
 
-          clauses = entries.each_with_index.map do |(line, texts), i|
+          clauses = entries.each_with_index.map do |(line, entry_lines), i|
             Clauses.clause(id: "#{slug}#patient-list-#{i + 1}", section: subsection.number, line: line,
-                           text: Clauses.normalize(texts))
+                           text: Clauses.normalize(entry_lines), lines: entry_lines)
           end
-          [ clauses, notes.map { |paragraph| [ paragraph.first, paragraph.map(&:stripped), subsection.number ] } ]
+          [ clauses, notes.map { |paragraph| [ paragraph.first, paragraph, subsection.number ] } ]
         end
 
         # --- section 1.2 ------------------------------------------------------
@@ -300,27 +370,41 @@ module Rook
           start = heading_index(POPULATIONS_SECTION)
           stop = heading_index(CHAPTER, start + 1)
           title = @lines[start].heading.title
+          lines = @lines[(start + 1)...stop]
           criteria = []
+          sections = []
           section = nil
           counts = Hash.new(0)
-          @lines[(start + 1)...stop].each do |line|
+          index = 0
+          while index < lines.size
+            line = lines[index]
+            raise ExtractionError, "section 1.2 holds a footnote (pdf page #{line.pdf_page})" if line.footnote?
+
             if line.heading
-              section = line.heading.number
-            elsif section.nil?
+              heading = line.heading
+              index += 1
+              section = heading.number
+              sections << { "section" => section, "title" => heading.title, "page" => line.folio, "pdf_page" => line.pdf_page }
+              next
+            end
+
+            index += 1
+            if section.nil?
               raise ExtractionError, "section 1.2 text comes before its first subsection (pdf page #{line.pdf_page})"
             elsif (match = Clauses::BULLET.match(line.stripped))
               counts[section] += 1
-              criteria << { section: section, id: "populations#criterion-#{section}-#{counts[section]}", line: line, texts: [ match[:rest] ] }
+              criteria << { section: section, id: "populations#criterion-#{section}-#{counts[section]}", line: line,
+                            lines: [ line.with_text(match[:rest]) ] }
             elsif criteria.any? && criteria.last[:section] == section
-              criteria.last[:texts] << line.stripped
+              criteria.last[:lines] << line
             else
               raise ExtractionError, "section #{section} holds text that is not a bulleted criterion (pdf page #{line.pdf_page})"
             end
           end
           header("populations").merge(
-            "source" => @source, "section" => POPULATIONS_SECTION, "title" => title,
+            "source" => @source, "section" => POPULATIONS_SECTION, "title" => title, "sections" => sections,
             "criteria" => criteria.map do |c|
-              Clauses.clause(id: c[:id], section: c[:section], line: c[:line], text: Clauses.normalize(c[:texts]))
+              Clauses.clause(id: c[:id], section: c[:section], line: c[:line], text: Clauses.normalize(c[:lines]), lines: c[:lines])
             end
           )
         end

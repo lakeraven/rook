@@ -159,8 +159,8 @@ definitions:
         code: "197"
         through: null
       - label: "Immunization (CVX) codes"
-        code: "200-202"
-        through: null
+        code: "200"
+        through: "202"
       - label: "Immunization (CVX) codes"
         code: "205"
         through: null
