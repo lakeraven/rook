@@ -787,7 +787,9 @@ class CrsDentalMeasuresTest < Minitest::Test
     assert report.in_numerator?("pm-mix", SEALANTS), "0007 on 2024-06-01 is an intact sealant"
     sealants = report.dental_results.find { |r| r.measure.id == "crs-v26-dental-sealants" }
     refute_includes sealants.care_gaps.map { |g| g.patient.id }, "pm-mix", "Sealants must not be a gap"
-    assert_gap_reasons(report, "pm-mix", cannot_determine: [ FLUORIDE ], absent: [ ACCESS ],
+    # Amendment 4: the undated V DENTAL D1206 is a DVADA code, so Access cannot
+    # be determined either (it was locked in as absent in Amendment 3).
+    assert_gap_reasons(report, "pm-mix", cannot_determine: [ FLUORIDE, ACCESS ], absent: [],
                                          case_name: "dated 0007 plus undated D1206")
   end
 
@@ -855,6 +857,81 @@ class CrsDentalMeasuresTest < Minitest::Test
       report = report_for(patient("seal-in", AGE_9), dental("seal-in", "0007", date))
       assert_counts true, report, "seal-in", SEALANTS, "0007 dated #{date}"
     end
+  end
+
+  # == Amendment 4 (continue round) ============================================
+  #
+  # A. New rules.
+
+  # -- A1. An undated V DENTAL code DVADA accepts cannot be determined for Access ---
+  #
+  # In RPMS a V DENTAL entry is dated by its visit, so an undated V DENTAL code in
+  # the DVADA ranges (DVADA^BGP0D211) is not evidence of absence. Fail closed: it
+  # never enters the Access numerator, but the gap says "cannot determine".
+
+  def test_undated_dvada_only_code_cannot_be_determined_for_access
+    {
+      "D2391" => [ [ ACCESS ], [ SEALANTS, FLUORIDE ] ],
+      "D1206" => [ [ ACCESS, FLUORIDE ], [ SEALANTS ] ],
+      "2391" => [ [ ACCESS ], [ SEALANTS, FLUORIDE ] ]
+    }.each do |code, (cannot, absent)|
+      assert T.dvada_code?(code), "#{code} must be a DVADA code for this case to mean anything"
+      report = report_for(patient("pm-dv", AGE_9), dental("pm-dv", code, nil))
+      assert_gap_reasons(report, "pm-dv", cannot_determine: cannot, absent: absent,
+                                          case_name: "undated V DENTAL #{code} with no encounter")
+    end
+  end
+
+  def test_undated_dvada_code_linked_to_a_dated_visit_still_does_not_count
+    visit = encounter("pm-dv", "enc-pm-dv-visit", Date.new(2025, 7, 7))
+    report = report_for(patient("pm-dv", AGE_9), visit,
+                        dental("pm-dv", "D2391", nil, encounter: "Encounter/enc-pm-dv-visit"))
+    assert_counts false, report, "pm-dv", ACCESS, "undated D2391 linked to a finished 2025-07-07 AMB visit"
+    assert_gap_reasons(report, "pm-dv", cannot_determine: [ ACCESS ], absent: [],
+                                        case_name: "undated D2391 linked to a dated visit")
+  end
+
+  # B. Guards.
+
+  def test_undetermined_count_ignores_undated_non_dental_observations_and_povs
+    exam31 = exam30("und-x", nil, system: T::PCC_EXAM_SYSTEM)
+    exam31["code"]["coding"][0]["code"] = "31"
+    [
+      [ exam31, "PCC exam 31" ],
+      [ exam30("und-x", nil, system: T::BH_EXAM_SYSTEM), "exam 30 under the BH exam system" ],
+      [ exam30("und-x", nil, status: "preliminary"), "preliminary PCC exam 30" ],
+      [ pov("und-x", "E11.9", nil), "POV E11.9" ],
+      [ pov("und-x", "Z29.3", nil, system: "http://snomed.info/sct"), "Z29.3 under SNOMED" ]
+    ].each do |record, what|
+      report = report_for(patient("und-x", AGE_9), record)
+      assert_equal 0, report.undetermined_dental_records, "undated #{what} is not a dental record"
+    end
+    report = report_for(patient("und-x", AGE_9), exam30("und-x", nil))
+    assert_equal 1, report.undetermined_dental_records, "undated final PCC exam 30 is undetermined"
+  end
+
+  def test_undetermined_count_ignores_undated_refuted_or_entered_in_error_dental_povs
+    { "Z29.3" => [ ACCESS, FLUORIDE ], "Z01.20" => [ ACCESS ] }.each do |code, absent|
+      %w[refuted entered-in-error].each do |verification|
+        report = report_for(patient("pov-rej", AGE_9), pov("pov-rej", code, nil, verification: verification))
+        case_name = "undated #{verification} POV #{code}"
+        assert_equal 0, report.undetermined_dental_records, case_name
+        assert_gap_reasons(report, "pov-rej", cannot_determine: [], absent: absent, case_name: case_name)
+      end
+    end
+    report = report_for(patient("pov-rej", AGE_9), pov("pov-rej", "Z29.3", nil, verification: "confirmed"))
+    assert_equal 1, report.undetermined_dental_records, "undated confirmed POV Z29.3"
+  end
+
+  def test_cpt_d1354_is_not_a_fluoride_application
+    report = report_for(patient("cpt-1354", AGE_9), cpt("cpt-1354", "D1354", Date.new(2025, 5, 5)))
+    assert_counts false, report, "cpt-1354", FLUORIDE, "CPT D1354 on 2025-05-05"
+    assert_counts false, report, "cpt-1354", SEALANTS, "CPT D1354 on 2025-05-05"
+    assert_counts true, report, "cpt-1354", ACCESS, "CPT D1354 on 2025-05-05"
+
+    undated = report_for(patient("cpt-1354", AGE_9), cpt("cpt-1354", "D1354", nil))
+    assert_gap_reasons(undated, "cpt-1354", cannot_determine: [ ACCESS ], absent: [ FLUORIDE, SEALANTS ],
+                                            case_name: "undated CPT D1354")
   end
 
   private
