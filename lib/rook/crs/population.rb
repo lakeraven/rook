@@ -318,33 +318,77 @@ module Rook
 
       # -- Blood pressure (§2.6.2.5) ------------------------------------------
 
-      # Readings on the LAST date with a BP documented in the period; the
-      # same-day rule ("first look for a blood pressure less than 140/90 on
-      # that day") is applied by the measure over this set.
       # §2.6.2.5 BP exclusions: readings taken in hospital-side service
       # categories or excluded clinics (ER among them) never qualify.
       BP_EXCLUDED_CLASSES = %w[IMP SS OBSENC].freeze
       BP_EXCLUDED_CLINICS = %w[23 30 44 79 C1 D4].freeze
+      BP_LOINC = [ Terminology::LOINC, "85354-9" ].freeze
 
+      # A strict encounter reference: +[<base URL>/]Encounter/<id>[/_history/<vid>]+,
+      # the segment right before the id being exactly +Encounter+.
+      ENCOUNTER_REFERENCE = %r{(?:\A|/)Encounter/([^/]+)(?:/_history/([^/]+))?\z}
+
+      # Readings on the LAST date with a BP documented in the period; the
+      # same-day rule ("first look for a blood pressure less than 140/90 on
+      # that day") is applied by the measure over this set. Only readings
+      # whose encounter resolves (see #bp_encounter) and is not excluded
+      # (§2.6.2.5) are considered; unplaced readings fail closed (rook#251),
+      # see #unresolved_bp_readings and #latest_unresolved_bp_date.
       def last_day_bps(period)
-        readings = observations.filter_map do |o|
-          next unless obs_code(o) == [ Terminology::LOINC, "85354-9" ]
-          next if bp_excluded_setting?(o)
-          date = obs_date(o)
-          next unless date && period.cover?(date)
-          systolic = component_value(o, "8480-6")
-          diastolic = component_value(o, "8462-4")
-          { date: date, systolic: systolic, diastolic: diastolic }
+        readings = bp_readings(period).filter_map do |o|
+          encounter = bp_encounter(o)
+          next if encounter.nil? || bp_excluded_encounter?(encounter)
+
+          { date: obs_date(o), systolic: component_value(o, "8480-6"),
+            diastolic: component_value(o, "8462-4") }
         end
         last = readings.map { |r| r[:date] }.max
         readings.select { |r| r[:date] == last }
       end
 
-      def bp_excluded_setting?(observation)
-        ref = Population.reference_id(observation.dig("encounter", "reference"))
-        encounter = encounters.find { |e| e["id"] == ref }
-        return false unless encounter
+      # In-period BP readings whose encounter does not resolve (rook#251).
+      def unresolved_bp_readings(period)
+        unresolved_bps(period).size
+      end
 
+      # Date of the latest unresolved in-period BP reading, or nil.
+      def latest_unresolved_bp_date(period)
+        unresolved_bps(period).filter_map { |o| obs_date(o) }.max
+      end
+
+      # The patient's own Encounter a BP Observation's +encounter.reference+
+      # places it on, or nil. Resolved only when +encounter+ is a Hash whose
+      # reference is a String of the strict form above, exactly one of this
+      # patient's encounters has that +id+ (nil or empty never match;
+      # duplicates are ambiguous), and, for a versioned reference, that
+      # encounter's +meta.versionId+ equals the version.
+      def bp_encounter(observation)
+        holder = observation["encounter"]
+        return nil unless holder.is_a?(Hash) && holder["reference"].is_a?(String)
+
+        match = ENCOUNTER_REFERENCE.match(holder["reference"])
+        return nil unless match
+
+        found = encounters.select { |e| e["id"] == match[1] }
+        return nil unless found.one?
+
+        found.first if match[2].nil? || found.first.dig("meta", "versionId") == match[2]
+      end
+
+      def bp_readings(period)
+        observations.select do |o|
+          next false unless obs_code(o) == BP_LOINC
+
+          date = obs_date(o)
+          date && period.cover?(date)
+        end
+      end
+
+      def unresolved_bps(period)
+        bp_readings(period).select { |o| bp_encounter(o).nil? }
+      end
+
+      def bp_excluded_encounter?(encounter)
         BP_EXCLUDED_CLASSES.include?(encounter.dig("class", "code")) ||
           BP_EXCLUDED_CLINICS.include?(ihs_clinic_code(encounter))
       end

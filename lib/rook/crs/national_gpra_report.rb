@@ -150,6 +150,15 @@ module Rook
         membership(label, :numerator).include?(patient_id.to_s)
       end
 
+      # In-period BP readings with no resolvable encounter (rook#251), summed
+      # over the determined patients in the Controlling High Blood Pressure
+      # denominator. They never count, and fail the numerator closed when
+      # dated after the last resolved reading.
+      def unresolved_bp_readings
+        measure = @measures.fetch("Controlling High Blood Pressure")
+        measure.denominator(determined_patients, @period).sum { |p| p.unresolved_bp_readings(@period) }
+      end
+
       # CRS patient lists (§2.1.2.7). Trio scope: the no-documented-A1c list;
       # the remaining lists arrive with their measures. PatientRecord objects,
       # derived once — on_patient_list? reads this list.

@@ -86,7 +86,9 @@ module Rook
       # 18–85 with hypertension diagnosed during the period or the year
       # prior, excluding ESRD-ever and current pregnancy. Numerator: last BP
       # of the period < 140/90, same-day tie-break preferring the controlled
-      # reading.
+      # reading. Only readings on an encounter Rook can resolve count
+      # (§2.6.2.5 exclusions apply to it); an unresolved in-period reading
+      # dated after the last resolved one fails the numerator closed (rook#251).
       class ControllingHighBloodPressure < MeasureDefinition
         def id = "crs-v26-controlling-high-blood-pressure"
         def title = "Controlling High Blood Pressure — Million Hearts"
@@ -103,7 +105,11 @@ module Rook
         end
 
         def in_numerator?(patient, period)
-          patient.last_day_bps(period).any? do |bp|
+          bps = patient.last_day_bps(period)
+          unresolved = patient.latest_unresolved_bp_date(period)
+          return false if unresolved && (bps.empty? || unresolved > bps.first[:date])
+
+          bps.any? do |bp|
             !bp[:systolic].nil? && !bp[:diastolic].nil? &&
               bp[:systolic] < 140 && bp[:diastolic] < 90
           end
