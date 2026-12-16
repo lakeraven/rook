@@ -19,14 +19,14 @@
   `CPT^BGPXDU` (`BGPXDU.m`) is the superseded earlier form of `CPT^BGP0DU`; it is pinned in `evidence/crs-v25/evidence.lock.json` (superseded by CRS 26.0).
 - Taxonomies: `[BGP DENTAL VISIT CPT CODES]`, `[BGP DENTAL VISIT DXS]`,
   `[BGP TOPICAL FLUORIDE ADA CODES]`, `[BGP CPT TOPICAL FLUORIDE]`, `[BGP TOPICAL FLUORIDE DXS]`
-  (→ #83–#85). The twin build holds no entries for these taxonomies, so the code lists come from the
-  §2.2 text (open question 1).
+  (→ #83–#85). The code lists are the §2.2 text; the twin's taxonomies (`^ATXAX`, read-only) match
+  four of the five exactly and differ for `[BGP TOPICAL FLUORIDE ADA CODES]` (Divergence flags; open question 1).
 
 ## CRS 26.0 delta
 
 Current text: `evidence/crs-v26/spec/dental.txt`.
 
-**Loud: the older side of this comparison is not reproducible from this tree.** The v25.0 section 2.2 text (`GPRAMeasuresV250.pdf`, the superseded source whose sha256 is pinned in `evidence/crs-v25/evidence.lock.json`) was compared by hand at extraction time. No v25 dental extract is committed, because its owner and contact lines name staff, so a reader cannot re-run that comparison here.
+**Loud: the older side of this comparison is not reproducible from this tree.** The v25.0 section 2.2 text (`GPRAMeasuresV250.pdf`, the superseded source whose sha256 is pinned in `evidence/crs-v25/evidence.lock.json`) was compared by hand at extraction time. No v25 dental extract is committed, not because of its owner and contact lines (the repo can strip those with `rake evidence:omit_contacts`), but because the v25 PDF is not in this tree and could not be fetched in this environment (TLS refused). The v25 figures were compared from an earlier unmerged extraction and remain unverified here: verify them when the v25 PDF is available (open question 8).
 
 By that hand comparison against the superseded `evidence/crs-v25/evidence.lock.json` source, the §2.2 text changes only the targets:
 
@@ -115,6 +115,16 @@ denominators, as §2.2.1.3, §2.2.2.3 and §2.2.3.3 state; I10's missing `BGPACT
 
 ## Engine gaps (loud)
 
+- Per-measure care-gap reason: "cannot determine" is said only from records that measure could accept. Access: an
+  undated V DENTAL 0000/0190, dental-visit CPT, exam 30 or dental-visit POV, or an in-period V DENTAL code accepted
+  by DVADA whose visit link fails. Sealants: an undated sealant V DENTAL or CPT, or V DENTAL 0007. Fluoride: an
+  undated fluoride V DENTAL or CPT, or a Z29.3 POV. Otherwise the absence text is kept. An undated V DENTAL code that
+  only DVADA accepts (not 0000/0190) keeps the Access absence text: arm 6 needs a same-date visit, which an undated
+  record cannot match. `undetermined_dental_records` keeps its wider definition.
+- A POV is rejected when any `verificationStatus` coding is `entered-in-error` or `refuted`.
+- `CPT^BGP0DU` (Access arm 3) and `SEAL`/`SEALR^BGP0D3A` read only V CPT (`^AUPNVCPT`); only `TF` also reads V
+  TRANSACTION (`^AUPNVTC`). The FHIR contract maps "V CPT / transactions" to one CPT Procedure, so Rook cannot tell
+  them apart and counts a transaction-code D0120 or D1351 that CRS would not. Loud contract gap for #150.
 - Care-gap reason: a patient outside a numerator who has an undated dental record (the records
   `undetermined_dental_records` counts) gets a reason saying a dental record has no date and the measurement cannot be
   determined, not the absence text. Absence text is kept when there is no such record.
@@ -137,17 +147,25 @@ denominators, as §2.2.1.3, §2.2.2.3 and §2.2.3.3 state; I10's missing `BGPACT
 
 ## Open questions (twin parity, #150)
 
-1. The twin build holds no entries for the dental taxonomies (`[BGP DENTAL VISIT CPT CODES]`,
-   `[BGP DENTAL VISIT DXS]`, `[BGP TOPICAL FLUORIDE ADA CODES]`, `[BGP CPT TOPICAL FLUORIDE]`,
-   `[BGP TOPICAL FLUORIDE DXS]`), so the code lists come from the §2.2 text; confirm against a twin that carries them.
+1. Taxonomy comparison on the twin (openrpms `bcer-9.0-20261203-78e84d9-ydb`, `^ATXAX` read-only):
+   `[BGP CPT TOPICAL FLUORIDE]` (IEN 689): 0792T, 99188, D1201, D1203–D1206, D1208, D5986;
+   `[BGP DENTAL VISIT CPT CODES]` (IEN 1878): D0110–D0390, D0415–D9952, D9970–D9974, D9995–D9996, D9999;
+   `[BGP DENTAL VISIT DXS]` (IEN 1879): Z01.20–Z01.21, Z13.84, Z29.3;
+   `[BGP TOPICAL FLUORIDE DXS]` (IEN 1467): Z29.3. These four match Rook's lists exactly.
+   `[BGP TOPICAL FLUORIDE ADA CODES]` (IEN 1514) holds two ADA pointers, 50 and 18, which on the twin resolve to ADA
+   7980 and 9996. Of Rook's eleven §2.2.3.5 codes only 1354 exists in the twin's ADA file (IEN 30), and it is not in
+   the taxonomy. Rook keeps the §2.2.3.5 list (the published definition; the twin's pointer set looks like
+   install-time pointers that do not match this ADA file). **Loud divergence:** on the twin CRS would count V DENTAL
+   9996 and 7980 as fluoride and never 1206 or D1206. Verify for #150.
 2. Whether the `TF^BGP0D3A` hard-coded arm ever matches on real data (the `VAL^XBDIQ1` lookup by V DENTAL entry number).
 3. How chart-review (C) and telephone (T) visits should be carried in the Encounter contract.
-4. `TF^BGP0D3A`'s taxonomy arm tests `$D(^ATXAX(Z,21,"B",A))` with A the raw V DENTAL .01 ADA pointer, while `SEAL`
-   resolves the pointer through `^AUTTADA` first. If the taxonomy index holds code text, CRS may never count V DENTAL
-   fluoride and Rook would overcount.
+4. Answered: the taxonomy's "B" index holds ADA pointers, so `TF`'s `$D(^ATXAX(Z,21,"B",A))` with A the pointer is
+   the right test; there is no overcount concern from that.
 5. `BGP0D1` line 53 skips non-User-Population patients only when `BGPXPXPX` and `BGPIISO` are unset; where the
    national run sets them is not shown.
-6. `SEALDEV` builds its DURING string with `$$DATE^BGP0UTL`, not `$$FMTE^XLFDT`, so how `APCLDF` parses it (and the
-   window edge) is unverified.
+6. Closed: `DATE^BGP0UTL` returns MM/DD/YY (`BGP0UTL.m` lines 30–32), which FileMan reads as the intended date, so the
+   `SEALDEV` window edge matches 1,096 days.
 7. VR is accepted as a non-telephone class on the DVADA arm; a source that maps telephone contacts to VR would let
    through visits M excludes.
+8. The superseded v25 figures in the CRS 26.0 delta (`evidence/crs-v25/evidence.lock.json`) came from an earlier unmerged extraction.
+   Verify them when the PDF is available.

@@ -67,8 +67,10 @@ module Rook
       DEPRESSION_MEASUREMENT_TYPES = %w[PHQ9 PHQT EPDS].freeze
 
       # -- Dental (§2.2; rook#121; M: CRS 26.0 BGP0D211, BGP0D3, BGP0D3A) -----
-      # The twin build holds no entries for these taxonomies, so the lists come
-      # from the §2.2 text (docs/measures/dental.md, open question for #150).
+      # The lists are the §2.2 text. The CRS twin's taxonomies match them exactly
+      # except [BGP TOPICAL FLUORIDE ADA CODES], which holds other ADA pointers;
+      # Rook keeps the published §2.2.3.5 list (docs/measures/dental.md, open
+      # question 1, #150).
 
       # IHS Dental Tracking codes 0000 and 0190: arms 1 and 2 of
       # DENTSRVD^BGP0D211 (§2.2.1.5).

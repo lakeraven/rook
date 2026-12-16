@@ -426,9 +426,47 @@ module Rook
         undated_procedures + undated_exams + undated_povs
       end
 
+      # Why a dental measure cannot be determined for this patient, or nil:
+      # :undated when a record that measure could accept carries no date;
+      # :unlinked (Access only) when a V DENTAL code accepted by DVADA is in the
+      # period but its visit link fails. +measure+ is :access, :sealants or
+      # :fluoride.
+      def undetermined_dental_reason(measure, period)
+        return :undated if undated_dental_for?(measure)
+        return :unlinked if measure == :access && unlinked_dvada_code?(period)
+
+        nil
+      end
+
       private
 
       DENTAL_EXAM_STATUSES = %w[final amended corrected].freeze
+      DENTAL_ACCEPTED = {
+        access: {
+          procedures: [
+            [ Terminology::RPMS_DENTAL_SYSTEM, ->(c) { Terminology::DENTAL_VISIT_TRACKING_CODES.include?(c) } ],
+            [ Terminology::CPT, ->(c) { Terminology.dental_visit_cpt?(c) } ]
+          ],
+          exam: true, pov: :dental_visit_dx?
+        },
+        sealants: {
+          procedures: [
+            [ Terminology::RPMS_DENTAL_SYSTEM,
+              ->(c) { Terminology::SEALANT_ADA_CODES.include?(c) || c == Terminology::SEALANT_TRACKING_CODE } ],
+            [ Terminology::CPT, ->(c) { Terminology::SEALANT_CPT_CODES.include?(c) } ]
+          ],
+          exam: false, pov: nil
+        },
+        fluoride: {
+          procedures: [
+            [ Terminology::RPMS_DENTAL_SYSTEM, ->(c) { Terminology::FLUORIDE_ADA_CODES.include?(c) } ],
+            [ Terminology::CPT, ->(c) { Terminology::FLUORIDE_CPT_CODES.include?(c) } ]
+          ],
+          exam: false, pov: :fluoride_dx?
+        }
+      }.freeze
+      private_constant :DENTAL_ACCEPTED
+
       REFUTED_VERIFICATION = %w[entered-in-error refuted].freeze
 
       # The one status gate for dental evidence. Procedures: status
@@ -452,10 +490,38 @@ module Rook
         end
       end
 
-      # Encounter-diagnosis Conditions not entered in error or refuted.
+      # Undated gated records one measure could accept (the undated count's
+      # per-measure form). Records are classified by system and code before
+      # their date is read.
+      def undated_dental_for?(measure)
+        accepted = DENTAL_ACCEPTED.fetch(measure)
+        undated = dental_procedures.any? do |p, system, code|
+          accepted[:procedures].any? { |sys, test| system == sys && test.call(code) } &&
+            parse_date(p["performedDateTime"]).nil?
+        end
+        undated ||= accepted[:exam] && dental_exams.any? { |o| obs_date(o).nil? }
+        undated || (accepted[:pov] && dental_povs.any? do |c|
+          coded?(c, accepted[:pov]) && dental_pov_date(c).nil?
+        end)
+      end
+
+      # An in-period V DENTAL code accepted by DVADA whose visit link fails.
+      def unlinked_dvada_code?(period)
+        dental_procedures.any? do |p, system, code|
+          system == Terminology::RPMS_DENTAL_SYSTEM && Terminology.dvada_code?(code) &&
+            (d = parse_date(p["performedDateTime"])) && period.cover?(d) &&
+            !qualifying_visit_on?(p.dig("encounter", "reference"), d)
+        end
+      end
+
+      # Encounter-diagnosis Conditions with no verificationStatus coding of
+      # entered-in-error or refuted.
       def dental_povs
         povs.reject do |c|
-          REFUTED_VERIFICATION.include?(c.dig("verificationStatus", "coding", 0, "code"))
+          codings = c.dig("verificationStatus", "coding")
+          codings.is_a?(Array) && codings.any? do |coding|
+            coding.is_a?(Hash) && REFUTED_VERIFICATION.include?(coding["code"])
+          end
         end
       end
 

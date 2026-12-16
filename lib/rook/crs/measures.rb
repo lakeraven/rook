@@ -158,9 +158,12 @@ module Rook
       # Care-gap text shared by the dental measures: a patient outside the
       # numerator with an undated dental record is undetermined, not absent.
       module DentalGapReason
-        def gap_reason(patient, _period)
-          if patient.undetermined_dental_record_count.positive?
+        def gap_reason(patient, period)
+          case patient.undetermined_dental_reason(dental_key, period)
+          when :undated
             "A dental record has no date; cannot determine whether #{gap_subject} in the measurement period"
+          when :unlinked
+            "A dental code's visit could not be confirmed; cannot determine whether #{gap_subject} in the measurement period"
           else
             absence_reason
           end
@@ -174,6 +177,7 @@ module Rook
       class DentalAccess < MeasureDefinition
         include DentalGapReason
 
+        def dental_key = :access
         def id = "crs-v26-dental-access"
         def title = "Access to Dental Services"
         def interpretation = "Higher is better. Numerator = documented dental visit during the Report Period."
@@ -202,6 +206,7 @@ module Rook
       class DentalSealants < MeasureDefinition
         include DentalGapReason
 
+        def dental_key = :sealants
         def id = "crs-v26-dental-sealants"
         def title = "Dental Sealants"
         def interpretation = "Higher is better. Numerator = at least one intact dental sealant."
@@ -229,6 +234,7 @@ module Rook
       class TopicalFluoride < MeasureDefinition
         include DentalGapReason
 
+        def dental_key = :fluoride
         def id = "crs-v26-topical-fluoride"
         def title = "Topical Fluoride"
         def interpretation = "Higher is better. Numerator = one or more topical fluoride applications during the Report Period."
