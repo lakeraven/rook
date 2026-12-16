@@ -29,6 +29,7 @@ class EvidenceLockTest < Minitest::Test
     dental.txt
     depression-screening.txt
     diabetes-glycemic-control.txt
+    influenza.txt
     populations.txt
   ].freeze
 
@@ -37,6 +38,7 @@ class EvidenceLockTest < Minitest::Test
     "dental.txt" => [ "2.2.1", "2.2.2", "2.2.3" ],
     "depression-screening.txt" => [ "2.5.4" ],
     "diabetes-glycemic-control.txt" => [ "2.1.2" ],
+    "influenza.txt" => [ "2.3.1" ],
     "populations.txt" => %w[1.2.1 1.2.2 1.2.3]
   }.freeze
 
@@ -68,7 +70,7 @@ class EvidenceLockTest < Minitest::Test
                  "v26 extract offenses:\n#{EvidenceChain.extract_offenses(EVIDENCE_V26_DIR).join("\n")}"
   end
 
-  def test_v26_lock_pins_exactly_five_spec_extracts
+  def test_v26_lock_pins_exactly_six_spec_extracts
     refute v26_lock.key?("m_source"), "v26 lock must not re-pin M routines"
     assert_equal EXPECTED_V26_EXTRACTS.sort, v26_lock["extracts"].keys.sort
     on_disk = Dir[File.join(EVIDENCE_V26_DIR, "spec", "*")].map { |p| File.basename(p) }.sort
@@ -295,6 +297,46 @@ class EvidenceLockTest < Minitest::Test
            "fhir-mapping.md needs a table row naming V DENTAL with the rpms-dental-ada system"
     assert rows.any? { |r| r.include?("V EXAM 30") && r.include?("https://terminology.lakeraven.com/CodeSystem/pcc-exam") },
            "fhir-mapping.md needs a table row naming V EXAM 30 with the pcc-exam system"
+  end
+
+  # -- Influenza (rook#256) ------------------------------------------------------
+
+  INFLUENZA_BUILD_LINE = DENTAL_BUILD_LINE
+  INFLUENZA_M_ROUTINES = %w[BGP0D3 BGP0D37 BGP0D36 BGP0UTL1].freeze
+
+  def influenza_dossier
+    path = File.join(DOSSIER_DIR, "influenza.md")
+    assert File.exist?(path), "docs/measures/influenza.md (the influenza dossier) is missing"
+    File.read(path)
+  end
+
+  def test_influenza_dossier_cites_populations_and_26_0_m_routines
+    body = influenza_dossier
+    assert_match(%r{evidence/crs-v26/spec/populations\.txt}, body)
+    INFLUENZA_M_ROUTINES.each do |routine|
+      assert_match(/\b#{routine}\b/, body, "influenza.md must cite #{routine}")
+    end
+    assert_includes body, INFLUENZA_BUILD_LINE, "influenza.md must cite the CRS 26.0 build line its M was read from"
+  end
+
+  def test_influenza_v26_extract_contains_both_26_0_targets
+    extract_path = File.join(EVIDENCE_V26_DIR, "spec", "influenza.txt")
+    assert File.exist?(extract_path), "v26 influenza extract missing"
+    body = File.read(extract_path)
+    assert_includes body, "18.3%", "v26 influenza extract must contain the CRS 26.0 children target"
+    assert_includes body, "21.0%", "v26 influenza extract must contain the CRS 26.0 adults target"
+  end
+
+  def test_fhir_mapping_has_influenza_rows
+    rows = File.read(File.join(DOSSIER_DIR, "fhir-mapping.md")).lines.select { |l| l.start_with?("|") }
+    assert rows.any? { |r| r.include?("Immunization") && r.include?("http://hl7.org/fhir/sid/cvx") },
+           "fhir-mapping.md needs a table row naming Immunization with the CVX system"
+    assert rows.any? { |r| r.include?("NMI") && r.include?("https://terminology.lakeraven.com/CodeSystem/pcc-refusal-reason") },
+           "fhir-mapping.md needs a table row naming the NMI refusal with the pcc-refusal-reason system"
+    assert rows.any? { |r|
+      r.match?(/contraindication/i) &&
+        r.include?("https://terminology.lakeraven.com/CodeSystem/rpms-immunization-contraindication")
+    }, "fhir-mapping.md needs a table row naming the contraindication with the rpms-immunization-contraindication system"
   end
 
   def test_glycemic_v26_extract_contains_v26_target_rate
