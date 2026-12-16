@@ -1054,11 +1054,13 @@ class CrsDentalMeasuresTest < Minitest::Test
 
   def test_unrecognised_string_statuses_cannot_be_determined
     day = Date.new(2025, 6, 1)
-    cases = %w[Completed COMPLETED complete done].push("").map do |status|
+    # " completed", "completed " and "completed\n" (and exam 30 "final ") pin that
+    # whitespace is never folded: a `status.strip` before the allow-list match fails.
+    cases = %w[Completed COMPLETED complete done].push("", " completed", "completed ", "completed\n").map do |status|
       [ dental("st-unrec", "0000", day, status: status), [ ACCESS ], "V DENTAL 0000 status #{status.inspect}" ]
     end
     cases << [ cpt("st-unrec", "99188", day, status: "Completed"), [ FLUORIDE ], "CPT 99188 status \"Completed\"" ]
-    %w[FINAL Final completed].push("").each do |status|
+    %w[FINAL Final completed].push("", "final ").each do |status|
       cases << [ exam30("st-unrec", day, status: status), [ ACCESS ], "exam 30 status #{status.inspect}" ]
     end
     cases.each do |evidence, status_unknown, case_name|
@@ -1078,10 +1080,10 @@ class CrsDentalMeasuresTest < Minitest::Test
     end
   end
 
-  # Pins the non-String branch. Integer, true, Array, Hash and Symbol statuses are
-  # all non-nil, so a gate weakened from `!status.is_a?(String)` to `status.nil?`
-  # would treat every case here as a known non-event and fail with the absence
-  # text (the Integer 1 and Array ["completed"] cases at the least).
+  # Pins that a non-String status (Integer, true, Array, Hash, Symbol) is never a
+  # known status. The exact-match allow-list already rejects every non-String, so
+  # this does not single out the `is_a?(String)` guard; it fails if a non-String is
+  # accepted some other way, e.g. matched via `status.to_s` (the Symbol :final case).
   def test_non_string_status_cannot_be_determined
     day = Date.new(2025, 6, 1)
     cases = [ 1, true, [ "completed" ], { "code" => "completed" } ].map do |status|
