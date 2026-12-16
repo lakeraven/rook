@@ -2,6 +2,8 @@
 
 Clause ids (CRS 26.0):
 
+- §1.2.3.1: `populations#criterion-1.2.3.1-1`, `populations#criterion-1.2.3.1-2`, `populations#criterion-1.2.3.1-3`, `populations#criterion-1.2.3.1-4`
+- §1.2.1: `populations#criterion-1.2.1-2`
 - §2.3.1.3: `influenza#denominator-3`, `influenza#denominator-4`
 - §2.3.1.4: `influenza#numerator-1`
 - §2.3.1.5: `influenza#definition-influenza-vaccine`, `influenza#definition-contraindication-to-influenza-vaccine`

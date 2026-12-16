@@ -2,6 +2,8 @@
 
 Clause ids (CRS 26.0):
 
+- §1.2.3.1: `populations#criterion-1.2.3.1-1`, `populations#criterion-1.2.3.1-2`, `populations#criterion-1.2.3.1-3`, `populations#criterion-1.2.3.1-4`
+- §1.2.1: `populations#criterion-1.2.1-2`
 - §2.5.4.3: `depression-screening#denominator-3`, `depression-screening#denominator-4`
 - §2.5.4.4: `depression-screening#numerator-1`
 - §2.5.4.5: `depression-screening#definition-depression-screening`, `depression-screening#definition-mood-disorders`

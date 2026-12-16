@@ -54,8 +54,9 @@ module Rook
         id = citation.clause_id
         declared = citation.release
         who = "#{klass.name} #{id}"
-        clauses = release_clauses(declared)
-        return finding(klass, id, "#{who}: release #{declared} is missing or unreadable") unless clauses
+        declared_release = release(declared)
+        return unusable(klass, id, who, declared, declared_release) unless declared_release.key?(:clauses)
+        clauses = declared_release[:clauses]
 
         if Gem::Version.new(declared) > Gem::Version.new(pinned)
           return finding(klass, id, "#{who}: declared release #{declared} is newer than pinned release #{pinned}")
@@ -65,10 +66,10 @@ module Rook
         return finding(klass, id, "#{who} does not exist in release #{declared}") unless old
         return nil unless Gem::Version.new(declared) < Gem::Version.new(pinned)
 
-        pinned_clauses = release_clauses(pinned)
-        return finding(klass, id, "#{who}: pinned release #{pinned} is missing or unreadable") unless pinned_clauses
+        pinned_release = release(pinned)
+        return unusable(klass, id, who, pinned, pinned_release, "pinned ") unless pinned_release.key?(:clauses)
 
-        current = pinned_clauses[id]
+        current = pinned_release[:clauses][id]
         return finding(klass, id, "#{who} does not exist in pinned release #{pinned}") unless current
 
         changes = changes(old, current)
@@ -98,9 +99,12 @@ module Rook
 
         added = (current - old).map(&render)
         removed = (old - current).map(&render)
-        return nil if added.empty? && removed.empty?
+        sides = []
+        sides << "added #{added.join(', ')}" unless added.empty?
+        sides << "removed #{removed.join(', ')}" unless removed.empty?
+        return nil if sides.empty?
 
-        "#{field} added #{added.join(', ')}; removed #{removed.join(', ')}"
+        "#{field} #{sides.join('; ')}"
       end
 
       def render_code(code)
@@ -110,26 +114,81 @@ module Rook
 
       def finding(klass, clause_id, message) = Finding.new(measure_class: klass, clause_id: clause_id, message: message)
 
-      # Clauses of a release keyed by id, or nil when its file is missing or unreadable.
-      def release_clauses(release)
-        return @releases[release] if @releases.key?(release)
-
-        @releases[release] = load_clauses(release)
+      def unusable(klass, id, who, release, state, prefix = "")
+        finding(klass, id, "#{who}: #{prefix}release #{release} is unusable: #{state[:unusable]}")
       end
 
-      def load_clauses(release)
+      # A release as {clauses: {id => clause}}, or {unusable: reason}; cached per call.
+      def release(release)
+        @releases[release] ||= load_release(release)
+      end
+
+      def load_release(release)
         data = JSON.parse(File.read(File.join(@root, @program, "#{release}.json"), encoding: "UTF-8"))
+        reason = shape_problem(data, release)
+        return { unusable: reason } if reason
+
         index(data)
       rescue SystemCallError, JSON::ParserError, EncodingError
+        { unusable: "missing or unreadable" }
+      end
+
+      def shape_problem(data, release)
+        return "not a JSON object" unless data.is_a?(Hash)
+        return "kind is #{data['kind'].inspect}, not \"release\"" unless data["kind"] == "release"
+
+        if data["program"] != @program || data["release"] != release
+          return "program/release mismatch: file says #{data['program'].inspect} #{data['release'].inspect}, " \
+                 "path says #{@program.inspect} #{release.inspect}"
+        end
         nil
       end
 
       def index(data)
-        found = Array(data["topics"]).flat_map do |topic|
-          SINGLE_CLAUSES.filter_map { |key| topic[key] } + CLAUSE_LISTS.flat_map { |key| Array(topic[key]) }
+        found = []
+        problem = collect(data, found)
+        return { unusable: problem } if problem
+
+        duplicates = found.map { |clause| clause["id"] }.tally.select { |_, count| count > 1 }.keys
+        return { unusable: "duplicate clause id #{duplicates.join(', ')}" } unless duplicates.empty?
+
+        { clauses: found.to_h { |clause| [ clause["id"], clause ] } }
+      end
+
+      # Appends every clause to `found`; returns a reason when the shape is malformed.
+      def collect(data, found)
+        topics = data.fetch("topics", [])
+        return "topics is not an array" unless topics.is_a?(Array)
+
+        topics.each do |topic|
+          return "a topic is not an object" unless topic.is_a?(Hash)
+
+          SINGLE_CLAUSES.each do |key|
+            return "#{key} is not an object or null" unless topic[key].nil? || topic[key].is_a?(Hash)
+
+            found << topic[key] if topic[key]
+          end
+          CLAUSE_LISTS.each do |key|
+            problem = collect_list(topic.fetch(key, []), key, found)
+            return problem if problem
+          end
         end
-        found += Array(data.dig("populations", "criteria"))
-        found.to_h { |clause| [ clause["id"], clause ] }
+        populations = data.fetch("populations", {})
+        return "populations is not an object" unless populations.is_a?(Hash)
+
+        collect_list(populations.fetch("criteria", []), "population criteria", found)
+      end
+
+      def collect_list(list, name, found)
+        return "#{name} is not an array" unless list.is_a?(Array)
+
+        list.each do |clause|
+          return "a clause in #{name} is not an object" unless clause.is_a?(Hash)
+          return "a clause in #{name} has no String id" unless clause["id"].is_a?(String)
+
+          found << clause
+        end
+        nil
       end
     end
   end

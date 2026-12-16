@@ -25,7 +25,7 @@ module Rook
     # one release (rook#235, ADR 0004).
     Citation = Data.define(:clause_id, :release)
 
-    CLAUSE_ID_PATTERN = /\A[a-z0-9]+(-[a-z0-9]+)*#[a-z0-9]+(-[a-z0-9]+)*\z/
+    CLAUSE_ID_PATTERN = /\A[a-z0-9]+(-[a-z0-9]+)*#[a-z0-9]+([.-][a-z0-9]+)*\z/
     RELEASE_PATTERN = /\A\d+\.\d+\z/
 
     class << self

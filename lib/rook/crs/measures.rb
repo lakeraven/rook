@@ -20,6 +20,15 @@ module Rook
                  .sort_by(&:name)
       end
 
+      # The User Population criteria (§1.2.3.1, National GPRA/GPRAMA Reporting)
+      # every class encodes through PatientRecord#user_population?.
+      USER_POPULATION_CRITERIA = %w[
+        populations#criterion-1.2.3.1-1 populations#criterion-1.2.3.1-2
+        populations#criterion-1.2.3.1-3 populations#criterion-1.2.3.1-4
+      ].freeze
+      # §1.2.1 age as of the beginning of the Report Period.
+      AGE_AT_PERIOD_START = "populations#criterion-1.2.1-2"
+
       # §2.1.2.3 denominator — GPRAMA: User Pop Diabetic (dossier
       # diabetes-glycemic-control.md). NO age band.
       module UserPopDiabetic
@@ -41,6 +50,7 @@ module Rook
         implements "diabetes-glycemic-control#numerator-2", release: "26.0"
         implements "diabetes-glycemic-control#definition-diabetes", release: "26.0"
         implements "diabetes-glycemic-control#definition-a1c", release: "26.0"
+        USER_POPULATION_CRITERIA.each { |id| implements id, release: "26.0" }
 
         include UserPopDiabetic
 
@@ -74,6 +84,7 @@ module Rook
         implements "diabetes-glycemic-control#numerator-4", release: "26.0"
         implements "diabetes-glycemic-control#definition-diabetes", release: "26.0"
         implements "diabetes-glycemic-control#definition-a1c", release: "26.0"
+        USER_POPULATION_CRITERIA.each { |id| implements id, release: "26.0" }
 
         include UserPopDiabetic
 
@@ -114,6 +125,7 @@ module Rook
         implements "controlling-high-blood-pressure-million-hearts#definition-esrd", release: "26.0"
         implements "controlling-high-blood-pressure-million-hearts#definition-pregnancy-definition", release: "26.0"
         implements "controlling-high-blood-pressure-million-hearts#definition-bp-values", release: "26.0"
+        USER_POPULATION_CRITERIA.each { |id| implements id, release: "26.0" }
 
         def id = "crs-v26-controlling-high-blood-pressure"
         def title = "Controlling High Blood Pressure — Million Hearts"
@@ -159,6 +171,8 @@ module Rook
         implements "depression-screening#numerator-1", release: "26.0"
         implements "depression-screening#definition-depression-screening", release: "26.0"
         implements "depression-screening#definition-mood-disorders", release: "26.0"
+        USER_POPULATION_CRITERIA.each { |id| implements id, release: "26.0" }
+        implements AGE_AT_PERIOD_START, release: "26.0"
 
         def initialize(age_range:, stratum_label:, **options)
           super(**options)
@@ -217,6 +231,7 @@ module Rook
         implements "access-to-dental-services#denominator-1", release: "26.0"
         implements "access-to-dental-services#numerator-1", release: "26.0"
         implements "access-to-dental-services#definition-documented-dental-visit", release: "26.0"
+        USER_POPULATION_CRITERIA.each { |id| implements id, release: "26.0" }
 
         include DentalGapReason
 
@@ -250,6 +265,8 @@ module Rook
         implements "dental-sealants#denominator-1", release: "26.0"
         implements "dental-sealants#numerator-1", release: "26.0"
         implements "dental-sealants#definition-intact-dental-sealant", release: "26.0"
+        USER_POPULATION_CRITERIA.each { |id| implements id, release: "26.0" }
+        implements AGE_AT_PERIOD_START, release: "26.0"
 
         include DentalGapReason
 
@@ -282,6 +299,8 @@ module Rook
         implements "topical-fluoride#denominator-1", release: "26.0"
         implements "topical-fluoride#numerator-1", release: "26.0"
         implements "topical-fluoride#definition-topical-fluoride-application", release: "26.0"
+        USER_POPULATION_CRITERIA.each { |id| implements id, release: "26.0" }
+        implements AGE_AT_PERIOD_START, release: "26.0"
 
         include DentalGapReason
 
@@ -318,6 +337,8 @@ module Rook
         implements "influenza#numerator-1", release: "26.0"
         implements "influenza#definition-influenza-vaccine", release: "26.0"
         implements "influenza#definition-contraindication-to-influenza-vaccine", release: "26.0"
+        USER_POPULATION_CRITERIA.each { |id| implements id, release: "26.0" }
+        implements AGE_AT_PERIOD_START, release: "26.0"
 
         def initialize(stratum:, **options)
           super(**options)

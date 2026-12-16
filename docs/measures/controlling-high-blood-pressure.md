@@ -2,6 +2,7 @@
 
 Clause ids (CRS 26.0):
 
+- §1.2.3.1: `populations#criterion-1.2.3.1-1`, `populations#criterion-1.2.3.1-2`, `populations#criterion-1.2.3.1-3`, `populations#criterion-1.2.3.1-4`
 - §2.6.2.3: `controlling-high-blood-pressure-million-hearts#denominator-1`
 - §2.6.2.4: `controlling-high-blood-pressure-million-hearts#numerator-1`
 - §2.6.2.5: `controlling-high-blood-pressure-million-hearts#definition-age`, `controlling-high-blood-pressure-million-hearts#definition-hypertension`, `controlling-high-blood-pressure-million-hearts#definition-esrd`, `controlling-high-blood-pressure-million-hearts#definition-pregnancy-definition`, `controlling-high-blood-pressure-million-hearts#definition-bp-values`

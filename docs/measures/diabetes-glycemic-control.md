@@ -2,6 +2,7 @@
 
 Clause ids (CRS 26.0):
 
+- §1.2.3.1: `populations#criterion-1.2.3.1-1`, `populations#criterion-1.2.3.1-2`, `populations#criterion-1.2.3.1-3`, `populations#criterion-1.2.3.1-4`
 - §2.1.2.3: `diabetes-glycemic-control#denominator-1`
 - §2.1.2.4: `diabetes-glycemic-control#numerator-2`, `diabetes-glycemic-control#numerator-4`
 - §2.1.2.5: `diabetes-glycemic-control#definition-diabetes`, `diabetes-glycemic-control#definition-a1c`

@@ -2,6 +2,8 @@
 
 Clause ids (CRS 26.0):
 
+- §1.2.3.1: `populations#criterion-1.2.3.1-1`, `populations#criterion-1.2.3.1-2`, `populations#criterion-1.2.3.1-3`, `populations#criterion-1.2.3.1-4`
+- §1.2.1: `populations#criterion-1.2.1-2`
 - §2.2.1.3: `access-to-dental-services#denominator-1`
 - §2.2.1.4: `access-to-dental-services#numerator-1`
 - §2.2.1.5: `access-to-dental-services#definition-documented-dental-visit`
