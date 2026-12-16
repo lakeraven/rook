@@ -29,6 +29,8 @@ module Rook
       PCC_EXAM_SYSTEM = "https://terminology.lakeraven.com/CodeSystem/pcc-exam"
       IMMUNIZATION_CONTRAINDICATION_SYSTEM =
         "https://terminology.lakeraven.com/CodeSystem/rpms-immunization-contraindication"
+      ALLERGY_CLINICAL_SYSTEM = "http://terminology.hl7.org/CodeSystem/allergyintolerance-clinical"
+      ALLERGY_VERIFICATION_SYSTEM = "http://terminology.hl7.org/CodeSystem/allergyintolerance-verification"
       PCC_REFUSAL_REASON_SYSTEM = "https://terminology.lakeraven.com/CodeSystem/pcc-refusal-reason"
 
       # [SURVEILLANCE DIABETES]: ICD-10 E10.* through E13.* (§2.1.2.5).

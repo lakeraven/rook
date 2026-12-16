@@ -720,11 +720,8 @@ module Rook
       def influenza_evidence
         vaccines = immunizations.select { |r| r["status"] == "completed" && influenza_cvx_coded?(r["vaccineCode"]) }
         refusals = immunizations.select { |r| nmi_influenza_refusal?(r) }
-        cpts = influenza_procedures.select do |r|
-          r["status"] == "completed" &&
-            codings_of(r["code"]).any? { |c| Terminology.influenza_cpt?(c["system"], c["code"]) }
-        end
-        povs = influenza_povs.select { |c| verification_state(c) == :verified }
+        cpts = influenza_procedures.select { |r| r["status"] == "completed" && influenza_cpt_coded?(r["code"]) }
+        povs = influenza_povs.select { |c| verification_state(c) == :verified && influenza_dx_coded?(c["code"]) }
         contraindications = allergy_intolerances.select { |r| influenza_contraindication?(r) }
         [ [ vaccines, :vaccine, "occurrenceDateTime" ], [ cpts, :vaccine, "performedDateTime" ],
           [ povs, :vaccine, "recordedDate" ], [ refusals, :history, "occurrenceDateTime" ],
@@ -740,21 +737,26 @@ module Rook
       #     outside its FHIR R4 value set, "unknown", absent or not a String
       #     (vaccine window), or an NMI-reason influenza Immunization with such
       #     a status (birth..period end);
-      #   - CVX codings mixing an influenza and a non-influenza code on an
-      #     Immunization or Anaphylaxis AllergyIntolerance; refusal reasons
-      #     mixing N with another code;
+      #   - conflicting codings (an influenza code beside a non-influenza one
+      #     in the one system the arm classifies by) on an Immunization (CVX),
+      #     a completed Procedure (CPT), a verified POV (ICD-9) or an active,
+      #     confirmed contraindication (CVX, or the Anaphylaxis reason beside
+      #     another in the contraindication system); refusal reasons mixing
+      #     N with another code. Codings in other systems are ignored;
       #   - a verificationStatus that is present but malformed on an
-      #     influenza POV or contraindication.
+      #     influenza POV. A contraindication that is not active and
+      #     confirmed is a "no", never undetermined.
       def unknown_status_influenza_record?(period)
         vaccine = vaccine_window_test(period)
         history = history_window_test(period)
         unknown_status_immunization?(vaccine, history) ||
           influenza_procedures.any? do |r|
             unknown_dental_status?(r, PROCEDURE_STATUSES) && vaccine.call(r["performedDateTime"], strict: true) &&
-              codings_of(r["code"]).any? { |c| Terminology.influenza_cpt?(c["system"], c["code"]) }
+              !cpt_agreement(r["code"]).nil?
           end ||
-          conflicting_immunization?(vaccine, history) || conflicting_contraindication?(history) ||
-          malformed_verification_influenza_record?(vaccine, history)
+          conflicting_immunization?(vaccine, history) || conflicting_procedure?(vaccine) ||
+          conflicting_pov?(vaccine) || conflicting_contraindication?(history) ||
+          malformed_verification_influenza_record?(vaccine)
       end
 
       # A lambda: true when the raw date is parseable and in the window, or
@@ -790,20 +792,31 @@ module Rook
         end
       end
 
+      def conflicting_procedure?(vaccine)
+        influenza_procedures.any? do |r|
+          r["status"] == "completed" && conflicting_cpt?(r["code"]) && vaccine.call(r["performedDateTime"])
+        end
+      end
+
+      def conflicting_pov?(vaccine)
+        influenza_povs.any? do |c|
+          verification_state(c) == :verified && conflicting_dx?(c["code"]) && vaccine.call(c["recordedDate"])
+        end
+      end
+
+      # An active, confirmed contraindication whose CVX codings or whose
+      # reasons conflict.
       def conflicting_contraindication?(history)
         allergy_intolerances.any? do |r|
-          conflicting_cvx?(r["code"]) && verification_state(r) == :verified && anaphylaxis?(r) &&
+          active_confirmed?(r) &&
+            ((conflicting_cvx?(r["code"]) && anaphylaxis_reasons?(r)) ||
+              (influenza_cvx_coded?(r["code"]) && conflicting_reasons_of?(r))) &&
             history.call(r["recordedDate"])
         end
       end
 
-      def malformed_verification_influenza_record?(vaccine, history)
-        influenza_povs.any? do |c|
-          verification_state(c) == :malformed && vaccine.call(c["recordedDate"])
-        end || allergy_intolerances.any? do |r|
-          influenza_cvx_coded?(r["code"]) && anaphylaxis?(r) && verification_state(r) == :malformed &&
-            history.call(r["recordedDate"])
-        end
+      def malformed_verification_influenza_record?(vaccine)
+        influenza_povs.any? { |c| verification_state(c) == :malformed && vaccine.call(c["recordedDate"]) }
       end
 
       # The Report Period intersected with FLU^BGP0D37's ED-365..ED window.
@@ -818,22 +831,41 @@ module Rook
         born ? born..period.end_date : (1..0)
       end
 
-      # The CVX-system code values of a CodeableConcept.
-      def cvx_codes(concept)
-        codings_of(concept).select { |c| c["system"] == Terminology::CVX }.map { |c| c["code"] }
+      # The code values of a CodeableConcept's codings in +system+.
+      def codes_in(concept, system)
+        codings_of(concept).select { |c| c["system"] == system }.map { |c| c["code"] }
       end
 
-      # Every CVX coding on the concept is an influenza code (at least one).
-      def influenza_cvx_coded?(concept)
-        codes = cvx_codes(concept)
-        !codes.empty? && codes.all? { |code| Terminology.influenza_cvx?(Terminology::CVX, code) }
+      # How the codes of one system agree on influenza (+flu+ is the code
+      # test): :influenza when there is at least one and all are influenza,
+      # :conflict when an influenza code sits beside another, else nil. Every
+      # arm classifies this way, by the one system it reads; codings in other
+      # systems are ignored.
+      def influenza_agreement(codes, &flu)
+        hits = codes.count(&flu)
+        return nil if hits.zero?
+
+        hits == codes.size ? :influenza : :conflict
       end
 
-      # CVX codings that mix an influenza code with a non-influenza one.
-      def conflicting_cvx?(concept)
-        codes = cvx_codes(concept)
-        codes.any? { |code| Terminology.influenza_cvx?(Terminology::CVX, code) } && !influenza_cvx_coded?(concept)
+      def cvx_agreement(concept)
+        influenza_agreement(codes_in(concept, Terminology::CVX)) { |code| Terminology.influenza_cvx?(Terminology::CVX, code) }
       end
+
+      def cpt_agreement(concept)
+        influenza_agreement(codes_in(concept, Terminology::CPT)) { |code| Terminology.influenza_cpt?(Terminology::CPT, code) }
+      end
+
+      def dx_agreement(concept)
+        influenza_agreement(codes_in(concept, Terminology::ICD9)) { |code| Terminology.influenza_dx?(Terminology::ICD9, code) }
+      end
+
+      def influenza_cvx_coded?(concept) = cvx_agreement(concept) == :influenza
+      def conflicting_cvx?(concept) = cvx_agreement(concept) == :conflict
+      def influenza_cpt_coded?(concept) = cpt_agreement(concept) == :influenza
+      def conflicting_cpt?(concept) = cpt_agreement(concept) == :conflict
+      def influenza_dx_coded?(concept) = dx_agreement(concept) == :influenza
+      def conflicting_dx?(concept) = dx_agreement(concept) == :conflict
 
       def refusal_reasons(concept)
         codings_of(concept).select { |c| c["system"] == Terminology::PCC_REFUSAL_REASON_SYSTEM }.map { |c| c["code"] }
@@ -857,22 +889,52 @@ module Rook
       end
 
       # An AllergyIntolerance contraindicating an influenza vaccine with the
-      # reason exactly "Anaphylaxis" (FLCONT^BGP0D37).
+      # reason exactly "Anaphylaxis" (FLCONT^BGP0D37), active and confirmed.
+      # FLCONT reads no status: requiring both is stricter, an owner decision
+      # (docs/measures/influenza.md).
       def influenza_contraindication?(allergy)
-        verification_state(allergy) == :verified && influenza_cvx_coded?(allergy["code"]) && anaphylaxis?(allergy)
+        active_confirmed?(allergy) && influenza_cvx_coded?(allergy["code"]) &&
+          reason_agreement(allergy) == :anaphylaxis
       end
 
-      def anaphylaxis?(allergy)
+      # clinicalStatus has a coding in the allergyintolerance-clinical system
+      # and every one is "active"; verificationStatus likewise with
+      # "confirmed". Any other shape is a no.
+      def active_confirmed?(allergy)
+        status_all?(allergy["clinicalStatus"], Terminology::ALLERGY_CLINICAL_SYSTEM, "active") &&
+          status_all?(allergy["verificationStatus"], Terminology::ALLERGY_VERIFICATION_SYSTEM, "confirmed")
+      end
+
+      def status_all?(concept, system, wanted)
+        list = concept.is_a?(Hash) ? concept["coding"] : nil
+        return false unless list.is_a?(Array) && list.all?(Hash)
+
+        codes = codes_in(concept, system)
+        !codes.empty? && codes.all?(wanted)
+      end
+
+      # The reason codes of every reaction manifestation, in the
+      # contraindication system.
+      def reason_codes(allergy)
         reactions = allergy["reaction"]
-        reactions.is_a?(Array) && reactions.any? do |reaction|
+        return [] unless reactions.is_a?(Array)
+
+        reactions.flat_map do |reaction|
           manifestations = reaction.is_a?(Hash) ? reaction["manifestation"] : nil
-          manifestations.is_a?(Array) && manifestations.any? do |concept|
-            codings_of(concept).any? do |c|
-              c["system"] == Terminology::IMMUNIZATION_CONTRAINDICATION_SYSTEM && c["code"] == "Anaphylaxis"
-            end
-          end
+          next [] unless manifestations.is_a?(Array)
+
+          manifestations.flat_map { |m| codes_in(m, Terminology::IMMUNIZATION_CONTRAINDICATION_SYSTEM) }
         end
       end
+
+      def reason_agreement(allergy)
+        influenza_agreement(reason_codes(allergy)) { |code| code == "Anaphylaxis" }&.then do |a|
+          a == :influenza ? :anaphylaxis : a
+        end
+      end
+
+      def anaphylaxis_reasons?(allergy) = !reason_agreement(allergy).nil?
+      def conflicting_reasons_of?(allergy) = reason_agreement(allergy) == :conflict
 
       # The Hash codings of a CodeableConcept; [] for anything else.
       def codings_of(concept)
@@ -1101,12 +1163,13 @@ module Rook
         coding.is_a?(Hash) ? coding["code"] : nil
       end
 
-      # Encounter-diagnosis Conditions of a Patient coded as an influenza ICD-9
-      # POV, whatever their verificationStatus.
+      # Encounter-diagnosis Conditions of a Patient carrying an influenza
+      # ICD-9 code (alone or beside another), whatever their
+      # verificationStatus.
       def influenza_povs
         conditions.select do |c|
           names_patient_subject?(c) && safe_condition_category(c) == "encounter-diagnosis" &&
-            codings_of(c["code"]).any? { |k| Terminology.influenza_dx?(k["system"], k["code"]) }
+            !dx_agreement(c["code"]).nil?
         end
       end
 
@@ -1115,9 +1178,13 @@ module Rook
         procedures.select { |r| names_patient_subject?(r) }
       end
 
+      # Influenza arms only: +subject.type+, when present, must be Patient
+      # (as for an Immunization's +patient.type+); trio and dental
+      # attribution is unchanged.
       def names_patient_subject?(resource)
         subject = resource["subject"]
-        subject.is_a?(Hash) && Population.patient_reference?(subject["reference"])
+        subject.is_a?(Hash) && (subject["type"].nil? || subject["type"] == "Patient") &&
+          Population.patient_reference?(subject["reference"])
       end
 
       def condition_date(condition)

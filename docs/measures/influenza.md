@@ -60,7 +60,12 @@ Only denominators 3 and 4 of §2.3.1.3 (GPRA, User Population) are encoded. Deno
    them in its CPT file).
 4. Contraindication (`FLCONT^BGP0D37`): an Immunization-package contraindication for a vaccine whose CVX is in the
    influenza list, reason name exactly `Anaphylaxis` (`Anaphylactic Egg Allergy` does not count), dated from the
-   date of birth through the period end, inclusive. An undated one never counts.
+   date of birth through the period end, inclusive. An undated one never counts. Only an active, confirmed
+   contraindication counts: `clinicalStatus` must have a coding in
+   `http://terminology.hl7.org/CodeSystem/allergyintolerance-clinical` and every coding in that system `active`, and
+   `verificationStatus` a coding in `http://terminology.hl7.org/CodeSystem/allergyintolerance-verification` and every
+   coding in that system `confirmed`. Any other shape (absent, wrong system, text only, non-Hash, mixed) is a plain
+   "no". **Divergence flag, decided by the owner:** `FLCONT^BGP0D37` reads no status, so this is stricter than CRS.
 5. NMI refusal (`NMIREF^BGP0UTL1`): a refusal of an influenza vaccine with refusal reason `N` (NOT MEDICALLY
    INDICATED), dated from the date of birth through the period end, inclusive. No other refusal counts.
 
@@ -97,14 +102,21 @@ periods longer than a year the window start is later than the period start and R
   `beneficiary` is ignored); a `patient.type` that is present must be `Patient`, a reference whose type segment is not
   `Patient` attaches to no one, and `Patient/` (no id) attaches to no one. A flu CPT `Procedure` or flu ICD-9 POV
   `Condition` is influenza evidence only when its `subject.reference` names a Patient (type segment, when present, is
-  `Patient`; `Group/x`, `Practitioner/x`, `Encounter/x` are nobody's evidence, and are not counted undetermined).
-- Verification: a POV or contraindication that is not verified never counts. A well-formed `entered-in-error` or `refuted`
+  `Patient`; `Group/x`, `Practitioner/x`, `Encounter/x` are nobody's evidence, and are not counted undetermined),
+  and its `subject.type`, when present, must be `Patient` (a `Group` type does not count; no `type` still does). Trio and
+  dental attribution is unchanged.
+- Verification: a POV that is not verified never counts (a contraindication follows the active and confirmed rule
+  above instead, and is never undetermined for status). A well-formed `entered-in-error` or `refuted`
   `verificationStatus` coding rejects it (plain absence text); a Hash with no `coding` (text only, `{}`) or an absent
   status is verified; a status that is present but malformed (not a Hash, a `coding` that is not an Array, a non-Hash
-  entry) never counts and, in the record's window (POV: vaccine window; contraindication: birth..period end), gives the
+  entry) never counts and, in the vaccine window, gives the
   "cannot determine" gap (`docs/measures/fhir-mapping.md`, verification rule).
-- Conflicting codings fail closed: influenza CVX evidence needs every CVX coding on the concept to be an influenza code
-  (at least one), and an NMI refusal needs every `pcc-refusal-reason` coding to be `N` (at least one). A record that
+- Conflicting codings fail closed on every arm. Within the one system an arm classifies by (CVX for Immunizations,
+  CPT for Procedures, ICD-9 for POVs, the `rpms-immunization-contraindication` system across all reaction manifestations
+  for contraindications), evidence needs at least one influenza (or `Anaphylaxis`) code and every code in that system
+  to agree; codings in other systems are ignored. A record with an influenza code beside another in that system never
+  counts and, dated in its window or undated, gives the "cannot determine" gap (a contraindication only when active and
+  confirmed). Likewise an NMI refusal needs every `pcc-refusal-reason` coding to be `N` (at least one). A record that
   fails only because of such a conflict (for example CVX 115 beside 150, or reasons R and N) never counts and gives the
   "cannot determine" gap. Codes must be Strings and match exactly (no padding or whitespace folding), under the declared
   system.
