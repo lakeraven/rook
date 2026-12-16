@@ -30,13 +30,24 @@ module Rook
     US_CORE_RACE = "http://hl7.org/fhir/us/core/StructureDefinition/us-core-race"
     US_CORE_TRIBAL_AFFILIATION = "http://hl7.org/fhir/us/core/StructureDefinition/us-core-tribal-affiliation"
     OMB_RACE_SYSTEM = "urn:oid:2.16.840.1.113883.6.238"
+    V3_RACE_SYSTEM = "http://terminology.hl7.org/CodeSystem/v3-Race"
+    # The OMB race categories are published under both the CDC Race &
+    # Ethnicity OID and HL7's canonical v3-Race URL; an ombCategory coding
+    # under either counts.
+    OMB_RACE_SYSTEMS = [ OMB_RACE_SYSTEM, V3_RACE_SYSTEM ].freeze
     TRIBAL_ENTITY_SYSTEM = "http://terminology.hl7.org/CodeSystem/v3-TribalEntityUS"
     AIAN = "1002-5"
     OMB_RACE_CATEGORIES = %w[1002-5 2028-9 2054-5 2076-8 2106-3].freeze
 
+    # Stratifiers that partition the group: every denominator patient lands in
+    # exactly one stratum, so their strata must add up to the group totals
+    # (Rook::MeasureResult.from_counts enforces it). Tribal affiliation is not
+    # one: a multi-affiliation patient sits in several strata.
+    PARTITION_STRATIFIERS = [ RACE_AIAN, SITE ].freeze
+
     # Maps patients to stratum keys and counts them. The block takes one
     # patient and returns an Array of stratum keys (Strings); a patient counts
-    # once in each distinct key it returns.
+    # once in each distinct key it returns, and must return at least one.
     class Stratifier
       attr_reader :code
 
@@ -49,14 +60,27 @@ module Rook
 
       # { "<stratum>" => { denominator: Integer, numerator: Integer } }, strata
       # in first-seen order over the denominator patients. +numerator_patients+
-      # are a subset of +denominator_patients+ (matched by identity, as the
-      # measure hands back the same objects).
+      # must be a subset of +denominator_patients+, matched by identity (the
+      # measure hands back the same objects); a numerator patient outside the
+      # denominator, or a patient the block gives no stratum key, raises
+      # ArgumentError instead of silently going uncounted.
       def counts(denominator_patients, numerator_patients)
+        in_denominator = {}.compare_by_identity
+        denominator_patients.each { |patient| in_denominator[patient] = true }
         in_numerator = {}.compare_by_identity
-        numerator_patients.each { |patient| in_numerator[patient] = true }
+        numerator_patients.each do |patient|
+          unless in_denominator.key?(patient)
+            raise ArgumentError, "stratifier #{code}: a numerator patient is not one of the denominator patients"
+          end
+
+          in_numerator[patient] = true
+        end
         denominator_patients.each_with_object({}) do |patient, strata|
           counted_in_numerator = in_numerator.key?(patient)
-          keys_for(patient).each do |key|
+          keys = keys_for(patient)
+          raise ArgumentError, "stratifier #{code}: the block returned no stratum key for a patient" if keys.empty?
+
+          keys.each do |key|
             counts = strata[key] ||= { denominator: 0, numerator: 0 }
             counts[:denominator] += 1
             counts[:numerator] += 1 if counted_in_numerator
@@ -75,13 +99,13 @@ module Rook
 
     # One of RACE_AIAN_STRATA for a FHIR Patient Hash, from the distinct OMB
     # categories in every us-core-race ombCategory sub-extension. Codings
-    # from another system, codes outside the five OMB categories (NullFlavor
+    # from a system outside OMB_RACE_SYSTEMS, codes outside the five OMB categories (NullFlavor
     # UNK/ASKU included), and the detailed and text sub-extensions are
     # ignored.
     def race_aian_stratum(patient_hash)
       categories = sub_extensions(patient_hash, US_CORE_RACE, "ombCategory").filter_map do |entry|
         coding = entry["valueCoding"]
-        next unless coding.is_a?(Hash) && coding["system"] == OMB_RACE_SYSTEM
+        next unless coding.is_a?(Hash) && OMB_RACE_SYSTEMS.include?(coding["system"])
 
         coding["code"] if OMB_RACE_CATEGORIES.include?(coding["code"])
       end.uniq

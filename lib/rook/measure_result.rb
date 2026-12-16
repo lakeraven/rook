@@ -61,7 +61,11 @@ module Rook
     # emitted in order as group.stratifier. Counts are emitted exactly:
     # nothing is suppressed, rounded or merged here (small-cell suppression,
     # if any, belongs to a renderer). Each stratum count must be a valid
-    # count no larger than the group's; strata need not sum to the group (a
+    # count no larger than the group's. The partition stratifiers
+    # (Rook::Stratification::PARTITION_STRATIFIERS: race-aian, site) must add
+    # up exactly: their strata denominators sum to the group denominator and
+    # their numerators to the group numerator, so an empty one is accepted
+    # only for an empty group. Other stratifiers need not sum to the group (a
     # patient with two tribal affiliations sits in both strata). The
     # race-aian stratifier accepts only Rook::Stratification::RACE_AIAN_STRATA
     # keys, so AI/AN people can never be reported as "other" or
@@ -132,6 +136,7 @@ module Rook
         raise ArgumentError, "stratifier #{code} strata must be a Hash, got #{strata.inspect}" unless strata.is_a?(Hash)
 
         strata.each { |key, counts| validate_stratum!(code, key, counts, denominator, numerator) }
+        validate_partition_sums!(code, strata, denominator, numerator)
         code
       end
       duplicate = codes.find { |code| codes.count(code) > 1 }
@@ -169,6 +174,21 @@ module Rook
                            "exceeds the group numerator #{numerator}"
     end
     private_class_method :validate_stratum!
+
+    # A partition stratifier puts every group patient in exactly one stratum,
+    # so its strata must add up to the group totals exactly.
+    def self.validate_partition_sums!(code, strata, denominator, numerator)
+      return unless Stratification::PARTITION_STRATIFIERS.include?(code)
+
+      { denominator: denominator, numerator: numerator }.each do |name, group_count|
+        strata_sum = strata.values.sum { |counts| counts[name] }
+        next if strata_sum == group_count
+
+        raise ArgumentError, "stratifier #{code} strata #{name}s sum to #{strata_sum}, " \
+                             "not the group #{name} #{group_count}"
+      end
+    end
+    private_class_method :validate_partition_sums!
 
     def self.blank?(value)
       !value.is_a?(String) || value.strip.empty?
