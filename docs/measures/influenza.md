@@ -118,7 +118,12 @@ periods longer than a year the window start is later than the period start and R
   counts and, dated in its window or undated, gives the "cannot determine" gap (a contraindication only when active and
   confirmed). Likewise an NMI refusal needs every `pcc-refusal-reason` coding to be `N` (at least one). A record that
   fails only because of such a conflict (for example CVX 115 beside 150, or reasons R and N) never counts and gives the
-  "cannot determine" gap. Codes must be Strings and match exactly (no padding or whitespace folding), under the declared
+  "cannot determine" gap. A conflicting record is undetermined only when it would otherwise be read: a completed or
+  unknown-status Immunization or Procedure, a not-done NMI refusal, a verified or malformed-verification POV, or an
+  active and confirmed contraindication. It must be dated in its window or, for completed, not-done, verified and
+  active-confirmed records, undated; an unknown-status record needs a date in its window. A contraindication needs
+  every coding of each status concept, in any or no system, to carry the wanted code (`active`, `confirmed`) with at
+  least one in the HL7 system, otherwise it is a plain "no" (never undetermined). Codes must be Strings and match exactly (no padding or whitespace folding), under the declared
   system.
 - Dates are read with `PatientRecord.parse_fhir_date` after the record is classified by status or form and code. A
   qualifying influenza record with no parseable date (missing or malformed) never counts, never raises, and is counted
@@ -126,7 +131,8 @@ periods longer than a year the window start is later than the period start and R
   non-influenza record's date is never read.
 - Immunizations (not `entered-in-error`) with no coding in the CVX system carrying a String code are counted by
   `#unclassified_immunizations`: Rook cannot tell whether they are influenza. They never count.
-- Care gaps: a denominator patient outside the numerator who has an undated qualifying record or an unclassified
+- Care gaps: a denominator patient outside the numerator who has an undated qualifying record, an unknown-status or
+  conflicting record (read only as described above), a malformed POV verificationStatus or an unclassified
   Immunization gets a reason saying Rook cannot determine the answer; otherwise the reason is "No influenza vaccine,
   contraindication or NMI refusal documented".
 - Influenza is not in `results`, `memberships`, the renderers or the golden master until twin parity; it is computed

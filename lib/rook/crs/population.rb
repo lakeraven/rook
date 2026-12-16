@@ -775,8 +775,8 @@ module Rook
         immunizations.any? do |r|
           next false unless unknown_dental_status?(r, IMMUNIZATION_STATUSES)
 
-          (influenza_cvx_coded?(r["vaccineCode"]) && vaccine.call(r["occurrenceDateTime"], strict: true)) ||
-            (influenza_cvx_coded?(r["vaccineCode"]) && n_reason_coded?(r["statusReason"]) &&
+          (!cvx_agreement(r["vaccineCode"]).nil? && vaccine.call(r["occurrenceDateTime"], strict: true)) ||
+            (!cvx_agreement(r["vaccineCode"]).nil? && n_reason_coded?(r["statusReason"]) &&
               history.call(r["occurrenceDateTime"], strict: true))
         end
       end
@@ -898,8 +898,8 @@ module Rook
       end
 
       # clinicalStatus has a coding in the allergyintolerance-clinical system
-      # and every one is "active"; verificationStatus likewise with
-      # "confirmed". Any other shape is a no.
+      # and every coding, in any or no system, is "active"; verificationStatus
+      # likewise with "confirmed". Any other shape is a no.
       def active_confirmed?(allergy)
         status_all?(allergy["clinicalStatus"], Terminology::ALLERGY_CLINICAL_SYSTEM, "active") &&
           status_all?(allergy["verificationStatus"], Terminology::ALLERGY_VERIFICATION_SYSTEM, "confirmed")
@@ -909,8 +909,7 @@ module Rook
         list = concept.is_a?(Hash) ? concept["coding"] : nil
         return false unless list.is_a?(Array) && list.all?(Hash)
 
-        codes = codes_in(concept, system)
-        !codes.empty? && codes.all?(wanted)
+        list.any? { |c| c["system"] == system } && list.all? { |c| c["code"] == wanted }
       end
 
       # The reason codes of every reaction manifestation, in the
