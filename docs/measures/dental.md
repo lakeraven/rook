@@ -104,6 +104,12 @@ denominators, as §2.2.1.3, §2.2.2.3 and §2.2.3.3 state; I10's missing `BGPACT
   include refusals): a Procedure counts only with `status` `completed`; a PCC exam 30 Observation only with status
   `final`, `amended` or `corrected`; a POV Condition is not evidence when `verificationStatus` is `entered-in-error`
   or `refuted`. Records failing the gate are not counted as undetermined either. Codes and systems must be Strings.
+  One exception to "not undetermined": a V DENTAL or CPT Procedure, or a PCC exam 30 Observation, whose `status` is
+  `unknown` or absent (no key, or not a String) is still never evidence, but each measure that would accept the record
+  by code gets "cannot determine" in its care gap, naming the status. Known non-evidence statuses (Procedure
+  `not-done`, `entered-in-error`, `preparation`, `in-progress`, `on-hold`, `stopped`; Observation `entered-in-error`,
+  `preliminary`, `registered`, `cancelled`) keep the absence text. The date of a status-unknown record is not read, and
+  the undated count (`undetermined_dental_records`) is unchanged.
 - Encounter rule for the DVADA arm (`DENTSRVD^BGP0D211` links the V DENTAL entry to its visit): the reference must
   name an Encounter (`Encounter/<id>`, a URL ending so, or with one trailing `/_history/<v>`), resolving to this
   patient's Encounter of an AMB, SS, OBSENC, IMP or VR class whose `period.start` date equals the Procedure's date.
@@ -121,7 +127,9 @@ denominators, as §2.2.1.3, §2.2.2.3 and §2.2.3.3 state; I10's missing `BGPACT
   whose visit link fails; an undated record still never counts. Sealants: an undated sealant V DENTAL or CPT, or V
   DENTAL 0007. Fluoride: an undated fluoride V DENTAL or CPT, or a Z29.3 POV. Otherwise the absence text is kept,
   including for a V DENTAL code no measure accepts (for example 0472). `undetermined_dental_records` keeps its wider
-  definition.
+  definition. A status-unknown record (Procedure or exam 30 Observation with status `unknown` or no status) that the
+  measure would accept by code also gives "cannot determine" (naming the status); precedence is undated, then
+  status-unknown, then unlinked. Known non-evidence statuses keep the absence text.
 - A POV is rejected when any `verificationStatus` coding is `entered-in-error` or `refuted`.
 - `CPT^BGP0DU` (Access arm 3) and `SEAL`/`SEALR^BGP0D3A` read only V CPT (`^AUPNVCPT`); only `TF` also reads V
   TRANSACTION (`^AUPNVTC`). The FHIR contract maps "V CPT / transactions" to one CPT Procedure, so Rook cannot tell
@@ -135,7 +143,11 @@ denominators, as §2.2.1.3, §2.2.2.3 and §2.2.3.3 state; I10's missing `BGPACT
 - The DVADA arm's linked Encounter must have status `finished`: R5 `completed` is not in this contract (fail closed).
 - The undetermined count reads a record's date only after it is known to be dental, so a non-dental record with a
   malformed date is never read; a malformed date on a dental record still raises.
-- Only `code.coding[0]` is read: a dental coding at a later index is neither evidence nor counted.
+- Only `code.coding[0]` is read for Procedures and exam Observations: a dental coding at a later index is neither
+  evidence nor counted. A POV is matched on any of its codings.
+- A record Rook rejects on form (a V DENTAL code stricter than M's `+A`, such as `0120A`; a dental coding at a later
+  index of a Procedure or exam) keeps the absence text in the care gap, not "cannot determine": the text means "no
+  record Rook accepts". Loud, for #150.
 - A dental record whose subject resolves to no Patient is not counted.
 - An absolute Encounter URL on another server resolves by id only.
 - The same-date check compares calendar dates as written; different UTC offsets can miss a visit (fails closed).
@@ -162,13 +174,27 @@ denominators, as §2.2.1.3, §2.2.2.3 and §2.2.3.3 state; I10's missing `BGPACT
    - None of Rook's eleven §2.2.3.5 fluoride codes (1201, 1203, 1204, 1205, 1206, 1208, 5986, D1206, D1208, D1354,
      D5986) exists in it. IEN 30 is `1354` (CDT D1354 without its prefix), and it is not in the taxonomy.
    - Consequence for #150: if production RPMS also stores CDT codes without the prefix, Rook's D-prefixed V DENTAL
-     entries (D1206, D1208, D1354, D5986, and the sealant D1351–D1353) never match stored data, and V DENTAL `1354`
-     (CDT D1354) is not counted by Rook, matching the twin's M, where neither the taxonomy nor the mis-keyed
-     hard-coded arm matches it. Rook keeps the published list; decide in #150.
+     entries (D1206, D1208, D1354, D5986, and the sealant D1351–D1353) never match stored data. V DENTAL `1354`
+     does not count toward fluoride in Rook; in the twin's M the taxonomy never matches it and the hard-coded arm
+     matches entry number 30, not the code. (Rook does count V DENTAL 1354 for Access, DVADA 999–9974.) Rook keeps
+     the published list; decide in #150.
    Rook keeps the §2.2.3.5 list (the published definition; the twin's pointer set looks like install-time pointers
-   that do not match this ADA file). **Loud divergence:** on the twin CRS would count V DENTAL
-   9996 and 7980 as fluoride and never 1206 or D1206. Verify for #150.
-2. Whether the `TF^BGP0D3A` hard-coded arm ever matches on real data (the `VAL^XBDIQ1` lookup by V DENTAL entry number).
+   that do not match this ADA file). **Loud divergence:** on the twin CRS would count V DENTAL 9996 and 7980
+   (taxonomy) and any V DENTAL entry whose own entry number is 30, whatever its code (hard-coded arm, see question 2),
+   as fluoride, and never code 1206 or D1206. Verify for #150.
+2. Whether the `TF^BGP0D3A` hard-coded arm ever matches on real data (the `VAL^XBDIQ1` lookup by V DENTAL entry
+   number). Answered for the twin: yes. `BGP0D3A.m` line 24 is `S B=$$VAL^XBDIQ1(9999999.31,Y,.01)`, with Y the V DENTAL
+   (9000010.05) entry number, compared on line 25 with "D1201","D1203","D1204","D1205","D1206","D1208","1354","D5986".
+   The twin's ADA entry 30 is `1354`, so CRS counts as topical fluoride any V DENTAL entry whose own entry number is
+   30, whatever its code; no other hard-coded value exists in the twin's ADA file, so no other entry number fires. The
+   twin has no V DENTAL entries today (`^AUPNVDEN` empty), so the 30th entry seeded for #150 will trip it. Rook cannot
+   see V DENTAL entry numbers and never reproduces this (fails closed): a loud divergence for #150. Still open for
+   production data. (The only `D`-initial ADA entries on the twin are ten local mnemonics: DC/F, DCMS, DEEP15, DEEPA15,
+   DEIMP, DEOSIMP, DP/S, DPTR, DUMN, DUMX.)
+2a. `docs/measures/fhir-mapping.md`'s dental row and `features/parity/VOCABULARY.md` give `0000`, `D1351`, `1206`,
+   `D1206` as V DENTAL codes "as RPMS stores it", while the twin stores CDT codes without `D` and lacks 0000, 0190 and
+   1351. Scenarios DN-SEAL15 (D1351), DN-UNDATED (D1206) and those using 0000 cannot be seeded on the twin as written.
+   Decide the stored form in #150.
 3. How chart-review (C) and telephone (T) visits should be carried in the Encounter contract.
 4. Answered: the taxonomy's "B" index holds ADA pointers, so `TF`'s `$D(^ATXAX(Z,21,"B",A))` with A the pointer is
    the right test; there is no overcount concern from that.

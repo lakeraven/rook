@@ -162,6 +162,8 @@ module Rook
           case patient.undetermined_dental_reason(dental_key, period)
           when :undated
             "A dental record has no date; cannot determine whether #{gap_subject} in the measurement period"
+          when :status_unknown
+            "A dental record's status is unknown; cannot determine whether #{gap_subject} in the measurement period"
           when :unlinked
             "A dental code's visit could not be confirmed; cannot determine whether #{gap_subject} in the measurement period"
           else

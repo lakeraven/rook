@@ -428,11 +428,14 @@ module Rook
 
       # Why a dental measure cannot be determined for this patient, or nil:
       # :undated when a record that measure could accept carries no date;
+      # :status_unknown when such a record's status is "unknown" or absent
+      # (never evidence, but not known to be a non-event either);
       # :unlinked (Access only) when a V DENTAL code accepted by DVADA is in the
       # period but its visit link fails. +measure+ is :access, :sealants or
       # :fluoride.
       def undetermined_dental_reason(measure, period)
         return :undated if undated_dental_for?(measure)
+        return :status_unknown if status_unknown_dental_for?(measure)
         return :unlinked if measure == :access && unlinked_dvada_code?(period)
 
         nil
@@ -491,6 +494,32 @@ module Rook
         observations.select do |o|
           DENTAL_EXAM_STATUSES.include?(o["status"]) &&
             obs_code(o) == [ Terminology::PCC_EXAM_SYSTEM, Terminology::DENTAL_EXAM_CODE ]
+        end
+      end
+
+      # A status that neither confirms nor refutes a record: "unknown", or no
+      # String status at all.
+      def unknown_dental_status?(record)
+        status = record["status"]
+        !status.is_a?(String) || status == "unknown"
+      end
+
+      # Dental Procedures and exam 30 Observations a measure would accept by
+      # code but whose status is unknown or absent. Their dates are not read.
+      def status_unknown_dental_for?(measure)
+        accepted = DENTAL_ACCEPTED.fetch(measure)
+        return true if procedures.any? do |p|
+          next false unless unknown_dental_status?(p)
+
+          coding = p.dig("code", "coding", 0)
+          system = coding.is_a?(Hash) ? coding["system"] : nil
+          code = coding.is_a?(Hash) ? coding["code"] : nil
+          system.is_a?(String) && code.is_a?(String) &&
+            accepted[:procedures].any? { |sys, test| system == sys && test.call(code) }
+        end
+
+        accepted[:exam] && observations.any? do |o|
+          unknown_dental_status?(o) && obs_code(o) == [ Terminology::PCC_EXAM_SYSTEM, Terminology::DENTAL_EXAM_CODE ]
         end
       end
 
