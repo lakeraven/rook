@@ -82,6 +82,28 @@ facts; not pregnant.
 | `has a topical fluoride POV recorded <date>` | V POV ICD-10 **Z29.3**, ambulatory visit dated `<date>` |
 | `has a topical fluoride application with no date` | V DENTAL RPMS Dental/ADA code **D1206** with no visit date (no visit seeded, no `performedDateTime`): an undetermined dental record |
 
+## Population rows: dentals and exams
+
+A patient may carry two optional lists (an absent key is an empty list). Each
+row is `{ code:, visit: }`, and `visit` names one of that patient's visits.
+
+| Population key | Code | Rendered as | Filed on the twin |
+|---|---|---|---|
+| `dentals` | the four-digit RPMS Dental/ADA code as the twin stores it, `"0180"` | `Procedure` `<patient id>-dental-<n>`, completed, system `https://terminology.lakeraven.com/CodeSystem/rpms-dental-ada`, `performedDateTime` the visit date, `encounter` that visit | `seed_dental`: one DDR FILER ADD on V DENTAL (#9000010.05), .01 the ADA (#9999999.31) entry whose .01 is exactly the code |
+| `exams` | the PCC exam code, `"30"` (DENTAL EXAM) | `Observation` `<patient id>-exam-<n>`, final, system `https://terminology.lakeraven.com/CodeSystem/pcc-exam`, `effectiveDateTime` the visit date, `encounter` that visit | `seed_exam`: one DDR FILER ADD on V EXAM (#9000010.13), .01 the EXAM (#9999999.15) entry whose .02 is exactly the code |
+
+Both are filed with .02 the patient and .03 the visit, as the provider, and
+read back on those three fields. The cohort tag `dental` marks RP022-RP025.
+
+The twin's ADA file (#9999999.31) and CPT file (#81) lack every sealant and
+topical fluoride code (the twin stores CDT codes without the `D`, and has no
+1351 or 1206). So the shipped population seeds only ADA `0180` (a DVADA-range
+visit) and exam `30`, and no sealant or fluoride numerator fact is seeded in
+this slice: the Dental Sealants and Topical Fluoride numerators record empty.
+On the twin CRS prints `UP,DV` in the denominator column of the Sealants and
+Fluoride lists for a 2-15 patient with a dental visit; the report parser
+accepts `DV` on those two measures' lists only.
+
 ## Problem status filed on the twin
 
 Population problem status is filed through this table. Anything else is a

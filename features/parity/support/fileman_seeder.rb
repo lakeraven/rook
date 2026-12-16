@@ -17,7 +17,9 @@ module ParityHarness
   # entry points and BGP sees real PCC data. Both seed_lab (V LAB, no stock RPC
   # files it) and seed_problem's DATE ENTERED (.08, not an argument of
   # Problem.add) call DDR FILER without the `E` flag, so the values are filed
-  # as internal values.
+  # as internal values. seed_dental (V DENTAL) and seed_exam (V EXAM) are the
+  # same posture (rook#150): no stock RPC files either, so each is one DDR
+  # FILER ADD as the provider, read back with DDR GETS ENTRY.
   #
   # A date of death goes through DDR FILER on PATIENT .351 as the registration
   # persona because no AG window files it, and only onto a harness chart.
@@ -70,6 +72,10 @@ module ParityHarness
     REPLY_UNTRUSTED = %i[stray altered malformed].freeze
     IHS_PATIENT_FILE = "9000001"
     V_LAB_FILE = "9000010.09"
+    V_DENTAL_FILE = "9000010.05"
+    V_EXAM_FILE = "9000010.13"
+    ADA_FILE = "9999999.31"
+    EXAM_FILE = "9999999.15"
     LAB_TEST_FILE = "60"
     LAB_LOINC_FILE = "95.3"
     V_MEASUREMENT_FILE = "9000010.01"
@@ -296,9 +302,7 @@ module ParityHarness
     # dropped (2025-05-01 09:00 is "3250501.09").
     # @return [Integer] V LAB IEN
     def seed_lab(visit_ien:, dfn:, loinc:, value:, resulted:)
-      visit = @visits[Integer(visit_ien)]
-      raise SeedRejected, "visit #{visit_ien} was not seeded by this seeder" if visit.nil?
-      raise SeedRejected, "visit #{visit_ien} belongs to patient #{visit[:dfn]}, not #{dfn}" unless visit[:dfn] == Integer(dfn)
+      visit = seeded_visit(visit_ien, dfn)
 
       spec = LabTaxonomySetup::TESTS[loinc.to_s]
       raise SeedRejected, "no harness laboratory test for LOINC #{loinc}" unless spec
@@ -318,6 +322,42 @@ module ParityHarness
       @twin.as_provider do
         test_ien, loinc_ien = harness_lab_pointers(spec.merge(loinc: loinc.to_s))
         file_v_lab(test_ien: test_ien, loinc_ien: loinc_ien, dfn: dfn, visit_ien: visit_ien, value: value, resulted: resulted)
+      end
+    end
+
+    # V DENTAL (#9000010.05): .01 the ADA (#9999999.31) entry whose .01 is
+    # exactly +code+ (the four-digit RPMS Dental code, "0180"), .02 the
+    # patient, .03 the visit. One DDR FILER ADD as the provider, read back on
+    # .01/.02/.03 with flags "I". The visit must be one this seeder opened for
+    # that patient, and the code exactly one ADA entry (a prefix is not a
+    # match, a repeated code is not one entry); otherwise SeedRejected before
+    # any write. A read-back that differs is SeedRejected and leaves the
+    # filed row on the disposable twin.
+    # @return [Integer] V DENTAL IEN
+    def seed_dental(visit_ien:, dfn:, code:)
+      seeded_visit(visit_ien, dfn)
+      @twin.as_provider do
+        ada = exact_indexed(ADA_FILE, "B", code.to_s)
+        raise SeedRejected, "no ADA code #{code} on the twin" if ada.nil?
+
+        file_v_visit_fact(V_DENTAL_FILE, "V DENTAL #{code}", ada[:ien], dfn, visit_ien)
+      end
+    end
+
+    # V EXAM (#9000010.13): .01 the EXAM (#9999999.15) entry whose CODE (.02)
+    # is exactly +code+ (the PCC exam code, "30"), .02 the patient, .03 the
+    # visit. Same posture and refusals as seed_dental. The EXAM file is small,
+    # so it is read whole and matched on .02, with no reliance on an index.
+    # @return [Integer] V EXAM IEN
+    def seed_exam(visit_ien:, dfn:, code:)
+      seeded_visit(visit_ien, dfn)
+      @twin.as_provider do
+        rows = RpmsRpc::DdrFileman.list_all(file: EXAM_FILE, fields: "@;.01;.02", xref: "#")
+          .select { |entry| entry[:pieces][1] == code.to_s }
+        raise SeedRejected, "no exam code #{code} on the twin" if rows.empty?
+        raise SeedRejected, "exam code #{code} is on the twin more than once" if rows.size > 1
+
+        file_v_visit_fact(V_EXAM_FILE, "V EXAM #{code}", rows.first[:ien], dfn, visit_ien)
       end
     end
 
@@ -836,6 +876,43 @@ module ParityHarness
       end
 
       [ Integer(test_entry[:ien]), Integer(loinc_entry[:ien]) ]
+    end
+
+    # The visit record of a visit this seeder opened for this patient.
+    def seeded_visit(visit_ien, dfn)
+      visit = @visits[Integer(visit_ien)]
+      raise SeedRejected, "visit #{visit_ien} was not seeded by this seeder" if visit.nil?
+      raise SeedRejected, "visit #{visit_ien} belongs to patient #{visit[:dfn]}, not #{dfn}" unless visit[:dfn] == Integer(dfn)
+
+      visit
+    end
+
+    # One DDR FILER ADD on a V file with .01 (the pointer), .02 patient and
+    # .03 visit, then a read-back of the three with flags "I".
+    def file_v_visit_fact(file, label, pointer_ien, dfn, visit_ien)
+      expected = { ".01" => Integer(pointer_ien).to_s, ".02" => Integer(dfn).to_s, ".03" => Integer(visit_ien).to_s }
+      rows = expected.map { |field, filed| { file: file, field: field, iens: "+1,", value: filed } }
+      result = RpmsRpc::DdrFileman.filer(mode: "ADD", rows: rows)
+      raise SeedRejected, "#{label} filer refused: #{lab_refusal(result)}" unless result && result[:success]
+
+      ien = (result.fetch(:iens, {}).to_h[1] || result.dig(:iens, "1")).to_s.split(",").first
+      raise SeedRejected, "#{label} could not be read: no IEN filed" if ien.to_s.empty?
+
+      require_v_visit_fact(file, label, ien, expected)
+      Integer(ien)
+    end
+
+    def require_v_visit_fact(file, label, ien, expected)
+      got = RpmsRpc::DdrFileman.gets_entry(file: file, iens: "#{ien},", fields: expected.keys.join(";"), flags: "I")
+      raise SeedRejected, "#{label} could not be read: #{describe(got)}" if got.nil? || got[:error]
+
+      fields = got[:fields].to_h
+      expected.each do |field, wanted|
+        actual = fields.dig(field, :internal)
+        next if !actual.nil? && actual.to_s == wanted
+
+        raise SeedRejected, "#{label} field #{field} read back #{actual.inspect}, not #{wanted}"
+      end
     end
 
     def exact_indexed(file, xref, value)

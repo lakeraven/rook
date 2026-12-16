@@ -94,7 +94,13 @@ module ParityHarness
       [ "Depression Screening 12-17", "Documented Depression Screening (12-17 UP) (GPRA)" ] =>
         "Depression Screening 12-17",
       [ "Depression Screening", "Documented Depression Screening (18+ UP) (GPRA)" ] =>
-        "Depression Screening 18+"
+        "Depression Screening 18+",
+      [ "Access to Dental Service", "Documented Dental Visit (GPRA)" ] =>
+        "Dental Access",
+      [ "Dental Sealants", "With intact dental sealants (GPRA)" ] =>
+        "Dental Sealants",
+      [ "Topical Fluoride", "With topical fluoride application (GPRA)" ] =>
+        "Topical Fluoride"
     }.freeze
     private_constant :CRS_NAME_WIDTH
 
