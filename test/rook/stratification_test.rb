@@ -110,15 +110,17 @@ class Rook::StratificationTest < Minitest::Test
     assert_equal "aian-alone", strat.race_aian_stratum(patient(ext))
   end
 
-  def test_wrong_system_coding_is_ignored
+  def test_wrong_system_coding_is_unreadable_and_fails_closed
     ext = { "url" => RACE_URL, "extension" => [
       { "url" => "ombCategory", "valueCoding" => { "system" => "urn:example:not-omb", "code" => "1002-5" } }
     ] }
 
     assert_equal "unknown", strat.race_aian_stratum(patient(ext))
 
+    # The unreadable coding could be AI/AN, so a readable 2106-3 beside it
+    # cannot claim not-aian.
     ext["extension"] << omb("2106-3")
-    assert_equal "not-aian", strat.race_aian_stratum(patient(ext))
+    assert_equal "unknown", strat.race_aian_stratum(patient(ext))
   end
 
   def test_omb_race_systems_are_the_oid_and_the_hl7_canonical_url
@@ -138,10 +140,56 @@ class Rook::StratificationTest < Minitest::Test
     assert_equal "aian-in-combination", strat.race_aian_stratum(patient(ext))
   end
 
-  def test_code_outside_omb_categories_is_ignored
+  def test_code_outside_omb_categories_alone_is_unknown
     ext = { "url" => RACE_URL, "extension" => [ omb("2131-1") ] }
 
     assert_equal "unknown", strat.race_aian_stratum(patient(ext))
+  end
+
+  # -- unreadable ombCategory entries fail closed ----------------------------
+
+  def test_aian_plus_another_category_under_an_unknown_system_is_in_combination
+    ext = { "url" => RACE_URL, "extension" => [ omb("1002-5"), coded("ombCategory", "http://example.org", "2106-3") ] }
+
+    assert_equal "aian-in-combination", strat.race_aian_stratum(patient(ext))
+  end
+
+  def test_aian_plus_a_code_outside_the_omb_categories_is_in_combination
+    ext = { "url" => RACE_URL, "extension" => [ omb("1002-5"), omb("2131-1") ] }
+
+    assert_equal "aian-in-combination", strat.race_aian_stratum(patient(ext))
+  end
+
+  def test_readable_white_plus_aian_under_an_unknown_system_is_unknown
+    ext = { "url" => RACE_URL, "extension" => [ omb("2106-3"), coded("ombCategory", "http://example.org", "1002-5") ] }
+
+    assert_equal "unknown", strat.race_aian_stratum(patient(ext))
+  end
+
+  def test_readable_white_plus_a_coding_without_system_is_unknown
+    ext = { "url" => RACE_URL, "extension" => [
+      omb("2106-3"), { "url" => "ombCategory", "valueCoding" => { "code" => "1002-5" } }
+    ] }
+
+    assert_equal "unknown", strat.race_aian_stratum(patient(ext))
+  end
+
+  def test_aian_plus_null_flavor_unk_stays_alone
+    ext = { "url" => RACE_URL, "extension" => [ omb("1002-5"), coded("ombCategory", NULL_FLAVOR, "UNK") ] }
+
+    assert_equal "aian-alone", strat.race_aian_stratum(patient(ext))
+  end
+
+  def test_white_plus_null_flavor_asku_is_not_aian
+    ext = { "url" => RACE_URL, "extension" => [ omb("2106-3"), coded("ombCategory", NULL_FLAVOR, "ASKU") ] }
+
+    assert_equal "not-aian", strat.race_aian_stratum(patient(ext))
+  end
+
+  def test_non_hash_value_coding_beside_aian_is_ignored
+    ext = { "url" => RACE_URL, "extension" => [ omb("1002-5"), { "url" => "ombCategory", "valueCoding" => "2106-3" } ] }
+
+    assert_equal "aian-alone", strat.race_aian_stratum(patient(ext))
   end
 
   def test_detailed_and_text_sub_extensions_are_ignored

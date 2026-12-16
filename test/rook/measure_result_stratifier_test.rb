@@ -35,6 +35,9 @@ class Rook::MeasureResultStratifierTest < Minitest::Test
     }
   }.freeze
 
+  # A not-recorded stratum covering the whole default group (10/4).
+  COVERED = { "not-recorded" => { denominator: 10, numerator: 4 } }.freeze
+
   def setup
     @measure = FakeMeasure.new("demo-measure", "Demo Measure")
     @period = Rook::ReportingPeriod.new(Date.new(2025, 1, 1), Date.new(2025, 12, 31))
@@ -167,40 +170,41 @@ class Rook::MeasureResultStratifierTest < Minitest::Test
   # -- ArgumentError cases ---------------------------------------------------
 
   # Per-stratum rules use the non-partition tribal-affiliation code so the
-  # partition sum rule cannot be what raises.
+  # partition sum rule cannot be what raises, and add the COVERED stratum so
+  # the coverage rule (strata cover every group patient) cannot either.
   def test_rejects_non_integer_or_negative_stratum_counts
     [ -1, 1.0, "1", nil ].each do |bad|
       assert_rejected("denominator #{bad.inspect}") do
-        build([ { code: "tribal-affiliation", strata: { "TE-DEMO-A" => { denominator: bad, numerator: 0 } } } ])
+        build([ { code: "tribal-affiliation", strata: { "TE-DEMO-A" => { denominator: bad, numerator: 0 } }.merge(COVERED) } ])
       end
       assert_rejected("numerator #{bad.inspect}") do
-        build([ { code: "tribal-affiliation", strata: { "TE-DEMO-A" => { denominator: 2, numerator: bad } } } ])
+        build([ { code: "tribal-affiliation", strata: { "TE-DEMO-A" => { denominator: 2, numerator: bad } }.merge(COVERED) } ])
       end
     end
   end
 
   def test_rejects_stratum_numerator_above_its_denominator
     assert_rejected do
-      build([ { code: "tribal-affiliation", strata: { "TE-DEMO-A" => { denominator: 1, numerator: 2 } } } ])
+      build([ { code: "tribal-affiliation", strata: { "TE-DEMO-A" => { denominator: 1, numerator: 2 } }.merge(COVERED) } ])
     end
   end
 
   def test_rejects_stratum_denominator_above_group_denominator
     assert_rejected do
-      build([ { code: "tribal-affiliation", strata: { "TE-DEMO-A" => { denominator: 11, numerator: 0 } } } ])
+      build([ { code: "tribal-affiliation", strata: { "TE-DEMO-A" => { denominator: 11, numerator: 0 } }.merge(COVERED) } ])
     end
   end
 
   def test_rejects_stratum_numerator_above_group_numerator
     assert_rejected do
-      build([ { code: "tribal-affiliation", strata: { "TE-DEMO-A" => { denominator: 6, numerator: 5 } } } ])
+      build([ { code: "tribal-affiliation", strata: { "TE-DEMO-A" => { denominator: 6, numerator: 5 } }.merge(COVERED) } ])
     end
   end
 
   def test_rejects_blank_stratifier_code
     [ "", "   ", nil ].each do |code|
       assert_rejected("code #{code.inspect}") do
-        build([ { code: code, strata: { "site-1" => { denominator: 1, numerator: 0 } } } ])
+        build([ { code: code, strata: { "site-1" => { denominator: 10, numerator: 4 } } } ])
       end
     end
   end
@@ -212,7 +216,7 @@ class Rook::MeasureResultStratifierTest < Minitest::Test
   def test_rejects_blank_stratum_key
     [ "", "  ", nil ].each do |key|
       assert_rejected("key #{key.inspect}") do
-        build([ { code: "tribal-affiliation", strata: { key => { denominator: 1, numerator: 0 } } } ])
+        build([ { code: "tribal-affiliation", strata: { key => { denominator: 1, numerator: 0 } }.merge(COVERED) } ])
       end
     end
   end
@@ -297,6 +301,52 @@ class Rook::MeasureResultStratifierTest < Minitest::Test
     } }
 
     assert_equal multi[:strata], build([ multi ]).stratifier("tribal-affiliation")
+  end
+
+  # -- non-partition stratifiers cover every group patient -----------------
+
+  def test_rejects_empty_tribal_strata_with_a_positive_group
+    error = assert_rejected { build([ { code: "tribal-affiliation", strata: {} } ]) }
+    assert_includes error.message, "tribal-affiliation"
+  end
+
+  def test_rejects_tribal_strata_whose_denominators_fall_short_of_the_group
+    error = assert_rejected do
+      build([ { code: "tribal-affiliation", strata: { "TE-DEMO-A" => { denominator: 1, numerator: 0 } } } ])
+    end
+    assert_includes error.message, "tribal-affiliation"
+  end
+
+  def test_rejects_tribal_strata_whose_numerators_fall_short_of_the_group
+    short = { code: "tribal-affiliation", strata: {
+      "TE-DEMO-A" => { denominator: 6, numerator: 1 },
+      "not-recorded" => { denominator: 4, numerator: 2 }
+    } }
+
+    error = assert_rejected { build([ short ]) }
+    assert_includes error.message, "tribal-affiliation"
+  end
+
+  def test_rejects_any_other_non_partition_code_falling_short_of_the_group
+    error = assert_rejected do
+      build([ { code: "demo-custom", strata: { "k1" => { denominator: 9, numerator: 4 } } } ])
+    end
+    assert_includes error.message, "demo-custom"
+  end
+
+  def test_accepts_tribal_strata_summing_exactly_to_the_group
+    exact = { code: "tribal-affiliation", strata: {
+      "TE-DEMO-A" => { denominator: 6, numerator: 3 },
+      "not-recorded" => { denominator: 4, numerator: 1 }
+    } }
+
+    assert_equal exact[:strata], build([ exact ]).stratifier("tribal-affiliation")
+  end
+
+  def test_accepts_empty_tribal_strata_with_a_zero_group
+    result = build([ { code: "tribal-affiliation", strata: {} } ], denominator: 0, numerator: 0)
+
+    assert_equal({}, result.stratifier("tribal-affiliation"))
   end
 
   private
