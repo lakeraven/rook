@@ -2,7 +2,7 @@
   "source": "crs",
   "bgp_build": "IHS CLINICAL REPORTING 26.0",
   "twin_image": "ghcr.io/lakeraven/openrpms:bcer-9.0-20261203-78e84d9-ydb",
-  "population_hash": "sha256:35a70ff7bc27632fdf5174e610d5d8cfcc536289f6f88737a164684d03020b1e",
+  "population_hash": "sha256:7dc28f6855178cb4dc0c2eb71a237cdf8984756326d6c629da7c14fdccdfe321",
   "period": {
     "start": "2025-01-01",
     "end": "2025-12-31"

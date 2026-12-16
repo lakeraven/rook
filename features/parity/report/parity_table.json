@@ -5,7 +5,7 @@
     "crs_version": "26.0",
     "bgp_build": "IHS CLINICAL REPORTING 26.0",
     "twin_image": "ghcr.io/lakeraven/openrpms:bcer-9.0-20261203-78e84d9-ydb",
-    "population_hash": "sha256:35a70ff7bc27632fdf5174e610d5d8cfcc536289f6f88737a164684d03020b1e"
+    "population_hash": "sha256:7dc28f6855178cb4dc0c2eb71a237cdf8984756326d6c629da7c14fdccdfe321"
   },
   "period": {
     "start": "2025-01-01",
@@ -3048,7 +3048,8 @@
     },
     {
       "measure": "Dental Sealants",
-      "crs_parity": "matches CRS",
+      "crs_parity": "not yet shown to match CRS",
+      "crs_parity_reason": "the CRS numerator is empty, so agreement verifies nothing",
       "golden": {
         "numerator": 0,
         "denominator": 3,
@@ -3232,7 +3233,8 @@
     },
     {
       "measure": "Topical Fluoride",
-      "crs_parity": "matches CRS",
+      "crs_parity": "not yet shown to match CRS",
+      "crs_parity_reason": "the CRS numerator is empty, so agreement verifies nothing",
       "golden": {
         "numerator": 0,
         "denominator": 4,

@@ -1,6 +1,6 @@
 # Cross-EHR parity table
 
-Golden master: CRS recording, BGP build IHS CLINICAL REPORTING 26.0, twin image ghcr.io/lakeraven/openrpms:bcer-9.0-20261203-78e84d9-ydb, population hash sha256:35a70ff7bc27632fdf5174e610d5d8cfcc536289f6f88737a164684d03020b1e.
+Golden master: CRS recording, BGP build IHS CLINICAL REPORTING 26.0, twin image ghcr.io/lakeraven/openrpms:bcer-9.0-20261203-78e84d9-ydb, population hash sha256:7dc28f6855178cb4dc0c2eb71a237cdf8984756326d6c629da7c14fdccdfe321.
 
 Period: 2025-01-01 to 2025-12-31.
 
@@ -14,8 +14,8 @@ Complete: yes
 | Depression Screening 12-17 | matches CRS | N 3 / D 4 / E 0 · 0 mismatched | N 0 / D 0 / E 0 · 4 mismatched | N 0 / D 0 / E 0 · 4 mismatched | N 0 / D 0 / E 0 · 4 mismatched | N 0 / D 0 / E 0 · 4 mismatched | N 0 / D 0 / E 0 · 4 mismatched |
 | Depression Screening 18+ | matches CRS | N 1 / D 15 / E 0 · 0 mismatched | N 0 / D 0 / E 0 · 15 mismatched | N 0 / D 0 / E 0 · 15 mismatched | N 0 / D 0 / E 0 · 15 mismatched | N 0 / D 0 / E 0 · 15 mismatched | N 0 / D 0 / E 0 · 15 mismatched |
 | Dental Access | matches CRS | N 2 / D 21 / E 0 · 0 mismatched | N 0 / D 0 / E 0 · 21 mismatched | N 0 / D 0 / E 0 · 21 mismatched | N 0 / D 0 / E 0 · 21 mismatched | N 0 / D 0 / E 0 · 21 mismatched | N 0 / D 0 / E 0 · 21 mismatched |
-| Dental Sealants | matches CRS | N 0 / D 3 / E 0 · 0 mismatched | N 0 / D 0 / E 0 · 3 mismatched | N 0 / D 0 / E 0 · 3 mismatched | N 0 / D 0 / E 0 · 3 mismatched | N 0 / D 0 / E 0 · 3 mismatched | N 0 / D 0 / E 0 · 3 mismatched |
-| Topical Fluoride | matches CRS | N 0 / D 4 / E 0 · 0 mismatched | N 0 / D 0 / E 0 · 4 mismatched | N 0 / D 0 / E 0 · 4 mismatched | N 0 / D 0 / E 0 · 4 mismatched | N 0 / D 0 / E 0 · 4 mismatched | N 0 / D 0 / E 0 · 4 mismatched |
+| Dental Sealants | not yet shown to match CRS | N 0 / D 3 / E 0 · 0 mismatched | N 0 / D 0 / E 0 · 3 mismatched | N 0 / D 0 / E 0 · 3 mismatched | N 0 / D 0 / E 0 · 3 mismatched | N 0 / D 0 / E 0 · 3 mismatched | N 0 / D 0 / E 0 · 3 mismatched |
+| Topical Fluoride | not yet shown to match CRS | N 0 / D 4 / E 0 · 0 mismatched | N 0 / D 0 / E 0 · 4 mismatched | N 0 / D 0 / E 0 · 4 mismatched | N 0 / D 0 / E 0 · 4 mismatched | N 0 / D 0 / E 0 · 4 mismatched | N 0 / D 0 / E 0 · 4 mismatched |
 
 ## Mismatches
 
@@ -384,3 +384,8 @@ Complete: yes
 - Topical Fluoride | cerner | RP022 | denominator | rook out | golden in | supplemental-fact | Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there.
 - Topical Fluoride | cerner | RP024 | denominator | rook out | golden in | supplemental-fact | Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there.
 - Topical Fluoride | cerner | RP025 | denominator | rook out | golden in | supplemental-fact | Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there.
+
+## CRS parity notes
+
+- Dental Sealants: the CRS numerator is empty, so agreement verifies nothing
+- Topical Fluoride: the CRS numerator is empty, so agreement verifies nothing
