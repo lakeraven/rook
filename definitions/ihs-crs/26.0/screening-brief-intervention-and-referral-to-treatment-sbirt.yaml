@@ -173,6 +173,30 @@ definitions:
       - label: "CPT"
         code: "96150"
         through: "96155"
+      - label: "Patient education code containing"
+        code: "G0396"
+        through: null
+      - label: "Patient education code containing"
+        code: "G0397"
+        through: null
+      - label: "Patient education code containing"
+        code: "G2011"
+        through: null
+      - label: "Patient education code containing"
+        code: "G2200"
+        through: null
+      - label: "Patient education code containing"
+        code: "H0050"
+        through: null
+      - label: "Patient education code containing"
+        code: "99408"
+        through: null
+      - label: "Patient education code containing"
+        code: "99409"
+        through: null
+      - label: "Patient education code containing"
+        code: "96150"
+        through: "96155"
       - label: "SNOMED code"
         code: "408947007"
         through: null

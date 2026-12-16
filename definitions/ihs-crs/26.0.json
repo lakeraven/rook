@@ -11312,6 +11312,126 @@
               "through": null
             },
             {
+              "label": "Patient Education codes containing",
+              "code": "305.1",
+              "through": null
+            },
+            {
+              "label": "Patient Education codes containing",
+              "code": "305.1*",
+              "through": null
+            },
+            {
+              "label": "Patient Education codes containing",
+              "code": "649.00",
+              "through": "649.04"
+            },
+            {
+              "label": "Patient Education codes containing",
+              "code": "V15.82",
+              "through": null
+            },
+            {
+              "label": "Patient Education codes containing",
+              "code": "F17.2*",
+              "through": null
+            },
+            {
+              "label": "Patient Education codes containing",
+              "code": "O99.33*",
+              "through": null
+            },
+            {
+              "label": "Patient Education codes containing",
+              "code": "Z71.6",
+              "through": null
+            },
+            {
+              "label": "Patient Education codes containing",
+              "code": "Z72.0",
+              "through": null
+            },
+            {
+              "label": "Patient Education codes containing",
+              "code": "Z87.891",
+              "through": null
+            },
+            {
+              "label": "Patient Education codes containing",
+              "code": "D1320",
+              "through": null
+            },
+            {
+              "label": "Patient Education codes containing",
+              "code": "99406",
+              "through": null
+            },
+            {
+              "label": "Patient Education codes containing",
+              "code": "99407",
+              "through": null
+            },
+            {
+              "label": "Patient Education codes containing",
+              "code": "G0030",
+              "through": null
+            },
+            {
+              "label": "Patient Education codes containing",
+              "code": "1034F",
+              "through": null
+            },
+            {
+              "label": "Patient Education codes containing",
+              "code": "1035F",
+              "through": null
+            },
+            {
+              "label": "Patient Education codes containing",
+              "code": "1036F",
+              "through": null
+            },
+            {
+              "label": "Patient Education codes containing",
+              "code": "1000F",
+              "through": null
+            },
+            {
+              "label": "Patient Education codes containing",
+              "code": "4000F",
+              "through": null
+            },
+            {
+              "label": "Patient Education codes containing",
+              "code": "4001F",
+              "through": null
+            },
+            {
+              "label": "Patient Education codes containing",
+              "code": "4004F",
+              "through": null
+            },
+            {
+              "label": "Patient Education codes containing",
+              "code": "G9016",
+              "through": null
+            },
+            {
+              "label": "Patient Education codes containing",
+              "code": "G9275",
+              "through": null
+            },
+            {
+              "label": "Patient Education codes containing",
+              "code": "G9276",
+              "through": null
+            },
+            {
+              "label": "Patient Education codes containing",
+              "code": "G9458",
+              "through": null
+            },
+            {
               "label": "SNOMED",
               "code": "408939007",
               "through": null
@@ -11748,6 +11868,86 @@
           "text": "Tobacco Cessation Counseling Any of the following documented anytime during the Report Period: • Patient education codes containing “TO-,” “-TO,” “-SHS,” 305.1, 305.1* (old codes), 649.00 through 649.04, V15.82, F17.2*, O99.33*, Z71.6, Z72.0, Z87.891, D1320, 99406, 99407, 4000F, G0030, G9016, G9458, or SNOMED data set PXRM BGP TOBACCO SCREENED. • Clinic code 94 (tobacco cessation clinic) • RPMS Dental/ADA CDT code 1320, D1320 • CPT D1320, 99406, 99407, G0030, G9016, G9458, 4000F • POV ICD-10: Z71.6",
           "taxonomies": [],
           "codes": [
+            {
+              "label": "Patient education codes containing",
+              "code": "305.1",
+              "through": null
+            },
+            {
+              "label": "Patient education codes containing",
+              "code": "305.1*",
+              "through": null
+            },
+            {
+              "label": "Patient education codes containing",
+              "code": "649.00",
+              "through": "649.04"
+            },
+            {
+              "label": "Patient education codes containing",
+              "code": "V15.82",
+              "through": null
+            },
+            {
+              "label": "Patient education codes containing",
+              "code": "F17.2*",
+              "through": null
+            },
+            {
+              "label": "Patient education codes containing",
+              "code": "O99.33*",
+              "through": null
+            },
+            {
+              "label": "Patient education codes containing",
+              "code": "Z71.6",
+              "through": null
+            },
+            {
+              "label": "Patient education codes containing",
+              "code": "Z72.0",
+              "through": null
+            },
+            {
+              "label": "Patient education codes containing",
+              "code": "Z87.891",
+              "through": null
+            },
+            {
+              "label": "Patient education codes containing",
+              "code": "D1320",
+              "through": null
+            },
+            {
+              "label": "Patient education codes containing",
+              "code": "99406",
+              "through": null
+            },
+            {
+              "label": "Patient education codes containing",
+              "code": "99407",
+              "through": null
+            },
+            {
+              "label": "Patient education codes containing",
+              "code": "4000F",
+              "through": null
+            },
+            {
+              "label": "Patient education codes containing",
+              "code": "G0030",
+              "through": null
+            },
+            {
+              "label": "Patient education codes containing",
+              "code": "G9016",
+              "through": null
+            },
+            {
+              "label": "Patient education codes containing",
+              "code": "G9458",
+              "through": null
+            },
             {
               "label": "Clinic code",
               "code": "94",
@@ -12223,6 +12423,96 @@
           ],
           "codes": [
             {
+              "label": "Patient Education codes containing",
+              "code": "F10.1*",
+              "through": null
+            },
+            {
+              "label": "Patient Education codes containing",
+              "code": "F10.20",
+              "through": null
+            },
+            {
+              "label": "Patient Education codes containing",
+              "code": "F10.220-F10.29",
+              "through": null
+            },
+            {
+              "label": "Patient Education codes containing",
+              "code": "F10.920",
+              "through": "F10.982"
+            },
+            {
+              "label": "Patient Education codes containing",
+              "code": "F10.99",
+              "through": null
+            },
+            {
+              "label": "Patient Education codes containing",
+              "code": "G62.1",
+              "through": null
+            },
+            {
+              "label": "Patient Education codes containing",
+              "code": "99408",
+              "through": null
+            },
+            {
+              "label": "Patient Education codes containing",
+              "code": "99409",
+              "through": null
+            },
+            {
+              "label": "Patient Education codes containing",
+              "code": "G0396",
+              "through": null
+            },
+            {
+              "label": "Patient Education codes containing",
+              "code": "G0397",
+              "through": null
+            },
+            {
+              "label": "Patient Education codes containing",
+              "code": "G0442",
+              "through": null
+            },
+            {
+              "label": "Patient Education codes containing",
+              "code": "G0443",
+              "through": null
+            },
+            {
+              "label": "Patient Education codes containing",
+              "code": "G2011",
+              "through": null
+            },
+            {
+              "label": "Patient Education codes containing",
+              "code": "G2196",
+              "through": null
+            },
+            {
+              "label": "Patient Education codes containing",
+              "code": "G2197",
+              "through": null
+            },
+            {
+              "label": "Patient Education codes containing",
+              "code": "H0049",
+              "through": null
+            },
+            {
+              "label": "Patient Education codes containing",
+              "code": "H0050",
+              "through": null
+            },
+            {
+              "label": "Patient Education codes containing",
+              "code": "3016F",
+              "through": null
+            },
+            {
               "label": "SNOMED",
               "code": "408947007",
               "through": null
@@ -12632,6 +12922,46 @@
               "through": "96155"
             },
             {
+              "label": "Patient education code containing",
+              "code": "G0396",
+              "through": null
+            },
+            {
+              "label": "Patient education code containing",
+              "code": "G0397",
+              "through": null
+            },
+            {
+              "label": "Patient education code containing",
+              "code": "G2011",
+              "through": null
+            },
+            {
+              "label": "Patient education code containing",
+              "code": "G2200",
+              "through": null
+            },
+            {
+              "label": "Patient education code containing",
+              "code": "H0050",
+              "through": null
+            },
+            {
+              "label": "Patient education code containing",
+              "code": "99408",
+              "through": null
+            },
+            {
+              "label": "Patient education code containing",
+              "code": "99409",
+              "through": null
+            },
+            {
+              "label": "Patient education code containing",
+              "code": "96150",
+              "through": "96155"
+            },
+            {
               "label": "SNOMED code",
               "code": "408947007",
               "through": null
@@ -12898,6 +13228,51 @@
             {
               "label": "BHS POV",
               "code": "44.*",
+              "through": null
+            },
+            {
+              "label": "Patient Education codes containing",
+              "code": "T74.11XA",
+              "through": null
+            },
+            {
+              "label": "Patient Education codes containing",
+              "code": "T74.21XA",
+              "through": null
+            },
+            {
+              "label": "Patient Education codes containing",
+              "code": "T74.31XA",
+              "through": null
+            },
+            {
+              "label": "Patient Education codes containing",
+              "code": "T74.91XA",
+              "through": null
+            },
+            {
+              "label": "Patient Education codes containing",
+              "code": "T76.11XA",
+              "through": null
+            },
+            {
+              "label": "Patient Education codes containing",
+              "code": "T76.21XA",
+              "through": null
+            },
+            {
+              "label": "Patient Education codes containing",
+              "code": "T76.31XA",
+              "through": null
+            },
+            {
+              "label": "Patient Education codes containing",
+              "code": "T76.91XA",
+              "through": null
+            },
+            {
+              "label": "Patient Education codes containing",
+              "code": "Z91.410",
               "through": null
             },
             {

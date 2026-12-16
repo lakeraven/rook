@@ -96,6 +96,78 @@ definitions:
       - label: "RPMS Dental/ADA CDT code"
         code: "D1320"
         through: null
+      - label: "Patient Education codes containing"
+        code: "305.1"
+        through: null
+      - label: "Patient Education codes containing"
+        code: "305.1*"
+        through: null
+      - label: "Patient Education codes containing"
+        code: "649.00"
+        through: "649.04"
+      - label: "Patient Education codes containing"
+        code: "V15.82"
+        through: null
+      - label: "Patient Education codes containing"
+        code: "F17.2*"
+        through: null
+      - label: "Patient Education codes containing"
+        code: "O99.33*"
+        through: null
+      - label: "Patient Education codes containing"
+        code: "Z71.6"
+        through: null
+      - label: "Patient Education codes containing"
+        code: "Z72.0"
+        through: null
+      - label: "Patient Education codes containing"
+        code: "Z87.891"
+        through: null
+      - label: "Patient Education codes containing"
+        code: "D1320"
+        through: null
+      - label: "Patient Education codes containing"
+        code: "99406"
+        through: null
+      - label: "Patient Education codes containing"
+        code: "99407"
+        through: null
+      - label: "Patient Education codes containing"
+        code: "G0030"
+        through: null
+      - label: "Patient Education codes containing"
+        code: "1034F"
+        through: null
+      - label: "Patient Education codes containing"
+        code: "1035F"
+        through: null
+      - label: "Patient Education codes containing"
+        code: "1036F"
+        through: null
+      - label: "Patient Education codes containing"
+        code: "1000F"
+        through: null
+      - label: "Patient Education codes containing"
+        code: "4000F"
+        through: null
+      - label: "Patient Education codes containing"
+        code: "4001F"
+        through: null
+      - label: "Patient Education codes containing"
+        code: "4004F"
+        through: null
+      - label: "Patient Education codes containing"
+        code: "G9016"
+        through: null
+      - label: "Patient Education codes containing"
+        code: "G9275"
+        through: null
+      - label: "Patient Education codes containing"
+        code: "G9276"
+        through: null
+      - label: "Patient Education codes containing"
+        code: "G9458"
+        through: null
       - label: "SNOMED"
         code: "408939007"
         through: null

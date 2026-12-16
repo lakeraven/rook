@@ -96,6 +96,33 @@ definitions:
       - label: "BHS POV"
         code: "44.*"
         through: null
+      - label: "Patient Education codes containing"
+        code: "T74.11XA"
+        through: null
+      - label: "Patient Education codes containing"
+        code: "T74.21XA"
+        through: null
+      - label: "Patient Education codes containing"
+        code: "T74.31XA"
+        through: null
+      - label: "Patient Education codes containing"
+        code: "T74.91XA"
+        through: null
+      - label: "Patient Education codes containing"
+        code: "T76.11XA"
+        through: null
+      - label: "Patient Education codes containing"
+        code: "T76.21XA"
+        through: null
+      - label: "Patient Education codes containing"
+        code: "T76.31XA"
+        through: null
+      - label: "Patient Education codes containing"
+        code: "T76.91XA"
+        through: null
+      - label: "Patient Education codes containing"
+        code: "Z91.410"
+        through: null
       - label: "SNOMED"
         code: "413457006"
         through: null

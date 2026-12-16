@@ -24,6 +24,9 @@ module Rook
       #     a description are not codes either;
       #   - skips a bare number token that directly follows a code and is a footnote number
       #     printed on the same page: a footnote reference, not a code;
+      #   - after a label that ends in "containing" (the patient education lists, which may start
+      #     with "All"; the label is recorded from "Patient"), skips the printed strings and words
+      #     before the first code, such as “TO-” or AOD-BNI, which hold no digit and are not codes;
       #   - ends at a bracket, a list bullet or dash, the next label, a closing ; or ., an unmatched ),
       #     or the end of a sentence or clause (. or :) in a description.
       #
@@ -44,6 +47,7 @@ module Rook
           "(?:RPMS )?Dental/ADA (?:CDT )?codes?",
           "(?:IHS )?Dental Tracking codes?",
           "(?:PCC )?Exam codes?",
+          "Patient education codes? containing",
           "Clinic codes?",
           "Provider codes?",
           'Behavioral Health System \(BHS\) problem codes?',
@@ -53,7 +57,11 @@ module Rook
           "SNOMED(?: codes?)?"
         ].freeze
         # Labels match whatever the case; the label recorded is as printed.
-        LABEL = /\A\(?(?<label>#{LABELS.join('|')}):?(?=\s|\z)/i
+        # A list of patient education codes may be introduced by "All"; the label is recorded from "Patient".
+        LABEL = /\A\(?(?:All\s+(?=Patient education))?(?<label>#{LABELS.join('|')}):?(?=\s|\z)/i
+        # A label that introduces a list "containing" strings and codes: the strings printed before
+        # the first code (quoted prefixes such as “TO-”, which hold no digit) are not codes.
+        CONTAINING = /containing\z/i
         # A code holds a digit and nothing but capitals, digits, ".", "*" and "-".
         CODE = /\A[A-Z0-9.*-]*[0-9][A-Z0-9.*-]*\z/
         BRACKETED = /\[([^\[\]]+)\]/
@@ -79,7 +87,19 @@ module Rook
         # `footnotes` holds, for each space-separated word of `text`, the footnote numbers
         # printed on the page that word is printed on.
         def codes(text, footnotes: nil)
-          tokens, pages = tokenize(text, footnotes)
+          scan(text, footnotes).first.map { |entry| entry.reject { |key, _| key == "at" } }
+        end
+
+        # The indexes, in `text.split(" ")`, of the words a code run reads as codes (the first word
+        # of each code and of its range end is not counted twice: only where a code starts).
+        def code_words(text, footnotes: nil)
+          found, sources = scan(text, footnotes)
+          found.map { |entry| sources[entry["at"]] }.uniq
+        end
+
+        # [entries with the token index they start at ("at"), the word index of every token].
+        def scan(text, footnotes)
+          tokens, pages, sources = tokenize(text, footnotes)
           found = []
           index = 0
           while index < tokens.size
@@ -92,14 +112,15 @@ module Rook
               index += 1
             end
           end
-          found
+          [ found, sources ]
         end
 
-        # [words, footnote numbers of each word's page], with a glued "through77049" split in two
+        # [words, footnote numbers of each word's page, index of the printed word each came from], with a glued "through77049" split in two
         # and a "[" glued to the end of a code ("B19.1*[BGP") split off it.
         def tokenize(text, footnotes)
           tokens = []
           pages = []
+          sources = []
           text.split(" ").each_with_index do |token, index|
             glued = GLUED_RANGE_WORD.match(token)
             words = glued ? [ glued[1], glued[2] ] : [ token ]
@@ -107,9 +128,10 @@ module Rook
             words.each do |word|
               tokens << word
               pages << (footnotes ? footnotes[index] : [])
+              sources << index
             end
           end
-          [ tokens, pages ]
+          [ tokens, pages, sources ]
         end
 
         # Reads a code run and, each time it ends at a taxonomy bracket, goes on past the bracket when
@@ -153,8 +175,7 @@ module Rook
           match = LABEL.match(tokens[index, LABEL_TOKENS].join(" "))
           return nil unless match
 
-          printed = match[:label]
-          [ printed.gsub(/-\s+/, "-"), printed.split(" ").size ]
+          [ match[:label].gsub(/-\s+/, "-"), match[0].split(" ").size ]
         end
 
         # Reads the code run starting at tokens[index]; returns [the index of the token that ended it,
@@ -162,6 +183,7 @@ module Rook
         # `state` is :first (a code must come), :entry (a code may come) or :description (words
         # printed after a code, until a comma); `bare` is true right after a code with no comma.
         def run(tokens, pages, index, label, found)
+          strings = label.match?(CONTAINING)
           state = :first
           bare = false
           depth = 0
@@ -191,7 +213,7 @@ module Rook
             end
 
             if connector?(tokens, index) && state != :description
-              break if state == :first
+              break if state == :first && !strings
 
               index += 1
               bare = false
@@ -205,6 +227,7 @@ module Rook
                 next
               end
 
+              start = index
               index += width
               through = upper
               if through.nil? && closing.nil? && %w[through to].include?(tokens[index])
@@ -215,7 +238,7 @@ module Rook
                   index += 1 + end_width
                 end
               end
-              found << { "label" => label, "code" => code, "through" => through }
+              found << { "label" => label, "code" => code, "through" => through, "at" => start }
               break if closing && closing != ","
 
               state = :entry
@@ -223,6 +246,10 @@ module Rook
               next
             end
 
+            if state == :first && strings && !token.end_with?(".", ":") && token.count(")") <= token.count("(")
+              index += 1 # a printed string before the first code of a "containing" list
+              next
+            end
             break if state == :first || token.count(")") > token.count("(")
 
             if token == "old" && tokens[index + 1]&.match?(/\Acodes?[,;.]?\z/)

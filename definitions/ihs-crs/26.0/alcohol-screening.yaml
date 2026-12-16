@@ -212,6 +212,60 @@ definitions:
       - "BGP ALCOHOL DXS"
       - "BGP ALCOHOL SCREENING CPTS"
     codes:
+      - label: "Patient Education codes containing"
+        code: "F10.1*"
+        through: null
+      - label: "Patient Education codes containing"
+        code: "F10.20"
+        through: null
+      - label: "Patient Education codes containing"
+        code: "F10.220-F10.29"
+        through: null
+      - label: "Patient Education codes containing"
+        code: "F10.920"
+        through: "F10.982"
+      - label: "Patient Education codes containing"
+        code: "F10.99"
+        through: null
+      - label: "Patient Education codes containing"
+        code: "G62.1"
+        through: null
+      - label: "Patient Education codes containing"
+        code: "99408"
+        through: null
+      - label: "Patient Education codes containing"
+        code: "99409"
+        through: null
+      - label: "Patient Education codes containing"
+        code: "G0396"
+        through: null
+      - label: "Patient Education codes containing"
+        code: "G0397"
+        through: null
+      - label: "Patient Education codes containing"
+        code: "G0442"
+        through: null
+      - label: "Patient Education codes containing"
+        code: "G0443"
+        through: null
+      - label: "Patient Education codes containing"
+        code: "G2011"
+        through: null
+      - label: "Patient Education codes containing"
+        code: "G2196"
+        through: null
+      - label: "Patient Education codes containing"
+        code: "G2197"
+        through: null
+      - label: "Patient Education codes containing"
+        code: "H0049"
+        through: null
+      - label: "Patient Education codes containing"
+        code: "H0050"
+        through: null
+      - label: "Patient Education codes containing"
+        code: "3016F"
+        through: null
       - label: "SNOMED"
         code: "408947007"
         through: null

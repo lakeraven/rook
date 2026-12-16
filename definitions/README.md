@@ -73,8 +73,12 @@ a note of its topic (see below). A footnote block starts at a line that is only 
 digit number printed left of the page's body margin (column 4 or less) and runs to the page
 footer; it is accepted only when it starts after the page's last body line, when the footnote
 numbers on a page are consecutive and continue the document's sequence (1, 2, 3, ...), and
-when each number appears as a reference, directly after a word, in the body text of that page
-or an earlier one. Otherwise the extraction fails naming the page.
+when each number is referenced on the page where the footnote is printed: a bare token with
+that number directly after a word or a closing parenthesis, not after `than`, `(<)`, `(>)`,
+`(≥)`, `(≤)`, `to`, `through`, `age` or `ages`, and not itself a code of a labelled code run
+(a footnote numeral a code run skips, below, is a reference). A number on an earlier page, such
+as one in the table of contents, is not a reference. Otherwise the extraction fails naming the
+page and the footnote.
 
 `taxonomies` records only taxonomy names. The text inside `[ ]`, with a hyphen that ended a
 printed line rejoined, is split on `, ` and ` and `; a part is a taxonomy name when it is
@@ -103,6 +107,12 @@ records each code literally as printed (wildcards such as `E10.*` kept). The run
   `{code, through}`; a hyphenated code whose two sides have the same length is a range too
   (`200-202`, `I23.0-I23.6`), one with unequal sides is a single code (the LOINC code
   `17855-8`);
+- after a label that introduces a list "containing" strings and codes (`Patient Education
+  codes containing`, `Patient education code containing`; a leading `All` is not part of the
+  label, which is recorded as printed from `Patient`), skips the printed strings and words
+  before the first code (`“TO-”`, `“-SHS,”`, `AOD-BNI`: no digit, not codes), and reads the
+  code-shaped tokens after them as usual, with `(old codes)` transparent; a `SNOMED` inside
+  the list starts its own run under its own label;
 - skips a number right after a code that is the number of a footnote printed on the same
   page (`Clinic codes 17 7 or 18 8` has the codes 17 and 18; 7 and 8 are footnote
   references);

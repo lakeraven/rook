@@ -129,14 +129,17 @@ module Rook
           pages
         end
 
-        # Footnotes are accepted only in sequence and only when the body text refers to them: the
-        # footnote numbers of the pages, in order, are 1, 2, 3, ..., and each number appears in the
-        # body text of its page or an earlier one directly after a word (a footnote reference).
+        # A word before a bare number that makes it a comparison or a range, not a footnote reference.
+        NOT_BEFORE_REFERENCE = %w[than (<) (>) (≥) (≤) to through age ages].freeze
+
+        # Footnotes are accepted only in sequence and only when the body text of their own page
+        # refers to them: the footnote numbers of the pages, in order, are 1, 2, 3, ..., and each
+        # number appears in its page's body text as a bare token directly after a word or a closing
+        # parenthesis (see `references`).
         def check_footnotes(pages)
           expected = 1
-          referenced = []
           pages.each do |page|
-            referenced.concat(references(page))
+            referenced = references(page)
             page.footnotes.each do |footnote|
               where = "pdf page #{page.pdf_page} (page #{page.folio})"
               unless footnote.number == expected.to_s
@@ -145,18 +148,24 @@ module Rook
               end
               unless referenced.include?(footnote.number)
                 raise ExtractionError,
-                      "#{where}: footnote #{footnote.number} is not referenced in the body text of this or an earlier page"
+                      "#{where}: footnote #{footnote.number} is not referenced in the body text of this page"
               end
               expected += 1
             end
           end
         end
 
-        # The numbers printed in a page's body lines directly after another word.
+        # The numbers printed in a page's body as bare tokens directly after a word or a closing
+        # parenthesis, not after a comparison or range word or sign, and not read as a code of a
+        # labelled code run (a footnote numeral the run skips is not read as a code).
         def references(page)
-          page.lines.flat_map do |line|
-            line.stripped.split(" ").drop(1).map { |word| word.sub(/[,;.)]+\z/, "") }.grep(/\A\d{1,2}\z/)
-          end
+          words = page.lines.flat_map { |line| line.stripped.split(" ") }
+          text = words.join(" ")
+          codes = Codes.code_words(text, footnotes: [ page.footnote_numbers ] * words.size)
+          words.each_index.select do |index|
+            index.positive? && words[index].match?(/\A\d{1,2}\z/) && words[index - 1].match?(/[[:alnum:])]\z/) &&
+              !NOT_BEFORE_REFERENCE.include?(words[index - 1].downcase) && !codes.include?(index)
+          end.map { |index| words[index] }
         end
 
         def page(segment, pdf_page)
