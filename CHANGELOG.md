@@ -11,6 +11,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 No measure is yet shown to match CRS.
 
+### Added
+
+- A first slice of the workstation runner (ADR 0003): `bin/rook check|load|status` on a site config file reads Epic Encounter Core and Appointment Detail CSV extracts from folders through declared layouts, rejects a whole file on a missing column, bad date or number, or repeated row key (naming the column and row, never the cell), and publishes weekly provider and clinic tables, a comparison with a site's published numbers with small counts hidden, a file-status table and a run log as CSV files a BI tool reads, swapped in only when every table is written. Exit codes 0 to 3 follow #164. Database publishing (#161), patient keys (#163), Excel and SFTP sources (#162, #194), targets (#168) and the Windows installer (#165) remain open. See `docs/runner/desktop.md`.
+
 ## [0.1.0] - 2026-12-18
 
 ### Matches CRS

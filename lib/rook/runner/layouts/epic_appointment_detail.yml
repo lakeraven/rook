@@ -1,0 +1,17 @@
+# Epic Reporting Workbench "Appointment Detail" extract. The export carries
+# two columns named "Appt Status"; the first is the one the weekly report
+# reads. No-shows and work RVUs are counted from here.
+name: epic_appointment_detail
+version: "1"
+description: One row per appointment. No-shows and work RVUs are counted from here.
+banner_lines:
+  - "This report does not show real-time data."
+key: appointment_id
+columns:
+  - { field: appointment_id, header: "CSN", blank: false }
+  - { field: visit_date, header: "Visit Date", type: date, format: "%m/%d/%Y", blank: false }
+  - { field: appt_status, header: "Appt Status", occurrence: 1, blank: false }
+  - { field: department_id, header: "Dept ID" }
+  - { field: provider_id, header: "Prov ID" }
+  - { field: provider_name, header: "Provider/Resource" }
+  - { field: work_rvu, header: "Total Work RVU", type: decimal }

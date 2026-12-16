@@ -1,0 +1,13 @@
+# The numbers a site already published for each provider and week, saved as
+# CSV. Used only to compare Rook's weekly provider table with the site's own.
+name: published_provider_week
+version: "1"
+description: A site's published weekly provider numbers, for comparison.
+key:
+columns:
+  - { field: week_start, header: "Week start", type: date, format: "%Y-%m-%d", blank: false }
+  - { field: provider_id, header: "Prov ID" }
+  - { field: provider_name, header: "Provider" }
+  - { field: completed_visits, header: "Completed visits", type: decimal }
+  - { field: no_shows, header: "No-shows", type: decimal }
+  - { field: work_rvus, header: "Work RVUs", type: decimal }
