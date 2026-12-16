@@ -105,11 +105,9 @@ module Rook
         end
 
         def in_numerator?(patient, period)
-          bps = patient.last_day_bps(period)
-          unresolved = patient.latest_unresolved_bp_date(period)
-          return false if unresolved && (bps.empty? || unresolved > bps.first[:date])
+          return false if patient.unplaced_bp_after_last_placed?(period)
 
-          bps.any? do |bp|
+          patient.last_day_bps(period).any? do |bp|
             !bp[:systolic].nil? && !bp[:diastolic].nil? &&
               bp[:systolic] < 140 && bp[:diastolic] < 90
           end
@@ -120,6 +118,8 @@ module Rook
         end
 
         def gap_reason(patient, period)
+          return "Most recent blood pressure is not placed on a known visit" if patient.unplaced_bp_after_last_placed?(period)
+
           patient.last_day_bps(period).empty? ? "No blood pressure recorded in the measurement period" : "Most recent blood pressure not controlled (below 140/90)"
         end
       end

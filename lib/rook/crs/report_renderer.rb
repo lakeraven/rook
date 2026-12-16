@@ -13,7 +13,8 @@ module Rook
     # patient. Verification status is read from the parity table and fails
     # closed; it is NOT_VERIFIED for every measure while any patient is held out or any
     # undetermined Encounter row is listed. The section adds "Encounters not
-    # attributable to a patient: N" when N is above zero.
+    # attributable to a patient: N" when N is above zero. A line "Blood pressure
+    # readings not placed on a known visit: N" shows when N is above zero.
     class ReportRenderer
       BANNER = "Synthetic data. Targets CRS 26.0. Logic for 5 measures is encoded from the previous " \
                "CRS release's specification and not yet updated for 26.0. Compared with a CRS 26.0 recording on " \
@@ -47,6 +48,7 @@ module Rook
         @report.results.each { |result| lines << measure_line(result) }
         lines << ""
         lines.concat(undetermined_lines)
+        lines.push(unplaced_bp_text, "") if unplaced_bp?
         lines.concat(patient_list_lines)
         finish_text(lines.join("\n"))
       end
@@ -68,6 +70,7 @@ module Rook
           "<p>#{h "Period: #{period_start} to #{period_end}"}</p>",
           measures_table_html,
           undetermined_html,
+          unplaced_bp_html,
           patient_list_html,
           "<footer>",
           "<p class=\"provenance\">#{h @provenance}</p>",
@@ -213,6 +216,18 @@ module Rook
 
       def unattributed_html
         "\n<p>#{h unattributed_text}</p>" if unattributed?
+      end
+
+      def unplaced_bp?
+        @report.unresolved_bp_readings.positive?
+      end
+
+      def unplaced_bp_html
+        "<p>#{h unplaced_bp_text}</p>" if unplaced_bp?
+      end
+
+      def unplaced_bp_text
+        "Blood pressure readings not placed on a known visit: #{@report.unresolved_bp_readings}"
       end
 
       def held_out?

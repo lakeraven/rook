@@ -324,9 +324,10 @@ module Rook
       BP_EXCLUDED_CLINICS = %w[23 30 44 79 C1 D4].freeze
       BP_LOINC = [ Terminology::LOINC, "85354-9" ].freeze
 
-      # A strict encounter reference: +[<base URL>/]Encounter/<id>[/_history/<vid>]+,
-      # the segment right before the id being exactly +Encounter+.
-      ENCOUNTER_REFERENCE = %r{(?:\A|/)Encounter/([^/]+)(?:/_history/([^/]+))?\z}
+      # A strict encounter reference: +[<absolute http(s) base URL>/]Encounter/<id>
+      # [/_history/<vid>]+. The only prefix allowed is an absolute base URL
+      # ending in +/+; +Patient/P9/Encounter/E1+ or +foo/Encounter/E1+ is not one.
+      ENCOUNTER_REFERENCE = %r{\A(?:https?://[^\s]*/)?Encounter/([^/]+)(?:/_history/([^/]+))?\z}
 
       # Readings on the LAST date with a BP documented in the period; the
       # same-day rule ("first look for a blood pressure less than 140/90 on
@@ -335,11 +336,10 @@ module Rook
       # (§2.6.2.5) are considered; unplaced readings fail closed (rook#251),
       # see #unresolved_bp_readings and #latest_unresolved_bp_date.
       def last_day_bps(period)
-        readings = bp_readings(period).filter_map do |o|
-          encounter = bp_encounter(o)
-          next if encounter.nil? || bp_excluded_encounter?(encounter)
+        readings = bp_readings(period).filter_map do |o, encounter, date|
+          next if encounter.nil?
 
-          { date: obs_date(o), systolic: component_value(o, "8480-6"),
+          { date: date, systolic: component_value(o, "8480-6"),
             diastolic: component_value(o, "8462-4") }
         end
         last = readings.map { |r| r[:date] }.max
@@ -353,7 +353,18 @@ module Rook
 
       # Date of the latest unresolved in-period BP reading, or nil.
       def latest_unresolved_bp_date(period)
-        unresolved_bps(period).filter_map { |o| obs_date(o) }.max
+        unresolved_bps(period).filter_map { |_o, _e, date| date }.max
+      end
+
+      # True when an unplaced in-period BP reading is dated after the last
+      # placed one (or there is no placed one): the measure then fails closed
+      # (rook#251).
+      def unplaced_bp_after_last_placed?(period)
+        unplaced = latest_unresolved_bp_date(period)
+        return false if unplaced.nil?
+
+        placed = last_day_bps(period)
+        placed.empty? || unplaced > placed.first[:date]
       end
 
       # The patient's own Encounter a BP Observation's +encounter.reference+
@@ -372,20 +383,30 @@ module Rook
         found = encounters.select { |e| e["id"] == match[1] }
         return nil unless found.one?
 
-        found.first if match[2].nil? || found.first.dig("meta", "versionId") == match[2]
+        encounter = found.first
+        return encounter if match[2].nil?
+
+        meta = encounter["meta"]
+        encounter if meta.is_a?(Hash) && meta["versionId"] == match[2]
       end
 
+      # In-period BP readings as [observation, encounter-or-nil, date]. A
+      # reading placed on an excluded encounter is dropped before its date is
+      # parsed; every other reading's date is parsed strictly.
       def bp_readings(period)
-        observations.select do |o|
-          next false unless obs_code(o) == BP_LOINC
+        observations.filter_map do |o|
+          next unless obs_code(o) == BP_LOINC
+
+          encounter = bp_encounter(o)
+          next if encounter && bp_excluded_encounter?(encounter)
 
           date = obs_date(o)
-          date && period.cover?(date)
+          [ o, encounter, date ] if date && period.cover?(date)
         end
       end
 
       def unresolved_bps(period)
-        bp_readings(period).select { |o| bp_encounter(o).nil? }
+        bp_readings(period).select { |_o, encounter, _date| encounter.nil? }
       end
 
       def bp_excluded_encounter?(encounter)

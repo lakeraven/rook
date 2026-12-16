@@ -53,6 +53,16 @@ BP **< 140/90** — systolic < 140 AND diastolic < 90.
   NOT implemented and has no scenario. A pregnant patient recorded only by
   POV is wrongly retained in the denominator until this lands (needs the O-code
   taxonomy from #83 plus a provider-role mapping).
+- **Rook-only: unplaced readings (rook#251).** CRS reads V MEASUREMENT, which always
+  carries a visit. Rook ingests FHIR, where `Observation.encounter` can be missing or
+  dangling. Rook counts a BP only when the reference resolves to exactly one of the
+  patient's own encounters (strict form: optional absolute base URL, then
+  `Encounter/<id>`; a versioned `/_history/<vid>` reference must match the encounter's
+  `meta.versionId`). An unplaced reading (for example `Encounter/E-GONE` with no such
+  encounter) never counts and is reported as "Blood pressure readings not placed on a
+  known visit"; when it is dated after the last placed reading the patient fails the
+  numerator closed, with the gap reason "Most recent blood pressure is not placed on a
+  known visit". No CRS counterpart.
 
 ## Open questions (differential probing, #99)
 
