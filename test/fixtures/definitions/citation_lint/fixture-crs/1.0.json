@@ -1,0 +1,179 @@
+{
+  "schema_version": "1",
+  "kind": "release",
+  "program": "fixture-crs",
+  "release": "1.0",
+  "topics": [
+    {
+      "slug": "fixture-measure",
+      "section": "9.1.1",
+      "title": "Fixture Measure",
+      "national_reporting": {
+        "id": "fixture-measure#national-reporting",
+        "section": "9.1.1.2",
+        "page": 1,
+        "pdf_page": 4,
+        "marker": null,
+        "text": "NATIONAL fixture reporting line.",
+        "taxonomies": [],
+        "codes": []
+      },
+      "denominators": [
+        {
+          "id": "fixture-measure#denominator-1",
+          "section": "9.1.1.3",
+          "page": 1,
+          "pdf_page": 4,
+          "marker": "GPRA",
+          "text": "Synthetic patients ages 1 through 99 with two fixture visits.",
+          "taxonomies": [],
+          "codes": []
+        }
+      ],
+      "numerators": [
+        {
+          "id": "fixture-measure#numerator-1",
+          "section": "9.1.1.4",
+          "page": 2,
+          "pdf_page": 5,
+          "marker": "GPRA",
+          "text": "Patients with a fixture procedure.",
+          "taxonomies": [
+            "FIXTURE PROCEDURE TAX"
+          ],
+          "codes": [
+            {
+              "label": "CPT",
+              "code": "3047F",
+              "through": null
+            },
+            {
+              "label": "CPT",
+              "code": "9000F",
+              "through": "9002F"
+            }
+          ]
+        },
+        {
+          "id": "fixture-measure#numerator-2",
+          "section": "9.1.1.4",
+          "page": 2,
+          "pdf_page": 5,
+          "marker": null,
+          "text": "Patients with a fixture value below 5.",
+          "taxonomies": [],
+          "codes": []
+        },
+        {
+          "id": "fixture-measure#numerator-3",
+          "section": "9.1.1.4",
+          "page": 2,
+          "pdf_page": 5,
+          "marker": null,
+          "text": "Patients with a fixture follow-up.",
+          "taxonomies": [],
+          "codes": []
+        }
+      ],
+      "definitions": [
+        {
+          "id": "fixture-measure#definition-taxonomy",
+          "section": "9.1.1.5",
+          "page": 3,
+          "pdf_page": 6,
+          "marker": null,
+          "text": "Fixture finding recorded in a site list.",
+          "taxonomies": [
+            "FIXTURE TAX ONE",
+            "FIXTURE TAX TWO"
+          ],
+          "codes": []
+        },
+        {
+          "id": "fixture-measure#definition-removed",
+          "section": "9.1.1.5",
+          "page": 3,
+          "pdf_page": 6,
+          "marker": null,
+          "text": "A fixture definition dropped in the next release.",
+          "taxonomies": [],
+          "codes": []
+        },
+        {
+          "id": "fixture-measure#definition-moved",
+          "section": "9.1.1.5",
+          "page": 3,
+          "pdf_page": 6,
+          "marker": null,
+          "text": "A fixture definition that moves to a later page.",
+          "taxonomies": [],
+          "codes": []
+        },
+        {
+          "id": "fixture-measure#definition-multi",
+          "section": "9.1.1.5",
+          "page": 3,
+          "pdf_page": 6,
+          "marker": null,
+          "text": "Fixture screening with a fixture tool.",
+          "taxonomies": [],
+          "codes": [
+            {
+              "label": "LOINC",
+              "code": "11111-1",
+              "through": null
+            }
+          ]
+        }
+      ],
+      "target": {
+        "id": "fixture-measure#target",
+        "section": "9.1.1.6",
+        "page": 4,
+        "pdf_page": 7,
+        "marker": null,
+        "text": "Reach 50 percent of fixture patients.",
+        "taxonomies": [],
+        "codes": []
+      },
+      "patient_lists": [
+        {
+          "id": "fixture-measure#patient-list-1",
+          "section": "9.1.1.7",
+          "page": 4,
+          "pdf_page": 7,
+          "marker": null,
+          "text": "List of fixture patients in the numerator.",
+          "taxonomies": [],
+          "codes": []
+        }
+      ],
+      "notes": [
+        {
+          "id": "fixture-measure#note-1",
+          "section": "9.1.1.7",
+          "page": 4,
+          "pdf_page": 7,
+          "marker": null,
+          "text": "1 A fixture footnote.",
+          "taxonomies": [],
+          "codes": []
+        }
+      ]
+    }
+  ],
+  "populations": {
+    "criteria": [
+      {
+        "id": "fixture-populations#criterion-1",
+        "section": "1.1",
+        "page": 1,
+        "pdf_page": 3,
+        "marker": null,
+        "text": "Fixture population criterion.",
+        "taxonomies": [],
+        "codes": []
+      }
+    ]
+  }
+}
