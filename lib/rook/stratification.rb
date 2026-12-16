@@ -18,7 +18,9 @@ module Rook
   #
   # Readers take a FHIR Patient as a String-keyed Hash and never raise on a
   # malformed shape: an entry that is not the expected Hash/Array simply
-  # contributes nothing.
+  # contributes nothing, except that a race ombCategory Rook cannot read
+  # (including one whose valueCoding is not a Hash) fails closed (see
+  # .race_aian_stratum).
   module Stratification
     RACE_AIAN = "race-aian"
     TRIBAL_AFFILIATION = "tribal-affiliation"
@@ -103,26 +105,26 @@ module Rook
     module_function
 
     # One of RACE_AIAN_STRATA for a FHIR Patient Hash, from every us-core-race
-    # ombCategory sub-extension. Each one whose valueCoding is a Hash is
-    # classified as:
-    # - readable: a system in OMB_RACE_SYSTEMS and a code in
-    #   OMB_RACE_CATEGORIES;
-    # - a null flavor (NullFlavor UNK or ASKU): ignored, it reports no race;
-    # - unreadable: anything else (an unknown or missing system, a code
-    #   outside the five OMB categories, an OMB code under another system).
+    # ombCategory sub-extension. Each one is classified as:
+    # - readable: a valueCoding Hash with a system in OMB_RACE_SYSTEMS and a
+    #   code in OMB_RACE_CATEGORIES;
+    # - a null flavor (a valueCoding Hash coded NullFlavor UNK or ASKU):
+    #   ignored, it reports no race;
+    # - unreadable: anything else (a valueCoding that is missing, nil or not
+    #   a Hash, another value[x] in its place, an unknown or missing system, a
+    #   code outside the five OMB categories, an OMB code under another
+    #   system).
     # Unreadable entries fail closed: something other than AI/AN was
     # reported beside a readable 1002-5, so "alone" cannot be claimed
     # (aian-in-combination); without a readable 1002-5 the entry could be
     # AI/AN, so neither not-aian nor aian-alone can be claimed (unknown).
-    # An ombCategory whose valueCoding is not a Hash, and the detailed and
-    # text sub-extensions, are ignored.
+    # Non-Hash entries in the extension Arrays, a non-Array extension, and the
+    # detailed and text sub-extensions are skipped.
     def race_aian_stratum(patient_hash)
       readable = []
       unreadable = false
       sub_extensions(patient_hash, US_CORE_RACE, "ombCategory").each do |entry|
         coding = entry["valueCoding"]
-        next unless coding.is_a?(Hash)
-
         case race_coding_kind(coding)
         when :readable then readable << coding["code"]
         when :unreadable then unreadable = true
@@ -193,8 +195,10 @@ module Rook
     end
 
     # :readable, :null_flavor or :unreadable for an ombCategory valueCoding
-    # Hash (see #race_aian_stratum).
+    # (see #race_aian_stratum); anything but a Hash is :unreadable.
     def race_coding_kind(coding)
+      return :unreadable unless coding.is_a?(Hash)
+
       system = coding["system"]
       code = coding["code"]
       if OMB_RACE_SYSTEMS.include?(system) && OMB_RACE_CATEGORIES.include?(code) then :readable
