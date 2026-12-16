@@ -99,3 +99,9 @@ eligibility status. It does not yet carry:
 
 Do not add columns for these: a column that is not in the layout rejects the
 file. They will come in a later layout version.
+
+The CRS measures do not yet read the beneficiary classification from this file.
+The GPRA User Population needs both the classification and community of
+residence, and version 1 carries no community, so a patient counts toward the
+User Population only when the Bulk FHIR export itself carries both. The file
+already decides which patients are held out (see above).
