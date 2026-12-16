@@ -155,11 +155,25 @@ module Rook
         end
       end
 
+      # Care-gap text shared by the dental measures: a patient outside the
+      # numerator with an undated dental record is undetermined, not absent.
+      module DentalGapReason
+        def gap_reason(patient, _period)
+          if patient.undetermined_dental_record_count.positive?
+            "A dental record has no date; cannot determine whether #{gap_subject} in the measurement period"
+          else
+            absence_reason
+          end
+        end
+      end
+
       # GPRA: Access to Dental Services (§2.2.1; dossier dental.md). User
       # Population, no age limit (BGP0D21 I9: `I '$G(BGPACTUP) S BGPSTOP=1 Q`);
       # numerator: a documented dental visit in the period
       # (DENTSRVD^BGP0D211).
       class DentalAccess < MeasureDefinition
+        include DentalGapReason
+
         def id = "crs-v26-dental-access"
         def title = "Access to Dental Services"
         def interpretation = "Higher is better. Numerator = documented dental visit during the Report Period."
@@ -176,9 +190,8 @@ module Rook
           !in_numerator?(patient, period)
         end
 
-        def gap_reason(_patient, _period)
-          "No documented dental visit in the measurement period"
-        end
+        def gap_subject = "a dental visit was documented"
+        def absence_reason = "No documented dental visit in the measurement period"
       end
 
       # GPRA: Dental Sealants (§2.2.2; dossier dental.md). User Population
@@ -187,6 +200,8 @@ module Rook
       # period start. Numerator: an intact sealant (I10/I101^BGP0D3,
       # SEAL/SEALR/SEALDEV^BGP0D3A).
       class DentalSealants < MeasureDefinition
+        include DentalGapReason
+
         def id = "crs-v26-dental-sealants"
         def title = "Dental Sealants"
         def interpretation = "Higher is better. Numerator = at least one intact dental sealant."
@@ -203,9 +218,8 @@ module Rook
           !in_numerator?(patient, period)
         end
 
-        def gap_reason(_patient, _period)
-          "No intact dental sealant documented"
-        end
+        def gap_subject = "an intact dental sealant was documented"
+        def absence_reason = "No intact dental sealant documented"
       end
 
       # GPRA: Topical Fluoride (§2.2.3; dossier dental.md). User Population
@@ -213,6 +227,8 @@ module Rook
       # period start). Numerator: one or more topical fluoride applications
       # in the period (TF^BGP0D3A; I11^BGP0D3 BGPN3 is the TF count > 0).
       class TopicalFluoride < MeasureDefinition
+        include DentalGapReason
+
         def id = "crs-v26-topical-fluoride"
         def title = "Topical Fluoride"
         def interpretation = "Higher is better. Numerator = one or more topical fluoride applications during the Report Period."
@@ -229,9 +245,8 @@ module Rook
           !in_numerator?(patient, period)
         end
 
-        def gap_reason(_patient, _period)
-          "No topical fluoride application in the measurement period"
-        end
+        def gap_subject = "a topical fluoride application was received"
+        def absence_reason = "No topical fluoride application in the measurement period"
       end
     end
   end

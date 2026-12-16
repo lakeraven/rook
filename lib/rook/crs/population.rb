@@ -410,19 +410,18 @@ module Rook
       # after the same status gate the numerators use: a V DENTAL Procedure, a
       # CPT Procedure in a dental CPT set, a PCC exam 30 Observation, or an
       # encounter-diagnosis Condition with a dental POV code that the engine
-      # cannot date (#condition_date is nil).
+      # cannot date (#dental_pov_date is nil).
       def undetermined_dental_record_count
         dental_cpt_sets = [ Terminology::FLUORIDE_CPT_CODES, Terminology::SEALANT_CPT_CODES ]
         undated_procedures = dental_procedures.count do |procedure, system, code|
-          next false unless parse_date(procedure["performedDateTime"]).nil?
-
-          system == Terminology::RPMS_DENTAL_SYSTEM ||
-            (system == Terminology::CPT &&
-              (Terminology.dental_visit_cpt?(code) || dental_cpt_sets.any? { |set| set.include?(code) }))
+          dental = system == Terminology::RPMS_DENTAL_SYSTEM ||
+                   (system == Terminology::CPT &&
+                    (Terminology.dental_visit_cpt?(code) || dental_cpt_sets.any? { |set| set.include?(code) }))
+          dental && parse_date(procedure["performedDateTime"]).nil?
         end
         undated_exams = dental_exams.count { |o| obs_date(o).nil? }
         undated_povs = dental_povs.count do |c|
-          (coded?(c, :dental_visit_dx?) || coded?(c, :fluoride_dx?)) && condition_date(c).nil?
+          (coded?(c, :dental_visit_dx?) || coded?(c, :fluoride_dx?)) && dental_pov_date(c).nil?
         end
         undated_procedures + undated_exams + undated_povs
       end
@@ -483,14 +482,21 @@ module Rook
 
       def dental_pov?(period, predicate)
         dental_povs.any? do |c|
-          coded?(c, predicate) && (d = condition_date(c)) && period.cover?(d)
+          coded?(c, predicate) && (d = dental_pov_date(c)) && period.cover?(d)
         end
+      end
+
+      # Dental POVs are dated by recordedDate only; an onset date is not the
+      # visit date (condition_date, which other measures use, is unchanged).
+      def dental_pov_date(condition)
+        parse_date(condition["recordedDate"])
       end
 
       # DVADA arm: a V DENTAL code accepted by DVADA^BGP0D211 on a visit that
       # is not chart review or telephone. The Procedure's encounter reference
       # must name an Encounter of this patient, of a QUALIFYING_CLASSES class,
-      # starting on the Procedure's date (DENTSRVD links the V DENTAL entry to
+      # with status "finished" (the visit happened), starting on the
+      # Procedure's date (DENTSRVD links the V DENTAL entry to
       # its visit).
       def dvada_on_qualifying_visit?(period)
         dental_procedures.any? do |p, system, code|
@@ -507,7 +513,7 @@ module Rook
         return false unless segments.size >= 2 && segments[-2] == "Encounter"
 
         encounters.any? do |e|
-          e["id"] == segments.last && QUALIFYING_CLASSES.include?(e.dig("class", "code")) &&
+          e["status"] == "finished" && e["id"] == segments.last && QUALIFYING_CLASSES.include?(e.dig("class", "code")) &&
             encounter_date(e) == date
         end
       end

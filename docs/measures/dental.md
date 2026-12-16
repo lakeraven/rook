@@ -46,8 +46,9 @@ All three measures age at the **report period start**: `BGPAGEB=$$AGE^AUPNPAT(DF
 of the Report Period. A patient who is 15 at the period start and 16 at its end is in the 2–15 and 1–15
 strata.
 
-BGP0D1 also reads `I 'BGPACTUP,'$G(BGPXPXPX),'$G(BGPIISO) Q`: the national run evaluates only User
-Population patients, so I10's missing `BGPACTUP` test (`BGP0D3`) does not widen the sealant denominator.
+BGP0D1 also reads `I 'BGPACTUP,'$G(BGPXPXPX),'$G(BGPIISO) Q`: it skips non-User-Population patients only while
+`BGPXPXPX` and `BGPIISO` are unset (open question 5). Rook applies the User Population gate to all three
+denominators, as §2.2.1.3, §2.2.2.3 and §2.2.3.3 state; I10's missing `BGPACTUP` test (`BGP0D3`) is not encoded.
 
 ## Access to Dental Services (§2.2.1)
 
@@ -114,6 +115,19 @@ Population patients, so I10's missing `BGPACTUP` test (`BGP0D3`) does not widen 
 
 ## Engine gaps (loud)
 
+- Care-gap reason: a patient outside a numerator who has an undated dental record (the records
+  `undetermined_dental_records` counts) gets a reason saying a dental record has no date and the measurement cannot be
+  determined, not the absence text. Absence text is kept when there is no such record.
+- Dental POVs are dated by `recordedDate` only (an onset date is not the visit date). A dental POV without a usable
+  `recordedDate` is counted undetermined and is not evidence. Problem-list entries are not POVs.
+- The DVADA arm's linked Encounter must have status `finished`: R5 `completed` is not in this contract (fail closed).
+- The undetermined count reads a record's date only after it is known to be dental, so a non-dental record with a
+  malformed date is never read; a malformed date on a dental record still raises.
+- Only `code.coding[0]` is read: a dental coding at a later index is neither evidence nor counted.
+- A dental record whose subject resolves to no Patient is not counted.
+- An absolute Encounter URL on another server resolves by id only.
+- The same-date check compares calendar dates as written; different UTC offsets can miss a visit (fails closed).
+- DVADA code parsing is stricter than M's `+A` (for example `0120A` is rejected; fails closed).
 - Not implemented, out of scope for #121: the count-only numerators, the age-group breakdowns, and the Access
   dental-exam, treatment-completed and pregnancy sub-numerators.
 - Chart-review and telephone service categories (above).
