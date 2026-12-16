@@ -329,15 +329,288 @@ class CrsDentalMeasuresTest < Minitest::Test
     assert_equal 0, report.undetermined_dental_records
   end
 
+  # == Amendment 1 (gate round 1) ==============================================
+  #
+  # A. New fail-closed rules.
+
+  # -- A1. Status ---------------------------------------------------------------
+
+  def test_procedures_that_are_not_completed_are_not_evidence
+    [
+      [ dental("st", "D1206", Date.new(2025, 5, 5), status: "not-done"), FLUORIDE, "V DENTAL D1206 not-done" ],
+      [ dental("st", "0000", Date.new(2025, 5, 5), status: "entered-in-error"), ACCESS, "V DENTAL 0000 entered-in-error" ],
+      [ cpt("st", "D1351", Date.new(2025, 5, 5), status: "not-done"), SEALANTS, "CPT D1351 not-done" ],
+      [ cpt("st", "D0120", Date.new(2025, 5, 5), status: OMIT), ACCESS, "CPT D0120 with no status" ]
+    ].each do |evidence, label, what|
+      report = report_for(patient("st", AGE_9), evidence)
+      assert report.in_denominator?("st", label), what
+      assert_counts false, report, "st", label, what
+    end
+  end
+
+  def test_exam_30_counts_only_when_final_amended_or_corrected
+    { "entered-in-error" => false, "preliminary" => false, "amended" => true,
+      "corrected" => true, "final" => true }.each do |status, counts|
+      report = report_for(patient("st-exam", AGE_9), exam30("st-exam", Date.new(2025, 8, 8), status: status))
+      assert_counts counts, report, "st-exam", ACCESS, "exam 30 status #{status}"
+    end
+  end
+
+  def test_pov_entered_in_error_or_refuted_is_not_evidence
+    %w[entered-in-error refuted].each do |verification|
+      report = report_for(patient("st-pov", AGE_9),
+                          pov("st-pov", "Z29.3", Date.new(2025, 5, 5), verification: verification))
+      assert_counts false, report, "st-pov", FLUORIDE, "Z29.3 POV #{verification}"
+      assert_counts false, report, "st-pov", ACCESS, "Z29.3 POV #{verification}"
+    end
+    confirmed = report_for(patient("st-pov", AGE_9),
+                           pov("st-pov", "Z29.3", Date.new(2025, 5, 5), verification: "confirmed"))
+    assert_counts true, confirmed, "st-pov", FLUORIDE, "Z29.3 POV confirmed"
+  end
+
+  def test_records_rejected_by_status_are_not_undetermined_when_undated
+    report = report_for(patient("st-und", AGE_9), dental("st-und", "D1206", nil, status: "not-done"))
+    assert_equal 0, report.undetermined_dental_records
+  end
+
+  # -- A2. DVADA arm encounter: an Encounter reference, same date ---------------
+
+  def test_dvada_reference_must_name_an_encounter
+    report = report_for(patient("a5-cond", AGE_9),
+                        dental("a5-cond", "D2391", Date.new(2025, 6, 1), encounter: "Condition/enc-a5-cond"))
+    assert_counts false, report, "a5-cond", ACCESS, "D2391 referencing Condition/<encounter id>"
+  end
+
+  def test_dvada_reference_forms_that_name_an_encounter_count
+    [ "Encounter/enc-a5-url", "https://x.example/fhir/Encounter/enc-a5-url",
+      "Encounter/enc-a5-url/_history/2" ].each do |reference|
+      report = report_for(patient("a5-url", AGE_9),
+                          dental("a5-url", "D2391", Date.new(2025, 6, 1), encounter: reference))
+      assert_counts true, report, "a5-url", ACCESS, "D2391 referencing #{reference}"
+    end
+  end
+
+  def test_dvada_encounter_date_must_equal_the_procedure_date
+    old_visit = encounter("a5-date", "enc-a5-2019", Date.new(2019, 1, 1))
+    report = report_for(patient("a5-date", AGE_9), old_visit,
+                        dental("a5-date", "D2391", Date.new(2025, 3, 3), encounter: "Encounter/enc-a5-2019"))
+    assert_counts false, report, "a5-date", ACCESS, "D2391 2025-03-03 on a 2019-01-01 visit"
+
+    same_day = encounter("a5-same", "enc-a5-same-day", Date.new(2025, 3, 3))
+    report = report_for(patient("a5-same", AGE_9), same_day,
+                        dental("a5-same", "D2391", Date.new(2025, 3, 3), encounter: "Encounter/enc-a5-same-day"))
+    assert_counts true, report, "a5-same", ACCESS, "D2391 2025-03-03 on a 2025-03-03 visit"
+  end
+
+  def test_dvada_numeric_code_without_an_encounter_reference_does_not_count
+    report = report_for(patient("a5-0415", AGE_9), dental("a5-0415", "0415", Date.new(2025, 6, 1)))
+    assert_counts false, report, "a5-0415", ACCESS, "V DENTAL 0415 with no encounter"
+  end
+
+  def test_dvada_counts_on_every_qualifying_encounter_class
+    %w[SS OBSENC IMP VR].each do |klass|
+      visit = encounter("a5-class", "enc-a5-#{klass}", Date.new(2025, 7, 7), klass: klass)
+      report = report_for(patient("a5-class", AGE_9), visit,
+                          dental("a5-class", "D2391", Date.new(2025, 7, 7), encounter: "Encounter/enc-a5-#{klass}"))
+      assert_counts true, report, "a5-class", ACCESS, "D2391 on a #{klass} visit"
+    end
+  end
+
+  # -- A3. Codes must be Strings -------------------------------------------------
+
+  def test_integer_code_is_not_evidence_nor_undetermined
+    report = report_for(patient("int", AGE_9), dental("int", 1206, Date.new(2025, 5, 5)))
+    assert_counts false, report, "int", FLUORIDE, "V DENTAL Integer 1206"
+
+    undated = report_for(patient("int-u", AGE_9), dental("int-u", 1206, nil))
+    assert_equal 0, undated.undetermined_dental_records
+  end
+
+  # -- A4. A POV the engine cannot date is undetermined --------------------------
+
+  def test_pov_with_empty_recorded_date_and_an_onset_is_undetermined
+    condition = pov("pov-empty", "Z29.3", nil)
+    condition["recordedDate"] = ""
+    condition["onsetDateTime"] = "2025-05-05"
+    report = report_for(patient("pov-empty", AGE_9), condition)
+    assert_counts false, report, "pov-empty", FLUORIDE, "Z29.3 with recordedDate \"\""
+    assert_counts false, report, "pov-empty", ACCESS, "Z29.3 with recordedDate \"\""
+    assert_equal 1, report.undetermined_dental_records
+  end
+
+  # B. Strengthening.
+
+  # -- Every code in every set, on its own ----------------------------------------
+
+  def test_every_code_in_every_set_counts_on_its_own
+    day = Date.new(2025, 5, 5)
+    cases =
+      %w[0000 0190].map { |c| [ dental("set", c, day), ACCESS, "V DENTAL #{c}" ] } +
+      %w[Z01.20 Z01.21 Z13.84 Z29.3].map { |c| [ pov("set", c, day), ACCESS, "POV #{c}" ] } +
+      %w[1351 1352 1353 D1351 D1352 D1353].map { |c| [ dental("set", c, day), SEALANTS, "V DENTAL #{c}" ] } +
+      %w[D1351 D1352 D1353].map { |c| [ cpt("set", c, day), SEALANTS, "CPT #{c}" ] } +
+      %w[1201 1203 1204 1205 1206 1208 5986 D1206 D1208 D1354 D5986]
+        .map { |c| [ dental("set", c, day), FLUORIDE, "V DENTAL #{c}" ] } +
+      %w[D1201 D1203 D1204 D1205 D1206 D1208 D5986 99188 0792T]
+        .map { |c| [ cpt("set", c, day), FLUORIDE, "CPT #{c}" ] }
+    cases.each do |evidence, label, what|
+      assert_counts true, report_for(patient("set", AGE_9), evidence), "set", label, what
+    end
+  end
+
+  def test_v_dental_old_fluoride_d_codes_do_not_count
+    %w[D1201 D1203 D1204 D1205 1354].each do |code|
+      report = report_for(patient("tf-old-d", AGE_9), dental("tf-old-d", code, Date.new(2025, 5, 5)))
+      assert_counts false, report, "tf-old-d", FLUORIDE, "V DENTAL #{code}"
+    end
+  end
+
+  # -- Range boundaries -------------------------------------------------------------
+
+  def test_dental_visit_cpt_range_boundaries
+    {
+      "D0109" => false, "D0110" => true, "D0390" => true, "D0391" => false,
+      "D0414" => false, "D0415" => true, "D9952" => true, "D9953" => false,
+      "D9969" => false, "D9970" => true, "D9974" => true, "D9975" => false,
+      "D9994" => false, "D9995" => true, "D9996" => true, "D9997" => false,
+      "D9998" => false, "D9999" => true
+    }.each do |code, counts|
+      report = report_for(patient("cpt-b", AGE_9), cpt("cpt-b", code, Date.new(2025, 3, 3)))
+      assert_counts counts, report, "cpt-b", ACCESS, "CPT #{code}"
+    end
+  end
+
+  def test_dvada_range_boundaries_on_a_same_date_ambulatory_visit
+    {
+      "0109" => false, "0110" => true, "0390" => true, "0391" => false,
+      "0414" => false, "0415" => true, "0471" => true, "0472" => false,
+      "0600" => false, "0601" => true, "0603" => true, "0604" => false,
+      "0998" => false, "0999" => true, "9974" => true, "9975" => false,
+      "9995" => true, "9996" => true, "9999" => true, "9997" => false,
+      "D0119" => false, "D0120" => true, "D0389" => true, "D0390" => false,
+      "D0414" => false, "D0415" => true, "D0470" => true, "D0471" => false,
+      "D0700" => false, "D0701" => true, "D0804" => true, "D0805" => false,
+      "D0998" => false, "D0999" => true, "D9974" => true, "D9975" => false,
+      "D9995" => true, "D9996" => true, "D9999" => true, "D9997" => false
+    }.each do |code, counts|
+      report = report_for(patient("dv-b", AGE_9),
+                          dental("dv-b", code, Date.new(2025, 6, 1), encounter: "Encounter/enc-dv-b"))
+      assert_counts counts, report, "dv-b", ACCESS, "V DENTAL #{code} on a same-date AMB visit"
+    end
+  end
+
+  def test_malformed_codes_do_not_count
+    %w[D12 D01200 d0120 0120A].each do |code|
+      as_cpt = report_for(patient("bad", AGE_9), cpt("bad", code, Date.new(2025, 6, 1)))
+      assert_counts false, as_cpt, "bad", ACCESS, "CPT #{code.inspect}"
+      as_dental = report_for(patient("bad", AGE_9),
+                             dental("bad", code, Date.new(2025, 6, 1), encounter: "Encounter/enc-bad"))
+      assert_counts false, as_dental, "bad", ACCESS, "V DENTAL #{code.inspect}"
+    end
+  end
+
+  # -- System crossing ------------------------------------------------------------
+
+  def test_codes_under_the_wrong_system_do_not_count
+    day = Date.new(2025, 5, 5)
+    [
+      [ cpt("sys", "0007", day), SEALANTS, "CPT 0007" ],
+      [ exam30("sys", day, system: T::BH_EXAM_SYSTEM), ACCESS, "exam 30 under bh-exam" ],
+      [ pov("sys", "Z29.3", day, system: "http://snomed.info/sct"), FLUORIDE, "Z29.3 under SNOMED" ],
+      [ pov("sys", "Z29.3", day, system: "http://snomed.info/sct"), ACCESS, "Z29.3 under SNOMED" ],
+      [ cpt("sys", "1206", day), FLUORIDE, "CPT 1206" ],
+      [ dental("sys", "99188", day), FLUORIDE, "V DENTAL 99188" ]
+    ].each do |evidence, label, what|
+      assert_counts false, report_for(patient("sys", AGE_9), evidence), "sys", label, what
+    end
+  end
+
+  # -- Dates after the period -----------------------------------------------------
+
+  def test_records_dated_after_the_period_do_not_count
+    after = Date.new(2026, 1, 1)
+    [
+      [ dental("late", "0000", after), ACCESS ],
+      [ dental("late", "D1351", after), SEALANTS ],
+      [ dental("late", "D1206", after), FLUORIDE ]
+    ].each do |evidence, label|
+      report = report_for(patient("late", AGE_9), evidence)
+      assert_counts false, report, "late", label, "#{evidence.dig('code', 'coding', 0, 'code')} dated 2026-01-01"
+    end
+  end
+
+  # -- Undetermined CPT ----------------------------------------------------------------
+
+  def test_undated_sealant_and_fluoride_cpts_are_undetermined
+    %w[D1351 99188].each do |code|
+      report = report_for(patient("und-c", AGE_9), cpt("und-c", code, nil))
+      assert_equal 1, report.undetermined_dental_records, "undated CPT #{code}"
+    end
+  end
+
+  # -- 1,096 days, not three calendar years ------------------------------------------
+
+  def test_tracking_window_is_1096_days_not_three_calendar_years
+    period = Date.new(2027, 1, 1)..Date.new(2027, 12, 31)
+    assert_equal Date.new(2024, 12, 30), period.last - 1096
+    # 2017-06-01 -> 2027-01-01 is 3502 days; 3502*4/1461 = 9 (CRS age 9).
+    dob = Date.new(2017, 6, 1)
+    { Date.new(2024, 12, 30) => true, Date.new(2024, 12, 29) => false }.each do |date, counts|
+      report = report_for(patient("win", dob), dental("win", "0007", date), period: period)
+      assert report.in_denominator?("win", SEALANTS)
+      assert_counts counts, report, "win", SEALANTS, "0007 dated #{date} (2027 period)"
+    end
+  end
+
+  # -- CRS age, not calendar age ----------------------------------------------------
+
+  def test_crs_age_not_calendar_age_for_fluoride
+    period = Date.new(2026, 1, 1)..Date.new(2026, 12, 31)
+    report = report_for(
+      # 2025-01-01 -> 2026-01-01 is 365 days; 365*4/1461 = 0 (calendar age 1). Out.
+      patient("crs-0", Date.new(2025, 1, 1)),
+      # 2024-12-31 -> 2026-01-01 is 366 days; 366*4/1461 = 1. In.
+      patient("crs-1", Date.new(2024, 12, 31)),
+      period: period
+    )
+    refute report.in_denominator?("crs-0", FLUORIDE)
+    assert report.in_denominator?("crs-1", FLUORIDE)
+  end
+
+  # -- Held-out patients ---------------------------------------------------------------
+
+  def test_held_out_patient_is_in_no_dental_population
+    report = report_for(
+      patient("held", AGE_9, held_out: true), dental("held", "D1206", Date.new(2025, 5, 5)),
+      patient("kept", AGE_9), dental("kept", "D1206", Date.new(2025, 5, 5))
+    )
+    DENTAL_LABELS.each do |label|
+      refute report.in_denominator?("held", label), "held-out patient in the #{label} denominator"
+      refute report.in_numerator?("held", label), "held-out patient in the #{label} numerator"
+    end
+    report.dental_results.each do |result|
+      assert_equal 1, result.denominator, "#{result.measure.id} denominator"
+      refute_includes result.care_gaps.map { |gap| gap.patient.id }, "held"
+    end
+    fluoride = report.dental_results.find { |r| r.measure.id == "crs-v26-topical-fluoride" }
+    assert_equal 1, fluoride.numerator
+  end
+
   private
 
-  def report_for(*groups)
-    Rook::Crs::NationalGpraReport.new(resources: groups.flatten, period: PERIOD)
+  # A sentinel for "leave this key out of the resource entirely".
+  OMIT = Object.new.freeze
+
+  def report_for(*groups, period: PERIOD)
+    Rook::Crs::NationalGpraReport.new(resources: groups.flatten, period: period)
   end
 
   # User Population: beneficiary 01, GPRA community, one AMB visit
-  # (enc-<id>, 2025-06-01) inside the three-year window.
-  def patient(id, dob, beneficiary: "01")
+  # (enc-<id>, 2025-06-01) inside the three-year window. +held_out+ marks that
+  # visit with the site-profile undetermined extension.
+  def patient(id, dob, beneficiary: "01", held_out: false)
+    visit = encounter(id, "enc-#{id}", Date.new(2025, 6, 1))
+    visit["extension"] = [ { "url" => Rook::SiteProfile::UNDETERMINED_EXTENSION } ] if held_out
     [
       {
         "resourceType" => "Patient", "id" => id, "gender" => "female",
@@ -347,7 +620,7 @@ class CrsDentalMeasuresTest < Minitest::Test
           { "url" => T::GPRA_COMMUNITY_EXT, "valueBoolean" => true }
         ]
       },
-      encounter(id, "enc-#{id}", Date.new(2025, 6, 1))
+      visit
     ]
   end
 
@@ -361,45 +634,57 @@ class CrsDentalMeasuresTest < Minitest::Test
     }
   end
 
-  def procedure(patient_id, system, code, date, encounter: nil)
+  def procedure(patient_id, system, code, date, encounter: nil, status: "completed")
     resource = {
-      "resourceType" => "Procedure", "id" => "proc-#{patient_id}-#{code}", "status" => "completed",
+      "resourceType" => "Procedure", "id" => "proc-#{patient_id}-#{code}",
       "code" => { "coding" => [ { "system" => system, "code" => code } ] },
       "subject" => { "reference" => "Patient/#{patient_id}" }
     }
+    resource["status"] = status unless status.equal?(OMIT)
     resource["performedDateTime"] = date.iso8601 if date
     resource["encounter"] = { "reference" => encounter } if encounter
     resource
   end
 
   # V DENTAL: Procedure in the rpms-dental-ada system.
-  def dental(patient_id, code, date, encounter: nil)
-    procedure(patient_id, RPMS_DENTAL, code, date, encounter: encounter)
+  def dental(patient_id, code, date, encounter: nil, status: "completed")
+    procedure(patient_id, RPMS_DENTAL, code, date, encounter: encounter, status: status)
   end
 
-  def cpt(patient_id, code, date)
-    procedure(patient_id, CPT, code, date)
+  def cpt(patient_id, code, date, status: "completed")
+    procedure(patient_id, CPT, code, date, status: status)
   end
 
   # PCC V EXAM 30 (dental exam).
-  def exam30(patient_id, date)
+  def exam30(patient_id, date, status: "final", system: PCC_EXAM)
     resource = {
-      "resourceType" => "Observation", "id" => "obs-#{patient_id}-exam30", "status" => "final",
-      "code" => { "coding" => [ { "system" => PCC_EXAM, "code" => "30" } ] },
+      "resourceType" => "Observation", "id" => "obs-#{patient_id}-exam30", "status" => status,
+      "code" => { "coding" => [ { "system" => system, "code" => "30" } ] },
       "subject" => { "reference" => "Patient/#{patient_id}" }
     }
     resource["effectiveDateTime"] = date.iso8601 if date
     resource
   end
 
-  def pov(patient_id, code, date)
+  def pov(patient_id, code, date, system: ICD10, verification: nil)
     resource = {
       "resourceType" => "Condition", "id" => "cond-#{patient_id}-#{code}",
       "category" => [ { "coding" => [ { "code" => "encounter-diagnosis" } ] } ],
-      "code" => { "coding" => [ { "system" => ICD10, "code" => code } ] },
+      "code" => { "coding" => [ { "system" => system, "code" => code } ] },
       "subject" => { "reference" => "Patient/#{patient_id}" }
     }
     resource["recordedDate"] = date.iso8601 if date
+    if verification
+      resource["verificationStatus"] = {
+        "coding" => [ { "system" => "http://terminology.hl7.org/CodeSystem/condition-ver-status",
+                        "code" => verification } ]
+      }
+    end
     resource
+  end
+
+  def assert_counts(expected, report, id, label, what)
+    assert_equal expected, report.in_numerator?(id, label),
+                 "#{what}: expected #{expected ? 'in' : 'NOT in'} the #{label} numerator"
   end
 end
