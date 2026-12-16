@@ -5,7 +5,7 @@
 #   M:    CRS 26.0 routines on the twin (;;26.0;IHS CLINICAL REPORTING;;FEB 20, 2026;Build 18):
 #         BGP0D1 (BGPAGEB = $$AGE^AUPNPAT(DFN,BGPBDATE)), BGP0D21, BGP0D211 (DENTSRVD, DVADA),
 #         BGP0D3 (I10, I101, I11), BGP0D3A (SEAL, SEALR, SEALDEV, TF)
-#   M:    CPT^BGPXDU in BGPXDU.m @ BGP v25.1 Build 98 (docs/measures/evidence/crs-v25/evidence.lock.json; the v25.1 form of the CPT lookup DENTSRVD calls)
+#   M:    CPT^BGPXDU in BGPXDU.m @ BGP v25.1 Build 98 (superseded) (docs/measures/evidence/crs-v25/evidence.lock.json; the v25.1 form, superseded, of the CPT lookup DENTSRVD calls)
 #   populations: docs/measures/evidence/crs-v26/spec/populations.txt (User Population; §1.2.1 age rule)
 #   vocabulary: features/parity/VOCABULARY.md (canonical seed facts)
 @crs-v26
