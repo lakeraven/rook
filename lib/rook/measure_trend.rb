@@ -43,15 +43,22 @@ module Rook
     def validate_patients!(patients)
       raise ArgumentError, "patients must be an Enumerable that is not a Hash" unless patients.is_a?(Enumerable) && !patients.is_a?(Hash)
 
-      patients.to_a.freeze
+      patients.to_a.dup.freeze
     end
 
     def validate_period!(period)
-      valid = period.is_a?(Rook::ReportingPeriod) ||
-              (period.is_a?(Range) && period.begin.instance_of?(Date) && period.end.instance_of?(Date))
+      first, last = period_endpoints(period)
+      valid = first.instance_of?(Date) && last.instance_of?(Date)
       raise ArgumentError, "baseline_period must be a Rook::ReportingPeriod or a Range of Dates" unless valid
 
       ReportingPeriod.wrap(period)
+    end
+
+    def period_endpoints(period)
+      case period
+      when Rook::ReportingPeriod then [ period.start_date, period.end_date ]
+      when Range then [ period.begin, period.end ]
+      end
     end
 
     def validate_month_ends!(month_ends)
