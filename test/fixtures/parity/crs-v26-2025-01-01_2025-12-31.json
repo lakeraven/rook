@@ -2,7 +2,7 @@
   "source": "crs",
   "bgp_build": "SYNTHETIC CLINICAL REPORTING 26.0",
   "twin_image": "synthetic-twin-image",
-  "population_hash": "sha256:70e1ebe5e21f0f9ec5c75100dae1aa2c3ddc4031e15258d5ea3661ce3fe55804",
+  "population_hash": "sha256:35a70ff7bc27632fdf5174e610d5d8cfcc536289f6f88737a164684d03020b1e",
   "period": {
     "start": "2025-01-01",
     "end": "2025-12-31"
@@ -59,7 +59,8 @@
       "denominator": [
         "RP003",
         "RP004",
-        "RP005"
+        "RP005",
+        "RP024"
       ],
       "numerator": [
         "RP003",
@@ -85,11 +86,67 @@
         "RP017",
         "RP018",
         "RP019",
-        "RP021"
+        "RP021",
+        "RP023"
       ],
       "numerator": [
         "RP021"
       ],
+      "exclusion": [
+
+      ]
+    },
+    "Dental Access": {
+      "denominator": [
+        "RP001",
+        "RP002",
+        "RP003",
+        "RP004",
+        "RP005",
+        "RP006",
+        "RP008",
+        "RP009",
+        "RP011",
+        "RP013",
+        "RP014",
+        "RP015",
+        "RP016",
+        "RP017",
+        "RP018",
+        "RP019",
+        "RP021",
+        "RP022",
+        "RP023",
+        "RP024",
+        "RP025"
+      ],
+      "numerator": [
+        "RP022",
+        "RP023"
+      ],
+      "exclusion": [
+
+      ]
+    },
+    "Dental Sealants": {
+      "denominator": [
+        "RP003",
+        "RP022",
+        "RP024"
+      ],
+      "numerator": [],
+      "exclusion": [
+
+      ]
+    },
+    "Topical Fluoride": {
+      "denominator": [
+        "RP003",
+        "RP022",
+        "RP024",
+        "RP025"
+      ],
+      "numerator": [],
       "exclusion": [
 
       ]

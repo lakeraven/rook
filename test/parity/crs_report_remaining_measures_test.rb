@@ -35,6 +35,14 @@ class CrsReportRemainingMeasuresTest < Minitest::Test
     365 => "List of hypertensive patients with BP >=140/90 or no BP documented."
   }.freeze
 
+  # The five measures the five-measures fixture carries lists for. The run
+  # tests below pass them explicitly: the default MEASURES also queues the
+  # dental lists (rook#150), covered by crs_report_dental_test.rb.
+  FIVE_MEASURES = [
+    REPORT::GLYCEMIC_CONTROL, REPORT::GOOD_GLYCEMIC_CONTROL, REPORT::BP_CONTROL,
+    REPORT::DEPRESSION_SCREENING, REPORT::DEPRESSION_SCREENING_12_17
+  ].freeze
+
   FIVE_MEASURES_DESCRIPTIONS = GLYCEMIC_DESCRIPTIONS
     .merge(BP_LIST_DESCRIPTIONS)
     .merge(DEPRESSION_18_DESCRIPTIONS)
@@ -95,7 +103,10 @@ class CrsReportRemainingMeasuresTest < Minitest::Test
       REPORT::GOOD_GLYCEMIC_CONTROL,
       REPORT::BP_CONTROL,
       REPORT::DEPRESSION_SCREENING,
-      REPORT::DEPRESSION_SCREENING_12_17
+      REPORT::DEPRESSION_SCREENING_12_17,
+      REPORT::DENTAL_ACCESS,
+      REPORT::DENTAL_SEALANTS,
+      REPORT::TOPICAL_FLUORIDE
     ]
     assert_equal expected, REPORT::MEASURES
   end
@@ -117,7 +128,7 @@ class CrsReportRemainingMeasuresTest < Minitest::Test
         { report_ien: 42, raw: "" }
       }
     ) do
-      report.run(period: PERIOD)
+      report.run(period: PERIOD, measures: FIVE_MEASURES)
     end
 
     refute_nil queued, "queue_patient_lists must be called"
@@ -129,7 +140,7 @@ class CrsReportRemainingMeasuresTest < Minitest::Test
     assert_equal gets_iens.size, gets_iens.uniq.size
   end
 
-  def test_run_with_default_measures_queues_all_indicator_lists_and_parses_fixture
+  def test_run_with_the_five_measures_queues_their_indicator_lists_and_parses_fixture
     ParityHarness::RpcDoubles.rpms_rpc!
     require "rpms_rpc/api/crs"
 
@@ -147,7 +158,7 @@ class CrsReportRemainingMeasuresTest < Minitest::Test
         { report_ien: 42, raw: "" }
       }
     ) do
-      report.run(period: period)
+      report.run(period: period, measures: FIVE_MEASURES)
     end
 
     refute_nil queued, "queue_patient_lists must be called"
@@ -155,7 +166,7 @@ class CrsReportRemainingMeasuresTest < Minitest::Test
     assert_equal({ 3 => [ 4, 2, 3, 555 ], 171 => [ 364, 365 ], 26 => [ 40, 41, 238, 244 ] }, lists)
     expected = REPORT.parse(
       fixture_lines,
-      measures: REPORT::MEASURES,
+      measures: FIVE_MEASURES,
       descriptions: FIVE_MEASURES_DESCRIPTIONS,
       period: period
     )
@@ -168,7 +179,7 @@ class CrsReportRemainingMeasuresTest < Minitest::Test
 
     twin = FakeTwin.new
     report = REPORT.new(twin)
-    measures = REPORT::MEASURES + [ REPORT::DEPRESSION_SCREENING ]
+    measures = FIVE_MEASURES + [ REPORT::DEPRESSION_SCREENING ]
 
     error = assert_raises(ArgumentError) do
       with_five_measures_run_stubs(twin) { report.run(period: PERIOD, measures: measures) }
