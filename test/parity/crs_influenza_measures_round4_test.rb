@@ -40,6 +40,7 @@ class CrsInfluenzaMeasuresRound4Test < Minitest::Test
   CONDITION_VER = "http://terminology.hl7.org/CodeSystem/condition-ver-status"
   ALLERGY_CLINICAL = "http://terminology.hl7.org/CodeSystem/allergyintolerance-clinical"
   ALLERGY_VER = "http://terminology.hl7.org/CodeSystem/allergyintolerance-verification"
+  REFUSAL_REASON = "https://terminology.lakeraven.com/CodeSystem/pcc-refusal-reason"
 
   PEDS = "Influenza 6 months-17"
   ADULT = "Influenza 18+"
@@ -63,6 +64,8 @@ class CrsInfluenzaMeasuresRound4Test < Minitest::Test
   # A child's contraindication must fall on or after the 2020-06-01 birth date.
   CHILD_CONTRA_DATE = Date.new(2022, 1, 5)
   AFTER_PERIOD = Date.new(2026, 1, 1)
+  # In the NMI refusal window (birth..period end) of ADULT_40.
+  NMI_DATE = Date.new(2019, 1, 1)
   DENTAL_DATE = Date.new(2025, 5, 5)
 
   # -- 1. Conflicting codings fail closed on every arm -----------------------
@@ -327,6 +330,93 @@ class CrsInfluenzaMeasuresRound4Test < Minitest::Test
     assert_undetermined report, "r4-a", ADULT, "undated active, confirmed Anaphylaxis contraindication"
   end
 
+  # -- Round-4 re-gate: unknown status plus conflicting CVX codings ---------
+  #
+  # An Immunization whose status is unknown ("unknown", absent, or outside
+  # the FHIR R4 value set) and whose CVX codings conflict (CVX 141, influenza,
+  # beside CVX 03, MMR) is undetermined when dated in its window, as the CPT
+  # arm already treats an unknown-status Procedure with conflicting CPT.
+  # Undated or out of its window it stays a "no".
+
+  UNKNOWN_STATUSES = { "unknown" => "unknown", "absent" => :absent, "bogus" => "bogus" }.freeze
+  CONFLICTING_CVX = %w[141 03].freeze
+
+  def test_unknown_status_immunization_with_conflicting_cvx_in_the_window_is_undetermined
+    UNKNOWN_STATUSES.each do |what, status|
+      record = with_cvx_codings(with_status(immunization("r4-u", "141", IN_PERIOD), "status", status), CONFLICTING_CVX)
+      report = report_for(patient("r4-u", ADULT_40), record)
+      assert_undetermined report, "r4-u", ADULT, "Immunization status #{what}, CVX 141 + 03, dated #{IN_PERIOD}"
+    end
+  end
+
+  def test_unknown_status_immunization_with_conflicting_cvx_for_a_child_is_undetermined
+    record = with_cvx_codings(immunization("r4-uk", "141", IN_PERIOD, status: "unknown"), CONFLICTING_CVX)
+    report = report_for(patient("r4-uk", CHILD_4), record)
+    assert_undetermined report, "r4-uk", PEDS, "child: Immunization status unknown, CVX 141 + 03, dated #{IN_PERIOD}"
+  end
+
+  def test_unknown_status_nmi_immunization_with_conflicting_cvx_in_the_history_window_is_undetermined
+    UNKNOWN_STATUSES.each do |what, status|
+      record = with_cvx_codings(with_status(refusal("r4-n", "141", NMI_DATE), "status", status), CONFLICTING_CVX)
+      report = report_for(patient("r4-n", ADULT_40), record)
+      assert_undetermined report, "r4-n", ADULT, "NMI-reason Immunization status #{what}, CVX 141 + 03, dated #{NMI_DATE}"
+    end
+  end
+
+  # Guard: the CPT arm already gives "cannot determine" for this shape.
+  def test_unknown_status_procedure_with_conflicting_cpt_in_the_window_is_undetermined
+    record = with_codings(procedure("r4-c", "90686", IN_PERIOD), CPT, %w[90686 90715])
+    record["status"] = "unknown"
+    report = report_for(patient("r4-c", ADULT_40), record)
+    assert_undetermined report, "r4-c", ADULT, "Procedure status unknown, CPT 90686 + 90715 in the window"
+  end
+
+  # Guard: the fix must not widen the window rule.
+  def test_undated_or_out_of_window_unknown_status_immunization_with_conflicting_cvx_is_a_no
+    [ [ nil, "undated" ], [ PRIOR_SEASON, "dated #{PRIOR_SEASON}" ], [ AFTER_PERIOD, "dated #{AFTER_PERIOD}" ] ].each do |date, dated|
+      UNKNOWN_STATUSES.each do |what, status|
+        record = with_cvx_codings(with_status(immunization("r4-o", "141", date), "status", status), CONFLICTING_CVX)
+        report = report_for(patient("r4-o", ADULT_40), record)
+        label = "Immunization status #{what}, CVX 141 + 03, #{dated}"
+        assert_equal 0, report.undetermined_influenza_records, "#{label}: not undetermined"
+        assert_absent report, "r4-o", ADULT, label
+      end
+    end
+  end
+
+  # -- Round-4 re-gate: status codings outside the HL7 systems --------------
+  #
+  # "Active and confirmed" holds for every coding of the status concept,
+  # whatever its system; at least one coding must still be in the HL7
+  # allergyintolerance-clinical / -verification system.
+
+  OUTSIDE_SYSTEM_STATUSES = {
+    [ "verificationStatus", "confirmed plus entered-in-error with no system" ] => {
+      "coding" => [ { "system" => ALLERGY_VER, "code" => "confirmed" }, { "code" => "entered-in-error" } ]
+    },
+    [ "verificationStatus", "confirmed plus refuted in condition-ver-status" ] => {
+      "coding" => [ { "system" => ALLERGY_VER, "code" => "confirmed" }, { "system" => CONDITION_VER, "code" => "refuted" } ]
+    },
+    [ "clinicalStatus", "active plus inactive with no system" ] => {
+      "coding" => [ { "system" => ALLERGY_CLINICAL, "code" => "active" }, { "code" => "inactive" } ]
+    }
+  }.freeze
+
+  OUTSIDE_SYSTEM_STATUSES.each do |(key, shape), value|
+    define_method("test_contraindication_with_#{slug(key)}_#{slug(shape)}_is_a_no") do
+      assert_not_active_and_confirmed_is_a_no(key, shape, value)
+    end
+  end
+
+  def test_contraindication_with_an_agreeing_active_coding_in_another_system_still_counts
+    record = with_status(contraindication("r4-a", "88", CONTRA_DATE), "clinicalStatus", {
+                           "coding" => [ { "system" => ALLERGY_CLINICAL, "code" => "active" },
+                                         { "system" => "http://example.org/x", "code" => "active" } ]
+                         })
+    report = report_for(patient("r4-a", ADULT_40), record)
+    assert report.in_numerator?("r4-a", ADULT), "active (HL7) + active (example.org) contraindication must count"
+  end
+
   private
 
   def assert_not_active_and_confirmed_is_a_no(key, shape, value)
@@ -459,6 +549,29 @@ class CrsInfluenzaMeasuresRound4Test < Minitest::Test
 
   def status_concept(system, codes)
     { "coding" => Array(codes).map { |code| { "system" => system, "code" => code } } }
+  end
+
+  def immunization(patient_id, code, date, status: "completed")
+    resource = {
+      "resourceType" => "Immunization", "id" => "imm-#{patient_id}-#{next_seq}", "status" => status,
+      "patient" => { "reference" => "Patient/#{patient_id}" },
+      "vaccineCode" => { "coding" => [ { "system" => CVX, "code" => code } ] }
+    }
+    resource["occurrenceDateTime"] = iso(date) unless date.nil?
+    resource
+  end
+
+  # A not-done Immunization with pcc-refusal-reason N (NOT MEDICALLY INDICATED).
+  def refusal(patient_id, code, date)
+    resource = immunization(patient_id, code, date, status: "not-done")
+    resource["statusReason"] = { "coding" => [ { "system" => REFUSAL_REASON, "code" => "N" } ] }
+    resource
+  end
+
+  # Replaces +vaccineCode+ with one CVX coding per entry of +codes+.
+  def with_cvx_codings(resource, codes)
+    resource["vaccineCode"] = { "coding" => codes.map { |code| { "system" => CVX, "code" => code } } }
+    resource
   end
 
   def procedure(patient_id, code, date)

@@ -37,6 +37,9 @@ Feature: Influenza GPRA measures (CRS 26.0; §2.3.1)
     Then "FLU-CONTRA" is in the "Influenza 18+" GPRA denominator
     And "FLU-CONTRA" is in the "Influenza 18+" GPRA numerator
 
+  # Recorded divergence: this scenario encodes an owner decision that is
+  # stricter than FLCONT^BGP0D37, which reads no status, so CRS would count
+  # this patient. See docs/measures/influenza.md.
   Scenario: An inactive anaphylaxis contraindication does not count
     Given a User Population patient "FLU-CONTRA-INACTIVE" aged 40 at period end
     And "FLU-CONTRA-INACTIVE" has an inactive "Anaphylaxis" contraindication to influenza vaccine recorded 2019-03-01
