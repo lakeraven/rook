@@ -5,7 +5,8 @@ require_relative "../support/definitions_test_helpers"
 # Codes in the CRS v26.0 definitions (rook#232 amendment). A labelled code run
 # continues past code descriptions and "old codes"; parenthesised text and prose
 # numbers are never codes; a footnote reference numeral after a code is not a code;
-# a hyphen range whose sides have the same length is a range.
+# a hyphenated `X-Y` is one code only in the LOINC shape (digits, hyphen, one check
+# digit); otherwise, when both sides are code-shaped, it is a range whatever their lengths.
 class DefinitionsCodesTest < Minitest::Test
   include DefinitionsTestHelpers
 
@@ -199,7 +200,9 @@ class DefinitionsCodesTest < Minitest::Test
     slug = "alcohol-screening"
     education = clause(committed_topic(slug)["definitions"], "#{slug}#definition-alcohol-related-patient-education")
     assert_includes education["text"], "All #{EDUCATION}"
-    assert_codes_in_order(education, %w[F10.1* F10.20 F10.220-F10.29 G62.1 99408 3016F].map { |value| code(EDUCATION, value) })
+    assert_codes_in_order(education, [ code(EDUCATION, "F10.1*"), code(EDUCATION, "F10.20"),
+                                       code(EDUCATION, "F10.220", "F10.29"), code(EDUCATION, "G62.1"),
+                                       code(EDUCATION, "99408"), code(EDUCATION, "3016F") ])
     assert_includes education["codes"], code("SNOMED", "408947007"), "#{slug}: SNOMED keeps its own label"
     refute education["codes"].any? { |entry| entry["label"].start_with?("All ") }, "the label starts at `Patient`"
   end
@@ -227,5 +230,24 @@ class DefinitionsCodesTest < Minitest::Test
       (code_values(c) & %w[AOD-BNI AOD-TX TO- DV-]).map { |value| "#{c['id']}: #{value}" }
     end
     assert_empty offenders, "patient education topics and quoted strings hold no digit and are not codes"
+  end
+
+  # --- Amendment, round 4 ---------------------------------------------------
+  #
+  # R:3011 prints `F10.220-F10.29` (R:3003 prints the same span with `through`): a hyphenated
+  # token is one code only in the LOINC shape; any other code-shaped `X-Y` is a range.
+
+  LOINC_SHAPE = /\A\d+-\d\z/
+
+  def test_only_loinc_shaped_codes_contain_a_hyphen
+    offenders = all_clauses.flat_map do |c|
+      code_values(c).reject { |value| value.match?(LOINC_SHAPE) }.select { |value| value.include?("-") }
+                    .map { |value| "#{c['id']}: #{value}" }
+    end
+    assert_empty offenders, "a hyphenated code that is not LOINC-shaped is a range"
+
+    loinc = all_clauses.flat_map { |c| c["codes"] }.select { |entry| entry["code"] == "17855-8" }
+    refute_empty loinc, "LOINC 17855-8 is recorded as one code"
+    loinc.each { |entry| assert_nil entry["through"], "17855-8 is LOINC-shaped: one code, not a range" }
   end
 end
