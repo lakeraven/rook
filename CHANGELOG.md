@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- The National GPRA/GPRAMA Report 2026 (v26.0) measure definitions as data under `definitions/` (rook#232, ADR 0004): one reviewable YAML file per measure topic, the denominator populations, an index and one release JSON, every clause traceable to its printed page, with a JSON Schema, a README, a CC0 LICENSE and a lock. `bin/measure-definitions extract` writes them from the pinned text rendering without a network or a PDF; `check` fails when the committed files differ from a fresh extraction.
+
 - The 26.0 dental GPRA measures (section 2.2) are computed by `Rook::Crs::NationalGpraReport` (`DENTAL_MEASURES`, `dental_results`, `undetermined_dental_records`). Dental records with no date are counted and never satisfy a numerator; V DENTAL `1354` and D1201 to D1205 do not count toward fluoride. Evidence: `docs/measures/dental.md`.
 
 - The parity population gains synthetic dental facts (a V DENTAL 0180, a V EXAM 30, and patients at the sealant and fluoride age edges), seeded on the twin through DDR FILER, and the golden master and the parity table carry the three dental rows (rook#150). No sealant or fluoride numerator fact is seeded yet (the twin's ADA and CPT files lack those codes), so those two numerators are not yet verified on the twin and read "not yet shown to match CRS" in the parity table.

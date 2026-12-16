@@ -8,6 +8,7 @@ require "rook/ingest"
 # site profile applied at the ingest seam, rook#138
 require "rook/site_profile"
 require "rook/crs"
+require "rook/definitions" # rook#232: measure definitions as data
 require "rook/vfc_eligibility_enforcement_service"
 require "rook/reportable_condition_service"
 

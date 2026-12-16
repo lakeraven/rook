@@ -1,0 +1,260 @@
+schema_version: "1"
+kind: "topic"
+program: "ihs-crs"
+release: "26.0"
+slug: "depression-screening"
+source:
+  file: "GPRAMeasuresV260.txt"
+  sha256: "eb9e00ad82a4847bcbefdb92e46e53f6f36f27fc31bce33c21ce052bf1fdc909"
+  extractor:
+    tool: "rook measure-definitions"
+    version: "1.0.0"
+section: "2.5.4"
+title: "Depression Screening"
+group: "Behavioral Health Group"
+owner_program: null
+national_reporting:
+  id: "depression-screening#national-reporting"
+  section: "2.5.4.2"
+  page: 73
+  pdf_page: 76
+  marker: null
+  text: "NATIONAL (included in IHS Performance Report; reported to OMB and Congress)"
+  taxonomies: []
+  codes: []
+denominators:
+  - id: "depression-screening#denominator-1"
+    section: "2.5.4.3"
+    page: 73
+    pdf_page: 76
+    marker: null
+    text: "Active Clinical patients 12 through 17 years old."
+    taxonomies: []
+    codes: []
+  - id: "depression-screening#denominator-2"
+    section: "2.5.4.3"
+    page: 73
+    pdf_page: 76
+    marker: null
+    text: "Active Clinical patients ages 18 years and older."
+    taxonomies: []
+    codes: []
+  - id: "depression-screening#denominator-3"
+    section: "2.5.4.3"
+    page: 73
+    pdf_page: 76
+    marker: "GPRA"
+    text: "User Population patients ages 12 through 17 years. Broken down by sex."
+    taxonomies: []
+    codes: []
+  - id: "depression-screening#denominator-4"
+    section: "2.5.4.3"
+    page: 73
+    pdf_page: 76
+    marker: "GPRA"
+    text: "User Population patients ages 18 years and older. Broken down by sex."
+    taxonomies: []
+    codes: []
+  - id: "depression-screening#denominator-5"
+    section: "2.5.4.3"
+    page: 73
+    pdf_page: 76
+    marker: null
+    text: "Active Diabetic patients, defined as Active Clinical patients diagnosed with diabetes prior to the Report Period, and at least two visits during the Report Period, and two DM-related visits ever or DM entry on the Problem List. Broken down by sex."
+    taxonomies: []
+    codes: []
+numerators:
+  - id: "depression-screening#numerator-1"
+    section: "2.5.4.4"
+    page: 73
+    pdf_page: 76
+    marker: "GPRA"
+    text: "Patients screened for depression or diagnosed with a mood disorder at any time during the Report Period. Note: This numerator does not include refusals. A. Patients screened for depression during the Report Period. B. Patients with a diagnosis of a mood disorder during the Report Period. C. Patients who were screened in a Behavioral Health clinic."
+    taxonomies: []
+    codes: []
+definitions:
+  - id: "depression-screening#definition-diabetes"
+    section: "2.5.4.5"
+    page: 74
+    pdf_page: 77
+    marker: null
+    text: "Diabetes First DM POV recorded in the V POV file or Problem List Entry where the status is not Deleted with Date of Onset or Date Entered prior to the Report Period: • ICD-9: 250.00 through 250.93 or ICD-10: E10.* through E13.* [SURVEILLANCE DIABETES] • SNOMED data set PXRM DIABETES (Problem List only)"
+    taxonomies:
+      - "SURVEILLANCE DIABETES"
+    codes:
+      - label: "ICD-9"
+        code: "250.00"
+        through: "250.93"
+      - label: "ICD-10"
+        code: "E10.*"
+        through: "E13.*"
+  - id: "depression-screening#definition-depression-screening"
+    section: "2.5.4.5"
+    page: 74
+    pdf_page: 77
+    marker: null
+    text: "Depression Screening Any of the following: • Exam code 36 • POV ICD-10: Z13.3* [BGP DEPRESSION SCRN DXS] • CPT 1220F, 3725F, G0444 [BGP DEPRESSION SCREEN CPTS] • BHS problem code 14.1 (screening for depression) • Measurement of PHQ9, PHQT, or EPDS."
+    taxonomies:
+      - "BGP DEPRESSION SCRN DXS"
+      - "BGP DEPRESSION SCREEN CPTS"
+    codes:
+      - label: "Exam code"
+        code: "36"
+        through: null
+      - label: "POV ICD-10"
+        code: "Z13.3*"
+        through: null
+      - label: "CPT"
+        code: "1220F"
+        through: null
+      - label: "CPT"
+        code: "3725F"
+        through: null
+      - label: "CPT"
+        code: "G0444"
+        through: null
+      - label: "BHS problem code"
+        code: "14.1"
+        through: null
+  - id: "depression-screening#definition-mood-disorders"
+    section: "2.5.4.5"
+    page: 74
+    pdf_page: 77
+    marker: null
+    text: "Mood Disorders At least two visits during the Report Period with POV for: Major Depressive Disorder, Dysthymic Disorder, Depressive Disorder Not Otherwise Specified (NOS), Bipolar I or II Disorder, Cyclothymic Disorder, Bipolar Disorder NOS, Mood Disorder Due to a General Medical Condition, Substance-induced Mood Disorder, or Mood Disorder NOS. These POV codes are: • ICD-10: F01.51, F06.31 through F06.34, F1*.*4, F10.159, F10.180, F10.181, F10.188, F10.259, F10.280, F10.281, F10.288, F10.959, F10.980, F10.981, F10.988, F30.*, F31.0 through F31.71, F31.73 through F31.75, F31.77, F31.81 through F31.9, F32.* through F39, F43.21, F43.23 [BGP MOOD DISORDERS] • BHS POV 14, 15"
+    taxonomies:
+      - "BGP MOOD DISORDERS"
+    codes:
+      - label: "ICD-10"
+        code: "F01.51"
+        through: null
+      - label: "ICD-10"
+        code: "F06.31"
+        through: "F06.34"
+      - label: "ICD-10"
+        code: "F1*.*4"
+        through: null
+      - label: "ICD-10"
+        code: "F10.159"
+        through: null
+      - label: "ICD-10"
+        code: "F10.180"
+        through: null
+      - label: "ICD-10"
+        code: "F10.181"
+        through: null
+      - label: "ICD-10"
+        code: "F10.188"
+        through: null
+      - label: "ICD-10"
+        code: "F10.259"
+        through: null
+      - label: "ICD-10"
+        code: "F10.280"
+        through: null
+      - label: "ICD-10"
+        code: "F10.281"
+        through: null
+      - label: "ICD-10"
+        code: "F10.288"
+        through: null
+      - label: "ICD-10"
+        code: "F10.959"
+        through: null
+      - label: "ICD-10"
+        code: "F10.980"
+        through: null
+      - label: "ICD-10"
+        code: "F10.981"
+        through: null
+      - label: "ICD-10"
+        code: "F10.988"
+        through: null
+      - label: "ICD-10"
+        code: "F30.*"
+        through: null
+      - label: "ICD-10"
+        code: "F31.0"
+        through: "F31.71"
+      - label: "ICD-10"
+        code: "F31.73"
+        through: "F31.75"
+      - label: "ICD-10"
+        code: "F31.77"
+        through: null
+      - label: "ICD-10"
+        code: "F31.81"
+        through: "F31.9"
+      - label: "ICD-10"
+        code: "F32.*"
+        through: "F39"
+      - label: "ICD-10"
+        code: "F43.21"
+        through: null
+      - label: "ICD-10"
+        code: "F43.23"
+        through: null
+      - label: "BHS POV"
+        code: "14"
+        through: null
+      - label: "BHS POV"
+        code: "15"
+        through: null
+  - id: "depression-screening#definition-behavioral-health-clinic"
+    section: "2.5.4.5"
+    page: 74
+    pdf_page: 77
+    marker: null
+    text: "Behavioral Health Clinic • Clinic codes C4, C9, 14, 43, 48"
+    taxonomies: []
+    codes:
+      - label: "Clinic codes"
+        code: "C4"
+        through: null
+      - label: "Clinic codes"
+        code: "C9"
+        through: null
+      - label: "Clinic codes"
+        code: "14"
+        through: null
+      - label: "Clinic codes"
+        code: "43"
+        through: null
+      - label: "Clinic codes"
+        code: "48"
+        through: null
+target:
+  id: "depression-screening#target"
+  section: "2.5.4.6"
+  page: 74
+  pdf_page: 77
+  marker: null
+  text: "Ages 12–17 years: During GPRA Year 2026, achieve the target rate of 36.1% for the proportion of patients ages 12 through 17 years who receive annual screening for depression. Ages 18 years and older: During GPRA Year 2026, achieve the target rate of 39.6% for the proportion of adults ages 18 and older who receive annual screening for depression."
+  taxonomies: []
+  codes: []
+patient_lists:
+  - id: "depression-screening#patient-list-1"
+    section: "2.5.4.7"
+    page: 75
+    pdf_page: 78
+    marker: null
+    text: "List of User Population patients 18 years and older screened for depression or diagnosed with mood disorder."
+    taxonomies: []
+    codes: []
+  - id: "depression-screening#patient-list-2"
+    section: "2.5.4.7"
+    page: 75
+    pdf_page: 78
+    marker: null
+    text: "List of User Population patients 18 years and older not screened for depression or diagnosed with mood disorder."
+    taxonomies: []
+    codes: []
+notes:
+  - id: "depression-screening#note-1"
+    section: "2.5.4.5"
+    page: 73
+    pdf_page: 76
+    marker: null
+    text: "Note: Visit data can be found in PCC or BHS."
+    taxonomies: []
+    codes: []

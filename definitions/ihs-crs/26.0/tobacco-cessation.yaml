@@ -1,0 +1,250 @@
+schema_version: "1"
+kind: "topic"
+program: "ihs-crs"
+release: "26.0"
+slug: "tobacco-cessation"
+source:
+  file: "GPRAMeasuresV260.txt"
+  sha256: "eb9e00ad82a4847bcbefdb92e46e53f6f36f27fc31bce33c21ce052bf1fdc909"
+  extractor:
+    tool: "rook measure-definitions"
+    version: "1.0.0"
+section: "2.4.5"
+title: "Tobacco Cessation"
+group: "Cancer Screening Group"
+owner_program: null
+national_reporting:
+  id: "tobacco-cessation#national-reporting"
+  section: "2.4.5.2"
+  page: 61
+  pdf_page: 64
+  marker: null
+  text: "NATIONAL (included in IHS Performance Report; reported to OMB and Congress)"
+  taxonomies: []
+  codes: []
+denominators:
+  - id: "tobacco-cessation#denominator-1"
+    section: "2.4.5.3"
+    page: 62
+    pdf_page: 65
+    marker: "GPRA"
+    text: "User Population patients identified as current tobacco users. Broken down by sex and age groups: younger than 12 years old, 12 through 17, 18 and older."
+    taxonomies: []
+    codes: []
+  - id: "tobacco-cessation#denominator-2"
+    section: "2.4.5.3"
+    page: 62
+    pdf_page: 65
+    marker: null
+    text: "Active clinical patients identified as current tobacco users."
+    taxonomies: []
+    codes: []
+numerators:
+  - id: "tobacco-cessation#numerator-1"
+    section: "2.4.5.4"
+    page: 62
+    pdf_page: 65
+    marker: null
+    text: "Patients who have received tobacco cessation counseling or received a prescription for a smoking cessation aid anytime during the Report Period."
+    taxonomies: []
+    codes: []
+  - id: "tobacco-cessation#numerator-2"
+    section: "2.4.5.4"
+    page: 62
+    pdf_page: 65
+    marker: null
+    text: "Patients identified as having quit their tobacco use anytime during the Report Period."
+    taxonomies: []
+    codes: []
+  - id: "tobacco-cessation#numerator-3"
+    section: "2.4.5.4"
+    page: 62
+    pdf_page: 65
+    marker: "GPRA"
+    text: "Patients who received tobacco cessation counseling, received a prescription for a tobacco cessation aid, or quit their tobacco use anytime during the Report Period."
+    taxonomies: []
+    codes: []
+definitions:
+  - id: "tobacco-cessation#definition-denominator"
+    section: "2.4.5.5"
+    page: 62
+    pdf_page: 65
+    marker: null
+    text: "Denominator Current Tobacco Users or Tobacco Users in Cessation: CRS will search first for all health factors documented in the TOBACCO (SMOKING) [C017], TOBACCO (SMOKELESS – CHEWING/DIP) [C016] and E-CIGARETTES [C019] categories during the Report Period. If health factor(s) are found and at least one of them is one of the health factors listed below, the patient is counted as a current tobacco user. The patient is not counted as receiving cessation counseling. Tobacco User Health Factors (TUHFs): • SMOKER category: – Current Smoker, status unknown [F002] – Current Smoker, every day [F108] – Current Smoker, some day [F109] – Heavy Tobacco Smoker [F121] – Light Tobacco Smoker [F122] • SMOKELESS category: – Current Smokeless [F003] • E-Cigarettes category: – Current E-cigarette user w/nicotine [F124] If no TUHF listed above was found in each of the three categories (SMOKER, SMOKELESS, and E-Cigarettes) during the specified time frame, CRS will then search for the most recent health factor in each category documented during an expanded time frame of any time prior to the Report Period. For example, a patient with the most recent health factor being documented five years prior to the Report Period. Note: If multiple health factors of the same category were documented on the same date and if any of them are TUHF(s), all the health factors of the same category will be considered as TUHF(s). If a health factor is found during the expanded time frame and is a TUHF, the patient will be considered a current tobacco user. If a TUHF is not found, the patient is considered a non-tobacco user and will not be included in the denominator. A patient is considered a smoker if any of the following health factors are found: Current Smoker, status unknown [F002]; Current Smoker, every day [F108]; Current Smoker, some day [F109]; Heavy Tobacco Smoker [F121]; Light Tobacco Smoker [F122]. A patient is considered a smokeless user if any of the following health factors are found: Current Smokeless [F003]. A patient is considered an E-Cigarette user if any of the following health factors are found: Current E-cigarette user w/nicotine [F124]."
+    taxonomies: []
+    codes: []
+  - id: "tobacco-cessation#definition-tobacco-cessation-counseling"
+    section: "2.4.5.5"
+    page: 63
+    pdf_page: 66
+    marker: null
+    text: "Tobacco Cessation Counseling Any of the following documented anytime during the Report Period: • Patient education codes containing “TO-,” “-TO,” “-SHS,” 305.1, 305.1* (old codes), 649.00 through 649.04, V15.82, F17.2*, O99.33*, Z71.6, Z72.0, Z87.891, D1320, 99406, 99407, 4000F, G0030, G9016, G9458, or SNOMED data set PXRM BGP TOBACCO SCREENED. • Clinic code 94 (tobacco cessation clinic) • RPMS Dental/ADA CDT code 1320, D1320 • CPT D1320, 99406, 99407, G0030, G9016, G9458, 4000F • POV ICD-10: Z71.6"
+    taxonomies: []
+    codes:
+      - label: "Patient education codes containing"
+        code: "305.1"
+        through: null
+      - label: "Patient education codes containing"
+        code: "305.1*"
+        through: null
+      - label: "Patient education codes containing"
+        code: "649.00"
+        through: "649.04"
+      - label: "Patient education codes containing"
+        code: "V15.82"
+        through: null
+      - label: "Patient education codes containing"
+        code: "F17.2*"
+        through: null
+      - label: "Patient education codes containing"
+        code: "O99.33*"
+        through: null
+      - label: "Patient education codes containing"
+        code: "Z71.6"
+        through: null
+      - label: "Patient education codes containing"
+        code: "Z72.0"
+        through: null
+      - label: "Patient education codes containing"
+        code: "Z87.891"
+        through: null
+      - label: "Patient education codes containing"
+        code: "D1320"
+        through: null
+      - label: "Patient education codes containing"
+        code: "99406"
+        through: null
+      - label: "Patient education codes containing"
+        code: "99407"
+        through: null
+      - label: "Patient education codes containing"
+        code: "4000F"
+        through: null
+      - label: "Patient education codes containing"
+        code: "G0030"
+        through: null
+      - label: "Patient education codes containing"
+        code: "G9016"
+        through: null
+      - label: "Patient education codes containing"
+        code: "G9458"
+        through: null
+      - label: "Clinic code"
+        code: "94"
+        through: null
+      - label: "RPMS Dental/ADA CDT code"
+        code: "1320"
+        through: null
+      - label: "RPMS Dental/ADA CDT code"
+        code: "D1320"
+        through: null
+      - label: "CPT"
+        code: "D1320"
+        through: null
+      - label: "CPT"
+        code: "99406"
+        through: null
+      - label: "CPT"
+        code: "99407"
+        through: null
+      - label: "CPT"
+        code: "G0030"
+        through: null
+      - label: "CPT"
+        code: "G9016"
+        through: null
+      - label: "CPT"
+        code: "G9458"
+        through: null
+      - label: "CPT"
+        code: "4000F"
+        through: null
+      - label: "POV ICD-10"
+        code: "Z71.6"
+        through: null
+  - id: "tobacco-cessation#definition-prescription-for-tobacco-cessation-aid"
+    section: "2.4.5.5"
+    page: 64
+    pdf_page: 67
+    marker: null
+    text: "Prescription for Tobacco Cessation Aid Any of the following documented anytime during the Report Period: • Prescription for medication in the site-populated BGP ECQM TOB CESSATION MEDS taxonomy that does not have a comment of RETURNED TO STOCK • Prescription for any medication with name containing “NICOTINE PATCH,” “NICOTINE POLACRILEX,” “NICOTINE INHALER,” “NICOTINE NASAL SPRAY” that does not have a comment of RETURNED TO STOCK • CPT 4001F"
+    taxonomies: []
+    codes:
+      - label: "CPT"
+        code: "4001F"
+        through: null
+  - id: "tobacco-cessation#definition-quit-tobacco-use"
+    section: "2.4.5.5"
+    page: 64
+    pdf_page: 67
+    marker: null
+    text: "Quit Tobacco Use In order to meet the Quit Tobacco Use numerator, the patient must quit all forms of tobacco for which s/he is a user. If the patient is a smoker, the last documented health factor must be one of the following: Previous (former) smoker [F004], Cessation-Smoker [F024]. If the patient is a smokeless user, the last documented health factor must be one of the following: Previous (former) smokeless [F005], Cessation-Smokeless [F023]. If the patient is an E-Cigarette user, the last documented health factor must be one of the following: Former E-cigarette user [F126], Cessation ENDS user [F125]."
+    taxonomies: []
+    codes: []
+  - id: "tobacco-cessation#definition-health-factor-to-snomed-mapping"
+    section: "2.4.5.5"
+    page: 64
+    pdf_page: 67
+    marker: null
+    text: "Health Factor to SNOMED Mapping IHS Tobacco Health Factor codes are mapped to SNOMED CT codes. These codes that are represented by the Health Factors are listed in Table 2-1, Table 2-2, and Table 2-3. Table 2-1: Smoking Health Factors mapped to SNOMED codes Health Factor SNOMED CT Current Smoker, status unknown 77176002 Current Smoker, every day 449868002 Current Smoker, some day 428041000124106 Heavy Tobacco Smoker N/A Light Tobacco Smoker N/A Previous (former) Smoker 8517006 Cessation-Smoker 8517006 Table 2-2: Smokeless Tobacco Health Factors mapped to SNOMED codes Health Factor SNOMED CT Current Smokeless N/A Previous (former) Smokeless N/A Cessation-Smokeless N/A Table 2-3: E-Cigarette Health Factors mapped to SNOMED codes Health Factor SNOMED CT Current E-Cigarette User w/nicotine 785889008 Former E-Cigarette User N/A Cessation ENDS User N/A"
+    taxonomies: []
+    codes: []
+target:
+  id: "tobacco-cessation#target"
+  section: "2.4.5.6"
+  page: 65
+  pdf_page: 68
+  marker: null
+  text: "During GPRA Year 2026, achieve the target rate of 27.5% for the proportion of tobacco-using patients who receive tobacco cessation intervention."
+  taxonomies: []
+  codes: []
+patient_lists:
+  - id: "tobacco-cessation#patient-list-1"
+    section: "2.4.5.7"
+    page: 65
+    pdf_page: 68
+    marker: null
+    text: "List of tobacco users with documented tobacco cessation intervention or who quit their tobacco use."
+    taxonomies: []
+    codes: []
+  - id: "tobacco-cessation#patient-list-2"
+    section: "2.4.5.7"
+    page: 65
+    pdf_page: 68
+    marker: null
+    text: "List of tobacco users without documented tobacco cessation intervention and did not quit their tobacco use."
+    taxonomies: []
+    codes: []
+  - id: "tobacco-cessation#patient-list-3"
+    section: "2.4.5.7"
+    page: 65
+    pdf_page: 68
+    marker: null
+    text: "List of tobacco users with documented tobacco cessation intervention."
+    taxonomies: []
+    codes: []
+  - id: "tobacco-cessation#patient-list-4"
+    section: "2.4.5.7"
+    page: 65
+    pdf_page: 68
+    marker: null
+    text: "List of tobacco users without documented tobacco cessation intervention."
+    taxonomies: []
+    codes: []
+  - id: "tobacco-cessation#patient-list-5"
+    section: "2.4.5.7"
+    page: 65
+    pdf_page: 68
+    marker: null
+    text: "List of tobacco users who quit tobacco use."
+    taxonomies: []
+    codes: []
+  - id: "tobacco-cessation#patient-list-6"
+    section: "2.4.5.7"
+    page: 65
+    pdf_page: 68
+    marker: null
+    text: "List of tobacco users who did not quit tobacco use."
+    taxonomies: []
+    codes: []
+notes: []
