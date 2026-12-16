@@ -1,0 +1,106 @@
+# Influenza Immunization (CRS 26.0; §2.3.1)
+
+- Spec: `evidence/crs-v26/spec/influenza.txt` (§2.3.1 Influenza)
+- Age rule: `evidence/crs-v26/spec/populations.txt` (§1.2.1)
+- M: the CRS 26.0 routines read from the CRS twin (`;;26.0;IHS CLINICAL REPORTING;;FEB 20, 2026;Build 18`,
+  openrpms image `bcer-9.0-20261203-78e84d9-ydb`). The twin's routines are not committed, so these
+  checksums are recorded here, not locked: sha256 of each routine file as read.
+
+  | Routine | sha256 |
+  |---|---|
+  | `BGP0D3.m` | `169392744280fca451ffff95c16f59f954d8afc3387143aafda490ad47953c68` |
+  | `BGP0D37.m` | `44959f906393b452b919fbeaa9ec50381af3983f6ecf3aa624324a663bee5418` |
+  | `BGP0D36.m` | `31eff6c23bd2c9b7978115540afffe35599c9e260b16ee7ba4709359b0d94924` |
+  | `BGP0UTL1.m` | `3f0df88ef9a0059ebf0948f47fe736ef8b553c8b0617eddf16a4b34e7070c1e0` |
+  | `BGP0DU.m` | `a838b97e8908e4347411193c35603bf37f06d615c5457cfe0f8126769b6a4bbb` |
+
+- Taxonomies: `[BGP FLU IZ CVX CODES]`, `[BGP CPT FLU]`, `[BGP FLU IZ DXS]` (→ #83–#85). The code lists are the
+  §2.3.1.5 text; the twin's taxonomies (`^ATXAX`, read-only) match two of the three exactly and add CVX 338 to
+  `[BGP FLU IZ CVX CODES]` (Divergence flags; open question 1).
+
+## CRS 26.0 delta
+
+Current text: `evidence/crs-v26/spec/influenza.txt`.
+
+Rook had no influenza logic before, so no comparison with the superseded text is made here. Targets in the CRS 26.0
+text: children 18.3%, adults 21.0% (§2.3.1.6).
+
+## Age
+
+Both GPRA strata age at the **report period start**. `I12^BGP0D3` sets `BGPAGEB` (the CRS day-count age,
+`PatientRecord#crs_age_on(period.start_date)`) and `BGPAIM=$$AGE^BGP0D36(DFN,2,BGPBDATE)`, the age in completed
+calendar months. `AGE^BGP0D36` computes `12*(y2-y1) + (m2-m1)`, less one when the day of month is earlier than the
+birth day: integer year/month/day arithmetic (`PatientRecord#crs_age_in_months_on`), not `Date#>>`, which clamps to
+month end (born 2024-08-31, on 2025-02-28 that is 5 months, not 6). A date before birth gives no age, so the patient is
+in no stratum. §1.2.1 (`evidence/crs-v26/spec/populations.txt`) agrees: age is as of the beginning of the Report Period.
+
+- 6 months through 17 years: `BGPD13` is `BGPAIM>5,BGPAGEB<18,BGPACTUP`.
+- 18 and older: `BGPD16` is `BGPAGEB>17,BGPACTUP`.
+
+A patient who is 17 at the period start and 18 by its end is in the pediatric stratum only.
+
+## Denominators
+
+Only denominators 3 and 4 of §2.3.1.3 (GPRA, User Population) are encoded. Denominators 1, 2 (Active Clinical) and 5
+(User Population 65 and older) are not GPRA and are out of scope.
+
+## Numerator
+
+`FLU^BGP0D37` returns 1 (vaccine) or 3 (contraindication or NMI refusal); both count. Arms:
+
+1. Vaccine, V IMMUNIZATION: CVX in `[BGP FLU IZ CVX CODES]` (§2.3.1.5): 15, 16, 88, 111, 123, 125-128, 135, 140, 141,
+   144, 149, 150, 151, 153, 155, 158, 160, 161, 166, 168, 171, 185, 186, 194, 197, 200-202, 205, 231, 320, 333.
+2. Vaccine, POV `[BGP FLU IZ DXS]`: ICD-9 V04.8 and V04.81 (old codes).
+3. Vaccine, CPT (V CPT or V TRANSACTION) in `[BGP CPT FLU]`: 90630, 90653-90664, 90666, 90668, 90672-90674, 90682,
+   90685-90689, 90694, 90724, 90756, G0008, G8108, Q2034-Q2039 (HCPCS G/Q codes ride the CPT system, as RPMS stores
+   them in its CPT file).
+4. Contraindication (`FLCONT^BGP0D37`): an Immunization-package contraindication for a vaccine whose CVX is in the
+   influenza list, reason name exactly `Anaphylaxis` (`Anaphylactic Egg Allergy` does not count), dated from the
+   date of birth through the period end, inclusive. An undated one never counts.
+5. NMI refusal (`NMIREF^BGP0UTL1`): a refusal of an influenza vaccine with refusal reason `N` (NOT MEDICALLY
+   INDICATED), dated from the date of birth through the period end, inclusive. No other refusal counts.
+
+CVX 338, a zero-padded CVX such as `015`, CPT 90665, 90667, 90675, Q2040 and ICD-10 Z23 do not count.
+
+## Window decision (open question 2)
+
+The text says the vaccine must be documented during the Report Period (§2.3.1.5); `FLU^BGP0D37` reads
+`BD=ED-365` to `ED`. For the one-year GPRA period the two are the same day range up to a leap day. Rook uses the
+intersection, `[max(period start, period end - 365 days), period end]`, inclusive, so it never counts a vaccine CRS
+would not, and never one outside the Report Period. Twin parity (rook#150 style) must decide whether this differs for
+periods longer than a year.
+
+## Divergence flags
+
+- **CVX 338 (open question 1).** The twin's `[BGP FLU IZ CVX CODES]` adds CVX 338 to the §2.3.1.5 text. Rook keeps the
+  text: a 338 Immunization does not count. `[BGP CPT FLU]` and `[BGP FLU IZ DXS]` match the text.
+- Window: see above.
+
+## Fail-closed rules
+
+- Status: an Immunization counts as a vaccine only with `status` `completed`; the only other counted form is the
+  NMI-refusal Immunization (`not-done` with the NMI reason). `entered-in-error`, any other status, or none never
+  counts. A Procedure counts only with status `completed`. A POV or contraindication with a `verificationStatus`
+  coding `entered-in-error` or `refuted` never counts. Codes must be Strings and match exactly (no padding or
+  whitespace folding), under the declared system.
+- Dates are read with `PatientRecord.parse_fhir_date` after the record is classified by status or form and code. A
+  qualifying influenza record with no parseable date (missing or malformed) never counts, never raises, and is counted
+  by `NationalGpraReport#undetermined_influenza_records` (across every patient record, held-out patients included). A
+  non-influenza record's date is never read.
+- Immunizations (not `entered-in-error`) with no coding in the CVX system carrying a String code are counted by
+  `#unclassified_immunizations`: Rook cannot tell whether they are influenza. They never count.
+- Care gaps: a denominator patient outside the numerator who has an undated qualifying record or an unclassified
+  Immunization gets a reason saying Rook cannot determine the answer; otherwise the reason is "No influenza vaccine,
+  contraindication or NMI refusal documented".
+- Influenza is not in `results`, `memberships`, the renderers or the golden master until twin parity; it is computed
+  through `influenza_results` and the label lookup only (`Influenza 6 months-17`, `Influenza 18+`).
+
+## Not encoded (fail closed; open questions)
+
+3. CPT NMI refusals (`CPTREFT^BGP0UTL1` with "N" on `[BGP CPT FLU]`) are not read: a Procedure refusal never counts.
+4. A refusal recorded against the Immunization file entry, which the M resolves through `^AUTTIMM("C",CVX)`, versus
+   any CVX: Rook accepts a refusal Immunization whose CVX is in the influenza list.
+
+## Out of scope
+
+- Denominators 1, 2 and 5; patient lists (§2.3.1.7); twin parity recording.

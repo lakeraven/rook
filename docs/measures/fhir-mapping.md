@@ -21,7 +21,11 @@ CRS-relevant information shows up as a parity break. Entries marked
 | POV (V POV) | `Condition` — category `encounter-diagnosis`, ICD-10-CM coding, `encounter` reference, `recordedDate` = visit date |
 | Problem List entry | `Condition` — category `problem-list-item`, `clinicalStatus` active/inactive, `recordedDate` = date entered, optional `onsetDateTime`. A DELETED entry is **not exported** (absence = deleted); CRS status rules ("not Deleted" vs "not Inactive or Deleted") are then per-measure `clinicalStatus` checks |
 | Lab test (V LAB) | `Observation` — category `laboratory`, LOINC coding, `effectiveDateTime` = visit/specimen date-time, **`issued` = result date-time** (CRS orders by result date-time, falling back to visit date-time — mapped as `issued || effectiveDateTime`), `valueQuantity`. Test without result: no `value[x]`, `dataAbsentReason` `unknown`, no `issued` |
-| CPT evidence (V CPT / transactions) | `Procedure` — CPT coding, `performedDateTime`; dental CPT evidence counts only with `status` `completed`. Gap: Access and Sealants read only V CPT in CRS, but this one mapping also carries V TRANSACTION codes, so a transaction-only D0120 or D1351 is counted that CRS would not (#150) |
+| CPT evidence (V CPT / transactions) | `Procedure` — CPT coding (influenza HCPCS G/Q codes too, as RPMS stores them in its CPT file), `performedDateTime`; dental and influenza CPT evidence counts only with `status` `completed`. Gap: Access and Sealants read only V CPT in CRS, but this one mapping also carries V TRANSACTION codes, so a transaction-only D0120 or D1351 is counted that CRS would not (#150) |
+| Influenza vaccine (V IMMUNIZATION) | `Immunization` — `patient.reference`, `status` `completed`, `vaccineCode.coding` system `http://hl7.org/fhir/sid/cvx` with a String code (exact match), `occurrenceDateTime`; any other or absent status never counts *(provisional)* |
+| Influenza NMI refusal (PCC refusal) | `Immunization` — `status` `not-done`, a CVX in the influenza list, `statusReason.coding` system `https://terminology.lakeraven.com/CodeSystem/pcc-refusal-reason` code `N` (NOT MEDICALLY INDICATED), `occurrenceDateTime` = refusal date; any other reason never counts *(provisional)* |
+| Influenza contraindication (Immunization package) | `AllergyIntolerance` — `patient.reference`, `code.coding` CVX = the contraindicated vaccine, `reaction.manifestation.coding` system `https://terminology.lakeraven.com/CodeSystem/rpms-immunization-contraindication` code exactly `Anaphylaxis`, `recordedDate` = contraindication date; rejected when a `verificationStatus` coding is `entered-in-error` or `refuted` *(provisional)* |
+| Influenza POV (old ICD-9) | `Condition` — category `encounter-diagnosis`, system `http://hl7.org/fhir/sid/icd-9-cm` code `V04.8` or `V04.81`, `recordedDate` only *(provisional)* |
 | BP (V MEASUREMENT) | `Observation` — vital-signs, LOINC `85354-9` with `8480-6`/`8462-4` components, `effectiveDateTime`, `encounter` reference (class/clinic determine ER exclusion) |
 | PHQ-9 / PHQ-T / EPDS (V MEASUREMENT) | `Observation` — survey; LOINC `44261-6` (PHQ-9 total) or system `https://terminology.lakeraven.com/CodeSystem/rpms-measurement-type` code `PHQ9`/`PHQT`/`EPDS` *(provisional)*, `valueQuantity`, `effectiveDateTime` |
 | Exam (V EXAM / BH exam 36) | `Observation` — system `https://terminology.lakeraven.com/CodeSystem/bh-exam` code `36`, `valueCodeableConcept` from `…/CodeSystem/bh-exam-result` (`P`/`N`/`R`), `effectiveDateTime` *(provisional)* |
@@ -34,7 +38,8 @@ CRS-relevant information shows up as a parity break. Entries marked
 
 - **Service category I (In Hospital)** has no v3-ActCode equivalent and no row;
   it must not collapse into `IMP` (H) — BP exclusions need H and I distinct.
-- **ICD-9** facts (diabetes 250.\*, HTN 401.\*, ESRD DX/procs) have no row;
+- **ICD-9** facts (diabetes 250.\*, HTN 401.\*, ESRD DX/procs) have no row
+  (influenza V04.8/V04.81 is the exception, see the influenza POV row);
   historical POVs/Problem List entries are unrepresentable yet.
 - **SNOMED Problem List sets** (PXRM DIABETES / ESSENTIAL HYPERTENSION / END
   STAGE RENAL DISEASE) have no specified coding slot and no engine support.
