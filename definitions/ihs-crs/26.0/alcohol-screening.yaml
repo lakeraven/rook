@@ -1,0 +1,384 @@
+schema_version: "1"
+kind: "topic"
+program: "ihs-crs"
+release: "26.0"
+slug: "alcohol-screening"
+source:
+  file: "GPRAMeasuresV260.txt"
+  sha256: "eb9e00ad82a4847bcbefdb92e46e53f6f36f27fc31bce33c21ce052bf1fdc909"
+  extractor:
+    tool: "rook measure-definitions"
+    version: "1.0.0"
+section: "2.5.1"
+title: "Alcohol Screening"
+group: "Behavioral Health Group"
+owner_program: null
+national_reporting:
+  id: "alcohol-screening#national-reporting"
+  section: "2.5.1.2"
+  page: 66
+  pdf_page: 69
+  marker: null
+  text: "NATIONAL (included in IHS Performance Report; reported to OMB and Congress)"
+  taxonomies: []
+  codes: []
+denominators:
+  - id: "alcohol-screening#denominator-1"
+    section: "2.5.1.3"
+    page: 66
+    pdf_page: 69
+    marker: null
+    text: "Active Clinical Plus BH patients ages 9 through 75 years."
+    taxonomies: []
+    codes: []
+  - id: "alcohol-screening#denominator-2"
+    section: "2.5.1.3"
+    page: 66
+    pdf_page: 69
+    marker: null
+    text: "Female Active Clinical patients ages 14 through 46 (child-bearing age)."
+    taxonomies: []
+    codes: []
+  - id: "alcohol-screening#denominator-3"
+    section: "2.5.1.3"
+    page: 66
+    pdf_page: 69
+    marker: null
+    text: "Female Active Clinical patients ages 14 to 46 screened for alcohol use during the Report Period, not including refusals. Note: This denominator does not include patients with a screening refusal or an alcohol-related diagnosis or patient education."
+    taxonomies: []
+    codes: []
+  - id: "alcohol-screening#denominator-4"
+    section: "2.5.1.3"
+    page: 66
+    pdf_page: 69
+    marker: "GPRA"
+    text: "User Population patients ages 9 through 75."
+    taxonomies: []
+    codes: []
+  - id: "alcohol-screening#denominator-5"
+    section: "2.5.1.3"
+    page: 66
+    pdf_page: 69
+    marker: null
+    text: "User Population patients ages 9 through 75 screened for alcohol use during the Report Period, not including refusals or patient education. Note: This denominator does not include patients with a screening refusal or an alcohol-related diagnosis or patient education."
+    taxonomies: []
+    codes: []
+numerators:
+  - id: "alcohol-screening#numerator-1"
+    section: "2.5.1.4"
+    page: 66
+    pdf_page: 69
+    marker: "GPRA"
+    text: "Patients screened for alcohol use or who had an alcohol-related diagnosis during the Report Period (with Denominators 1, 4). Note: This numerator does not include refusals or alcohol-related patient education."
+    taxonomies: []
+    codes: []
+  - id: "alcohol-screening#numerator-2"
+    section: "2.5.1.4"
+    page: 66
+    pdf_page: 69
+    marker: null
+    text: "Patients with alcohol-related patient education during the Report Period (with Denominator 4)."
+    taxonomies: []
+    codes: []
+  - id: "alcohol-screening#numerator-3"
+    section: "2.5.1.4"
+    page: 66
+    pdf_page: 69
+    marker: null
+    text: "Patients who screened positive for alcohol use (with Denominators 3 and 5)."
+    taxonomies: []
+    codes: []
+  - id: "alcohol-screening#numerator-4"
+    section: "2.5.1.4"
+    page: 66
+    pdf_page: 69
+    marker: null
+    text: "Patients screened for alcohol use, had an alcohol-related diagnosis, or received alcohol-related patient education during the Report Period (with Denominator 2). Note: This numerator does not include refusals."
+    taxonomies: []
+    codes: []
+definitions:
+  - id: "alcohol-screening#definition-alcohol-screening"
+    section: "2.5.1.5"
+    page: 67
+    pdf_page: 70
+    marker: null
+    text: "Alcohol Screening Any of the following during the Report Period: • PCC Exam code 35 • Health Factors: – Any Cut Down, Annoyed, Guilty, and Eye Opener (CAGE) Health Factor [F018-F022] or CAGE-Adapted to Include Drugs (CAGE-AID) [F210- F214] – Any TAPS-Alcohol [F175-F179] • Behavioral Health System (BHS) problem code 29.1 (screening for alcoholism) • CPT 99408, 99409, G0396, G0397, G0442, G0443, G2011, G2196, G2197, H0049, H0050, 3016F [BGP ALCOHOL SCREENING CPTS] • Measurement of AUDT, AUDC, or CRFT"
+    taxonomies:
+      - "BGP ALCOHOL SCREENING CPTS"
+    codes:
+      - label: "PCC Exam code"
+        code: "35"
+        through: null
+      - label: "Behavioral Health System (BHS) problem code"
+        code: "29.1"
+        through: null
+      - label: "CPT"
+        code: "99408"
+        through: null
+      - label: "CPT"
+        code: "99409"
+        through: null
+      - label: "CPT"
+        code: "G0396"
+        through: null
+      - label: "CPT"
+        code: "G0397"
+        through: null
+      - label: "CPT"
+        code: "G0442"
+        through: null
+      - label: "CPT"
+        code: "G0443"
+        through: null
+      - label: "CPT"
+        code: "G2011"
+        through: null
+      - label: "CPT"
+        code: "G2196"
+        through: null
+      - label: "CPT"
+        code: "G2197"
+        through: null
+      - label: "CPT"
+        code: "H0049"
+        through: null
+      - label: "CPT"
+        code: "H0050"
+        through: null
+      - label: "CPT"
+        code: "3016F"
+        through: null
+  - id: "alcohol-screening#definition-alcohol-related-diagnosis"
+    section: "2.5.1.5"
+    page: 67
+    pdf_page: 70
+    marker: null
+    text: "Alcohol-Related Diagnosis Any of the following during the Report Period: • Alcohol-related Diagnosis – POV or Current Problem List ICD-10: F10.1*, F10.20, F10.220 through F10.29, F10.920 through F10.982, F10.99, G62.1 [BGP ALCOHOL DXS] – SNOMED data set PXRM BGP ETOH RELATED DX (Problem List only) – BHS POV or Problem Codes 10, 12.1, 14.2, 17.1, 18.1, 20.1, 22.1, 27, 29"
+    taxonomies:
+      - "BGP ALCOHOL DXS"
+    codes:
+      - label: "ICD-10"
+        code: "F10.1*"
+        through: null
+      - label: "ICD-10"
+        code: "F10.20"
+        through: null
+      - label: "ICD-10"
+        code: "F10.220"
+        through: "F10.29"
+      - label: "ICD-10"
+        code: "F10.920"
+        through: "F10.982"
+      - label: "ICD-10"
+        code: "F10.99"
+        through: null
+      - label: "ICD-10"
+        code: "G62.1"
+        through: null
+      - label: "BHS POV or Problem Codes"
+        code: "10"
+        through: null
+      - label: "BHS POV or Problem Codes"
+        code: "12.1"
+        through: null
+      - label: "BHS POV or Problem Codes"
+        code: "14.2"
+        through: null
+      - label: "BHS POV or Problem Codes"
+        code: "17.1"
+        through: null
+      - label: "BHS POV or Problem Codes"
+        code: "18.1"
+        through: null
+      - label: "BHS POV or Problem Codes"
+        code: "20.1"
+        through: null
+      - label: "BHS POV or Problem Codes"
+        code: "22.1"
+        through: null
+      - label: "BHS POV or Problem Codes"
+        code: "27"
+        through: null
+      - label: "BHS POV or Problem Codes"
+        code: "29"
+        through: null
+  - id: "alcohol-screening#definition-alcohol-related-patient-education"
+    section: "2.5.1.5"
+    page: 67
+    pdf_page: 70
+    marker: null
+    text: "Alcohol-Related Patient Education Any of the following during the Report Period: • All Patient Education codes containing “AOD-” or “-AOD,” “CD-” or “-CD” (old codes), or F10.1*, F10.20, F10.220-F10.29, F10.920-F10.982, F10.99, G62.1 [BGP ALCOHOL DXS], 99408, 99409, G0396, G0397, G0442, G0443, G2011, G2196, G2197, H0049, H0050, 3016F [BGP ALCOHOL SCREENING CPTS], or SNOMED 408947007 or data set PXRM BGP ETOH RELATED DX."
+    taxonomies:
+      - "BGP ALCOHOL DXS"
+      - "BGP ALCOHOL SCREENING CPTS"
+    codes:
+      - label: "Patient Education codes containing"
+        code: "F10.1*"
+        through: null
+      - label: "Patient Education codes containing"
+        code: "F10.20"
+        through: null
+      - label: "Patient Education codes containing"
+        code: "F10.220"
+        through: "F10.29"
+      - label: "Patient Education codes containing"
+        code: "F10.920"
+        through: "F10.982"
+      - label: "Patient Education codes containing"
+        code: "F10.99"
+        through: null
+      - label: "Patient Education codes containing"
+        code: "G62.1"
+        through: null
+      - label: "Patient Education codes containing"
+        code: "99408"
+        through: null
+      - label: "Patient Education codes containing"
+        code: "99409"
+        through: null
+      - label: "Patient Education codes containing"
+        code: "G0396"
+        through: null
+      - label: "Patient Education codes containing"
+        code: "G0397"
+        through: null
+      - label: "Patient Education codes containing"
+        code: "G0442"
+        through: null
+      - label: "Patient Education codes containing"
+        code: "G0443"
+        through: null
+      - label: "Patient Education codes containing"
+        code: "G2011"
+        through: null
+      - label: "Patient Education codes containing"
+        code: "G2196"
+        through: null
+      - label: "Patient Education codes containing"
+        code: "G2197"
+        through: null
+      - label: "Patient Education codes containing"
+        code: "H0049"
+        through: null
+      - label: "Patient Education codes containing"
+        code: "H0050"
+        through: null
+      - label: "Patient Education codes containing"
+        code: "3016F"
+        through: null
+      - label: "SNOMED"
+        code: "408947007"
+        through: null
+  - id: "alcohol-screening#definition-positive-screen-for-alcohol-use"
+    section: "2.5.1.5"
+    page: 67
+    pdf_page: 70
+    marker: null
+    text: "Positive Screen for Alcohol Use Any of the following for patients with alcohol screening: • Exam code 35 Alcohol Screening result of “Positive” • Health factor of CAGE or CAGE-AID result of 1/4, 2/4, 3/4, or 4/4 [F019- F022], [F211-F214] • TAPS-Alcohol health factors Alcohol-Problem Use [F176], Alcohol-High Risk [F177], or Alcohol-Early Remission, but at Risk [F179] • CPT G0396, G0397, G2011, G2197, 99408, 99409 [BGP ALCOHOL POSITIVE SCRN CPTS] • AUDT result of greater than or equal (≥) to 8, AUDC result of greater than or equal to (≥) 4 for men and greater than or equal to (≥) 3 for women, CRFT result of 2–6"
+    taxonomies:
+      - "BGP ALCOHOL POSITIVE SCRN CPTS"
+    codes:
+      - label: "Exam code"
+        code: "35"
+        through: null
+      - label: "CPT"
+        code: "G0396"
+        through: null
+      - label: "CPT"
+        code: "G0397"
+        through: null
+      - label: "CPT"
+        code: "G2011"
+        through: null
+      - label: "CPT"
+        code: "G2197"
+        through: null
+      - label: "CPT"
+        code: "99408"
+        through: null
+      - label: "CPT"
+        code: "99409"
+        through: null
+target:
+  id: "alcohol-screening#target"
+  section: "2.5.1.6"
+  page: 68
+  pdf_page: 71
+  marker: null
+  text: "During GPRA Year 2026, achieve the target rate of 36.0% for the proportion of patients ages 9 through 75 years who receive screening for alcohol use."
+  taxonomies: []
+  codes: []
+patient_lists:
+  - id: "alcohol-screening#patient-list-1"
+    section: "2.5.1.7"
+    page: 68
+    pdf_page: 71
+    marker: null
+    text: "List of female Active Clinical patients ages 14–46 years with documented screening."
+    taxonomies: []
+    codes: []
+  - id: "alcohol-screening#patient-list-2"
+    section: "2.5.1.7"
+    page: 68
+    pdf_page: 71
+    marker: null
+    text: "List of female Active Clinical patients ages 14–46 years without documented screening."
+    taxonomies: []
+    codes: []
+  - id: "alcohol-screening#patient-list-3"
+    section: "2.5.1.7"
+    page: 68
+    pdf_page: 71
+    marker: null
+    text: "List of female Active Clinical patients 14–46 with a positive alcohol screen."
+    taxonomies: []
+    codes: []
+  - id: "alcohol-screening#patient-list-4"
+    section: "2.5.1.7"
+    page: 68
+    pdf_page: 71
+    marker: null
+    text: "List of female Active Clinical patients 14–46 with a negative alcohol screen/no result."
+    taxonomies: []
+    codes: []
+  - id: "alcohol-screening#patient-list-5"
+    section: "2.5.1.7"
+    page: 68
+    pdf_page: 71
+    marker: null
+    text: "List of User Population patients 9–75 with documented alcohol screening."
+    taxonomies: []
+    codes: []
+  - id: "alcohol-screening#patient-list-6"
+    section: "2.5.1.7"
+    page: 68
+    pdf_page: 71
+    marker: null
+    text: "List of User Population patients 9–75 without documented alcohol screening."
+    taxonomies: []
+    codes: []
+  - id: "alcohol-screening#patient-list-7"
+    section: "2.5.1.7"
+    page: 68
+    pdf_page: 71
+    marker: null
+    text: "List of patients 9–75 with a positive alcohol screen."
+    taxonomies: []
+    codes: []
+  - id: "alcohol-screening#patient-list-8"
+    section: "2.5.1.7"
+    page: 68
+    pdf_page: 71
+    marker: null
+    text: "List of patients 9–75 with a negative alcohol screen/no result."
+    taxonomies: []
+    codes: []
+notes:
+  - id: "alcohol-screening#note-1"
+    section: "2.5.1.5"
+    page: 67
+    pdf_page: 70
+    marker: null
+    text: "Note: Visit data can be found in PCC or BHS."
+    taxonomies: []
+    codes: []

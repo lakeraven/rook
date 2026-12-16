@@ -16,6 +16,7 @@ require "rook/crs/population"
 require "rook/crs/measures"
 require "rook/crs/national_gpra_report"
 require "rook/crs/report_renderer"
+require "rook/crs/definitions" # rook#232: the v26.0 definitions as data
 
 module Rook
   module Crs

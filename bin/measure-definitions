@@ -1,0 +1,10 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+# Extracts a published measure document's definitions into definitions/ (rook#232).
+# Plain Ruby, no network, no PDF: see Rook::Definitions::Cli.
+$LOAD_PATH.unshift(File.expand_path("../lib", __dir__))
+require "rook/definitions"
+require "rook/crs/definitions"
+
+exit Rook::Definitions::Cli.run(ARGV)
