@@ -160,9 +160,11 @@ denominators, as §2.2.1.3, §2.2.2.3 and §2.2.3.3 state; I10's missing `BGPACT
 - Chart-review and telephone service categories (above).
 - Refusals are not read: no refusal is evidence.
 - Twin-verified only in part: the dental measures are computed from the §2.2 text and the 26.0 M read. The golden
-  master records them for four synthetic patients, with one V DENTAL ADA 0180 and one V EXAM 30. No sealant or
-  topical fluoride numerator fact is seeded (the twin's ADA and CPT files lack those codes), so both numerators are
-  recorded empty; their numerator logic is still unverified against the twin.
+  master records all three measures with patient-level membership for the shipped population (Access has 21
+  denominator patients), seeded with one V DENTAL ADA 0180 and one V EXAM 30, so the Access numerator holds RP022 and
+  RP023. No sealant or topical fluoride numerator fact is seeded (the twin's ADA and CPT files lack those codes), so
+  both CRS numerators are empty. The parity table therefore reads Dental Sealants and Topical Fluoride as "not yet
+  shown to match CRS", whatever Rook computes; their numerator logic is still unverified against the twin.
 
 ## Open questions (twin parity, #150)
 

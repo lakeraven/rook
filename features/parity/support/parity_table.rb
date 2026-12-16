@@ -961,6 +961,7 @@ module ParityHarness
         "## Mismatches",
         "",
         *mismatch_section,
+        *parity_notes_section,
         *incomplete_section
       ]
       "#{lines.join("\n")}\n"
@@ -978,13 +979,27 @@ module ParityHarness
       {
         "measure" => label,
         "crs_parity" => crs_parity(label),
+        **crs_parity_reason_entry(label),
         "golden" => @golden[label],
         "cells" => @cells.fetch(label)
       }
     end
 
+    # A CRS golden master with an empty numerator for a measure verifies
+    # nothing: rook and CRS agreeing on nobody is absence of data.
+    def empty_crs_numerator?(label)
+      @source == CRS_SOURCE && @golden[label] && @golden[label]["numerator"] == 0
+    end
+
+    def crs_parity_reason_entry(label)
+      return {} unless empty_crs_numerator?(label)
+
+      { "crs_parity_reason" => "the CRS numerator is empty, so agreement verifies nothing" }
+    end
+
     def crs_parity(label)
       return NOT_YET_CRS unless @source == CRS_SOURCE && @golden[label]
+      return NOT_YET_CRS if empty_crs_numerator?(label)
 
       rpms = cell(label, "rpms")
       return NOT_YET_CRS unless rpms["status"] == "determined"
@@ -1056,6 +1071,14 @@ module ParityHarness
       other = row["golden"] ? "in" : "out"
       "- #{measure} | #{platform} | #{row["parity_id"]} | #{row["population"]} | " \
         "rook #{rook} | golden #{other} | #{row["cause"]} | #{row["note"]}"
+    end
+
+    def parity_notes_section
+      notes = MEASURES.filter_map do |label|
+        reason = crs_parity_reason_entry(label)["crs_parity_reason"]
+        "- #{label}: #{reason}" if reason
+      end
+      notes.empty? ? [] : [ "", "## CRS parity notes", "", *notes ]
     end
 
     def incomplete_section
