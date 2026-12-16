@@ -22,7 +22,12 @@ module Rook
     # or matches that disagree leave the Patient undetermined: no canonical
     # +IHS_BENEFICIARY_EXT+ fact at all, plus an undetermined extension naming
     # the reason and the rules involved. Absence of a fact matches nothing and
-    # is never evidence of either status. Otherwise the classification is
+    # is never evidence of either status. A fact that is present is unreadable
+    # when its value is not one of the rule's +values+, when it carries more
+    # than one value key (even a null one), when it repeats, or when the
+    # Patient's +extension+ is neither a list nor a single mapping; an
+    # unreadable fact is never treated as absent. A rule may not read a URL
+    # this profile writes. Otherwise the classification is
     # written, sourced to the first matching rule in profile order. Any
     # canonical fact, source, or undetermined extension already on the Patient
     # is removed first, so no stale fact survives.
@@ -115,6 +120,10 @@ module Rook
           raise InvalidProfileError, "rule url must be an absolute http, https, or urn URI"
         end
 
+        if OWNED_URLS.include?(value)
+          raise InvalidProfileError, "rule url #{value} is written by the site profile and cannot be read"
+        end
+
         value.dup.freeze
       end
 
@@ -182,16 +191,22 @@ module Rook
       end
 
       def registration_field(rule, patient)
-        facts = (extension_list(patient["extension"]) || []).select do |entry|
-          entry.is_a?(Hash) && entry["url"] == rule.url
-        end
+        raw = patient["extension"]
+        list = raw.nil? ? [] : extension_list(raw)
+        return UNREADABLE unless list
+
+        facts = list.select { |entry| entry.is_a?(Hash) && entry["url"] == rule.url }
         return if facts.empty?
         return UNREADABLE if facts.size > 1
 
-        values = FACT_VALUE_KEYS.filter_map { |key| facts.first[key] if facts.first.key?(key) }
-        return UNREADABLE unless values.size == 1 && values.first.is_a?(String)
+        fact = facts.first
+        keys = FACT_VALUE_KEYS.select { |key| fact.key?(key) }
+        return UNREADABLE unless keys.size == 1
 
-        rule.lookup[values.first]
+        value = fact[keys.first]
+        return UNREADABLE unless value.is_a?(String)
+
+        rule.lookup.fetch(value, UNREADABLE)
       end
 
       def owned_extension?(entry)
