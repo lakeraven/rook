@@ -24,17 +24,19 @@
 
 ## CRS 26.0 delta
 
-Compared with the superseded v25.0 text. Current text: `evidence/crs-v26/spec/dental.txt`.
+Current text: `evidence/crs-v26/spec/dental.txt`.
 
-The §2.2 text changes only the targets:
+**Loud: the older side of this comparison is not reproducible from this tree.** The v25.0 section 2.2 text (`GPRAMeasuresV250.pdf`, the superseded source whose sha256 is pinned in `evidence/crs-v25/evidence.lock.json`) was compared by hand at extraction time. No v25 dental extract is committed, because its owner and contact lines name staff, so a reader cannot re-run that comparison here.
+
+By that hand comparison against the superseded `evidence/crs-v25/evidence.lock.json` source, the §2.2 text changes only the targets:
 
 - Access target 27.0% → 27.8%.
 - Sealants target 11.8% → 11.8% (unchanged).
 - Fluoride target 27.4% → 28.4%.
 
-Code lists, denominators and numerators are unchanged.
+Code lists, denominators and numerators read as unchanged.
 
-Rook logic change: none relative to v25, because Rook had no dental logic before.
+Rook logic change: none relative to the superseded v25 text, because Rook had no dental logic before.
 
 ## Age
 
@@ -97,6 +99,13 @@ Population patients, so I10's missing `BGPACTUP` test (`BGP0D3`) does not widen 
   (`DENTSRVD^BGP0D211` arm 6) counts a code only when the Procedure's `encounter` reference resolves to an
   Encounter of this patient whose class is AMB, SS, OBSENC, IMP or VR (fail closed: no reference, an
   unresolvable reference or another class does not count). Arms 1–5 need no encounter.
+- Status gate (refusals and errors are not evidence; §2.2.1.4, §2.2.2.4 and §2.2.3.4 note the numerators do not
+  include refusals): a Procedure counts only with `status` `completed`; a PCC exam 30 Observation only with status
+  `final`, `amended` or `corrected`; a POV Condition is not evidence when `verificationStatus` is `entered-in-error`
+  or `refuted`. Records failing the gate are not counted as undetermined either. Codes and systems must be Strings.
+- Encounter rule for the DVADA arm (`DENTSRVD^BGP0D211` links the V DENTAL entry to its visit): the reference must
+  name an Encounter (`Encounter/<id>`, a URL ending so, or with one trailing `/_history/<v>`), resolving to this
+  patient's Encounter of an AMB, SS, OBSENC, IMP or VR class whose `period.start` date equals the Procedure's date.
 - Undated dental records are counted (`NationalGpraReport#undetermined_dental_records`) and never satisfy a
   numerator: an undated record is neither absent nor evidence.
 - V DENTAL `1354` and D1201–D1205 do not count toward fluoride (see Topical Fluoride).
@@ -119,3 +128,12 @@ Population patients, so I10's missing `BGPACTUP` test (`BGP0D3`) does not widen 
    `[BGP TOPICAL FLUORIDE DXS]`), so the code lists come from the §2.2 text; confirm against a twin that carries them.
 2. Whether the `TF^BGP0D3A` hard-coded arm ever matches on real data (the `VAL^XBDIQ1` lookup by V DENTAL entry number).
 3. How chart-review (C) and telephone (T) visits should be carried in the Encounter contract.
+4. `TF^BGP0D3A`'s taxonomy arm tests `$D(^ATXAX(Z,21,"B",A))` with A the raw V DENTAL .01 ADA pointer, while `SEAL`
+   resolves the pointer through `^AUTTADA` first. If the taxonomy index holds code text, CRS may never count V DENTAL
+   fluoride and Rook would overcount.
+5. `BGP0D1` line 53 skips non-User-Population patients only when `BGPXPXPX` and `BGPIISO` are unset; where the
+   national run sets them is not shown.
+6. `SEALDEV` builds its DURING string with `$$DATE^BGP0UTL`, not `$$FMTE^XLFDT`, so how `APCLDF` parses it (and the
+   window edge) is unverified.
+7. VR is accepted as a non-telephone class on the DVADA arm; a source that maps telephone contacts to VR would let
+   through visits M excludes.

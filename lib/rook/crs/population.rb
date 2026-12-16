@@ -406,43 +406,64 @@ module Rook
       end
 
       # Dental records one of the three dental measures would read but that
-      # carry no date: they never satisfy a numerator. Counted per record:
-      # a V DENTAL Procedure, a CPT Procedure in a dental CPT set, a PCC exam
-      # 30 Observation, or an encounter-diagnosis Condition with a dental POV
-      # code.
+      # carry no date: they never satisfy a numerator. Counted per record,
+      # after the same status gate the numerators use: a V DENTAL Procedure, a
+      # CPT Procedure in a dental CPT set, a PCC exam 30 Observation, or an
+      # encounter-diagnosis Condition with a dental POV code that the engine
+      # cannot date (#condition_date is nil).
       def undetermined_dental_record_count
         dental_cpt_sets = [ Terminology::FLUORIDE_CPT_CODES, Terminology::SEALANT_CPT_CODES ]
-        undated_procedures = procedures.count do |p|
-          system, code = procedure_coding(p)
-          next false unless p["performedDateTime"].to_s.empty?
+        undated_procedures = dental_procedures.count do |procedure, system, code|
+          next false unless parse_date(procedure["performedDateTime"]).nil?
 
           system == Terminology::RPMS_DENTAL_SYSTEM ||
             (system == Terminology::CPT &&
               (Terminology.dental_visit_cpt?(code) || dental_cpt_sets.any? { |set| set.include?(code) }))
         end
-        undated_exams = observations.count do |o|
-          obs_code(o) == [ Terminology::PCC_EXAM_SYSTEM, Terminology::DENTAL_EXAM_CODE ] &&
-            o["effectiveDateTime"].to_s.empty?
-        end
-        undated_povs = povs.count do |c|
-          (coded?(c, :dental_visit_dx?) || coded?(c, :fluoride_dx?)) &&
-            c["recordedDate"].to_s.empty? && c["onsetDateTime"].to_s.empty?
+        undated_exams = dental_exams.count { |o| obs_date(o).nil? }
+        undated_povs = dental_povs.count do |c|
+          (coded?(c, :dental_visit_dx?) || coded?(c, :fluoride_dx?)) && condition_date(c).nil?
         end
         undated_procedures + undated_exams + undated_povs
       end
 
       private
 
-      def procedure_coding(procedure)
-        coding = procedure.dig("code", "coding", 0)
-        [ coding&.dig("system"), coding&.dig("code").to_s ]
+      DENTAL_EXAM_STATUSES = %w[final amended corrected].freeze
+      REFUTED_VERIFICATION = %w[entered-in-error refuted].freeze
+
+      # The one status gate for dental evidence. Procedures: status
+      # "completed" with String system and code, as [procedure, system, code].
+      def dental_procedures
+        procedures.filter_map do |p|
+          next unless p["status"] == "completed"
+
+          coding = p.dig("code", "coding", 0)
+          system = coding.is_a?(Hash) ? coding["system"] : nil
+          code = coding.is_a?(Hash) ? coding["code"] : nil
+          [ p, system, code ] if system.is_a?(String) && code.is_a?(String)
+        end
+      end
+
+      # PCC exam 30 Observations with status final, amended or corrected.
+      def dental_exams
+        observations.select do |o|
+          DENTAL_EXAM_STATUSES.include?(o["status"]) &&
+            obs_code(o) == [ Terminology::PCC_EXAM_SYSTEM, Terminology::DENTAL_EXAM_CODE ]
+        end
+      end
+
+      # Encounter-diagnosis Conditions not entered in error or refuted.
+      def dental_povs
+        povs.reject do |c|
+          REFUTED_VERIFICATION.include?(c.dig("verificationStatus", "coding", 0, "code"))
+        end
       end
 
       # A Procedure of +system+ whose code satisfies the block and whose
       # performedDateTime is a date within +window+ (a period or Range).
       def dated_procedure?(system, window)
-        procedures.any? do |p|
-          procedure_system, code = procedure_coding(p)
+        dental_procedures.any? do |p, procedure_system, code|
           procedure_system == system && yield(code) &&
             (d = parse_date(p["performedDateTime"])) && window.cover?(d)
         end
@@ -457,32 +478,38 @@ module Rook
       end
 
       def dental_exam_30?(period)
-        observations.any? do |o|
-          obs_code(o) == [ Terminology::PCC_EXAM_SYSTEM, Terminology::DENTAL_EXAM_CODE ] &&
-            (d = obs_date(o)) && period.cover?(d)
-        end
+        dental_exams.any? { |o| (d = obs_date(o)) && period.cover?(d) }
       end
 
       def dental_pov?(period, predicate)
-        povs.any? do |c|
+        dental_povs.any? do |c|
           coded?(c, predicate) && (d = condition_date(c)) && period.cover?(d)
         end
       end
 
+      # DVADA arm: a V DENTAL code accepted by DVADA^BGP0D211 on a visit that
+      # is not chart review or telephone. The Procedure's encounter reference
+      # must name an Encounter of this patient, of a QUALIFYING_CLASSES class,
+      # starting on the Procedure's date (DENTSRVD links the V DENTAL entry to
+      # its visit).
       def dvada_on_qualifying_visit?(period)
-        procedures.any? do |p|
-          system, code = procedure_coding(p)
+        dental_procedures.any? do |p, system, code|
           system == Terminology::RPMS_DENTAL_SYSTEM && Terminology.dvada_code?(code) &&
             (d = parse_date(p["performedDateTime"])) && period.cover?(d) &&
-            qualifying_encounter_reference?(p.dig("encounter", "reference"))
+            qualifying_visit_on?(p.dig("encounter", "reference"), d)
         end
       end
 
-      def qualifying_encounter_reference?(reference)
-        ref = Population.reference_id(reference)
-        return false if ref.nil?
+      def qualifying_visit_on?(reference, date)
+        return false unless reference.is_a?(String)
 
-        encounters.any? { |e| e["id"] == ref && QUALIFYING_CLASSES.include?(e.dig("class", "code")) }
+        segments = reference.sub(Population::HISTORY_SUFFIX, "").split("/").reject(&:empty?)
+        return false unless segments.size >= 2 && segments[-2] == "Encounter"
+
+        encounters.any? do |e|
+          e["id"] == segments.last && QUALIFYING_CLASSES.include?(e.dig("class", "code")) &&
+            encounter_date(e) == date
+        end
       end
 
       # First Coding in clinic-code-system order across every +type+ concept.
