@@ -116,6 +116,13 @@ GEM
     parser (3.3.11.1)
       ast (~> 2.4.1)
       racc
+    pg (1.7.1)
+    pg (1.7.1-aarch64-linux)
+    pg (1.7.1-aarch64-linux-musl)
+    pg (1.7.1-arm64-darwin)
+    pg (1.7.1-x86_64-darwin)
+    pg (1.7.1-x86_64-linux)
+    pg (1.7.1-x86_64-linux-musl)
     prism (1.9.0)
     racc (1.8.1)
     rack (3.2.6)
@@ -176,6 +183,7 @@ PLATFORMS
 DEPENDENCIES
   cucumber (~> 9.0)
   minitest (~> 5.0)
+  pg (~> 1.5)
   rake
   rook!
   rpms-rpc!

@@ -14,7 +14,11 @@ module Rook
 
       ROLES = %w[encounters appointments published_provider_week published_clinic_week].freeze
       REQUIRED_ROLES = %w[encounters appointments].freeze
-      TOP_KEYS = %w[site sources publish_folder rules].freeze
+      TOP_KEYS = %w[site sources publish publish_folder rules].freeze
+      PUBLISH_KEYS = {
+        "csv" => %w[kind folder],
+        "postgres" => %w[kind host port dbname user schema read_role]
+      }.freeze
       RULE_DEFAULTS = {
         "completed_status" => "Completed",
         "no_show_status" => "No Show",
@@ -23,7 +27,7 @@ module Rook
         "rvu_tolerance" => 0.01
       }.freeze
 
-      attr_reader :path, :site, :sources, :publish_folder, :rules
+      attr_reader :path, :site, :sources, :publish, :rules
 
       def self.load(path)
         raise ConfigError, "config file not found: #{path}" unless File.file?(path)
@@ -46,14 +50,23 @@ module Rook
         raise ConfigError, "site: give the site a name" if @site.empty?
 
         @sources = build_sources(data["sources"])
-        @publish_folder = resolve(data["publish_folder"].to_s)
-        raise ConfigError, "publish_folder: set the folder the BI tool reads" if data["publish_folder"].to_s.strip.empty?
+        @publish = build_publish(data)
 
         @rules = build_rules(data["rules"] || {})
         freeze
       end
 
       def source(role) = @sources[role]
+
+      # The publisher this site chose: a CSV folder (the default) or a
+      # PostgreSQL schema.
+      def publisher
+        options = @publish.reject { |k, _| k == "kind" }.transform_keys(&:to_sym)
+        case @publish["kind"]
+        when "csv" then CsvPublisher.new(**options)
+        when "postgres" then PostgresPublisher.new(**options)
+        end
+      end
 
       private
 
@@ -81,6 +94,47 @@ module Rook
 
           [ role, Source.new(role: role, folder: folder, layout: layout) ]
         end.freeze
+      end
+
+      # publish: { kind: csv, folder: ... } or { kind: postgres, dbname: ..., ... }.
+      # publish_folder: is shorthand for a CSV folder.
+      def build_publish(data)
+        if data.key?("publish") && data.key?("publish_folder")
+          raise ConfigError, "use publish or publish_folder, not both"
+        end
+
+        given = data.key?("publish") ? data["publish"] : { "kind" => "csv", "folder" => data["publish_folder"] }
+        raise ConfigError, "publish: say where the tables go (kind csv or postgres)" unless given.is_a?(Hash)
+
+        kind = given["kind"].to_s
+        allowed = PUBLISH_KEYS[kind]
+        raise ConfigError, "publish.kind must be csv or postgres" unless allowed
+
+        if given.key?("password")
+          raise ConfigError, "publish.password: never put a password in the config; use PGPASSWORD or a pgpass file"
+        end
+
+        unknown = given.keys - allowed
+        raise ConfigError, "publish: unknown setting #{unknown.first}" unless unknown.empty?
+
+        case kind
+        when "csv"
+          folder = given["folder"].to_s
+          raise ConfigError, "publish.folder: set the folder the BI tool reads" if folder.strip.empty?
+
+          { "kind" => "csv", "folder" => resolve(folder) }.freeze
+        when "postgres"
+          dbname = given["dbname"].to_s
+          raise ConfigError, "publish.dbname: name the database" if dbname.strip.empty?
+
+          schema = (given["schema"] || "rook_reporting").to_s
+          port = given["port"]
+          raise ConfigError, "publish.port must be a whole number" unless port.nil? || port.is_a?(Integer)
+
+          { "kind" => "postgres", "host" => (given["host"] || "localhost").to_s, "port" => port,
+            "dbname" => dbname, "user" => given["user"]&.to_s, "schema" => schema,
+            "read_role" => given["read_role"]&.to_s }.freeze
+        end
       end
 
       def build_rules(given)
