@@ -26,6 +26,7 @@ class EvidenceLockTest < Minitest::Test
 
   EXPECTED_V26_EXTRACTS = %w[
     controlling-high-blood-pressure.txt
+    dental.txt
     depression-screening.txt
     diabetes-glycemic-control.txt
     populations.txt
@@ -33,6 +34,7 @@ class EvidenceLockTest < Minitest::Test
 
   EXPECTED_V26_SECTIONS = {
     "controlling-high-blood-pressure.txt" => [ "2.6.2" ],
+    "dental.txt" => [ "2.2.1", "2.2.2", "2.2.3" ],
     "depression-screening.txt" => [ "2.5.4" ],
     "diabetes-glycemic-control.txt" => [ "2.1.2" ],
     "populations.txt" => %w[1.2.1 1.2.2 1.2.3]
@@ -66,7 +68,7 @@ class EvidenceLockTest < Minitest::Test
                  "v26 extract offenses:\n#{EvidenceChain.extract_offenses(EVIDENCE_V26_DIR).join("\n")}"
   end
 
-  def test_v26_lock_pins_exactly_four_spec_extracts
+  def test_v26_lock_pins_exactly_five_spec_extracts
     refute v26_lock.key?("m_source"), "v26 lock must not re-pin M routines"
     assert_equal EXPECTED_V26_EXTRACTS.sort, v26_lock["extracts"].keys.sort
     on_disk = Dir[File.join(EVIDENCE_V26_DIR, "spec", "*")].map { |p| File.basename(p) }.sort
@@ -242,6 +244,57 @@ class EvidenceLockTest < Minitest::Test
     delta_text = tail.split(/\n## /, 2).first
     assert_includes delta_text, "12.5%", "delta should cite the v25 annual target"
     assert_includes delta_text, "12.1%", "delta should cite the v26 annual target"
+  end
+
+  # -- Dental (rook#121) ---------------------------------------------------------
+
+  DENTAL_BUILD_LINE = "26.0;IHS CLINICAL REPORTING;;FEB 20, 2026;Build 18"
+  DENTAL_M_ROUTINES = %w[BGP0D1 BGP0D21 BGP0D211 BGP0D3 BGP0D3A].freeze
+
+  def dental_dossier
+    path = File.join(DOSSIER_DIR, "dental.md")
+    assert File.exist?(path), "docs/measures/dental.md (the dental dossier) is missing"
+    File.read(path)
+  end
+
+  def test_dental_dossier_cites_populations_age_rule_and_26_0_m_routines
+    body = dental_dossier
+    assert_match(%r{evidence/crs-v26/spec/populations\.txt}, body)
+    assert_includes body, "1.2.1"
+    DENTAL_M_ROUTINES.each do |routine|
+      assert_match(/\b#{routine}\b/, body, "dental.md must cite #{routine}")
+    end
+    assert_includes body, DENTAL_BUILD_LINE, "dental.md must cite the CRS 26.0 build line its M was read from"
+  end
+
+  def test_dental_dossier_delta_records_the_three_target_changes
+    lines = dental_dossier.lines
+    start_idx = lines.index { |l| l.chomp == "## CRS 26.0 delta" }
+    refute_nil start_idx, "dental dossier needs ## CRS 26.0 delta"
+    delta_text = lines[(start_idx + 1)..].join.split(/\n## /, 2).first
+    {
+      "Access" => %w[27.0% 27.8%],
+      "Sealants" => %w[11.8% 11.8%],
+      "Fluoride" => %w[27.4% 28.4%]
+    }.each do |measure, (from, to)|
+      assert_match(/#{measure}[^\n]*#{Regexp.escape(from)}[^\n]*#{Regexp.escape(to)}/, delta_text,
+                   "dental delta must record #{measure} #{from} → #{to} on one line")
+    end
+  end
+
+  def test_dental_v26_extract_contains_v26_access_target_rate
+    extract_path = File.join(EVIDENCE_V26_DIR, "spec", "dental.txt")
+    assert File.exist?(extract_path), "v26 dental extract missing"
+    assert_includes File.read(extract_path), "achieve the target rate of 27.8%",
+                    "v26 dental extract must contain the CRS 26.0 Access target wording"
+  end
+
+  def test_fhir_mapping_has_v_dental_and_v_exam_30_rows
+    rows = File.read(File.join(DOSSIER_DIR, "fhir-mapping.md")).lines.select { |l| l.start_with?("|") }
+    assert rows.any? { |r| r.include?("V DENTAL") && r.include?("https://terminology.lakeraven.com/CodeSystem/rpms-dental-ada") },
+           "fhir-mapping.md needs a table row naming V DENTAL with the rpms-dental-ada system"
+    assert rows.any? { |r| r.include?("V EXAM 30") && r.include?("https://terminology.lakeraven.com/CodeSystem/pcc-exam") },
+           "fhir-mapping.md needs a table row naming V EXAM 30 with the pcc-exam system"
   end
 
   def test_glycemic_v26_extract_contains_v26_target_rate

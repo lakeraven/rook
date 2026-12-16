@@ -33,6 +33,12 @@ module Rook
     # character (ArgumentError otherwise).
     #
     # Membership labels match features/parity/VOCABULARY.md.
+    #
+    # The CRS 26.0 dental measures (§2.2; rook#121) are computed through
+    # DENTAL_MEASURES, #dental_results and #undetermined_dental_records, and
+    # answer #in_denominator? / #in_numerator?. MEASURES, #results,
+    # #memberships, the renderers and the golden master stay the trio: dental
+    # joins the report output once it has twin parity (rook#150).
     class NationalGpraReport
       MEASURES = {
         "Diabetes: Glycemic Control" => -> { Measures::PoorGlycemicControl.new },
@@ -45,6 +51,15 @@ module Rook
         "Depression Screening 18+" => -> {
           Measures::DepressionScreening.new(age_range: 18.., stratum_label: "18+")
         }
+      }.freeze
+
+      # CRS 26.0 dental GPRA measures (§2.2.1-2.2.3). Kept apart from MEASURES
+      # until twin parity (rook#150): not in #results, #memberships or the
+      # golden master.
+      DENTAL_MEASURES = {
+        "Dental Access" => -> { Measures::DentalAccess.new },
+        "Dental Sealants" => -> { Measures::DentalSealants.new },
+        "Topical Fluoride" => -> { Measures::TopicalFluoride.new }
       }.freeze
 
       # Alias keys name a measure that already has a parity-table label.
@@ -75,6 +90,7 @@ module Rook
         @population = Population.new(site_profile ? site_profile.resources : resources)
         @period = ReportingPeriod.wrap(period)
         @measures = MEASURES.transform_values(&:call)
+        @dental_measures = DENTAL_MEASURES.transform_values(&:call)
       end
 
       attr_reader :period
@@ -115,6 +131,20 @@ module Rook
         @results ||= @measures.values.uniq(&:id).map do |measure|
           measure.evaluate(determined_patients, @period)
         end
+      end
+
+      # One MeasureResult per dental measure, in DENTAL_MEASURES label order.
+      def dental_results
+        @dental_results ||= @dental_measures.values.map do |measure|
+          measure.evaluate(determined_patients, @period)
+        end
+      end
+
+      # Dental records, across every patient record in the set (held-out
+      # patients included), that a dental measure would read but that carry no
+      # date. They never satisfy a numerator.
+      def undetermined_dental_records
+        @population.patients.sum(&:undetermined_dental_record_count)
       end
 
       # Parity-table label for a result: the MEASURES key, by measure id.
@@ -201,8 +231,10 @@ module Rook
 
       def membership(label, population_kind)
         measure = @measures.fetch(label) do
-          raise ArgumentError, "unknown membership label: #{label.inspect} " \
-                               "(see features/parity/VOCABULARY.md)"
+          @dental_measures.fetch(label) do
+            raise ArgumentError, "unknown membership label: #{label.inspect} " \
+                                 "(see features/parity/VOCABULARY.md)"
+          end
         end
         patients =
           case population_kind
