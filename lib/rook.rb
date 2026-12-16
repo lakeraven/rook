@@ -20,6 +20,7 @@ require "rook/value_set_resolver"
 require "rook/in_memory_value_set_resolver"
 require "rook/measure_result"
 require "rook/measure_definition"
+require "rook/measure_trend" # rook#124: monthly trend against a baseline
 
 # Migration continuity (rook#141): compare two runs of the same measures.
 # The report page is a later issue; this only computes the comparison.
