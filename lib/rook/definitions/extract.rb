@@ -31,6 +31,11 @@ module Rook
           @layouts[[ program, release ]] = layout
         end
 
+        # The registered [program, release] pairs.
+        def registered = @layouts.keys
+
+        def programs = registered.map(&:first).uniq.sort
+
         def layout_for(program, release)
           @layouts.fetch([ program, release ]) do
             known = @layouts.keys.select { |known_program, _| known_program == program }.map(&:last)

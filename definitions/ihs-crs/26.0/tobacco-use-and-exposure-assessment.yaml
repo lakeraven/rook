@@ -96,6 +96,9 @@ definitions:
       - label: "RPMS Dental/ADA CDT code"
         code: "D1320"
         through: null
+      - label: "SNOMED"
+        code: "408939007"
+        through: null
       - label: "CPT"
         code: "D1320"
         through: null

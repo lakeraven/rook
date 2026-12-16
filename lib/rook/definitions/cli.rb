@@ -13,7 +13,8 @@ module Rook
     # extract writes definitions/ (or DIR); check re-extracts in memory and names each
     # committed file that differs, is missing, or is not an extractor output of the release,
     # and each file the locks (the release lock and the shared definitions.lock.json) do not
-    # match; lock writes definitions.lock.json, which pins the files no release lock pins.
+    # match or that no lock pins; lock writes definitions.lock.json, which pins the fixed set of
+    # shared files (LICENSE, README.md, the schema, each program's program.yaml).
     # All print errors to stderr and exit non-zero; a failed extract writes nothing.
     class Cli
       USAGE = <<~TEXT

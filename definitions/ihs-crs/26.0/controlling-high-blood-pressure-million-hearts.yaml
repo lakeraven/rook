@@ -574,6 +574,9 @@ definitions:
       - label: "CPT"
         code: "76801"
         through: "76828"
+      - label: "clinic code"
+        code: "39"
+        through: null
       - label: "POV ICD-10"
         code: "O03.9"
         through: null

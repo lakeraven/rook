@@ -133,6 +133,9 @@ definitions:
       - label: "Current Procedural Terminology (CPT)"
         code: "82043"
         through: null
+      - label: "Current Procedural Terminology (CPT)"
+        code: "82570"
+        through: null
       - label: "LOINC taxonomy"
         code: "14585-4"
         through: null

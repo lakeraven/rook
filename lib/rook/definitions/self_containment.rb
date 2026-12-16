@@ -5,16 +5,19 @@ module Rook
     # definitions/ stands alone: no file refers to a path outside it. Web URLs are
     # fine; a file:// URL is a path. A reference is a relative escape (../), an
     # absolute path, a file:// URL, or a path into the rest of the repository
-    # (docs/, lib/, test/, bin/, features/, .github/, at the start of a path or
-    # anywhere inside one).
+    # (docs/, lib/, test/, bin/, features/, etc/, spec/, config/, script/, vendor/, .github/, at
+    # the start of a path or anywhere inside one). Other spellings count too: a single-slash
+    # file: URL, a home path (~/), a Windows drive path (C:\) and a backslash escape (..\).
     module SelfContainment
       URL = %r{\b[a-z][a-z0-9+.-]*://\S+}i
       FILE_URL = %r{\Afile://}i
-      FILE_REFERENCE = %r{\bfile://\S*}i
-      ESCAPE = %r{\.\./\S*}
+      FILE_REFERENCE = %r{\bfile:/\S*}i
+      ESCAPE = %r{\.\.[/\\]\S*}
+      HOME = %r{(?<![\w.~/-])~/\S*}
+      WINDOWS = /(?<![\w])[A-Za-z]:\\\S*/
       ABSOLUTE = %r{(?<![\w.:/)\]%-])/(?:(?:home|usr|tmp|etc|var|opt|root|srv|mnt|Users)\b[^\s"']*|[\w.-]+(?:/[\w.-]+)+)}
-      REPOSITORY = %r{(?<![\w.-])(?:[\w.-]+/)*(?:docs|lib|test|bin|features|\.github)/\S*}
-      PATTERNS = [ FILE_REFERENCE, ESCAPE, ABSOLUTE, REPOSITORY ].freeze
+      REPOSITORY = %r{(?<![\w.-])(?:[\w.-]+/)*(?:docs|lib|test|bin|features|etc|spec|config|script|vendor|\.github)/\S*}
+      PATTERNS = [ FILE_REFERENCE, ESCAPE, HOME, WINDOWS, ABSOLUTE, REPOSITORY ].freeze
 
       module_function
 

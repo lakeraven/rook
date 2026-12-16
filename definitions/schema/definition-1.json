@@ -164,11 +164,13 @@
       "properties": {
         "label": {
           "type": "string",
-          "minLength": 1
+          "minLength": 1,
+          "pattern": "\\S"
         },
         "code": {
           "type": "string",
-          "minLength": 1
+          "minLength": 1,
+          "pattern": "\\S"
         },
         "through": {
           "type": [
@@ -587,7 +589,8 @@
               },
               "file": {
                 "type": "string",
-                "minLength": 1
+                "minLength": 1,
+                "pattern": "^[a-z0-9][a-z0-9-]*\\.yaml$"
               },
               "section": {
                 "type": "string",

@@ -20,7 +20,7 @@ schema/definition-1.json      the JSON Schema (draft 2020-12) every data file sa
 <program>/<release>/index.yaml         every topic with its section, title, group and markers
 <program>/<release>.json               the whole release in one file (same content as the YAML files)
 <program>/<release>.lock.json          the sha256 of every file of the release
-definitions.lock.json                  the sha256 of the shared files above (LICENSE, README.md, the schema, program.yaml)
+definitions.lock.json                  the sha256 of the shared files above (LICENSE, README.md, the schema, each program's program.yaml)
 ```
 
 Today there is one program, `ihs-crs` (the Indian Health Service Clinical Reporting System
@@ -67,10 +67,14 @@ A clause has, in this order:
 `text` is whitespace-normalised only: each printed line is stripped, runs of spaces collapse
 to one, and lines are joined with one space. The item number, a leading `GPRA:` or
 `GPRAMA:`, and a leading bullet are not part of `text`; page headers and footers never are.
-A page footnote is not part of the clause it interrupts: a footnote block (a footnote number
-alone on a line at the left margin of a page, then its text, down to the page footer) is
-taken out of the text around it, so a clause that runs across the page is contiguous, and
-each footnote becomes a note of its topic (see below).
+A page footnote is not part of the clause it interrupts: a footnote block is taken out of the
+text around it, so a clause that runs across the page is contiguous, and each footnote becomes
+a note of its topic (see below). A footnote block starts at a line that is only a one or two
+digit number printed left of the page's body margin (column 4 or less) and runs to the page
+footer; it is accepted only when it starts after the page's last body line, when the footnote
+numbers on a page are consecutive and continue the document's sequence (1, 2, 3, ...), and
+when each number appears as a reference, directly after a word, in the body text of that page
+or an earlier one. Otherwise the extraction fails naming the page.
 
 `taxonomies` records only taxonomy names. The text inside `[ ]`, with a hyphen that ended a
 printed line rejoined, is split on `, ` and ` and `; a part is a taxonomy name when it is
@@ -86,6 +90,12 @@ records each code literally as printed (wildcards such as `E10.*` kept). The run
 - continues past the descriptions printed after a code (`23 (Surgical), 30 (Emergency Room
   [ER]), 44`, `2021F Dilated macular exam, 2022F`) and past `old codes`, whether printed
   `(old code)` or `or old codes 90918 through 90925`;
+- continues past a taxonomy bracket when `and`, `or` or a comma follows it and then a code
+  (`995.0 through 995.3 [BGP ASA ALLERGY 995.0-995.3] and E942.9`), and joins codes with
+  `with` / `WITH` when a code follows it (`(CPT) 82043 WITH 82570`; `with modifier 09950` is
+  not a code and is skipped);
+- ends a code at a `[` glued to it (`B19.1*[BGP ECQM HEP B DXS]` is the code `B19.1*` and the
+  taxonomy `BGP ECQM HEP B DXS`);
 - never reads parenthesised text as codes (`I21.* (excluding I21.A1), I22.0` has I21.* and
   I22.0, not I21.A1), nor a number inside a description (`CPT 3044F represents A1c less than
   (<) 7`: 3044F only);
@@ -96,10 +106,15 @@ records each code literally as printed (wildcards such as `E10.*` kept). The run
 - skips a number right after a code that is the number of a footnote printed on the same
   page (`Clinic codes 17 7 or 18 8` has the codes 17 and 18; 7 and 8 are footnote
   references);
-- ends at a `[` taxonomy, a bullet or dash, the next label, a `;` or `.` that closes a code
-  or a description, an unmatched `)`, or the end of the clause.
+- ends at a `[` taxonomy not followed by a continuation (above), a bullet or dash, the next
+  label, a `;` or `.` printed right after a code, a `.` or `:` that ends a description, an
+  unmatched `)`, or the end of the clause. A `;` after a description word separates entries as
+  a comma does and does not end the run.
 
-Codes outside a run are still in `text`.
+Labels match whatever their case and are recorded as printed (`clinic code 39` has the label
+`clinic code`). `SNOMED` and `SNOMED code` are labels: `SNOMED 408947007` is a code, while
+`SNOMED data set PXRM DIABETES` names a data set and records none. Codes outside a run are
+still in `text`.
 
 ## Clause ids
 
@@ -110,22 +125,27 @@ characters other than `a-z0-9` replaced by `-` and trimmed of `-`.
 |---|---|
 | `<slug>#denominator-N` | denominator number N, as printed |
 | `<slug>#numerator-N` | numerator number N, as printed |
-| `<slug>#definition-<title-slug>` | the definition titled so; a repeated title gets `-2`, `-3` |
+| `<slug>#definition-<title-slug>` | the definition titled so (a title may end in `:`, which the slug drops); a repeated title gets `-2`, `-3` |
 | `<slug>#patient-list-N` | the Nth patient list entry |
 | `<slug>#target` | the target |
 | `<slug>#national-reporting` | the national reporting statement |
 | `<slug>#note-N` | the Nth note, in the order printed: a `Note:` paragraph that belongs to no numbered item, definition or list entry, or a page footnote |
 | `populations#criterion-<section>-N` | the Nth bulleted criterion of that section of `populations.yaml` |
 
-A note printed between a topic's heading and its first numbered subsection has the topic's own
-section (`2.4.3`); no section number is invented. A page footnote is a note whose `text` is the
+A definition title is a line at the body margin of a Definitions subsection, not a bullet,
+`Note:` or `Table N` caption, with deeper text (or a bullet) under it, whatever its last
+character (`Tdap Immunization:`). A margin line that ends in `.` and has deeper text under it
+could be a sentence or a title, and the extraction fails naming the subsection.
+
+A note printed between a topic's heading and its first numbered subsection (a topic-level
+note) has the topic's own section (`2.4.3`); no section number is invented. A page footnote is a note whose `text` is the
 footnote verbatim, starting with its printed number (`1 Validation study ...`); its `page` and
 `pdf_page` are those of the page it is printed on and its `section` the numbered subsection
 open there.
 
 `populations.yaml` keeps every numbered heading of section 1.2 in `sections` (`section`,
 `title`, `page`, `pdf_page`, in order) beside the `criteria`, one clause per bulleted
-criterion.
+criterion. A heading in that range that is not under 1.2 fails the extraction.
 
 ## Page and pdf_page
 
@@ -154,18 +174,24 @@ measure-definitions check ihs-crs 26.0
 
 `extract` reads the rendering, refuses it unless its sha256 is the one its provenance note
 records, builds every file in memory, and writes only if all of it succeeded. It fails
-rather than drop printed text: a numbered item out of sequence, text before item 1 or under
-a topic heading that is not a `Note:`, or a title that is not the one the document's table of
-contents prints. Running it twice writes identical bytes. `check` re-extracts, names every
+rather than drop printed text: a numbered line out of sequence at any indent (lettered
+sub-items `A.` are allowed), text before item 1 or under a topic heading that is not a
+`Note:`, a footnote block that breaks the rules above, a heading in section 1.2 that is not
+under 1.2, a margin line ending in `.` that could be a definition title, or a title that is
+not the one the document's table of contents prints. Running it twice writes identical bytes. `check` re-extracts, names every
 committed file that differs, and checks the locks. `source.yaml` and `program.yaml` are
 written by hand; the locks pin them too.
 
 Two locks cover every file of `definitions/`: `<program>/<release>.lock.json`, written by
 `extract`, pins the files of one release, and `definitions.lock.json`, written by
-`measure-definitions lock`, pins the shared files (`LICENSE`, `README.md`, the schema and
-`<program>/program.yaml`). A hand edit to a pinned file, a file no lock pins, or a binary
-file fails the check naming the file; the locks themselves are the only files no lock pins.
-Edit a shared file, then run `measure-definitions lock`.
+`measure-definitions lock`, pins a fixed set: `LICENSE`, `README.md`, `schema/definition-1.json`
+and the `<program>/program.yaml` of each registered program, and nothing else. A release lock
+exists only for a registered (program, release) pair. A hand edit to a pinned file, a file no
+lock pins (an extra file next to the extractor's output stays unpinned however often `lock` is
+run), a lock of an unregistered release, a file named like a lock anywhere else, or a binary
+file fails `check` naming the file; the shared lock and the release locks of registered
+releases are the only files no lock pins. Edit a shared file, then run
+`measure-definitions lock`.
 
 The files are YAML in a restricted style: every string double-quoted, integers and `null`
 bare, no anchors, aliases or tags, an empty list written `[]`, a fixed key order.

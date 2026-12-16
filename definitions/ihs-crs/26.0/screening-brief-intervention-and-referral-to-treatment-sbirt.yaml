@@ -173,6 +173,9 @@ definitions:
       - label: "CPT"
         code: "96150"
         through: "96155"
+      - label: "SNOMED code"
+        code: "408947007"
+        through: null
   - id: "screening-brief-intervention-and-referral-to-treatment-sbirt#definition-referral-to-treatment"
     section: "2.5.2.5"
     page: 70

@@ -166,7 +166,15 @@ definitions:
     page: 34
     pdf_page: 37
     marker: null
-    text: "Age-appropriate Immunization Combinations • Ages 19–50 years: 1:1 combination (i.e., 1 Tdap/Td in the past 10 years, 1 Tdap ever) • Ages 51–65 years: 1:1:2 combination (i.e., 1 Tdap/Td in the past 10 years, 1 Tdap ever, 2 doses of Shingrix ever) • Ages 66 years and older: 1:1:2:1 combination (i.e., 1 Tdap/Td in the past 10 years, 1 Tdap ever, 2 doses of Shingrix ever, 1 up-to-date Pneumococcal vaccine) Up-to-date Pneumococcal vaccine (PCV20, PCV21, PCV15, PPSV23, PCV13) is defined as any of the following: • Patients who have ever received PCV20 or PCV21. • Patients who have received PCV15 followed by PPSV23 at least eight weeks apart. • Patients who have received PPSV23 followed by PCV15, PCV20, or PCV21 at least one year apart. • Patients who have received PCV13 at any age followed by PPSV23 at age 65 years or older at least one year apart. • Patients with a contraindication to Pneumococcal Conjugate (PCV20, PCV21, PCV15, or PCV13) and a PPSV23 vaccine or contraindication at any time. Tdap Immunization: Any of the following documented during the applicable time frame. For pregnant patients, the Tdap must have occurred in the past 20 months and must be on or after a pregnancy visit: • Immunization (CVX) code: 115 • CPT 90715"
+    text: "Age-appropriate Immunization Combinations • Ages 19–50 years: 1:1 combination (i.e., 1 Tdap/Td in the past 10 years, 1 Tdap ever) • Ages 51–65 years: 1:1:2 combination (i.e., 1 Tdap/Td in the past 10 years, 1 Tdap ever, 2 doses of Shingrix ever) • Ages 66 years and older: 1:1:2:1 combination (i.e., 1 Tdap/Td in the past 10 years, 1 Tdap ever, 2 doses of Shingrix ever, 1 up-to-date Pneumococcal vaccine) Up-to-date Pneumococcal vaccine (PCV20, PCV21, PCV15, PPSV23, PCV13) is defined as any of the following: • Patients who have ever received PCV20 or PCV21. • Patients who have received PCV15 followed by PPSV23 at least eight weeks apart. • Patients who have received PPSV23 followed by PCV15, PCV20, or PCV21 at least one year apart. • Patients who have received PCV13 at any age followed by PPSV23 at age 65 years or older at least one year apart. • Patients with a contraindication to Pneumococcal Conjugate (PCV20, PCV21, PCV15, or PCV13) and a PPSV23 vaccine or contraindication at any time."
+    taxonomies: []
+    codes: []
+  - id: "adult-immunizations#definition-tdap-immunization"
+    section: "2.3.2.5"
+    page: 34
+    pdf_page: 37
+    marker: null
+    text: "Tdap Immunization: Any of the following documented during the applicable time frame. For pregnant patients, the Tdap must have occurred in the past 20 months and must be on or after a pregnancy visit: • Immunization (CVX) code: 115 • CPT 90715"
     taxonomies: []
     codes:
       - label: "Immunization (CVX) code"

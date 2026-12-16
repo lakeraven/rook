@@ -49,9 +49,11 @@ module Rook
           'Behavioral Health System \(BHS\) problem codes?',
           "BHS problem codes?",
           "BHS POV or Problem Codes",
-          "BHS POV"
+          "BHS POV",
+          "SNOMED(?: codes?)?"
         ].freeze
-        LABEL = /\A\(?(?<label>#{LABELS.join('|')}):?(?=\s|\z)/
+        # Labels match whatever the case; the label recorded is as printed.
+        LABEL = /\A\(?(?<label>#{LABELS.join('|')}):?(?=\s|\z)/i
         # A code holds a digit and nothing but capitals, digits, ".", "*" and "-".
         CODE = /\A[A-Z0-9.*-]*[0-9][A-Z0-9.*-]*\z/
         BRACKETED = /\[([^\[\]]+)\]/
@@ -83,7 +85,7 @@ module Rook
           while index < tokens.size
             label, used = label_at(tokens, index)
             if label
-              index = run(tokens, pages, index + used, label, found)
+              index = run_through_brackets(tokens, pages, index + used, label, found)
             elsif tokens[index].start_with?("[")
               index = past_bracket(tokens, index)
             else
@@ -93,18 +95,46 @@ module Rook
           found
         end
 
-        # [words, footnote numbers of each word's page], with a glued "through77049" split in two.
+        # [words, footnote numbers of each word's page], with a glued "through77049" split in two
+        # and a "[" glued to the end of a code ("B19.1*[BGP") split off it.
         def tokenize(text, footnotes)
           tokens = []
           pages = []
           text.split(" ").each_with_index do |token, index|
             glued = GLUED_RANGE_WORD.match(token)
-            (glued ? [ glued[1], glued[2] ] : [ token ]).each do |word|
+            words = glued ? [ glued[1], glued[2] ] : [ token ]
+            words = words.flat_map { |word| word.match?(/\A[^\[]+\[/) ? word.split(/(?=\[)/, 2) : [ word ] }
+            words.each do |word|
               tokens << word
               pages << (footnotes ? footnotes[index] : [])
             end
           end
           [ tokens, pages ]
+        end
+
+        # Reads a code run and, each time it ends at a taxonomy bracket, goes on past the bracket when
+        # `and`, `or` or a comma follows it and then a code: the same run, the same label.
+        def run_through_brackets(tokens, pages, index, label, found)
+          loop do
+            index, bracket = run(tokens, pages, index, label, found)
+            return index unless bracket
+
+            index = past_bracket(tokens, index)
+            start = continuation(tokens, index)
+            return index unless start
+
+            index = start
+          end
+        end
+
+        # The index of the code that continues a run after a bracket, else nil.
+        def continuation(tokens, index)
+          connector = tokens[index] == "," || %w[and or].include?(tokens[index])
+          start = index
+          start += 1 if connector && !tokens[index - 1].end_with?(",")
+          return nil unless connector || tokens[index - 1].end_with?(",")
+
+          start if start < tokens.size && read_code(tokens, start)
         end
 
         # The index after the bracket that opens at tokens[index].
@@ -127,16 +157,25 @@ module Rook
           [ printed.gsub(/-\s+/, "-"), printed.split(" ").size ]
         end
 
-        # Reads the code run starting at tokens[index]; returns the index of the token that ended it.
+        # Reads the code run starting at tokens[index]; returns [the index of the token that ended it,
+        # whether it ended at a taxonomy bracket].
         # `state` is :first (a code must come), :entry (a code may come) or :description (words
         # printed after a code, until a comma); `bare` is true right after a code with no comma.
         def run(tokens, pages, index, label, found)
           state = :first
           bare = false
           depth = 0
+          bracket = false
           while index < tokens.size
             token = tokens[index]
-            break if depth.zero? && (label_at(tokens, index) || token.start_with?("[") || token.match?(BULLET))
+            if depth.zero?
+              break if label_at(tokens, index) || token.match?(BULLET)
+
+              if token.start_with?("[")
+                bracket = true
+                break
+              end
+            end
 
             if depth.positive? || token.start_with?("(")
               depth += token.count("(") - token.count(")")
@@ -151,7 +190,7 @@ module Rook
               next
             end
 
-            if %w[or and].include?(token) && state != :description
+            if connector?(tokens, index) && state != :description
               break if state == :first
 
               index += 1
@@ -202,7 +241,15 @@ module Rook
             bare = false
             state = token.match?(/[,;]\z/) ? :entry : :description
           end
-          index
+          [ index, bracket ]
+        end
+
+        # "or", "and", or "with" directly followed by a code. ("with modifier 09950" is not: a
+        # modifier is not a code of the label's system.)
+        def connector?(tokens, index)
+          return true if %w[or and].include?(tokens[index])
+
+          tokens[index].downcase == "with" && !tokens[index + 1].nil? && !read_code(tokens, index + 1).nil?
         end
 
         # [code, closing punctuation or nil, tokens used, range end or nil] for a code at tokens[index],

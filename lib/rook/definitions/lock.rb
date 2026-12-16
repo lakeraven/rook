@@ -12,12 +12,14 @@ module Rook
     #   definitions.lock.json          {"files": {"<path under definitions/>": "<sha256>"}}
     #
     # A release lock pins the files of that release, which the extractor writes (and the
-    # hand-written ones it names). The shared lock pins every other file: the README, the LICENSE,
-    # the schema and each program's program.yaml. The locks themselves are the only files no lock
-    # pins. Paths in a lock are sorted.
+    # hand-written ones it names). The shared lock pins a fixed set: LICENSE, README.md, the schema
+    # and the program.yaml of each registered program, never anything else. A release lock exists
+    # only for a registered (program, release) pair. The only files no lock pins are the locks so
+    # named; a file named like a lock anywhere else, or a lock of an unregistered release, is an
+    # ordinary unlisted file. Paths in a lock are sorted.
     module Lock
-      LOCK_PATH = %r{\A(?<program>[^/]+)/(?<release>[^/]+)\.lock\.json\z}
       SHARED_LOCK = "definitions.lock.json"
+      SHARED_FILES = [ "LICENSE", "README.md", "schema/definition-1.json" ].freeze
 
       module_function
 
@@ -27,41 +29,53 @@ module Rook
         "#{JSON.pretty_generate({ "release" => release, "files" => pinned })}\n"
       end
 
-      # The shared lock text for a definitions/ directory: every file that is not a lock and
-      # that no release lock pins.
+      # The files the shared lock pins, sorted, relative to definitions/.
+      def shared_paths
+        (SHARED_FILES + Extract.programs.map { |program| "#{program}/program.yaml" }).sort
+      end
+
+      # The release locks that may exist, sorted, relative to definitions/.
+      def release_locks
+        Extract.registered.map { |program, release| "#{program}/#{release}.lock.json" }.sort
+      end
+
+      # The shared lock text for a definitions/ directory: its fixed set of files, each as it is.
       def build_shared(root)
-        files = files_under(root)
-        covered = release_pins(root, files).values.flatten
-        shared = files.reject { |rel| lock_file?(rel) || covered.include?(rel) }
-        pinned = shared.to_h { |rel| [ rel, Digest::SHA256.file(File.join(root, rel)).hexdigest ] }
+        pinned = shared_paths.to_h do |rel|
+          path = File.join(root, rel)
+          raise ExtractionError, "#{rel} is missing from #{root}; the shared lock pins it" unless File.file?(path)
+
+          [ rel, Digest::SHA256.file(path).hexdigest ]
+        end
         "#{JSON.pretty_generate({ "files" => pinned })}\n"
       end
 
       # Writes definitions.lock.json under `root` and returns its path.
       def write_shared(root)
+        text = build_shared(root)
         path = File.join(root, SHARED_LOCK)
-        File.write(path, build_shared(root))
+        File.write(path, text)
         path
       end
 
       # Offenses (strings naming the file, relative to root) for a definitions/
       # directory: a pinned file that is missing or changed, a file that no lock
-      # pins, a missing or unreadable lock, and any binary file.
+      # pins, a missing or unreadable lock, a shared lock that pins other than its
+      # fixed set, and any binary file.
       def offenses(root)
         files = files_under(root)
         found = binary_offenses(root, files)
-        releases = files.select { |rel| LOCK_PATH.match?(rel) }
-        found << "no <program>/<release>.lock.json under #{File.basename(root)}/" if releases.empty?
         pinned = []
-        (releases + [ SHARED_LOCK ]).each do |lock_rel|
+        (release_locks + [ SHARED_LOCK ]).each do |lock_rel|
           unless files.include?(lock_rel)
-            found << "#{lock_rel}: is missing" if lock_rel == SHARED_LOCK
+            found << "#{lock_rel}: is missing"
             next
           end
 
           paths, problems = read_lock(root, lock_rel)
           found.concat(problems)
           found.concat(paths.filter_map { |rel, sha| pin_offense(root, files, rel, sha, lock_rel) })
+          found.concat(shared_set_offenses(paths)) if lock_rel == SHARED_LOCK && problems.empty?
           pinned.concat(paths.keys)
         end
         (files.reject { |rel| lock_file?(rel) } - pinned).each { |rel| found << "#{rel}: is not listed in any lock" }
@@ -74,14 +88,14 @@ module Rook
            .sort
       end
 
-      def lock_file?(rel) = rel == SHARED_LOCK || LOCK_PATH.match?(rel)
+      # Only the shared lock and the release locks of registered releases are locks.
+      def lock_file?(rel) = rel == SHARED_LOCK || release_locks.include?(rel)
 
-      # { release lock path => [the files it pins, relative to root] } for every release lock under root.
-      def release_pins(root, files)
-        files.select { |rel| LOCK_PATH.match?(rel) }.to_h do |lock_rel|
-          paths, = read_lock(root, lock_rel)
-          [ lock_rel, paths.keys ]
-        end
+      def shared_set_offenses(paths)
+        extra = paths.keys - shared_paths
+        missing = shared_paths - paths.keys
+        extra.map { |rel| "#{SHARED_LOCK}: pins #{rel}, which is not one of the shared files" } +
+          missing.map { |rel| "#{SHARED_LOCK}: does not pin #{rel}" }
       end
 
       def binary_offenses(root, files)
@@ -101,8 +115,7 @@ module Rook
       # paths are relative to its program directory and are returned relative to root.
       def read_lock(root, lock_rel)
         data = JSON.parse(File.read(File.join(root, lock_rel), encoding: "UTF-8"))
-        match = LOCK_PATH.match(lock_rel)
-        prefix = match ? "#{match[:program]}/" : ""
+        prefix = lock_rel == SHARED_LOCK ? "" : "#{lock_rel.split('/').first}/"
         [ data.fetch("files").transform_keys { |path| "#{prefix}#{path}" }, [] ]
       rescue JSON::ParserError, KeyError, NoMethodError, TypeError => e
         [ {}, [ "#{lock_rel}: is not a lock file (#{e.class})" ] ]

@@ -562,6 +562,9 @@ definitions:
         code: "995.0"
         through: "995.3"
       - label: "POV ICD-9"
+        code: "E942.9"
+        through: null
+      - label: "POV ICD-9"
         code: "995.0"
         through: "995.3"
       - label: "POV ICD-9"
@@ -981,6 +984,9 @@ definitions:
         through: null
       - label: "ICD-10"
         code: "B18.1"
+        through: null
+      - label: "ICD-10"
+        code: "B19.1*"
         through: null
   - id: "statin-therapy-for-the-prevention-and-treatment-of-cardiovascular-disease#definition-medical-reason-for-not-being-prescribed-statin-therapy"
     section: "2.6.3.5"

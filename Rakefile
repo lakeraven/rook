@@ -255,7 +255,7 @@ namespace :definitions do
     DefinitionsTasks.run("extract")
   end
 
-  desc "Write definitions/definitions.lock.json, which pins the files no release lock pins"
+  desc "Write definitions/definitions.lock.json, which pins the fixed set of shared files"
   task :lock do
     DefinitionsTasks.run("lock", release: false)
   end

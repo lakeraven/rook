@@ -124,7 +124,39 @@ module Rook
         def pages(text)
           segments = text.split("\f", -1)
           segments.pop if segments.last.to_s.strip.empty?
-          segments.each_with_index.map { |segment, index| page(segment, index + 1) }
+          pages = segments.each_with_index.map { |segment, index| page(segment, index + 1) }
+          check_footnotes(pages)
+          pages
+        end
+
+        # Footnotes are accepted only in sequence and only when the body text refers to them: the
+        # footnote numbers of the pages, in order, are 1, 2, 3, ..., and each number appears in the
+        # body text of its page or an earlier one directly after a word (a footnote reference).
+        def check_footnotes(pages)
+          expected = 1
+          referenced = []
+          pages.each do |page|
+            referenced.concat(references(page))
+            page.footnotes.each do |footnote|
+              where = "pdf page #{page.pdf_page} (page #{page.folio})"
+              unless footnote.number == expected.to_s
+                raise ExtractionError,
+                      "#{where}: footnote #{footnote.number} is out of sequence (the next footnote of the document is #{expected})"
+              end
+              unless referenced.include?(footnote.number)
+                raise ExtractionError,
+                      "#{where}: footnote #{footnote.number} is not referenced in the body text of this or an earlier page"
+              end
+              expected += 1
+            end
+          end
+        end
+
+        # The numbers printed in a page's body lines directly after another word.
+        def references(page)
+          page.lines.flat_map do |line|
+            line.stripped.split(" ").drop(1).map { |word| word.sub(/[,;.)]+\z/, "") }.grep(/\A\d{1,2}\z/)
+          end
         end
 
         def page(segment, pdf_page)
@@ -163,6 +195,11 @@ module Rook
             end
             line = Line.new(row, row.size - row.lstrip.size, page, gap, position)
             notes ||= row.match?(FOOTNOTE_NUMBER)
+            if notes && line.indent >= Page::BODY_MIN_INDENT
+              raise ExtractionError,
+                    "pdf page #{pdf_page} (page #{folio}): a footnote block must start after the page's last body line, " \
+                    "but body text follows footnote #{page.footnotes.last.number}"
+            end
             if notes then footnote_line(page, line)
             else page.lines << line
             end

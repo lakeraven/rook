@@ -211,7 +211,10 @@ definitions:
     taxonomies:
       - "BGP ALCOHOL DXS"
       - "BGP ALCOHOL SCREENING CPTS"
-    codes: []
+    codes:
+      - label: "SNOMED"
+        code: "408947007"
+        through: null
   - id: "alcohol-screening#definition-positive-screen-for-alcohol-use"
     section: "2.5.1.5"
     page: 67

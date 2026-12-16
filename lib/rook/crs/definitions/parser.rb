@@ -317,7 +317,8 @@ module Rook
 
         # Notes printed before the first definition title are notes; everything else is a definition.
         def build_definitions(topic, subsection, slug)
-          preamble, found = Clauses.definitions(subsection.lines)
+          where = "#{topic.number} #{topic.title}: #{subsection.number} #{subsection.title}"
+          preamble, found = Clauses.definitions(subsection.lines, where: where)
           notes = preamble.empty? ? [] : Clauses.note_paragraphs(preamble)
           if found.empty? || notes.nil?
             raise ExtractionError,
@@ -383,6 +384,11 @@ module Rook
             if line.heading
               heading = line.heading
               index += 1
+              unless heading.number.start_with?("#{POPULATIONS_SECTION}.")
+                raise ExtractionError,
+                      "section #{POPULATIONS_SECTION}: heading #{heading.number} #{heading.title} is not a subsection of " \
+                      "#{POPULATIONS_SECTION} (pdf page #{line.pdf_page})"
+              end
               section = heading.number
               sections << { "section" => section, "title" => heading.title, "page" => line.folio, "pdf_page" => line.pdf_page }
               next

@@ -96,6 +96,9 @@ definitions:
       - label: "BHS POV"
         code: "44.*"
         through: null
+      - label: "SNOMED"
+        code: "413457006"
+        through: null
       - label: "POV ICD-10"
         code: "Z69.11"
         through: null

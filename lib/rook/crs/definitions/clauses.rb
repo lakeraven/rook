@@ -13,7 +13,7 @@ module Rook
         BULLET = /\A•\s*(?<rest>\S.*)\z/
         TITLE_BULLET = /\A[•–−-]/
         NOTE = /\ANotes?:/
-        NOT_A_TITLE_END = /[.:,;]\z/
+        TABLE_CAPTION = /\ATable \d/
 
         module_function
 
@@ -71,7 +71,7 @@ module Rook
             match = ITEM.match(line.stripped)
             if match && match[:number].to_i == items.size + 1
               items << { number: match[:number].to_i, line: line, lines: [ line.with_text(match[:rest]) ] }
-            elsif match && line.indent <= line.page.margin
+            elsif match
               raise ExtractionError,
                     "#{where}: item #{match[:number]} is printed where item #{items.size + 1} was expected (pdf page #{line.pdf_page})"
             elsif items.any?
@@ -96,34 +96,45 @@ module Rook
           match ? [ match[:marker], match[:rest] ] : [ nil, text ]
         end
 
-        # Definitions: a title is a line at the page's body margin that is not a bullet or a
-        # sentence and has deeper text under it. A definition is its title and everything
-        # printed under it until the next title. Returns [lines before the first title,
-        # [{ line:, lines: }, ...]]; the caller decides whether the lines before it are allowed.
-        def definitions(lines)
-          first = lines.each_index.find { |index| title?(lines[index], lines[index + 1]) }
-          return [ lines, [] ] unless first
+        # Definitions: a title is a line at the page's body margin that is not a bullet, a Note or a
+        # table caption, does not continue a margin line above it, and has deeper text under it,
+        # whatever its last character ("Tdap Immunization:"). A definition is its title and
+        # everything printed under it until the next title. A margin line ending in "." with deeper
+        # text under it could be a sentence or a title: it fails, naming `where`. Returns [lines
+        # before the first title, [{ line:, lines: }, ...]]; the caller decides whether the lines
+        # before it are allowed.
+        def definitions(lines, where:)
+          titles = lines.each_index.select { |index| title?(lines, index, where) }
+          return [ lines, [] ] if titles.empty?
 
-          found = []
-          lines.drop(first).each_with_index do |line, offset|
-            if title?(line, lines[first + offset + 1])
-              found << { line: line, lines: [ line ] }
-            else
-              found.last[:lines] << line
-            end
+          found = titles.each_with_index.map do |start, i|
+            stop = titles[i + 1] || lines.size
+            { line: lines[start], lines: lines[start...stop] }
           end
-          [ lines.first(first), found ]
+          [ lines.first(titles.first), found ]
         end
 
-        def title?(line, following)
-          return false unless following && line.indent == line.page.margin
+        def title?(lines, index, where)
+          line = lines[index]
+          following = lines[index + 1]
+          return false unless following && at_margin?(line)
 
           text = line.stripped
-          return false if text.match?(TITLE_BULLET) || text.match?(NOT_A_TITLE_END) || line.heading
+          return false if text.match?(TITLE_BULLET) || text.match?(NOTE) || text.match?(TABLE_CAPTION) || line.heading
+          return false if index.positive? && at_margin?(lines[index - 1]) # a margin paragraph continues
 
           # Content is printed deeper than its title, or starts with a bullet at the title's column.
-          following.indent > following.page.margin || following.stripped.match?(TITLE_BULLET)
+          return false unless following.indent > following.page.margin || following.stripped.match?(TITLE_BULLET)
+
+          if text.end_with?(".")
+            raise ExtractionError,
+                  "#{where}: the margin line #{text[0, 60].inspect} ends in a full stop and has text under it; " \
+                  "it could be a sentence or a definition title (pdf page #{line.pdf_page})"
+          end
+          true
         end
+
+        def at_margin?(line) = line.indent == line.page.margin && !line.stripped.match?(TITLE_BULLET)
 
         # Paragraphs of lines: a blank line printed between two lines starts a new one.
         def paragraphs(lines)

@@ -562,6 +562,9 @@ definitions:
         code: "995.0"
         through: "995.3"
       - label: "POV ICD-9"
+        code: "E942.9"
+        through: null
+      - label: "POV ICD-9"
         code: "995.0"
         through: "995.3"
       - label: "POV ICD-9"
