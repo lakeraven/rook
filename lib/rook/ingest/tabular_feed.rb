@@ -4,6 +4,7 @@ require "csv"
 require "date"
 require "digest"
 require_relative "report_mapping"
+require_relative "supplemental_vocabulary"
 
 module Rook
   module Ingest
@@ -34,7 +35,10 @@ module Rook
     class ExtractUnreadableError < ExtractFailure; end
 
     # One CSV report extract plus the ReportMapping that turns rows into FHIR
-    # resources, for a SourceDescriptor on the +:report_extract+ channel.
+    # resources, for a SourceDescriptor on the +:report_extract+ channel. A
+    # +registration+ mapping (the supplemental registration layout, rook#157)
+    # instead requires a source on the +:supplemental+ channel; either
+    # mismatch is an ArgumentError at construction.
     #
     # The whole file is validated — header, then every data row — before any
     # resource is yielded. Header checks run missing columns, then duplicate
@@ -105,7 +109,23 @@ module Rook
     # a newline are ExtractUnreadableError, checked before parsing. Other
     # unreadable files raise ExtractUnreadableError ("could not read
     # <basename>"), never a silent empty set. Messages never include cell
-    # text.
+    # text, except that a repeated registration patient names its identifier
+    # value (already held to visible ASCII, at most 64 characters).
+    #
+    # With a +registration+ mapping every header and cell rule above still
+    # applies, and: the identifier system cell is an absolute URI (+http://+,
+    # +https://+ or +urn:+ and at least one more character), visible ASCII, at
+    # most 256 characters; the identifier cell is 1..64 visible ASCII
+    # characters; the beneficiary class cell is exactly two ASCII digits; the
+    # eligibility cell is a declared code. Two rows with one identifier system
+    # and value reject the file whether or not they agree (+row+ the later
+    # row, +column+ the identifier column; the message names both rows and
+    # says "disagree" when any value differs). Each row yields two social-history
+    # Observations, the beneficiary class then the eligibility status, coded
+    # with SupplementalJoin::FACT_SYSTEM. Their subject is the row's
+    # identifier only: no Patient reference is guessed here
+    # (SupplementalJoin resolves it). An id continues with +registration+,
+    # the fact code, the identifier system and the identifier value.
     class TabularFeed
       LINEAGE_URL = "https://terminology.lakeraven.com/StructureDefinition/report-extract-row"
       ACT_CODE_SYSTEM = "http://terminology.hl7.org/CodeSystem/v3-ActCode"
@@ -137,11 +157,19 @@ module Rook
       YEAR_MIN = 1800
       YEAR_MAX = 2199
       BOM = "\uFEFF"
+      IDENTIFIER_SYSTEM_CELL = %r{\A(?:https?://|urn:)[\x21-\x7E]+\z}
+      IDENTIFIER_SYSTEM_MAX = 256
+      IDENTIFIER_CELL = /\A[\x21-\x7E]{1,64}\z/
+      BENEFICIARY_CLASS_CELL = /\A[0-9]{2}\z/
 
       attr_reader :source
 
       def initialize(path:, mapping:, source:)
-        unless source.respond_to?(:report_extract?) && source.report_extract?
+        if mapping.registration?
+          unless source.respond_to?(:supplemental?) && source.supplemental?
+            raise ArgumentError, "source channel must be supplemental for a registration mapping"
+          end
+        elsif !(source.respond_to?(:report_extract?) && source.report_extract?)
           raise ArgumentError, "source channel must be report_extract"
         end
 
@@ -225,6 +253,8 @@ module Rook
           end
         when "blood_pressure"
           append_blood_pressure(resources, seen_coded, spec, row_number, values)
+        when "registration"
+          append_registration(resources, seen_coded, spec, row_number, values)
         else
           raise InvalidMappingError, "unknown resource kind #{spec.kind.inspect}"
         end
@@ -292,6 +322,26 @@ module Rook
 
         bucket[identity] = row_number
         resources << build_blood_pressure(spec, row_number, values)
+      end
+
+      # One row per patient (identifier system and value). A repeat rejects the
+      # file whether or not the rows agree.
+      def append_registration(resources, seen, spec, row_number, values)
+        patient = [ values.fetch(spec.identifier_system), values.fetch(spec.identifier) ].freeze
+        bucket = (seen[spec.kind] ||= {})
+        if (first = bucket[patient])
+          first_row, first_values = first
+          detail = first_values == values ? "repeat" : "disagree for"
+          raise reject(
+            "#{@extract}: rows #{first_row} and #{row_number} #{detail} patient #{patient.last}",
+            column: spec.identifier,
+            row: row_number
+          )
+        end
+
+        bucket[patient] = [ row_number, values ]
+        resources << build_registration_fact(spec, row_number, values, :beneficiary_class)
+        resources << build_registration_fact(spec, row_number, values, :eligibility)
       end
 
       def blood_pressure_identity(spec, values)
@@ -573,6 +623,7 @@ module Rook
 
       def normalize_text(column, text, row_number)
         enforce_visible_ascii(column, text, row_number)
+        enforce_registration_cell(column, text, row_number)
 
         if @mapping.patient_column?(column.name) && !text.match?(PATIENT_ID_PATTERN)
           raise reject(
@@ -608,6 +659,29 @@ module Rook
           "#{@extract}: column #{column.name} row #{row_number} is not a unit",
           column: column.name, row: row_number
         )
+      end
+
+      # The registration cell rules. Messages never echo the cell.
+      def enforce_registration_cell(column, text, row_number)
+        spec = @mapping.registration
+        return unless spec
+
+        detail =
+          case column.name
+          when spec.identifier_system then "is not an identifier system URI" unless identifier_system_cell?(text)
+          when spec.identifier then "is not an identifier" unless text.match?(IDENTIFIER_CELL)
+          when spec.beneficiary_class then "is not a two-digit beneficiary class" unless text.match?(BENEFICIARY_CLASS_CELL)
+          end
+        return unless detail
+
+        raise reject(
+          "#{@extract}: column #{column.name} row #{row_number} #{detail}",
+          column: column.name, row: row_number
+        )
+      end
+
+      def identifier_system_cell?(text)
+        text.length <= IDENTIFIER_SYSTEM_MAX && text.match?(IDENTIFIER_SYSTEM_CELL)
       end
 
       def build_encounter(spec, row_number, values)
@@ -696,6 +770,31 @@ module Rook
             bp_component("8480-6", values.fetch(spec.systolic)),
             bp_component("8462-4", values.fetch(spec.diastolic))
           ],
+          "meta" => meta(row_number)
+        }
+      end
+
+      # One supplemental fact: +attribute+ is a SupplementalJoin::ATTRIBUTES
+      # key. The value system is the fact's; for eligibility it is also the
+      # column's declared codes value.
+      def build_registration_fact(spec, row_number, values, attribute)
+        fact_code = SupplementalJoin::ATTRIBUTES.fetch(attribute)
+        system = values.fetch(spec.identifier_system)
+        identifier = values.fetch(spec.identifier)
+        {
+          "resourceType" => "Observation",
+          "id" => content_id([ "registration", fact_code, system, identifier ]),
+          "status" => "final",
+          "category" => [
+            { "coding" => [ { "system" => OBSERVATION_CATEGORY_SYSTEM, "code" => "social-history" } ] }
+          ],
+          "code" => { "coding" => [ { "system" => SupplementalJoin::FACT_SYSTEM, "code" => fact_code } ] },
+          "valueCodeableConcept" => {
+            "coding" => [
+              { "system" => SupplementalJoin::VALUE_SYSTEMS.fetch(fact_code), "code" => values.fetch(spec.public_send(attribute)) }
+            ]
+          },
+          "subject" => { "identifier" => { "system" => system, "value" => identifier } },
           "meta" => meta(row_number)
         }
       end
