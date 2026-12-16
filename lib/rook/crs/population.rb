@@ -441,10 +441,14 @@ module Rook
       private
 
       DENTAL_EXAM_STATUSES = %w[final amended corrected].freeze
+      # Access accepts, for V DENTAL, the tracking codes (arms 1 and 2) and any
+      # code DVADA accepts (arm 6): an RPMS V DENTAL entry is dated by its
+      # visit, so an undated DVADA code is not evidence of absence.
       DENTAL_ACCEPTED = {
         access: {
           procedures: [
-            [ Terminology::RPMS_DENTAL_SYSTEM, ->(c) { Terminology::DENTAL_VISIT_TRACKING_CODES.include?(c) } ],
+            [ Terminology::RPMS_DENTAL_SYSTEM,
+              ->(c) { Terminology::DENTAL_VISIT_TRACKING_CODES.include?(c) || Terminology.dvada_code?(c) } ],
             [ Terminology::CPT, ->(c) { Terminology.dental_visit_cpt?(c) } ]
           ],
           exam: true, pov: :dental_visit_dx?

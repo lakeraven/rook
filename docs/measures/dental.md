@@ -116,18 +116,20 @@ denominators, as §2.2.1.3, §2.2.2.3 and §2.2.3.3 state; I10's missing `BGPACT
 ## Engine gaps (loud)
 
 - Per-measure care-gap reason: "cannot determine" is said only from records that measure could accept. Access: an
-  undated V DENTAL 0000/0190, dental-visit CPT, exam 30 or dental-visit POV, or an in-period V DENTAL code accepted
-  by DVADA whose visit link fails. Sealants: an undated sealant V DENTAL or CPT, or V DENTAL 0007. Fluoride: an
-  undated fluoride V DENTAL or CPT, or a Z29.3 POV. Otherwise the absence text is kept. An undated V DENTAL code that
-  only DVADA accepts (not 0000/0190) keeps the Access absence text: arm 6 needs a same-date visit, which an undated
-  record cannot match. `undetermined_dental_records` keeps its wider definition.
+  undated V DENTAL 0000/0190 or any undated V DENTAL code DVADA accepts (an RPMS V DENTAL entry is dated by its
+  visit), an undated dental-visit CPT, exam 30 or dental-visit POV, or an in-period V DENTAL code accepted by DVADA
+  whose visit link fails; an undated record still never counts. Sealants: an undated sealant V DENTAL or CPT, or V
+  DENTAL 0007. Fluoride: an undated fluoride V DENTAL or CPT, or a Z29.3 POV. Otherwise the absence text is kept,
+  including for a V DENTAL code no measure accepts (for example 0472). `undetermined_dental_records` keeps its wider
+  definition.
 - A POV is rejected when any `verificationStatus` coding is `entered-in-error` or `refuted`.
 - `CPT^BGP0DU` (Access arm 3) and `SEAL`/`SEALR^BGP0D3A` read only V CPT (`^AUPNVCPT`); only `TF` also reads V
   TRANSACTION (`^AUPNVTC`). The FHIR contract maps "V CPT / transactions" to one CPT Procedure, so Rook cannot tell
   them apart and counts a transaction-code D0120 or D1351 that CRS would not. Loud contract gap for #150.
-- Care-gap reason: a patient outside a numerator who has an undated dental record (the records
-  `undetermined_dental_records` counts) gets a reason saying a dental record has no date and the measurement cannot be
-  determined, not the absence text. Absence text is kept when there is no such record.
+- Care-gap reason: a patient outside a numerator who has an undated dental record that measure could accept (the
+  per-measure rule in the first bullet; `undetermined_dental_records` counts the wider set) gets a reason saying a
+  dental record has no date and the measurement cannot be determined, not the absence text. Absence text is kept
+  when there is no such record.
 - Dental POVs are dated by `recordedDate` only (an onset date is not the visit date). A dental POV without a usable
   `recordedDate` is counted undetermined and is not evidence. Problem-list entries are not POVs.
 - The DVADA arm's linked Encounter must have status `finished`: R5 `completed` is not in this contract (fail closed).
@@ -153,9 +155,18 @@ denominators, as §2.2.1.3, §2.2.2.3 and §2.2.3.3 state; I10's missing `BGPACT
    `[BGP DENTAL VISIT DXS]` (IEN 1879): Z01.20–Z01.21, Z13.84, Z29.3;
    `[BGP TOPICAL FLUORIDE DXS]` (IEN 1467): Z29.3. These four match Rook's lists exactly.
    `[BGP TOPICAL FLUORIDE ADA CODES]` (IEN 1514) holds two ADA pointers, 50 and 18, which on the twin resolve to ADA
-   7980 and 9996. Of Rook's eleven §2.2.3.5 codes only 1354 exists in the twin's ADA file (IEN 30), and it is not in
-   the taxonomy. Rook keeps the §2.2.3.5 list (the published definition; the twin's pointer set looks like
-   install-time pointers that do not match this ADA file). **Loud divergence:** on the twin CRS would count V DENTAL
+   7980 and 9996. Read from the twin (`^AUTTADA` read-only, 2026-12-16):
+   - The twin's ADA file has 323 entries; CDT codes are stored as four digits without the `D` prefix (the only
+     `D`-initial entries are ten local mnemonics, none a CDT code). It is a partial file: it lacks, for example,
+     0000, 0190, 0120 and 1351.
+   - None of Rook's eleven §2.2.3.5 fluoride codes (1201, 1203, 1204, 1205, 1206, 1208, 5986, D1206, D1208, D1354,
+     D5986) exists in it. IEN 30 is `1354` (CDT D1354 without its prefix), and it is not in the taxonomy.
+   - Consequence for #150: if production RPMS also stores CDT codes without the prefix, Rook's D-prefixed V DENTAL
+     entries (D1206, D1208, D1354, D5986, and the sealant D1351–D1353) never match stored data, and V DENTAL `1354`
+     (CDT D1354) is not counted by Rook, matching the twin's M, where neither the taxonomy nor the mis-keyed
+     hard-coded arm matches it. Rook keeps the published list; decide in #150.
+   Rook keeps the §2.2.3.5 list (the published definition; the twin's pointer set looks like install-time pointers
+   that do not match this ADA file). **Loud divergence:** on the twin CRS would count V DENTAL
    9996 and 7980 as fluoride and never 1206 or D1206. Verify for #150.
 2. Whether the `TF^BGP0D3A` hard-coded arm ever matches on real data (the `VAL^XBDIQ1` lookup by V DENTAL entry number).
 3. How chart-review (C) and telephone (T) visits should be carried in the Encounter contract.
