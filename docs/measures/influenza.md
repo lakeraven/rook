@@ -91,10 +91,23 @@ periods longer than a year the window start is later than the period start and R
   counts. A Procedure counts only with status `completed`. An influenza-coded Immunization or Procedure dated in the
   vaccine window whose status is outside its FHIR R4 value set, `unknown`, absent or not a String is status-unknown:
   it never counts and gives the "cannot determine" gap (it does not change `undetermined_influenza_records`).
-  Attribution is by `patient.reference` only, which must name a `Patient`. A POV or contraindication that is not verified never
-  counts: a `verificationStatus` coding `entered-in-error` or `refuted`, or a malformed status (not a Hash, a present `coding`
-  not an Array, a non-Hash entry), is rejected; a Hash with no `coding` (text only, `{}`) is verified (`docs/measures/fhir-mapping.md`, verification rule). Codes must be Strings and match exactly (no padding or
-  whitespace folding), under the declared system.
+  Unreadable records never count and give the "cannot determine" gap as well: an NMI-reason influenza Immunization with an
+  unknown or absent status dated birth..period end, and the conflicting codings and malformed verification below.
+- Attribution, all five arms. `Immunization` and `AllergyIntolerance` attach by `patient.reference` only (a `subject` or
+  `beneficiary` is ignored); a `patient.type` that is present must be `Patient`, a reference whose type segment is not
+  `Patient` attaches to no one, and `Patient/` (no id) attaches to no one. A flu CPT `Procedure` or flu ICD-9 POV
+  `Condition` is influenza evidence only when its `subject.reference` names a Patient (type segment, when present, is
+  `Patient`; `Group/x`, `Practitioner/x`, `Encounter/x` are nobody's evidence, and are not counted undetermined).
+- Verification: a POV or contraindication that is not verified never counts. A well-formed `entered-in-error` or `refuted`
+  `verificationStatus` coding rejects it (plain absence text); a Hash with no `coding` (text only, `{}`) or an absent
+  status is verified; a status that is present but malformed (not a Hash, a `coding` that is not an Array, a non-Hash
+  entry) never counts and, in the record's window (POV: vaccine window; contraindication: birth..period end), gives the
+  "cannot determine" gap (`docs/measures/fhir-mapping.md`, verification rule).
+- Conflicting codings fail closed: influenza CVX evidence needs every CVX coding on the concept to be an influenza code
+  (at least one), and an NMI refusal needs every `pcc-refusal-reason` coding to be `N` (at least one). A record that
+  fails only because of such a conflict (for example CVX 115 beside 150, or reasons R and N) never counts and gives the
+  "cannot determine" gap. Codes must be Strings and match exactly (no padding or whitespace folding), under the declared
+  system.
 - Dates are read with `PatientRecord.parse_fhir_date` after the record is classified by status or form and code. A
   qualifying influenza record with no parseable date (missing or malformed) never counts, never raises, and is counted
   by `NationalGpraReport#undetermined_influenza_records` (across every patient record, held-out patients included). A
