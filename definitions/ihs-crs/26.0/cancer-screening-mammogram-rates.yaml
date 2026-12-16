@@ -1,0 +1,286 @@
+schema_version: "1"
+kind: "topic"
+program: "ihs-crs"
+release: "26.0"
+slug: "cancer-screening-mammogram-rates"
+source:
+  file: "GPRAMeasuresV260.txt"
+  sha256: "eb9e00ad82a4847bcbefdb92e46e53f6f36f27fc31bce33c21ce052bf1fdc909"
+  extractor:
+    tool: "rook measure-definitions"
+    version: "1.0.0"
+section: "2.4.2"
+title: "Cancer Screening: Mammogram Rates"
+group: "Cancer Screening Group"
+owner_program: null
+national_reporting:
+  id: "cancer-screening-mammogram-rates#national-reporting"
+  section: "2.4.2.2"
+  page: 53
+  pdf_page: 56
+  marker: null
+  text: "NATIONAL (included in IHS Performance Report; reported to OMB and Congress)"
+  taxonomies: []
+  codes: []
+denominators:
+  - id: "cancer-screening-mammogram-rates#denominator-1"
+    section: "2.4.2.3"
+    page: 53
+    pdf_page: 56
+    marker: null
+    text: "Female Active Clinical patients ages 52 through 74 years, without a documented bilateral mastectomy or two separate unilateral mastectomies."
+    taxonomies: []
+    codes: []
+  - id: "cancer-screening-mammogram-rates#denominator-2"
+    section: "2.4.2.3"
+    page: 53
+    pdf_page: 56
+    marker: "GPRA"
+    text: "Female User Population patients ages 52 through 74 years, without a documented bilateral mastectomy or two separate unilateral mastectomies."
+    taxonomies: []
+    codes: []
+numerators:
+  - id: "cancer-screening-mammogram-rates#numerator-1"
+    section: "2.4.2.4"
+    page: 53
+    pdf_page: 56
+    marker: "GPRA"
+    text: "All patients who had a Mammogram documented in the past two years. Note: This numerator does not include refusals."
+    taxonomies: []
+    codes: []
+definitions:
+  - id: "cancer-screening-mammogram-rates#definition-age"
+    section: "2.4.2.5"
+    page: 54
+    pdf_page: 57
+    marker: null
+    text: "Age Age of the patient is calculated at the beginning of the Report Period. Patients must be at least 52 years old at of the beginning of the Report Period and younger than 75 years of age as of the end of the Report Period."
+    taxonomies: []
+    codes: []
+  - id: "cancer-screening-mammogram-rates#definition-bilateral-mastectomy"
+    section: "2.4.2.5"
+    page: 54
+    pdf_page: 57
+    marker: null
+    text: "Bilateral Mastectomy • CPT M1280, 19300.50 through 19307.50 or 19300 through 19307 with modifier 09950 (50 and 09950 modifiers indicate bilateral), or old codes 19180, 19200, 19220, or 19240, with modifier of 50 or 09950 [BGP MASTECTOMY CPTS] • Procedure ICD-9: 85.42, 85.44, 85.46, 85.48; ICD-10: 0HBV0ZZ, 0HCV0ZZ, 0HDV0ZZ, 0HTV0ZZ [BGP MASTECTOMY PROCEDURES] • Diagnosis (POV or Problem List entry where the status is not Deleted): – ICD-10: Z90.13 [BGP MASTECTOMY DXS] – SNOMED data set PXRM BGP BILAT MASTECTOMY (Problem List only)"
+    taxonomies:
+      - "BGP MASTECTOMY CPTS"
+      - "BGP MASTECTOMY PROCEDURES"
+      - "BGP MASTECTOMY DXS"
+    codes:
+      - label: "CPT"
+        code: "M1280"
+        through: null
+      - label: "CPT"
+        code: "19300.50"
+        through: "19307.50"
+      - label: "CPT"
+        code: "19300"
+        through: "19307"
+      - label: "Procedure ICD-9"
+        code: "85.42"
+        through: null
+      - label: "Procedure ICD-9"
+        code: "85.44"
+        through: null
+      - label: "Procedure ICD-9"
+        code: "85.46"
+        through: null
+      - label: "Procedure ICD-9"
+        code: "85.48"
+        through: null
+      - label: "ICD-10"
+        code: "0HBV0ZZ"
+        through: null
+      - label: "ICD-10"
+        code: "0HCV0ZZ"
+        through: null
+      - label: "ICD-10"
+        code: "0HDV0ZZ"
+        through: null
+      - label: "ICD-10"
+        code: "0HTV0ZZ"
+        through: null
+      - label: "ICD-10"
+        code: "Z90.13"
+        through: null
+  - id: "cancer-screening-mammogram-rates#definition-two-separate-unilateral-mastectomies"
+    section: "2.4.2.5"
+    page: 54
+    pdf_page: 57
+    marker: null
+    text: "Two Separate Unilateral Mastectomies Requires either of the following: • Must have one code that indicates a right mastectomy and one code that indicates a left mastectomy • Must have two separate occurrences on two different dates of service for one code that indicates a mastectomy on unknown side and one code that indicates either a right or left mastectomy, or two codes that indicate a mastectomy on unknown side"
+    taxonomies: []
+    codes: []
+  - id: "cancer-screening-mammogram-rates#definition-right-mastectomy"
+    section: "2.4.2.5"
+    page: 54
+    pdf_page: 57
+    marker: null
+    text: "Right Mastectomy • Diagnosis (POV or Problem List entry where the status is not Deleted): – ICD-10: Z90.11 [BGP RIGHT MASTECTOMY DXS] – SNOMED data set PXRM BGP RIGHT MASTECTOMY (Problem List only) • Procedure ICD-10: 07T50ZZ, 07T80ZZ, 0HBT0ZZ, 0HCT0ZZ, 0HDT0ZZ, 0HTT0ZZ [BGP UNI RIGHT MASTECTOMY PROCS]"
+    taxonomies:
+      - "BGP RIGHT MASTECTOMY DXS"
+      - "BGP UNI RIGHT MASTECTOMY PROCS"
+    codes:
+      - label: "ICD-10"
+        code: "Z90.11"
+        through: null
+      - label: "Procedure ICD-10"
+        code: "07T50ZZ"
+        through: null
+      - label: "Procedure ICD-10"
+        code: "07T80ZZ"
+        through: null
+      - label: "Procedure ICD-10"
+        code: "0HBT0ZZ"
+        through: null
+      - label: "Procedure ICD-10"
+        code: "0HCT0ZZ"
+        through: null
+      - label: "Procedure ICD-10"
+        code: "0HDT0ZZ"
+        through: null
+      - label: "Procedure ICD-10"
+        code: "0HTT0ZZ"
+        through: null
+  - id: "cancer-screening-mammogram-rates#definition-left-mastectomy"
+    section: "2.4.2.5"
+    page: 54
+    pdf_page: 57
+    marker: null
+    text: "Left Mastectomy • Diagnosis (POV or Problem List entry where the status is not Deleted): – ICD-10: Z90.12 [BGP LEFT MASTECTOMY DXS] – SNOMED data set PXRM BGP LEFT MASTECTOMY (Problem List only) • Procedure ICD-10: 07T60ZZ, 07T90ZZ, 0HBU0ZZ, 0HCU0ZZ, 0HDU0ZZ, 0HTU0ZZ [BGP UNI LEFT MASTECTOMY PROCS]"
+    taxonomies:
+      - "BGP LEFT MASTECTOMY DXS"
+      - "BGP UNI LEFT MASTECTOMY PROCS"
+    codes:
+      - label: "ICD-10"
+        code: "Z90.12"
+        through: null
+      - label: "Procedure ICD-10"
+        code: "07T60ZZ"
+        through: null
+      - label: "Procedure ICD-10"
+        code: "07T90ZZ"
+        through: null
+      - label: "Procedure ICD-10"
+        code: "0HBU0ZZ"
+        through: null
+      - label: "Procedure ICD-10"
+        code: "0HCU0ZZ"
+        through: null
+      - label: "Procedure ICD-10"
+        code: "0HDU0ZZ"
+        through: null
+      - label: "Procedure ICD-10"
+        code: "0HTU0ZZ"
+        through: null
+  - id: "cancer-screening-mammogram-rates#definition-mastectomy-on-unknown-side"
+    section: "2.4.2.5"
+    page: 55
+    pdf_page: 58
+    marker: null
+    text: "Mastectomy on Unknown Side • CPT 19300 through 19307, or old codes 19180, 19200, 19220, 19240 [BGP UNI MASTECTOMY CPTS] • Procedure ICD-9: 85.41, 85.43, 85.45, 85.47 [BGP UNI MASTECTOMY PROCEDURES]"
+    taxonomies:
+      - "BGP UNI MASTECTOMY CPTS"
+      - "BGP UNI MASTECTOMY PROCEDURES"
+    codes:
+      - label: "CPT"
+        code: "19300"
+        through: "19307"
+      - label: "Procedure ICD-9"
+        code: "85.41"
+        through: null
+      - label: "Procedure ICD-9"
+        code: "85.43"
+        through: null
+      - label: "Procedure ICD-9"
+        code: "85.45"
+        through: null
+      - label: "Procedure ICD-9"
+        code: "85.47"
+        through: null
+  - id: "cancer-screening-mammogram-rates#definition-mammogram"
+    section: "2.4.2.5"
+    page: 55
+    pdf_page: 58
+    marker: null
+    text: "Mammogram • Radiology or CPT 77046 through77049, 77052 through 77059, 77061 through 77063, 77065 through 77067, 76090 (old code), 76091 (old code), 76092 (old code), G0206, G0204, G0202, G0279 [BGP CPT MAMMOGRAM] • POV ICD-9: V76.11, V76.12, 793.80 Abnormal mammogram, unspecified, 793.81 Mammographic microcalcification, 793.89, Other abnormal findings on radiological exam of breast; ICD-10: R92.0, R92.1, R92.8, Z12.31 [BGP MAMMOGRAM DXS] • Procedure ICD-9: 87.36, 87.37; ICD-10: BH00ZZZ, BH01ZZZ, BH02ZZZ [BGP MAMMOGRAM PROCEDURES] • Women’s Health procedure called Mammogram Screening, Mammogram Dx Bilat, Mammogram Dx Unilat and where the mammogram result does not have “ERROR/DISREGARD”"
+    taxonomies:
+      - "BGP CPT MAMMOGRAM"
+      - "BGP MAMMOGRAM DXS"
+      - "BGP MAMMOGRAM PROCEDURES"
+    codes:
+      - label: "CPT"
+        code: "77046"
+        through: null
+      - label: "POV ICD-9"
+        code: "V76.11"
+        through: null
+      - label: "POV ICD-9"
+        code: "V76.12"
+        through: null
+      - label: "POV ICD-9"
+        code: "793.80"
+        through: null
+      - label: "ICD-10"
+        code: "R92.0"
+        through: null
+      - label: "ICD-10"
+        code: "R92.1"
+        through: null
+      - label: "ICD-10"
+        code: "R92.8"
+        through: null
+      - label: "ICD-10"
+        code: "Z12.31"
+        through: null
+      - label: "Procedure ICD-9"
+        code: "87.36"
+        through: null
+      - label: "Procedure ICD-9"
+        code: "87.37"
+        through: null
+      - label: "ICD-10"
+        code: "BH00ZZZ"
+        through: null
+      - label: "ICD-10"
+        code: "BH01ZZZ"
+        through: null
+      - label: "ICD-10"
+        code: "BH02ZZZ"
+        through: null
+target:
+  id: "cancer-screening-mammogram-rates#target"
+  section: "2.4.2.6"
+  page: 55
+  pdf_page: 58
+  marker: null
+  text: "During GPRA Year 2026, achieve the target rate of 40.5% for the proportion of female patients ages 52 through 74 years who have had mammography screening within the last two years."
+  taxonomies: []
+  codes: []
+patient_lists:
+  - id: "cancer-screening-mammogram-rates#patient-list-1"
+    section: "2.4.2.7"
+    page: 55
+    pdf_page: 58
+    marker: null
+    text: "List of female patients with a Mammogram documented in the past two years."
+    taxonomies: []
+    codes: []
+  - id: "cancer-screening-mammogram-rates#patient-list-2"
+    section: "2.4.2.7"
+    page: 55
+    pdf_page: 58
+    marker: null
+    text: "List of female patients without a Mammogram documented in the past two years."
+    taxonomies: []
+    codes: []
+notes:
+  - id: "cancer-screening-mammogram-rates#note-1"
+    section: "2.4.2.3"
+    page: 53
+    pdf_page: 56
+    marker: null
+    text: "Note: For both definitions in this section, the patients must be at least 52 years of age as of the beginning of the Report Period and less than 75 years of age as of the end of the Report Period."
+    taxonomies: []
+    codes: []

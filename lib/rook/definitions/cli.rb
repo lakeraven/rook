@@ -1,0 +1,92 @@
+# frozen_string_literal: true
+
+require "optparse"
+
+module Rook
+  module Definitions
+    # bin/measure-definitions and the rake tasks run this one entry point.
+    #
+    #   measure-definitions extract <program> <release> [--out DIR] [--rendering PATH] [--provenance PATH]
+    #   measure-definitions check <program> <release> [--root DIR] [--rendering PATH] [--provenance PATH]
+    #
+    # extract writes definitions/ (or DIR); check re-extracts in memory and names each
+    # committed file that differs, is missing, or is not an extractor output of the release.
+    # Both print errors to stderr and exit non-zero; a failed extract writes nothing.
+    class Cli
+      USAGE = <<~TEXT
+        usage: measure-definitions extract <program> <release> [--out DIR] [--rendering PATH] [--provenance PATH]
+               measure-definitions check <program> <release> [--root DIR] [--rendering PATH] [--provenance PATH]
+      TEXT
+
+      def self.run(argv, stdout: $stdout, stderr: $stderr)
+        new(stdout, stderr).run(argv)
+      end
+
+      def initialize(stdout, stderr)
+        @stdout = stdout
+        @stderr = stderr
+      end
+
+      def run(argv)
+        argv = argv.dup
+        command = argv.shift
+        options = {}
+        parser = option_parser(options)
+        args = parser.parse(argv)
+        return usage unless %w[extract check].include?(command) && args.size == 2
+
+        send(command, *args, options)
+      rescue OptionParser::ParseError => e
+        @stderr.puts("measure-definitions: #{e.message}")
+        usage
+      rescue ExtractionError => e
+        @stderr.puts("measure-definitions: #{e.message}")
+        1
+      end
+
+      private
+
+      def option_parser(options)
+        OptionParser.new do |o|
+          o.on("--out DIR") { |dir| options[:root] = dir }
+          o.on("--root DIR") { |dir| options[:root] = dir }
+          o.on("--rendering PATH") { |path| options[:rendering] = path }
+          o.on("--provenance PATH") { |path| options[:provenance] = path }
+        end
+      end
+
+      def usage
+        @stderr.print(USAGE)
+        2
+      end
+
+      def extract(program, release, options)
+        root = options[:root] || Extract::DEFINITIONS_ROOT
+        written = Extract.call(program: program, release: release, out: root,
+                               rendering: options[:rendering], provenance: options[:provenance])
+        @stdout.puts("wrote #{written.size} files under #{root}")
+        0
+      end
+
+      def check(program, release, options)
+        root = options[:root] || Extract::DEFINITIONS_ROOT
+        files = Extract.build(program: program, release: release, rendering: options[:rendering],
+                              provenance: options[:provenance], hand_written_root: root)
+        differing = files.filter_map do |rel, bytes|
+          path = File.join(root, rel)
+          if !File.file?(path) then "#{rel}: is not committed"
+          elsif File.binread(path) != bytes.b then "#{rel}: differs from a fresh extraction"
+          end
+        end
+        if differing.empty?
+          @stdout.puts("#{program} #{release}: #{files.size} files match a fresh extraction")
+          return 0
+        end
+
+        @stderr.puts(differing)
+        @stderr.puts("re-run: measure-definitions extract #{program} #{release}")
+        1
+      end
+    end
+  end
+end

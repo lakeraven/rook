@@ -1,0 +1,271 @@
+schema_version: "1"
+kind: "topic"
+program: "ihs-crs"
+release: "26.0"
+slug: "influenza"
+source:
+  file: "GPRAMeasuresV260.txt"
+  sha256: "eb9e00ad82a4847bcbefdb92e46e53f6f36f27fc31bce33c21ce052bf1fdc909"
+  extractor:
+    tool: "rook measure-definitions"
+    version: "1.0.0"
+section: "2.3.1"
+title: "Influenza"
+group: "Immunization Group"
+owner_program: null
+national_reporting:
+  id: "influenza#national-reporting"
+  section: "2.3.1.2"
+  page: 31
+  pdf_page: 34
+  marker: null
+  text: "NATIONAL (included in IHS Performance Report; reported to OMB and Congress)"
+  taxonomies: []
+  codes: []
+denominators:
+  - id: "influenza#denominator-1"
+    section: "2.3.1.3"
+    page: 31
+    pdf_page: 34
+    marker: null
+    text: "Active Clinical patients ages 6 months to 17 years."
+    taxonomies: []
+    codes: []
+  - id: "influenza#denominator-2"
+    section: "2.3.1.3"
+    page: 31
+    pdf_page: 34
+    marker: null
+    text: "Active Clinical patients ages 18 years and older."
+    taxonomies: []
+    codes: []
+  - id: "influenza#denominator-3"
+    section: "2.3.1.3"
+    page: 31
+    pdf_page: 34
+    marker: "GPRA"
+    text: "User Population patients ages 6 months to 17 years."
+    taxonomies: []
+    codes: []
+  - id: "influenza#denominator-4"
+    section: "2.3.1.3"
+    page: 31
+    pdf_page: 34
+    marker: "GPRA"
+    text: "User Population patients ages 18 years and older."
+    taxonomies: []
+    codes: []
+  - id: "influenza#denominator-5"
+    section: "2.3.1.3"
+    page: 31
+    pdf_page: 34
+    marker: null
+    text: "User Population patients ages 65 years and older."
+    taxonomies: []
+    codes: []
+numerators:
+  - id: "influenza#numerator-1"
+    section: "2.3.1.4"
+    page: 31
+    pdf_page: 34
+    marker: "GPRA"
+    text: "Patients with influenza vaccine documented during the Report Period or with a contraindication documented at any time before the end of the Report Period. Note: The only refusals included in this numerator are documented NMI refusals. A. Patients with a contraindication or a documented NMI refusal."
+    taxonomies: []
+    codes: []
+definitions:
+  - id: "influenza#definition-influenza-vaccine"
+    section: "2.3.1.5"
+    page: 31
+    pdf_page: 34
+    marker: null
+    text: "Influenza Vaccine Any of the following documented during the Report Period: • Immunization (CVX) codes 15, 16, 88, 111, 123, 125 through 128, 135, 140, 141, 144, 149, 150, 151, 153, 155, 158, 160, 161, 166, 168, 171, 185, 186, 194, 197, 200-202, 205, 231, 320, 333 • POV ICD-9: V04.8 (old code), V04.81 [BGP FLU IZ DX V04.8] • CPT 90630, 90653 through 90664, 90666, 90668, 90672 through 90674, 90682, 90685 through 90689, 90694, 90724 (old code), 90756, G0008, G8108, Q2034 through Q2039 [BGP CPT FLU]"
+    taxonomies:
+      - "BGP FLU IZ DX V04.8"
+      - "BGP CPT FLU"
+    codes:
+      - label: "Immunization (CVX) codes"
+        code: "15"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "16"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "88"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "111"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "123"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "125"
+        through: "128"
+      - label: "Immunization (CVX) codes"
+        code: "135"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "140"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "141"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "144"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "149"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "150"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "151"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "153"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "155"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "158"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "160"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "161"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "166"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "168"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "171"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "185"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "186"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "194"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "197"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "200-202"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "205"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "231"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "320"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "333"
+        through: null
+      - label: "POV ICD-9"
+        code: "V04.8"
+        through: null
+      - label: "POV ICD-9"
+        code: "V04.81"
+        through: null
+      - label: "CPT"
+        code: "90630"
+        through: null
+      - label: "CPT"
+        code: "90653"
+        through: "90664"
+      - label: "CPT"
+        code: "90666"
+        through: null
+      - label: "CPT"
+        code: "90668"
+        through: null
+      - label: "CPT"
+        code: "90672"
+        through: "90674"
+      - label: "CPT"
+        code: "90682"
+        through: null
+      - label: "CPT"
+        code: "90685"
+        through: "90689"
+      - label: "CPT"
+        code: "90694"
+        through: null
+      - label: "CPT"
+        code: "90724"
+        through: null
+      - label: "CPT"
+        code: "90756"
+        through: null
+      - label: "CPT"
+        code: "G0008"
+        through: null
+      - label: "CPT"
+        code: "G8108"
+        through: null
+      - label: "CPT"
+        code: "Q2034"
+        through: "Q2039"
+  - id: "influenza#definition-contraindication-to-influenza-vaccine"
+    section: "2.3.1.5"
+    page: 32
+    pdf_page: 35
+    marker: null
+    text: "Contraindication to Influenza Vaccine Any of the following documented at any time before the end of the Report Period: • Contraindication in the Immunization Package of “Anaphylaxis” • PCC NMI Refusal"
+    taxonomies: []
+    codes: []
+target:
+  id: "influenza#target"
+  section: "2.3.1.6"
+  page: 32
+  pdf_page: 35
+  marker: null
+  text: "Children: During GPRA Year 2026, achieve the target rate of 18.3% for the proportion of patients age 6 months through 17 years who receive an influenza immunization. Adults: During GPRA Year 2026, achieve the target rate of 21.0% for the proportion of patients ages 18 years and older who receive an influenza immunization."
+  taxonomies: []
+  codes: []
+patient_lists:
+  - id: "influenza#patient-list-1"
+    section: "2.3.1.7"
+    page: 32
+    pdf_page: 35
+    marker: null
+    text: "List of patients ages 6 months to 17 years with influenza vaccination, contraindication, or NMI refusal."
+    taxonomies: []
+    codes: []
+  - id: "influenza#patient-list-2"
+    section: "2.3.1.7"
+    page: 32
+    pdf_page: 35
+    marker: null
+    text: "List of patients 6 months to 17 years without influenza vaccination, contraindication, or NMI refusal."
+    taxonomies: []
+    codes: []
+  - id: "influenza#patient-list-3"
+    section: "2.3.1.7"
+    page: 32
+    pdf_page: 35
+    marker: null
+    text: "List of patients 18 years and older with influenza vaccination, contraindication, or NMI refusal."
+    taxonomies: []
+    codes: []
+  - id: "influenza#patient-list-4"
+    section: "2.3.1.7"
+    page: 32
+    pdf_page: 35
+    marker: null
+    text: "List of patients 18 years and older without influenza vaccination, contraindication, or NMI refusal."
+    taxonomies: []
+    codes: []
+notes: []

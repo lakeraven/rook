@@ -1,0 +1,306 @@
+schema_version: "1"
+kind: "topic"
+program: "ihs-crs"
+release: "26.0"
+slug: "diabetic-retinopathy"
+source:
+  file: "GPRAMeasuresV260.txt"
+  sha256: "eb9e00ad82a4847bcbefdb92e46e53f6f36f27fc31bce33c21ce052bf1fdc909"
+  extractor:
+    tool: "rook measure-definitions"
+    version: "1.0.0"
+section: "2.1.6"
+title: "Diabetic Retinopathy"
+group: "Diabetes Group"
+owner_program: null
+national_reporting:
+  id: "diabetic-retinopathy#national-reporting"
+  section: "2.1.6.2"
+  page: 23
+  pdf_page: 26
+  marker: null
+  text: "NATIONAL (included in IHS Performance Report; reported to OMB and Congress)"
+  taxonomies: []
+  codes: []
+denominators:
+  - id: "diabetic-retinopathy#denominator-1"
+    section: "2.1.6.3"
+    page: 24
+    pdf_page: 27
+    marker: "GPRA"
+    text: "User Pop Diabetic patients, defined as User Population patients diagnosed with diabetes prior to the Report Period, and at least two visits during the Report Period, and two DM-related visits ever or DM entry on the Problem List, without a documented history of bilateral blindness or bilateral eye enucleation."
+    taxonomies: []
+    codes: []
+  - id: "diabetic-retinopathy#denominator-2"
+    section: "2.1.6.3"
+    page: 24
+    pdf_page: 27
+    marker: null
+    text: "Active Diabetic patients, defined as Active Clinical patients diagnosed with diabetes prior to the Report Period, and at least two visits during the Report Period, and two DM-related visits ever or DM entry on the Problem List, without a documented history of bilateral blindness or bilateral eye enucleation."
+    taxonomies: []
+    codes: []
+numerators:
+  - id: "diabetic-retinopathy#numerator-1"
+    section: "2.1.6.4"
+    page: 24
+    pdf_page: 27
+    marker: "GPRA"
+    text: "Patients receiving a qualified retinal evaluation during the Report Period. Note: This numerator does not include refusals. A. Patients with a validated teleretinal visit 1 during the Report Period. B. Patients with an Ophthalmology visit during the Report Period. C. Patients with an Optometry visit during the Report Period."
+    taxonomies: []
+    codes: []
+definitions:
+  - id: "diabetic-retinopathy#definition-diabetes"
+    section: "2.1.6.5"
+    page: 24
+    pdf_page: 27
+    marker: null
+    text: "Diabetes First DM POV recorded in the V POV file or Problem List Entry where the status is not Deleted with Date of Onset or Date Entered prior to the Report Period: • ICD-9: 250.00 through 250.93 or ICD-10: E10.* through E13.* [SURVEILLANCE DIABETES] • SNOMED data set PXRM DIABETES (Problem List only)"
+    taxonomies:
+      - "SURVEILLANCE DIABETES"
+    codes:
+      - label: "ICD-9"
+        code: "250.00"
+        through: "250.93"
+      - label: "ICD-10"
+        code: "E10.*"
+        through: "E13.*"
+  - id: "diabetic-retinopathy#definition-qualified-retinal-evaluation"
+    section: "2.1.6.5"
+    page: 24
+    pdf_page: 27
+    marker: null
+    text: "Qualified Retinal Evaluation • Diabetic retinal exam • Other eye exam • The following methods are qualifying for this measure: – Dilated retinal evaluation by an optometrist or ophthalmologist. 1 Validation study properly powered and controlled against the ETDRS gold standard (American Telemedicine Association validation category 3). – Seven standard fields stereoscopic photos (Early Treatment Diabetic Retinopathy Study [ETDRS]) evaluated by an optometrist or Ophthalmologist. – Any photographic method formally validated 2 to seven standard fields (ETDRS)."
+    taxonomies:
+      - "ETDRS"
+    codes: []
+  - id: "diabetic-retinopathy#definition-diabetic-retinal-exam"
+    section: "2.1.6.5"
+    page: 25
+    pdf_page: 28
+    marker: null
+    text: "Diabetic Retinal Exam Any of the following during the Report Period: • Exam code 03 Diabetic Eye Exam (dilated retinal examination or formally validated 3 ETDRS photographic equivalent) • CPT 2021F Dilated macular exam, 2022F, 2023F and G2102 Dilated retinal eye exam, 2024F, 2025F and G2103 Seven standard field stereoscopic photos with interpretation by an ophthalmologist or optometrist, 2026F, 2033F and G2104 Eye imaging formally validated 4 to match the diagnosis from seven standard field stereoscopic photos, S0620 Routine ophthalmological examination including refraction; new patient, S0621 Routine ophthalmological examination including refraction; established patient, S3000 Diabetic indicator; retinal eye exam, dilated, bilateral, M1220, M1221 Dilated retinal eye exam with interpretation by an ophthalmologist or optometrist or artificial intelligence. [BGP DM RETINAL EXAM CPTS]."
+    taxonomies:
+      - "BGP DM RETINAL EXAM CPTS"
+    codes:
+      - label: "Exam code"
+        code: "03"
+        through: null
+      - label: "CPT"
+        code: "2021F"
+        through: null
+  - id: "diabetic-retinopathy#definition-other-eye-exam"
+    section: "2.1.6.5"
+    page: 25
+    pdf_page: 28
+    marker: null
+    text: "Other Eye Exam • Non-DNKA (did not keep appointment) visits to ophthalmology or optometry clinics with an optometrist or ophthalmologist, or visits to formally validated 5 teleophthalmology retinal evaluation clinics. Searches for any of the following codes in the following order: – CPT 67028, 67038 (old code), 67039, 67040, 92002, 92004, 92012, 92014, 92018, 92019 [BGP DM EYE EXAM CPTS] – Clinic code A2 (Diabetic Retinopathy) 6 2 Ibid. 3 Validation study properly powered and controlled against the ETDRS gold standard (American Telemedicine Association validation category 3). 4 Ibid. 5 Validation study properly powered and controlled against the ETDRS gold standard (American Telemedicine Association validation category 3). 6 Validated photographic (teleretinal) retinal surveillance (American Telemedicine Association validation category 3). – Clinic codes 17 7 or 18 8 with Provider code 08, 24, or 79 or where the Service Category is not C (Chart Review) or T (Telecommunications)."
+    taxonomies:
+      - "BGP DM EYE EXAM CPTS"
+    codes:
+      - label: "CPT"
+        code: "67028"
+        through: null
+      - label: "CPT"
+        code: "67038"
+        through: null
+      - label: "CPT"
+        code: "67039"
+        through: null
+      - label: "CPT"
+        code: "67040"
+        through: null
+      - label: "CPT"
+        code: "92002"
+        through: null
+      - label: "CPT"
+        code: "92004"
+        through: null
+      - label: "CPT"
+        code: "92012"
+        through: null
+      - label: "CPT"
+        code: "92014"
+        through: null
+      - label: "CPT"
+        code: "92018"
+        through: null
+      - label: "CPT"
+        code: "92019"
+        through: null
+      - label: "Clinic code"
+        code: "A2"
+        through: null
+      - label: "Clinic codes"
+        code: "17"
+        through: null
+      - label: "Clinic codes"
+        code: "7"
+        through: null
+      - label: "Clinic codes"
+        code: "18"
+        through: null
+      - label: "Clinic codes"
+        code: "8"
+        through: null
+      - label: "Provider code"
+        code: "08"
+        through: null
+      - label: "Provider code"
+        code: "24"
+        through: null
+      - label: "Provider code"
+        code: "79"
+        through: null
+  - id: "diabetic-retinopathy#definition-jvn-visit"
+    section: "2.1.6.5"
+    page: 26
+    pdf_page: 29
+    marker: null
+    text: "JVN Visit • Clinic code A2"
+    taxonomies: []
+    codes:
+      - label: "Clinic code"
+        code: "A2"
+        through: null
+  - id: "diabetic-retinopathy#definition-ophthalmology-visit"
+    section: "2.1.6.5"
+    page: 26
+    pdf_page: 29
+    marker: null
+    text: "Ophthalmology Visit • Clinic code 17 with Provider code 79 where the Service Category is not C (Chart Review) or T (Telecommunications)"
+    taxonomies: []
+    codes:
+      - label: "Clinic code"
+        code: "17"
+        through: null
+      - label: "Provider code"
+        code: "79"
+        through: null
+  - id: "diabetic-retinopathy#definition-optometry-visit"
+    section: "2.1.6.5"
+    page: 26
+    pdf_page: 29
+    marker: null
+    text: "Optometry Visit • Clinic code 18 with Provider codes 08 or 24 where the Service Category is not C (Chart Review) or T (Telecommunications)"
+    taxonomies: []
+    codes:
+      - label: "Clinic code"
+        code: "18"
+        through: null
+      - label: "Provider codes"
+        code: "08"
+        through: null
+      - label: "Provider codes"
+        code: "24"
+        through: null
+  - id: "diabetic-retinopathy#definition-bilateral-blindness"
+    section: "2.1.6.5"
+    page: 26
+    pdf_page: 29
+    marker: null
+    text: "Bilateral Blindness • Diagnosis (POV or Problem List entry where the status is not Deleted): − ICD-9: 369.01, 369.03, 369.04; ICD-10: H54.0* [BGP BILATERAL BLINDNESS DXS] − SNOMED data set PXRM BGP BILAT BLINDNESS (Problem List only) − SNOMED data set PXRM BGP BLINDNESS UNSPECIFIED with Laterality equal to Bilateral (Problem List only) − One code from (SNOMED data set PXRM BGP LEFT EYE BLIND [Problem List only] or SNOMED data set PXRM BGP BLINDNESS UNSPECIFIED with Laterality equal to Left [Problem List only]) and one code from (SNOMED data set PXRM BGP RIGHT EYE BLIND [Problem List only] or SNOMED data set PXRM BGP BLINDNESS UNSPECIFIED with Laterality equal to Right [Problem List only])"
+    taxonomies:
+      - "BGP BILATERAL BLINDNESS DXS"
+      - "Problem List only"
+    codes:
+      - label: "ICD-9"
+        code: "369.01"
+        through: null
+      - label: "ICD-9"
+        code: "369.03"
+        through: null
+      - label: "ICD-9"
+        code: "369.04"
+        through: null
+      - label: "ICD-10"
+        code: "H54.0*"
+        through: null
+  - id: "diabetic-retinopathy#definition-bilateral-eye-enucleation"
+    section: "2.1.6.5"
+    page: 26
+    pdf_page: 29
+    marker: null
+    text: "Bilateral Eye Enucleation − CPT 65091, 65093, 65101, 65103, 65105, 65110, 65112, 65114 with modifier 50 or 09950 (50 and 09950 modifiers indicate bilateral) − Two separate unilateral eye enucleations with visit dates at least 14 days apart with CPT 65091, 65093, 65101, 65103, 65105, 65110, 65112, 65114 − Left eye enucleation: Procedure ICD-10: 08B1*** and right eye enucleation: Procedure ICD-10: 08B0*** on either the same or different dates of service 7 Ophthalmology or Optometry clinic codes (17, 18) cannot be used for non-qualifying photographic DR examination methods5 unless a dilated retinal examination by an ophthalmologist or optometrist is also accomplished during the same encounter. 8 Ibid."
+    taxonomies: []
+    codes:
+      - label: "CPT"
+        code: "65091"
+        through: null
+      - label: "CPT"
+        code: "65093"
+        through: null
+      - label: "CPT"
+        code: "65101"
+        through: null
+      - label: "CPT"
+        code: "65103"
+        through: null
+      - label: "CPT"
+        code: "65105"
+        through: null
+      - label: "CPT"
+        code: "65110"
+        through: null
+      - label: "CPT"
+        code: "65112"
+        through: null
+      - label: "CPT"
+        code: "65114"
+        through: null
+      - label: "CPT"
+        code: "65091"
+        through: null
+      - label: "CPT"
+        code: "65093"
+        through: null
+      - label: "CPT"
+        code: "65101"
+        through: null
+      - label: "CPT"
+        code: "65103"
+        through: null
+      - label: "CPT"
+        code: "65105"
+        through: null
+      - label: "CPT"
+        code: "65110"
+        through: null
+      - label: "CPT"
+        code: "65112"
+        through: null
+      - label: "CPT"
+        code: "65114"
+        through: null
+      - label: "Procedure ICD-10"
+        code: "08B1***"
+        through: null
+      - label: "Procedure ICD-10"
+        code: "08B0***"
+        through: null
+target:
+  id: "diabetic-retinopathy#target"
+  section: "2.1.6.6"
+  page: 27
+  pdf_page: 30
+  marker: null
+  text: "During GPRA Year 2026, achieve the target rate of 47.6% for the proportion of patients with diagnosed diabetes who receive an annual retinal examination."
+  taxonomies: []
+  codes: []
+patient_lists:
+  - id: "diabetic-retinopathy#patient-list-1"
+    section: "2.1.6.7"
+    page: 27
+    pdf_page: 30
+    marker: null
+    text: "List of diabetic patients who received any retinal screening."
+    taxonomies: []
+    codes: []
+  - id: "diabetic-retinopathy#patient-list-2"
+    section: "2.1.6.7"
+    page: 27
+    pdf_page: 30
+    marker: null
+    text: "List of diabetic patients who did not receive any retinal screening."
+    taxonomies: []
+    codes: []
+notes: []

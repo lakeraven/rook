@@ -1,0 +1,7 @@
+schema_version: "1"
+kind: "program"
+program: "ihs-crs"
+issuer: "Indian Health Service"
+jurisdiction: "US federal"
+release_cadence: "annual"
+source_terms: "US federal work, public domain"

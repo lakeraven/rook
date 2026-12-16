@@ -1,0 +1,281 @@
+schema_version: "1"
+kind: "topic"
+program: "ihs-crs"
+release: "26.0"
+slug: "screening-brief-intervention-and-referral-to-treatment-sbirt"
+source:
+  file: "GPRAMeasuresV260.txt"
+  sha256: "eb9e00ad82a4847bcbefdb92e46e53f6f36f27fc31bce33c21ce052bf1fdc909"
+  extractor:
+    tool: "rook measure-definitions"
+    version: "1.0.0"
+section: "2.5.2"
+title: "Screening, Brief Intervention, and Referral to Treatment (SBIRT)"
+group: "Behavioral Health Group"
+owner_program: null
+national_reporting:
+  id: "screening-brief-intervention-and-referral-to-treatment-sbirt#national-reporting"
+  section: "2.5.2.2"
+  page: 68
+  pdf_page: 71
+  marker: null
+  text: "NATIONAL (included in National GPRA/GPRAMA Report; reported to OMB and Congress)"
+  taxonomies: []
+  codes: []
+denominators:
+  - id: "screening-brief-intervention-and-referral-to-treatment-sbirt#denominator-1"
+    section: "2.5.2.3"
+    page: 69
+    pdf_page: 72
+    marker: null
+    text: "Active Clinical Plus BH patients age 9 through 75 years who screened positive for risky or harmful alcohol use during the Report Period."
+    taxonomies: []
+    codes: []
+  - id: "screening-brief-intervention-and-referral-to-treatment-sbirt#denominator-2"
+    section: "2.5.2.3"
+    page: 69
+    pdf_page: 72
+    marker: null
+    text: "User Population patients age 9 through 75 years."
+    taxonomies: []
+    codes: []
+  - id: "screening-brief-intervention-and-referral-to-treatment-sbirt#denominator-3"
+    section: "2.5.2.3"
+    page: 69
+    pdf_page: 72
+    marker: "GPRA"
+    text: "User Population patients age 9 through 75 years who screened positive for risky or harmful alcohol use during the Report Period."
+    taxonomies: []
+    codes: []
+numerators:
+  - id: "screening-brief-intervention-and-referral-to-treatment-sbirt#numerator-1"
+    section: "2.5.2.4"
+    page: 69
+    pdf_page: 72
+    marker: null
+    text: "Patients screened at an Ambulatory or Telemedicine visit for risky or harmful alcohol use (with Denominator 1). A. Patients screened positive for risky or harmful alcohol use. B. Patients provided a brief negotiated interview (BNI) or Brief Intervention (BI) at an Ambulatory or Telemedicine visit within seven days of screen."
+    taxonomies: []
+    codes: []
+  - id: "screening-brief-intervention-and-referral-to-treatment-sbirt#numerator-2"
+    section: "2.5.2.4"
+    page: 69
+    pdf_page: 72
+    marker: "GPRA"
+    text: "Patients provided a Brief Negotiated Interview (BNI) or Brief Intervention (BI) at an Ambulatory or Telemedicine visit within seven days of screen (with Denominators 2 and 3). A. Patients who received a BNI/BI on same day as screen. B. Patients who received a BNI/BI one to three days after screen. C. Patients who received a BNI/BI four to seven days after screen. D. Patients who were referred treatment within seven days of screen."
+    taxonomies: []
+    codes: []
+definitions:
+  - id: "screening-brief-intervention-and-referral-to-treatment-sbirt#definition-ambulatory-care"
+    section: "2.5.2.5"
+    page: 69
+    pdf_page: 72
+    marker: null
+    text: "Ambulatory Care • Service Category A (Ambulatory)"
+    taxonomies: []
+    codes: []
+  - id: "screening-brief-intervention-and-referral-to-treatment-sbirt#definition-telemedicine-visit"
+    section: "2.5.2.5"
+    page: 69
+    pdf_page: 72
+    marker: null
+    text: "Telemedicine Visit • Service Category M (Telemedicine)"
+    taxonomies: []
+    codes: []
+  - id: "screening-brief-intervention-and-referral-to-treatment-sbirt#definition-screening-for-risky-or-harmful-alcohol-use"
+    section: "2.5.2.5"
+    page: 69
+    pdf_page: 72
+    marker: null
+    text: "Screening for Risky or Harmful Alcohol Use Any of the following: • Exam code 35 • Health Factors: – Any CAGE [F018-F022] or CAGE-AID [F210-F214] – Any TAPS-Alcohol [F175-F179] • CPT G0396, G0397, G0442, G0443, G2011, G2196, G2197, H0049, H0050, 99408, 99409, 3016F [BGP ALCOHOL SCREENING CPTS] • Measurement in PCC of AUDT, AUDC, CRFT"
+    taxonomies:
+      - "F018-F022"
+      - "F210-F214"
+      - "F175-F179"
+      - "BGP ALCOHOL SCREENING CPTS"
+    codes:
+      - label: "Exam code"
+        code: "35"
+        through: null
+      - label: "CPT"
+        code: "G0396"
+        through: null
+      - label: "CPT"
+        code: "G0397"
+        through: null
+      - label: "CPT"
+        code: "G0442"
+        through: null
+      - label: "CPT"
+        code: "G0443"
+        through: null
+      - label: "CPT"
+        code: "G2011"
+        through: null
+      - label: "CPT"
+        code: "G2196"
+        through: null
+      - label: "CPT"
+        code: "G2197"
+        through: null
+      - label: "CPT"
+        code: "H0049"
+        through: null
+      - label: "CPT"
+        code: "H0050"
+        through: null
+      - label: "CPT"
+        code: "99408"
+        through: null
+      - label: "CPT"
+        code: "99409"
+        through: null
+      - label: "CPT"
+        code: "3016F"
+        through: null
+  - id: "screening-brief-intervention-and-referral-to-treatment-sbirt#definition-positive-screen-for-risky-or-harmful-alcohol-use"
+    section: "2.5.2.5"
+    page: 70
+    pdf_page: 73
+    marker: null
+    text: "Positive Screen for Risky or Harmful Alcohol Use CRS will look for the most recent positive screen during the Report Period, if any. A positive screen is defined as any of the following for the screening performed: • Exam code 35 Alcohol Screening result of Positive • Health factor of CAGE or CAGE-AID result of 1/4, 2/4, 3/4, or 4/4 [F019- F022, F211-F214] • TAPS-Alcohol Health Factors: Alcohol-Problem Use [F176], Alcohol-High Risk [F177], or Alcohol-Early Remission, but at Risk [F179] • Any of the following: – AUDT result greater than or equal to (≥) 8 – AUDC result greater than or equal to (≥) 4 (men) – AUDC result greater than or equal to (≥) 3 (women) – CRFT result greater than or equal to (≥) 2 and CRFT result less than or equal to (≤) 6"
+    taxonomies:
+      - "F019- F022, F211-F214"
+      - "F176"
+      - "F177"
+      - "F179"
+    codes:
+      - label: "Exam code"
+        code: "35"
+        through: null
+  - id: "screening-brief-intervention-and-referral-to-treatment-sbirt#definition-bni-bi"
+    section: "2.5.2.5"
+    page: 70
+    pdf_page: 73
+    marker: null
+    text: "BNI/BI Any of the following documented at the Ambulatory Care or Telemedicine visit or within seven days of the Ambulatory Care or Telemedicine visit, which excludes chart reviews: • CPT G0396, G0397, G2011, G2200, H0050, 99408, 99409, 96150 through 96155 [BGP BNI CPTS] • Patient education code containing AOD-BNI, G0396, G0397, G2011, G2200, H0050, 99408, 99409, 96150 through 96155, or SNOMED code 408947007"
+    taxonomies:
+      - "BGP BNI CPTS"
+    codes:
+      - label: "CPT"
+        code: "G0396"
+        through: null
+      - label: "CPT"
+        code: "G0397"
+        through: null
+      - label: "CPT"
+        code: "G2011"
+        through: null
+      - label: "CPT"
+        code: "G2200"
+        through: null
+      - label: "CPT"
+        code: "H0050"
+        through: null
+      - label: "CPT"
+        code: "99408"
+        through: null
+      - label: "CPT"
+        code: "99409"
+        through: null
+      - label: "CPT"
+        code: "96150"
+        through: "96155"
+  - id: "screening-brief-intervention-and-referral-to-treatment-sbirt#definition-referral-to-treatment"
+    section: "2.5.2.5"
+    page: 70
+    pdf_page: 73
+    marker: null
+    text: "Referral to Treatment • Patient education code AOD-TX"
+    taxonomies: []
+    codes: []
+target:
+  id: "screening-brief-intervention-and-referral-to-treatment-sbirt#target"
+  section: "2.5.2.6"
+  page: 70
+  pdf_page: 73
+  marker: null
+  text: "During GPRA Year 2026, achieve the target rate of 17.9% for the proportion of patients ages 9 through 75 years who screened positive for risky or harmful alcohol use and who received a Brief Negotiated Interview (BNI) or Brief Intervention (BI) within seven days of screen."
+  taxonomies: []
+  codes: []
+patient_lists:
+  - id: "screening-brief-intervention-and-referral-to-treatment-sbirt#patient-list-1"
+    section: "2.5.2.7"
+    page: 71
+    pdf_page: 74
+    marker: null
+    text: "List of UP patients ages 9–75 years who were screened for risky or harmful alcohol use."
+    taxonomies: []
+    codes: []
+  - id: "screening-brief-intervention-and-referral-to-treatment-sbirt#patient-list-2"
+    section: "2.5.2.7"
+    page: 71
+    pdf_page: 74
+    marker: null
+    text: "List of UP patients ages 9–75 years who were not screened for risky or harmful alcohol use."
+    taxonomies: []
+    codes: []
+  - id: "screening-brief-intervention-and-referral-to-treatment-sbirt#patient-list-3"
+    section: "2.5.2.7"
+    page: 71
+    pdf_page: 74
+    marker: null
+    text: "List of UP patients ages 9–75 who screened positive for risky or harmful alcohol use."
+    taxonomies: []
+    codes: []
+  - id: "screening-brief-intervention-and-referral-to-treatment-sbirt#patient-list-4"
+    section: "2.5.2.7"
+    page: 71
+    pdf_page: 74
+    marker: null
+    text: "List of UP patients ages 9–75 who received a BNI/BI within seven days of screen."
+    taxonomies: []
+    codes: []
+  - id: "screening-brief-intervention-and-referral-to-treatment-sbirt#patient-list-5"
+    section: "2.5.2.7"
+    page: 71
+    pdf_page: 74
+    marker: null
+    text: "List of UP patients ages 9–75 who did not receive a BNI/BI within seven days of screen."
+    taxonomies: []
+    codes: []
+  - id: "screening-brief-intervention-and-referral-to-treatment-sbirt#patient-list-6"
+    section: "2.5.2.7"
+    page: 71
+    pdf_page: 74
+    marker: null
+    text: "List of UP patients ages 9–75 who screened positive for risky or harmful alcohol use and who were referred treatment within seven days of screen."
+    taxonomies: []
+    codes: []
+  - id: "screening-brief-intervention-and-referral-to-treatment-sbirt#patient-list-7"
+    section: "2.5.2.7"
+    page: 71
+    pdf_page: 74
+    marker: null
+    text: "List of UP patients ages 9–75 who screened positive for risky or harmful alcohol use and who were not referred treatment within seven days of screen."
+    taxonomies: []
+    codes: []
+  - id: "screening-brief-intervention-and-referral-to-treatment-sbirt#patient-list-8"
+    section: "2.5.2.7"
+    page: 71
+    pdf_page: 74
+    marker: null
+    text: "List of UP patients ages 9–75 who screened positive for risky or harmful alcohol use and who received a BNI/BI within seven days of screen."
+    taxonomies: []
+    codes: []
+  - id: "screening-brief-intervention-and-referral-to-treatment-sbirt#patient-list-9"
+    section: "2.5.2.7"
+    page: 71
+    pdf_page: 74
+    marker: null
+    text: "List of UP patients ages 9–75 who screened positive for risky or harmful alcohol use and who did not receive a BNI/BI within seven days of screen."
+    taxonomies: []
+    codes: []
+notes:
+  - id: "screening-brief-intervention-and-referral-to-treatment-sbirt#note-1"
+    section: "2.5.2.5"
+    page: 69
+    pdf_page: 72
+    marker: null
+    text: "Note: Visit data can be found in PCC or BHS."
+    taxonomies: []
+    codes: []

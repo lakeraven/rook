@@ -1,0 +1,222 @@
+schema_version: "1"
+kind: "populations"
+program: "ihs-crs"
+release: "26.0"
+source:
+  file: "GPRAMeasuresV260.txt"
+  sha256: "eb9e00ad82a4847bcbefdb92e46e53f6f36f27fc31bce33c21ce052bf1fdc909"
+  extractor:
+    tool: "rook measure-definitions"
+    version: "1.0.0"
+section: "1.2"
+title: "CRS Denominator Definitions"
+criteria:
+  - id: "populations#criterion-1.2.1-1"
+    section: "1.2.1"
+    page: 6
+    pdf_page: 9
+    marker: null
+    text: "All patients with name “DEMO,PATIENT” or who are included in the RPMS Demo/Test Patient Search Template (the DPST option located in the Patient Care Component [PCC] Management Reports, Other section) will be excluded automatically for all denominators."
+    taxonomies:
+      - "PCC"
+    codes: []
+  - id: "populations#criterion-1.2.1-2"
+    section: "1.2.1"
+    page: 6
+    pdf_page: 9
+    marker: null
+    text: "For all measures, except as noted, patient age is calculated as of the beginning of the Report Period."
+    taxonomies: []
+    codes: []
+  - id: "populations#criterion-1.2.2.1-1"
+    section: "1.2.2.1"
+    page: 6
+    pdf_page: 9
+    marker: null
+    text: "Must have two visits to medical clinics in the past three years prior to the end of the Report Period. Chart reviews and telephone calls from these clinics do not count; the visits must be face to face. At least one visit must be to a core medical clinic. Refer to the Clinical Reporting System (CRS) for FY2026 Clinical Measures User Manual for listing of these clinics."
+    taxonomies: []
+    codes: []
+  - id: "populations#criterion-1.2.2.1-2"
+    section: "1.2.2.1"
+    page: 6
+    pdf_page: 9
+    marker: null
+    text: "Must be alive on the last day of the Report Period."
+    taxonomies: []
+    codes: []
+  - id: "populations#criterion-1.2.2.1-3"
+    section: "1.2.2.1"
+    page: 6
+    pdf_page: 9
+    marker: null
+    text: "Must be American Indian/Alaska Native (AI/AN); defined as Beneficiary 01."
+    taxonomies: []
+    codes: []
+  - id: "populations#criterion-1.2.2.1-4"
+    section: "1.2.2.1"
+    page: 6
+    pdf_page: 9
+    marker: null
+    text: "Must reside in a community specified in the site’s GPRA community taxonomy, defined as all communities of residence in the defined Purchased and Referred Care (PRC) catchment area."
+    taxonomies: []
+    codes: []
+  - id: "populations#criterion-1.2.2.2-1"
+    section: "1.2.2.2"
+    page: 6
+    pdf_page: 9
+    marker: null
+    text: "Must have two visits to medical clinics in the past three years prior to the end of the Report Period. Chart reviews and telephone calls from these clinics do not count; the visits must be face to face. At least one visit must be to a core medical clinic. Refer to the Clinical Reporting System for FY2026 Clinical Measures User Manual for listing of these clinics."
+    taxonomies: []
+    codes: []
+  - id: "populations#criterion-1.2.2.2-2"
+    section: "1.2.2.2"
+    page: 6
+    pdf_page: 9
+    marker: null
+    text: "Must be alive on the last day of the Report Period."
+    taxonomies: []
+    codes: []
+  - id: "populations#criterion-1.2.2.2-3"
+    section: "1.2.2.2"
+    page: 6
+    pdf_page: 9
+    marker: null
+    text: "User defines population type: AI/AN patients only, non-AI/AN, or both."
+    taxonomies: []
+    codes: []
+  - id: "populations#criterion-1.2.2.2-4"
+    section: "1.2.2.2"
+    page: 6
+    pdf_page: 9
+    marker: null
+    text: "User defines general population: single community, group of multiple communities (community taxonomy), user-defined list of patients (patient panel), or all patients regardless of community of residence."
+    taxonomies: []
+    codes: []
+  - id: "populations#criterion-1.2.3.1-1"
+    section: "1.2.3.1"
+    page: 7
+    pdf_page: 10
+    marker: null
+    text: "Must have been seen at least once in the three years prior to the end of the Report Period, regardless of the clinic type, and the visit must be either ambulatory (including day surgery or observation), a hospitalization or a telemedicine visit; the rest of the service categories are excluded."
+    taxonomies: []
+    codes: []
+  - id: "populations#criterion-1.2.3.1-2"
+    section: "1.2.3.1"
+    page: 7
+    pdf_page: 10
+    marker: null
+    text: "Must be alive on the last day of the Report Period."
+    taxonomies: []
+    codes: []
+  - id: "populations#criterion-1.2.3.1-3"
+    section: "1.2.3.1"
+    page: 7
+    pdf_page: 10
+    marker: null
+    text: "Must be AI/AN; defined as Beneficiary 01."
+    taxonomies: []
+    codes: []
+  - id: "populations#criterion-1.2.3.1-4"
+    section: "1.2.3.1"
+    page: 7
+    pdf_page: 10
+    marker: null
+    text: "Must reside in a community specified in the site’s GPRA community taxonomy, defined as all communities of residence in the defined PRC catchment area."
+    taxonomies: []
+    codes: []
+  - id: "populations#criterion-1.2.3.2-1"
+    section: "1.2.3.2"
+    page: 7
+    pdf_page: 10
+    marker: null
+    text: "Must have been seen at least once in the three years prior to the end of the Report Period, regardless of the clinic type, and the visit must be either ambulatory (including day surgery or observation) or a hospitalization; the rest of the service categories are excluded."
+    taxonomies: []
+    codes: []
+  - id: "populations#criterion-1.2.3.2-2"
+    section: "1.2.3.2"
+    page: 7
+    pdf_page: 10
+    marker: null
+    text: "Must be alive on the last day of the Report Period."
+    taxonomies: []
+    codes: []
+  - id: "populations#criterion-1.2.3.2-3"
+    section: "1.2.3.2"
+    page: 7
+    pdf_page: 10
+    marker: null
+    text: "User defines population type: AI/AN patients only, non-AI/AN, or both."
+    taxonomies: []
+    codes: []
+  - id: "populations#criterion-1.2.3.2-4"
+    section: "1.2.3.2"
+    page: 7
+    pdf_page: 10
+    marker: null
+    text: "User defines general population: single community, group of multiple communities (community taxonomy), user-defined list of patients (patient panel), or all patients regardless of community of residence."
+    taxonomies: []
+    codes: []
+  - id: "populations#criterion-1.2.4.1-1"
+    section: "1.2.4.1"
+    page: 7
+    pdf_page: 10
+    marker: null
+    text: "Must have two visits to medical or behavioral health clinics in the past three years prior to the end of the Report Period. Chart reviews and telephone calls from these clinics do not count; the visits must be face to face. At least one visit must be to a core medical clinic. Refer to the Clinical Reporting System (CRS) for FY2026 Clinical Measures User Manual for a listing of these clinics."
+    taxonomies: []
+    codes: []
+  - id: "populations#criterion-1.2.4.1-2"
+    section: "1.2.4.1"
+    page: 7
+    pdf_page: 10
+    marker: null
+    text: "Must be alive on the last day of the Report Period."
+    taxonomies: []
+    codes: []
+  - id: "populations#criterion-1.2.4.1-3"
+    section: "1.2.4.1"
+    page: 7
+    pdf_page: 10
+    marker: null
+    text: "Must be AI/AN; defined as Beneficiary 01."
+    taxonomies: []
+    codes: []
+  - id: "populations#criterion-1.2.4.1-4"
+    section: "1.2.4.1"
+    page: 7
+    pdf_page: 10
+    marker: null
+    text: "Must reside in a community specified in the site’s GPRA community taxonomy, defined as all communities of residence in the defined PRC catchment area."
+    taxonomies: []
+    codes: []
+  - id: "populations#criterion-1.2.4.2-1"
+    section: "1.2.4.2"
+    page: 8
+    pdf_page: 11
+    marker: null
+    text: "Must have two visits to medical or behavioral health clinics in the past three years prior to the end of the Report Period. Chart reviews and telephone calls from these clinics do not count; the visits must be face to face. At least one visit must be to a core medical clinic. Refer to the Clinical Reporting System (CRS) for FY2026 Clinical Measures User Manual for a listing of these clinics."
+    taxonomies: []
+    codes: []
+  - id: "populations#criterion-1.2.4.2-2"
+    section: "1.2.4.2"
+    page: 8
+    pdf_page: 11
+    marker: null
+    text: "Must be alive on the last day of the Report Period."
+    taxonomies: []
+    codes: []
+  - id: "populations#criterion-1.2.4.2-3"
+    section: "1.2.4.2"
+    page: 8
+    pdf_page: 11
+    marker: null
+    text: "User defines population type: AI/AN patients only, non-AI/AN, or both."
+    taxonomies: []
+    codes: []
+  - id: "populations#criterion-1.2.4.2-4"
+    section: "1.2.4.2"
+    page: 8
+    pdf_page: 11
+    marker: null
+    text: "User defines general population: single community, group of multiple communities (community taxonomy), user-defined list of patients (patient panel), or all patients regardless of community of residence."
+    taxonomies: []
+    codes: []

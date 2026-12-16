@@ -1,0 +1,651 @@
+schema_version: "1"
+kind: "topic"
+program: "ihs-crs"
+release: "26.0"
+slug: "adult-immunizations"
+source:
+  file: "GPRAMeasuresV260.txt"
+  sha256: "eb9e00ad82a4847bcbefdb92e46e53f6f36f27fc31bce33c21ce052bf1fdc909"
+  extractor:
+    tool: "rook measure-definitions"
+    version: "1.0.0"
+section: "2.3.2"
+title: "Adult Immunizations"
+group: "Immunization Group"
+owner_program: null
+national_reporting:
+  id: "adult-immunizations#national-reporting"
+  section: "2.3.2.2"
+  page: 32
+  pdf_page: 35
+  marker: null
+  text: "NATIONAL (included in IHS Performance Report; reported to OMB and Congress)"
+  taxonomies: []
+  codes: []
+denominators:
+  - id: "adult-immunizations#denominator-1"
+    section: "2.3.2.3"
+    page: 32
+    pdf_page: 35
+    marker: null
+    text: "Active Clinical patients ages 19 years and older."
+    taxonomies: []
+    codes: []
+  - id: "adult-immunizations#denominator-2"
+    section: "2.3.2.3"
+    page: 33
+    pdf_page: 36
+    marker: null
+    text: "User Population patients ages 19 through 50."
+    taxonomies: []
+    codes: []
+  - id: "adult-immunizations#denominator-3"
+    section: "2.3.2.3"
+    page: 33
+    pdf_page: 36
+    marker: null
+    text: "User Population patients ages 51 through 65."
+    taxonomies: []
+    codes: []
+  - id: "adult-immunizations#denominator-4"
+    section: "2.3.2.3"
+    page: 33
+    pdf_page: 36
+    marker: null
+    text: "User Population patients ages 66 and older."
+    taxonomies: []
+    codes: []
+  - id: "adult-immunizations#denominator-5"
+    section: "2.3.2.3"
+    page: 33
+    pdf_page: 36
+    marker: null
+    text: "GPRA Denominator: User Population patients ages 19 and older."
+    taxonomies: []
+    codes: []
+numerators:
+  - id: "adult-immunizations#numerator-1"
+    section: "2.3.2.4"
+    page: 33
+    pdf_page: 36
+    marker: null
+    text: "Patients who have received 1 dose of Tdap/Td in the past 10 years, including contraindications (with Denominators 2 through 4)."
+    taxonomies: []
+    codes: []
+  - id: "adult-immunizations#numerator-2"
+    section: "2.3.2.4"
+    page: 33
+    pdf_page: 36
+    marker: null
+    text: "Patients who have received 1 dose of Tdap ever, including contraindications (with Denominators 2 through 4)."
+    taxonomies: []
+    codes: []
+  - id: "adult-immunizations#numerator-3"
+    section: "2.3.2.4"
+    page: 33
+    pdf_page: 36
+    marker: null
+    text: "Patients with influenza vaccine documented during the Report Period or with a contraindication documented at any time before the end of the Report Period (with Denominators 2 through 4)."
+    taxonomies: []
+    codes: []
+  - id: "adult-immunizations#numerator-4"
+    section: "2.3.2.4"
+    page: 33
+    pdf_page: 36
+    marker: null
+    text: "Patients who have received 2 doses of Shingrix ever, including contraindications (with Denominators 3 through 4)."
+    taxonomies: []
+    codes: []
+  - id: "adult-immunizations#numerator-5"
+    section: "2.3.2.4"
+    page: 33
+    pdf_page: 36
+    marker: null
+    text: "Patients with up-to-date Pneumococcal vaccine (with Denominator 4)."
+    taxonomies: []
+    codes: []
+  - id: "adult-immunizations#numerator-6"
+    section: "2.3.2.4"
+    page: 33
+    pdf_page: 36
+    marker: null
+    text: "Patients who have received the 1:1:1 combination (i.e., 1 Tdap/Td in the past 10 years, 1 Tdap ever, 1 influenza during the Report Period), including contraindications (with Denominator 2)."
+    taxonomies: []
+    codes: []
+  - id: "adult-immunizations#numerator-7"
+    section: "2.3.2.4"
+    page: 33
+    pdf_page: 36
+    marker: null
+    text: "Patients who have received the 1:1 combination (i.e., 1 Tdap/Td in the past 10 years, 1 Tdap ever), including contraindications (with Denominator 2)."
+    taxonomies: []
+    codes: []
+  - id: "adult-immunizations#numerator-8"
+    section: "2.3.2.4"
+    page: 33
+    pdf_page: 36
+    marker: null
+    text: "Patients who have received the 1:1:1:2 combination (i.e., 1 Tdap/Td in the past 10 years, 1 Tdap ever, 1 influenza during the Report Period, 2 Shingrix), including contraindications (with Denominator 3)."
+    taxonomies: []
+    codes: []
+  - id: "adult-immunizations#numerator-9"
+    section: "2.3.2.4"
+    page: 33
+    pdf_page: 36
+    marker: null
+    text: "Patients who have received the 1:1:2 combination (i.e., 1 Tdap/Td in the past 10 years, 1 Tdap ever, 2 Shingrix), including contraindications (with Denominator 3)."
+    taxonomies: []
+    codes: []
+  - id: "adult-immunizations#numerator-10"
+    section: "2.3.2.4"
+    page: 33
+    pdf_page: 36
+    marker: null
+    text: "Patients who have received the 1:1:1:2:1 combination (i.e., 1 Tdap/Td in the past 10 years, 1 Tdap ever, 1 influenza during the Report Period, 2 Shingrix, 1 up-to- date Pneumococcal vaccine), including contraindications (with Denominator 4)."
+    taxonomies: []
+    codes: []
+  - id: "adult-immunizations#numerator-11"
+    section: "2.3.2.4"
+    page: 34
+    pdf_page: 37
+    marker: null
+    text: "Patients who have received the 1:1:2:1 combination (i.e., 1 Tdap/Td in the past 10 years, 1 Tdap ever, 2 Shingrix, 1 up-to-date Pneumococcal vaccine), including contraindications (with Denominator 4)."
+    taxonomies: []
+    codes: []
+  - id: "adult-immunizations#numerator-12"
+    section: "2.3.2.4"
+    page: 34
+    pdf_page: 37
+    marker: "GPRA"
+    text: "Patients who have received all age-appropriate immunization combinations (with Denominators 1 and 5)."
+    taxonomies: []
+    codes: []
+definitions:
+  - id: "adult-immunizations#definition-age-appropriate-immunization-combinations"
+    section: "2.3.2.5"
+    page: 34
+    pdf_page: 37
+    marker: null
+    text: "Age-appropriate Immunization Combinations • Ages 19–50 years: 1:1 combination (i.e., 1 Tdap/Td in the past 10 years, 1 Tdap ever) • Ages 51–65 years: 1:1:2 combination (i.e., 1 Tdap/Td in the past 10 years, 1 Tdap ever, 2 doses of Shingrix ever) • Ages 66 years and older: 1:1:2:1 combination (i.e., 1 Tdap/Td in the past 10 years, 1 Tdap ever, 2 doses of Shingrix ever, 1 up-to-date Pneumococcal vaccine) Up-to-date Pneumococcal vaccine (PCV20, PCV21, PCV15, PPSV23, PCV13) is defined as any of the following: • Patients who have ever received PCV20 or PCV21. • Patients who have received PCV15 followed by PPSV23 at least eight weeks apart. • Patients who have received PPSV23 followed by PCV15, PCV20, or PCV21 at least one year apart. • Patients who have received PCV13 at any age followed by PPSV23 at age 65 years or older at least one year apart. • Patients with a contraindication to Pneumococcal Conjugate (PCV20, PCV21, PCV15, or PCV13) and a PPSV23 vaccine or contraindication at any time. Tdap Immunization: Any of the following documented during the applicable time frame. For pregnant patients, the Tdap must have occurred in the past 20 months and must be on or after a pregnancy visit: • Immunization (CVX) code: 115 • CPT 90715"
+    taxonomies: []
+    codes:
+      - label: "Immunization (CVX) code"
+        code: "115"
+        through: null
+      - label: "CPT"
+        code: "90715"
+        through: null
+  - id: "adult-immunizations#definition-tdap-contraindication"
+    section: "2.3.2.5"
+    page: 34
+    pdf_page: 37
+    marker: null
+    text: "Tdap Contraindication Any of the following documented any time before the end of the Report Period: • Immunization Package contraindication of “Anaphylaxis” • PCC NMI Refusal"
+    taxonomies: []
+    codes: []
+  - id: "adult-immunizations#definition-td-immunization"
+    section: "2.3.2.5"
+    page: 35
+    pdf_page: 38
+    marker: null
+    text: "Td Immunization Any of the following documented in the past 10 years: • Immunization (CVX) code 9, 113, 138, 139, 196 • POV ICD-9: V06.5 [BGP TD IZ DXS] • CPT 90714, 90718"
+    taxonomies:
+      - "BGP TD IZ DXS"
+    codes:
+      - label: "Immunization (CVX) code"
+        code: "9"
+        through: null
+      - label: "Immunization (CVX) code"
+        code: "113"
+        through: null
+      - label: "Immunization (CVX) code"
+        code: "138"
+        through: null
+      - label: "Immunization (CVX) code"
+        code: "139"
+        through: null
+      - label: "Immunization (CVX) code"
+        code: "196"
+        through: null
+      - label: "POV ICD-9"
+        code: "V06.5"
+        through: null
+      - label: "CPT"
+        code: "90714"
+        through: null
+      - label: "CPT"
+        code: "90718"
+        through: null
+  - id: "adult-immunizations#definition-td-contraindication"
+    section: "2.3.2.5"
+    page: 35
+    pdf_page: 38
+    marker: null
+    text: "Td Contraindication Any of the following documented any time before the end of the Report Period: • Immunization Package contraindication of “Anaphylaxis” • PCC NMI Refusal"
+    taxonomies: []
+    codes: []
+  - id: "adult-immunizations#definition-influenza-vaccine"
+    section: "2.3.2.5"
+    page: 35
+    pdf_page: 38
+    marker: null
+    text: "Influenza Vaccine Any of the following during the Report Period: • Immunization (CVX) codes 15, 16, 88, 111, 123, 125 through 128, 135, 140, 141, 144, 149, 150, 151, 153, 155, 158, 160, 161, 166, 168, 171, 185, 186, 194, 197, 200-202, 205, 231, 320, 333 • POV ICD-9: V04.8 (old code), V04.81 [BGP FLU IZ DX V04.8] • CPT 90630, 90653 through 90664, 90666, 90668, 90672 through 90674, 90682, 90685 through 90689, 90694, 90724 (old code), 90756, G0008, G8108, Q2034 through Q2039 [BGP CPT FLU]"
+    taxonomies:
+      - "BGP FLU IZ DX V04.8"
+      - "BGP CPT FLU"
+    codes:
+      - label: "Immunization (CVX) codes"
+        code: "15"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "16"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "88"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "111"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "123"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "125"
+        through: "128"
+      - label: "Immunization (CVX) codes"
+        code: "135"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "140"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "141"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "144"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "149"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "150"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "151"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "153"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "155"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "158"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "160"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "161"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "166"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "168"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "171"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "185"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "186"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "194"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "197"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "200-202"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "205"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "231"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "320"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "333"
+        through: null
+      - label: "POV ICD-9"
+        code: "V04.8"
+        through: null
+      - label: "POV ICD-9"
+        code: "V04.81"
+        through: null
+      - label: "CPT"
+        code: "90630"
+        through: null
+      - label: "CPT"
+        code: "90653"
+        through: "90664"
+      - label: "CPT"
+        code: "90666"
+        through: null
+      - label: "CPT"
+        code: "90668"
+        through: null
+      - label: "CPT"
+        code: "90672"
+        through: "90674"
+      - label: "CPT"
+        code: "90682"
+        through: null
+      - label: "CPT"
+        code: "90685"
+        through: "90689"
+      - label: "CPT"
+        code: "90694"
+        through: null
+      - label: "CPT"
+        code: "90724"
+        through: null
+      - label: "CPT"
+        code: "90756"
+        through: null
+      - label: "CPT"
+        code: "G0008"
+        through: null
+      - label: "CPT"
+        code: "G8108"
+        through: null
+      - label: "CPT"
+        code: "Q2034"
+        through: "Q2039"
+  - id: "adult-immunizations#definition-contraindication-to-influenza-vaccine"
+    section: "2.3.2.5"
+    page: 35
+    pdf_page: 38
+    marker: null
+    text: "Contraindication to Influenza Vaccine Any of the following documented at any time before the end of the Report Period: • Contraindication in the Immunization Package of “Anaphylaxis” • PCC NMI Refusal"
+    taxonomies: []
+    codes: []
+  - id: "adult-immunizations#definition-shingrix-vaccine"
+    section: "2.3.2.5"
+    page: 35
+    pdf_page: 38
+    marker: null
+    text: "Shingrix Vaccine Any of the following documented ever (the two doses must be at least 2 months apart): • Immunization (CVX) codes 187 • CPT 90750 [BGP ZOSTER SHINGRIX CPTS]"
+    taxonomies:
+      - "BGP ZOSTER SHINGRIX CPTS"
+    codes:
+      - label: "Immunization (CVX) codes"
+        code: "187"
+        through: null
+      - label: "CPT"
+        code: "90750"
+        through: null
+  - id: "adult-immunizations#definition-contraindication-to-shingrix-vaccine"
+    section: "2.3.2.5"
+    page: 35
+    pdf_page: 38
+    marker: null
+    text: "Contraindication to Shingrix Vaccine Any of the following documented at any time before the end of the Report Period: • Contraindication in the Immunization Package of “Anaphylaxis” • PCC NMI Refusal"
+    taxonomies: []
+    codes: []
+  - id: "adult-immunizations#definition-pneumococcal-polysaccharide-ppsv23-vaccine"
+    section: "2.3.2.5"
+    page: 36
+    pdf_page: 39
+    marker: null
+    text: "Pneumococcal Polysaccharide (PPSV23) Vaccine Any of the following documented any time before the end of the Report Period: • Immunization (CVX) codes 33, 109 [BGP PPSV23 CVX CODES] • POV ICD-9: V03.82 [BGP PNEUMO IZ DXS] • CPT 90732, G0009, G9279 [BGP PNEUMO IZ CPT DEV]"
+    taxonomies:
+      - "BGP PPSV23 CVX CODES"
+      - "BGP PNEUMO IZ DXS"
+      - "BGP PNEUMO IZ CPT DEV"
+    codes:
+      - label: "Immunization (CVX) codes"
+        code: "33"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "109"
+        through: null
+      - label: "POV ICD-9"
+        code: "V03.82"
+        through: null
+      - label: "CPT"
+        code: "90732"
+        through: null
+      - label: "CPT"
+        code: "G0009"
+        through: null
+      - label: "CPT"
+        code: "G9279"
+        through: null
+  - id: "adult-immunizations#definition-contraindication-to-pneumococcal-polysaccharide-ppsv23-vaccine"
+    section: "2.3.2.5"
+    page: 36
+    pdf_page: 39
+    marker: null
+    text: "Contraindication to Pneumococcal Polysaccharide (PPSV23) Vaccine Any of the following documented: • Contraindication in the Immunization Package of “Anaphylaxis” any time before the end of the Report Period • PCC NMI Refusal any time before the end of the Report Period"
+    taxonomies: []
+    codes: []
+  - id: "adult-immunizations#definition-pneumococcal-conjugate-pcv13"
+    section: "2.3.2.5"
+    page: 36
+    pdf_page: 39
+    marker: null
+    text: "Pneumococcal Conjugate (PCV13) Any of the following documented any time before the end of the Report Period: • Immunization (CVX) codes 100, 133, 152 [BGP PCV13 CVX CODES] • CPT 90669, 90670 [BGP PCV13 CPT CODES]"
+    taxonomies:
+      - "BGP PCV13 CVX CODES"
+      - "BGP PCV13 CPT CODES"
+    codes:
+      - label: "Immunization (CVX) codes"
+        code: "100"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "133"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "152"
+        through: null
+      - label: "CPT"
+        code: "90669"
+        through: null
+      - label: "CPT"
+        code: "90670"
+        through: null
+  - id: "adult-immunizations#definition-pneumococcal-conjugate-pcv20"
+    section: "2.3.2.5"
+    page: 36
+    pdf_page: 39
+    marker: null
+    text: "Pneumococcal Conjugate (PCV20) Any of the following documented any time before the end of the Report Period: • Immunization (CVX) codes 216 [BGP PCV20 CVX CODES] • CPT 90677 [BGP PCV20 CPT CODES]"
+    taxonomies:
+      - "BGP PCV20 CVX CODES"
+      - "BGP PCV20 CPT CODES"
+    codes:
+      - label: "Immunization (CVX) codes"
+        code: "216"
+        through: null
+      - label: "CPT"
+        code: "90677"
+        through: null
+  - id: "adult-immunizations#definition-pneumococcal-conjugate-pcv21"
+    section: "2.3.2.5"
+    page: 36
+    pdf_page: 39
+    marker: null
+    text: "Pneumococcal Conjugate (PCV21) Any of the following documented any time before the end of the Report Period: • Immunization (CVX) codes 327 [BGP PCV21 CVX CODES] • CPT 90684 [BGP PCV21 CPT CODES]"
+    taxonomies:
+      - "BGP PCV21 CVX CODES"
+      - "BGP PCV21 CPT CODES"
+    codes:
+      - label: "Immunization (CVX) codes"
+        code: "327"
+        through: null
+      - label: "CPT"
+        code: "90684"
+        through: null
+  - id: "adult-immunizations#definition-pneumococcal-conjugate-pcv15"
+    section: "2.3.2.5"
+    page: 36
+    pdf_page: 39
+    marker: null
+    text: "Pneumococcal Conjugate (PCV15) Any of the following documented any time before the end of the Report Period: • Immunization (CVX) codes 215 [BGP PCV15 CVX CODES] • CPT 90671 [BGP PCV15 CPT CODES]"
+    taxonomies:
+      - "BGP PCV15 CVX CODES"
+      - "BGP PCV15 CPT CODES"
+    codes:
+      - label: "Immunization (CVX) codes"
+        code: "215"
+        through: null
+      - label: "CPT"
+        code: "90671"
+        through: null
+  - id: "adult-immunizations#definition-pneumococcal-conjugate-contraindication"
+    section: "2.3.2.5"
+    page: 36
+    pdf_page: 39
+    marker: null
+    text: "Pneumococcal Conjugate Contraindication Any of the following documented: • Contraindication in the Immunization Package of “Anaphylaxis” any time before the end of the Report Period • PCC NMI Refusal any time before the end of the Report Period"
+    taxonomies: []
+    codes: []
+target:
+  id: "adult-immunizations#target"
+  section: "2.3.2.6"
+  page: 37
+  pdf_page: 40
+  marker: null
+  text: "During GPRA Year 2026, achieve the target rate of 39.0% for the proportion of adult patients age 19 years and older who receive their age-appropriate immunizations."
+  taxonomies: []
+  codes: []
+patient_lists:
+  - id: "adult-immunizations#patient-list-1"
+    section: "2.3.2.7"
+    page: 37
+    pdf_page: 40
+    marker: null
+    text: "List of patients ages 19–50 years with 1:1:1 combination (i.e., 1 Tdap/Td in the past 10 years, 1 Tdap ever, 1 influenza during the Report Period)."
+    taxonomies: []
+    codes: []
+  - id: "adult-immunizations#patient-list-2"
+    section: "2.3.2.7"
+    page: 37
+    pdf_page: 40
+    marker: null
+    text: "List of patients 19–50 without 1:1:1 combination (i.e., 1 Tdap/Td in the past 10 years, 1 Tdap ever, 1 influenza during the Report Period)."
+    taxonomies: []
+    codes: []
+  - id: "adult-immunizations#patient-list-3"
+    section: "2.3.2.7"
+    page: 37
+    pdf_page: 40
+    marker: null
+    text: "List of patients 19–50 with 1:1 combination (i.e., 1 Tdap/Td in the past 10 years, 1 Tdap ever)."
+    taxonomies: []
+    codes: []
+  - id: "adult-immunizations#patient-list-4"
+    section: "2.3.2.7"
+    page: 37
+    pdf_page: 40
+    marker: null
+    text: "List of patients 19–50 without 1:1 combination (i.e., 1 Tdap/Td in the past 10 years, 1 Tdap ever)."
+    taxonomies: []
+    codes: []
+  - id: "adult-immunizations#patient-list-5"
+    section: "2.3.2.7"
+    page: 37
+    pdf_page: 40
+    marker: null
+    text: "List of patients 51–65 with 1:1:1:2 combination (i.e., 1 Tdap/Td in the past 10 years, 1 Tdap ever, 1 influenza during the Report Period, 1 Zoster)."
+    taxonomies: []
+    codes: []
+  - id: "adult-immunizations#patient-list-6"
+    section: "2.3.2.7"
+    page: 37
+    pdf_page: 40
+    marker: null
+    text: "List of patients 51–65 without 1:1:1:2 combination (i.e., 1 Tdap/Td in the past 10 years, 1 Tdap ever, 1 influenza during the Report Period, 2 Shingrix)."
+    taxonomies: []
+    codes: []
+  - id: "adult-immunizations#patient-list-7"
+    section: "2.3.2.7"
+    page: 37
+    pdf_page: 40
+    marker: null
+    text: "List of patients 51–65 with 1:1:2 combination (i.e., 1 Tdap/Td in the past 10 years, 1 Tdap ever, 2 Shingrix)."
+    taxonomies: []
+    codes: []
+  - id: "adult-immunizations#patient-list-8"
+    section: "2.3.2.7"
+    page: 37
+    pdf_page: 40
+    marker: null
+    text: "List of patients 51–65 without 1:1:2 combination (i.e., 1 Tdap/Td in the past 10 years, 1 Tdap ever, 2 Shingrix)."
+    taxonomies: []
+    codes: []
+  - id: "adult-immunizations#patient-list-9"
+    section: "2.3.2.7"
+    page: 37
+    pdf_page: 40
+    marker: null
+    text: "List of patients 66 years and older with 1:1:1:2:1 combination (i.e., 1 Tdap/Td in the past 10 years, 1 Tdap ever, 1 influenza during the Report Period, 2 Shingrix, 1 up-to-date Pneumo)."
+    taxonomies: []
+    codes: []
+  - id: "adult-immunizations#patient-list-10"
+    section: "2.3.2.7"
+    page: 37
+    pdf_page: 40
+    marker: null
+    text: "List of patients 66 years and older without 1:1:1:2:1 combination (i.e., 1 Tdap/Td in the past 10 years, 1 Tdap ever, 1 influenza during the Report Period, 2 Shingrix, 1 up-to-date Pneumo)."
+    taxonomies: []
+    codes: []
+  - id: "adult-immunizations#patient-list-11"
+    section: "2.3.2.7"
+    page: 37
+    pdf_page: 40
+    marker: null
+    text: "List of patients 66 years and older with 1:1:2:1 combination (i.e., 1 Tdap/Td in the past 10 years, 1 Tdap ever, 2 Shingrix, 1 up-to-date Pneumo)."
+    taxonomies: []
+    codes: []
+  - id: "adult-immunizations#patient-list-12"
+    section: "2.3.2.7"
+    page: 37
+    pdf_page: 40
+    marker: null
+    text: "List of patients 66 years and older without 1:1:2:1 combination (i.e., 1 Tdap/Td in the past 10 years, 1 Tdap ever, 2 Shingrix, 1 up-to-date Pneumo)."
+    taxonomies: []
+    codes: []
+  - id: "adult-immunizations#patient-list-13"
+    section: "2.3.2.7"
+    page: 37
+    pdf_page: 40
+    marker: null
+    text: "List of User Population patients 19 years and older with age-appropriate immunizations."
+    taxonomies: []
+    codes: []
+  - id: "adult-immunizations#patient-list-14"
+    section: "2.3.2.7"
+    page: 37
+    pdf_page: 40
+    marker: null
+    text: "List of User Population patients 19 years and older without age-appropriate immunizations."
+    taxonomies: []
+    codes: []
+notes:
+  - id: "adult-immunizations#note-1"
+    section: "2.3.2.4"
+    page: 33
+    pdf_page: 36
+    marker: null
+    text: "Note: The only refusals included in all numerators are documented NMI refusals."
+    taxonomies: []
+    codes: []

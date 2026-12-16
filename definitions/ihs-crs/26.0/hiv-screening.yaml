@@ -1,0 +1,1109 @@
+schema_version: "1"
+kind: "topic"
+program: "ihs-crs"
+release: "26.0"
+slug: "hiv-screening"
+source:
+  file: "GPRAMeasuresV260.txt"
+  sha256: "eb9e00ad82a4847bcbefdb92e46e53f6f36f27fc31bce33c21ce052bf1fdc909"
+  extractor:
+    tool: "rook measure-definitions"
+    version: "1.0.0"
+section: "2.7.1"
+title: "HIV Screening"
+group: "STD-Related Group"
+owner_program: null
+national_reporting:
+  id: "hiv-screening#national-reporting"
+  section: "2.7.1.2"
+  page: 87
+  pdf_page: 90
+  marker: null
+  text: "NATIONAL (included in IHS Performance Report; reported to OMB and Congress)"
+  taxonomies: []
+  codes: []
+denominators:
+  - id: "hiv-screening#denominator-1"
+    section: "2.7.1.3"
+    page: 88
+    pdf_page: 91
+    marker: null
+    text: "Pregnant Active Clinical patients with no documented miscarriage or abortion during the past 20 months and no recorded HIV diagnosis ever."
+    taxonomies: []
+    codes: []
+  - id: "hiv-screening#denominator-2"
+    section: "2.7.1.3"
+    page: 88
+    pdf_page: 91
+    marker: "GPRA"
+    text: "User Population patients ages 13–64 years with no recorded HIV diagnosis prior to the Report Period."
+    taxonomies: []
+    codes: []
+numerators:
+  - id: "hiv-screening#numerator-1"
+    section: "2.7.1.4"
+    page: 88
+    pdf_page: 91
+    marker: null
+    text: "Patients who were screened for HIV during the past 20 months (with Denominator 1)."
+    taxonomies: []
+    codes: []
+  - id: "hiv-screening#numerator-2"
+    section: "2.7.1.4"
+    page: 88
+    pdf_page: 91
+    marker: "GPRA"
+    text: "Patients who were screened for HIV at any time before the end of the Report Period (with Denominator 2)."
+    taxonomies: []
+    codes: []
+definitions:
+  - id: "hiv-screening#definition-hiv"
+    section: "2.7.1.5"
+    page: 88
+    pdf_page: 91
+    marker: null
+    text: "HIV Any of the following documented any time prior to the end of the Report Period: • POV or Problem List entry where the status is not Deleted: – ICD-9: 042, 079.53, V08; ICD-10: B20, B97.35, Z21, O98.711 through O98.73 [BGP HIV/AIDS DXS] – SNOMED data set PXRM HIV (Problem List only)"
+    taxonomies:
+      - "BGP HIV/AIDS DXS"
+    codes:
+      - label: "ICD-9"
+        code: "042"
+        through: null
+      - label: "ICD-9"
+        code: "079.53"
+        through: null
+      - label: "ICD-9"
+        code: "V08"
+        through: null
+      - label: "ICD-10"
+        code: "B20"
+        through: null
+      - label: "ICD-10"
+        code: "B97.35"
+        through: null
+      - label: "ICD-10"
+        code: "Z21"
+        through: null
+      - label: "ICD-10"
+        code: "O98.711"
+        through: "O98.73"
+  - id: "hiv-screening#definition-pregnancy"
+    section: "2.7.1.5"
+    page: 88
+    pdf_page: 91
+    marker: null
+    text: "Pregnancy Any of the following: • The Currently Pregnant field in Reproductive Factors file set to “Yes” during the Report Period. • At least two visits during the past 20 months from the end of the Report Period, where the primary provider is not a Community Health Representative (CHR) (Provider code 53) with any of the following: – Diagnosis (POV or active Problem List entry if added in the past 20 months) ICD-10: O00.1 through O00.91, O09.00 through O10.019, O10.111 through O10.119, O10.211 through O10.219, O10.311 through O10.319, O10.411 through O10.419, O10.911 through O10.919, O11.1 through O15.03, O16.1 through O24.019, O24.111 through O24.119, O24.311 through O24.319, O24.41*, O24.811 through O24.819, O24.911 through O24.919, O25.10 through O25.13, O26.00 through O26.619, O26.711 through O26.719, O26.811 through O26.93, O28.*, O29.011 through O30.93, O31.* through O36.73X9, O36.812 through O48.*, O60.0*, O71.00 through O71.03, O88.011 through O88.019, O88.111 through O88.119, O88.211 through O88.219, O88.311 through O88.319, O88.811 through O88.819, O90.3, O91.011 through O91.019, O91.111 through O91.119, O91.211 through O91.219, O92.011 through O92.019, O92.11*, O92.20, O92.29, O98.011 through O98.019, O98.111 through O98.119, O98.211 through O98.219, O98.311 through O98.319, O98.411 through O98.419, O98.511 through O98.519, O98.611 through O98.619, O98.711 through O98.719, O98.811 through O98.819, O98.911 through O98.919, O99.011 through O99.019, O99.111 through O99.119, O99.210 through O99.213, O99.280 through O99.283, O99.310 through O99.313, O99.320 through O99.323, O99.330 through O99.333, O99.340 through O99.343, O99.350 through O99.353, O99.411 through O99.419, O99.511 through O99.519, O99.611 through O99.619, O99.711 through O99.719, O99.810, O99.820, O99.830, O99.840 through O99.843, O99.89, O9A.111 through O9A.119, O9A.211 through O9A.219, O9A.311 through O9A.319, O9A.411 through O9A.419, O9A.511 through O9A.519, Z33.1, Z33.3, Z34.*, Z36.* [BGP PREGNANCY DIAGNOSES 2] – CPT 59000-59076, 59300, 59320, 59400-59426, 59510, 59514, 59610, 59612, 59618, 59620, 76801-76828 [BGP PREGNANCY CPT CODES] Pharmacy-only visits (clinic code 39) will not count toward these two visits. If the patient has more than two pregnancy-related visits during the past 20 months, CRS will use the first two visits in the 20-month period. In addition, the patient must have at least one pregnancy-related visit occurring during the reporting period. The patient must not have a documented miscarriage or abortion occurring after the second pregnancy-related visit or the date the Currently Pregnant field was set to “Yes.” The period is extended to include patients who were pregnant during the Report Period, but whose initial diagnosis (and HIV test) were documented prior to Report Period. • Miscarriage definition – POV ICD-10: O03.9 [BGP MISCARRIAGE/ABORTION DXS] – CPT 59812, 59820, 59821, 59830 [BGP CPT MISCARRIAGE] • Abortion definition – POV ICD-10: O00.* through O03.89, O04.*, Z33.2 [BGP MISCARRIAGE/ABORTION DXS] – CPT 59100, 59120, 59130, 59136, 59150, 59151, 59840, 59841, 59850, 59851, 59852, 59855, 59856, 59857, S2260 through S2267 [BGP CPT ABORTION] – Procedure ICD-10: 0WHR73Z, 0WHR7YZ, 10A0***, 3E1K78Z, 3E1K88Z [BGP ABORTION PROCEDURES]"
+    taxonomies:
+      - "BGP PREGNANCY DIAGNOSES 2"
+      - "BGP PREGNANCY CPT CODES"
+      - "BGP MISCARRIAGE/ABORTION DXS"
+      - "BGP CPT MISCARRIAGE"
+      - "BGP CPT ABORTION"
+      - "BGP ABORTION PROCEDURES"
+    codes:
+      - label: "Provider code"
+        code: "53"
+        through: null
+      - label: "ICD-10"
+        code: "O00.1"
+        through: "O00.91"
+      - label: "ICD-10"
+        code: "O09.00"
+        through: "O10.019"
+      - label: "ICD-10"
+        code: "O10.111"
+        through: "O10.119"
+      - label: "ICD-10"
+        code: "O10.211"
+        through: "O10.219"
+      - label: "ICD-10"
+        code: "O10.311"
+        through: "O10.319"
+      - label: "ICD-10"
+        code: "O10.411"
+        through: "O10.419"
+      - label: "ICD-10"
+        code: "O10.911"
+        through: "O10.919"
+      - label: "ICD-10"
+        code: "O11.1"
+        through: "O15.03"
+      - label: "ICD-10"
+        code: "O16.1"
+        through: "O24.019"
+      - label: "ICD-10"
+        code: "O24.111"
+        through: "O24.119"
+      - label: "ICD-10"
+        code: "O24.311"
+        through: "O24.319"
+      - label: "ICD-10"
+        code: "O24.41*"
+        through: null
+      - label: "ICD-10"
+        code: "O24.811"
+        through: "O24.819"
+      - label: "ICD-10"
+        code: "O24.911"
+        through: "O24.919"
+      - label: "ICD-10"
+        code: "O25.10"
+        through: "O25.13"
+      - label: "ICD-10"
+        code: "O26.00"
+        through: "O26.619"
+      - label: "ICD-10"
+        code: "O26.711"
+        through: "O26.719"
+      - label: "ICD-10"
+        code: "O26.811"
+        through: "O26.93"
+      - label: "ICD-10"
+        code: "O28.*"
+        through: null
+      - label: "ICD-10"
+        code: "O29.011"
+        through: "O30.93"
+      - label: "ICD-10"
+        code: "O31.*"
+        through: "O36.73X9"
+      - label: "ICD-10"
+        code: "O36.812"
+        through: "O48.*"
+      - label: "ICD-10"
+        code: "O60.0*"
+        through: null
+      - label: "ICD-10"
+        code: "O71.00"
+        through: "O71.03"
+      - label: "ICD-10"
+        code: "O88.011"
+        through: "O88.019"
+      - label: "ICD-10"
+        code: "O88.111"
+        through: "O88.119"
+      - label: "ICD-10"
+        code: "O88.211"
+        through: "O88.219"
+      - label: "ICD-10"
+        code: "O88.311"
+        through: "O88.319"
+      - label: "ICD-10"
+        code: "O88.811"
+        through: "O88.819"
+      - label: "ICD-10"
+        code: "O90.3"
+        through: null
+      - label: "ICD-10"
+        code: "O91.011"
+        through: "O91.019"
+      - label: "ICD-10"
+        code: "O91.111"
+        through: "O91.119"
+      - label: "ICD-10"
+        code: "O91.211"
+        through: "O91.219"
+      - label: "ICD-10"
+        code: "O92.011"
+        through: "O92.019"
+      - label: "ICD-10"
+        code: "O92.11*"
+        through: null
+      - label: "ICD-10"
+        code: "O92.20"
+        through: null
+      - label: "ICD-10"
+        code: "O92.29"
+        through: null
+      - label: "ICD-10"
+        code: "O98.011"
+        through: "O98.019"
+      - label: "ICD-10"
+        code: "O98.111"
+        through: "O98.119"
+      - label: "ICD-10"
+        code: "O98.211"
+        through: "O98.219"
+      - label: "ICD-10"
+        code: "O98.311"
+        through: "O98.319"
+      - label: "ICD-10"
+        code: "O98.411"
+        through: "O98.419"
+      - label: "ICD-10"
+        code: "O98.511"
+        through: "O98.519"
+      - label: "ICD-10"
+        code: "O98.611"
+        through: "O98.619"
+      - label: "ICD-10"
+        code: "O98.711"
+        through: "O98.719"
+      - label: "ICD-10"
+        code: "O98.811"
+        through: "O98.819"
+      - label: "ICD-10"
+        code: "O98.911"
+        through: "O98.919"
+      - label: "ICD-10"
+        code: "O99.011"
+        through: "O99.019"
+      - label: "ICD-10"
+        code: "O99.111"
+        through: "O99.119"
+      - label: "ICD-10"
+        code: "O99.210"
+        through: "O99.213"
+      - label: "ICD-10"
+        code: "O99.280"
+        through: "O99.283"
+      - label: "ICD-10"
+        code: "O99.310"
+        through: "O99.313"
+      - label: "ICD-10"
+        code: "O99.320"
+        through: "O99.323"
+      - label: "ICD-10"
+        code: "O99.330"
+        through: "O99.333"
+      - label: "ICD-10"
+        code: "O99.340"
+        through: "O99.343"
+      - label: "ICD-10"
+        code: "O99.350"
+        through: "O99.353"
+      - label: "ICD-10"
+        code: "O99.411"
+        through: "O99.419"
+      - label: "ICD-10"
+        code: "O99.511"
+        through: "O99.519"
+      - label: "ICD-10"
+        code: "O99.611"
+        through: "O99.619"
+      - label: "ICD-10"
+        code: "O99.711"
+        through: "O99.719"
+      - label: "ICD-10"
+        code: "O99.810"
+        through: null
+      - label: "ICD-10"
+        code: "O99.820"
+        through: null
+      - label: "ICD-10"
+        code: "O99.830"
+        through: null
+      - label: "ICD-10"
+        code: "O99.840"
+        through: "O99.843"
+      - label: "ICD-10"
+        code: "O99.89"
+        through: null
+      - label: "ICD-10"
+        code: "O9A.111"
+        through: "O9A.119"
+      - label: "ICD-10"
+        code: "O9A.211"
+        through: "O9A.219"
+      - label: "ICD-10"
+        code: "O9A.311"
+        through: "O9A.319"
+      - label: "ICD-10"
+        code: "O9A.411"
+        through: "O9A.419"
+      - label: "ICD-10"
+        code: "O9A.511"
+        through: "O9A.519"
+      - label: "ICD-10"
+        code: "Z33.1"
+        through: null
+      - label: "ICD-10"
+        code: "Z33.3"
+        through: null
+      - label: "ICD-10"
+        code: "Z34.*"
+        through: null
+      - label: "ICD-10"
+        code: "Z36.*"
+        through: null
+      - label: "CPT"
+        code: "59000-59076"
+        through: null
+      - label: "CPT"
+        code: "59300"
+        through: null
+      - label: "CPT"
+        code: "59320"
+        through: null
+      - label: "CPT"
+        code: "59400-59426"
+        through: null
+      - label: "CPT"
+        code: "59510"
+        through: null
+      - label: "CPT"
+        code: "59514"
+        through: null
+      - label: "CPT"
+        code: "59610"
+        through: null
+      - label: "CPT"
+        code: "59612"
+        through: null
+      - label: "CPT"
+        code: "59618"
+        through: null
+      - label: "CPT"
+        code: "59620"
+        through: null
+      - label: "CPT"
+        code: "76801-76828"
+        through: null
+      - label: "POV ICD-10"
+        code: "O03.9"
+        through: null
+      - label: "CPT"
+        code: "59812"
+        through: null
+      - label: "CPT"
+        code: "59820"
+        through: null
+      - label: "CPT"
+        code: "59821"
+        through: null
+      - label: "CPT"
+        code: "59830"
+        through: null
+      - label: "POV ICD-10"
+        code: "O00.*"
+        through: "O03.89"
+      - label: "POV ICD-10"
+        code: "O04.*"
+        through: null
+      - label: "POV ICD-10"
+        code: "Z33.2"
+        through: null
+      - label: "CPT"
+        code: "59100"
+        through: null
+      - label: "CPT"
+        code: "59120"
+        through: null
+      - label: "CPT"
+        code: "59130"
+        through: null
+      - label: "CPT"
+        code: "59136"
+        through: null
+      - label: "CPT"
+        code: "59150"
+        through: null
+      - label: "CPT"
+        code: "59151"
+        through: null
+      - label: "CPT"
+        code: "59840"
+        through: null
+      - label: "CPT"
+        code: "59841"
+        through: null
+      - label: "CPT"
+        code: "59850"
+        through: null
+      - label: "CPT"
+        code: "59851"
+        through: null
+      - label: "CPT"
+        code: "59852"
+        through: null
+      - label: "CPT"
+        code: "59855"
+        through: null
+      - label: "CPT"
+        code: "59856"
+        through: null
+      - label: "CPT"
+        code: "59857"
+        through: null
+      - label: "CPT"
+        code: "S2260"
+        through: "S2267"
+      - label: "Procedure ICD-10"
+        code: "0WHR73Z"
+        through: null
+      - label: "Procedure ICD-10"
+        code: "0WHR7YZ"
+        through: null
+      - label: "Procedure ICD-10"
+        code: "10A0***"
+        through: null
+      - label: "Procedure ICD-10"
+        code: "3E1K78Z"
+        through: null
+      - label: "Procedure ICD-10"
+        code: "3E1K88Z"
+        through: null
+  - id: "hiv-screening#definition-hiv-screening"
+    section: "2.7.1.5"
+    page: 90
+    pdf_page: 93
+    marker: null
+    text: "HIV Screening • CPT 80081, 86689, 86701 through 86703, 87389 through 87391, 87534 through 87539, 87806, 87901, 87906 [BGP CPT HIV TESTS] • LOINC taxonomy: 10901-7, 10902-5, 11078-3, 11079-1, 11080-9, 11081-7, 11082-5, 12855-3, 12856-1, 12857-9, 12858-7, 12859-5, 12870-2, 12871-0, 12872-8, 12875-1, 12876-9, 12893-4, 12894-2, 12895-9, 13499-9, 13920-4, 14092-1, 14126-7, 16132-3, 16974-8, 16975-5, 16978-9, 18396-2, 19110-6, 21007-0, 21009-6, 21331-4, 21332-2, 21334-8, 21335-5, 21336-3, 21337-1, 21338-9, 21339-7, 21340-5, 22356-0, 22357-8, 22358-6, 23876-6, 24012-7, 28004-0, 28052-9, 29327-4, 29893-5, 30245-5, 30361-0, 31072-2, 31073-0, 31201-7, 31430-2, 32571-2, 32602-5, 32827-8, 32842-7, 33508-3, 33660-2, 33806-1, 33807-9, 33866-5, 34591-8, 34592-6, 34699-9, 35437-3, 35438-1, 35439-9, 35440-7, 35441-5, 35442-3, 35443-1, 35444-9, 35445-6, 35446-4, 35447-2, 35448-0, 35449-8, 35450-6, 35452-2, 35564-4, 35565-1, 38998-1, 40437-6, 40438-4, 40439-2, 40732-0, 40733-8, 41143-9, 41144-7, 41145-4, 41290-8, 42339-2, 42600-7, 42627-0, 42768-2, 43008-2, 43009-0, 43010-8, 43011-6, 43012-4, 43013-2, 43185-8, 43599-0, 44531-2, 44532-0, 44533-8, 44607-0, 44871-2, 44872-0, 44873-8, 45212-8, 47029-4, 48023-6, 48345-3, 48346-1, 49483-1, 49580-4, 49718-0, 49905-3, 49965-7, 51786-2, 51866-2, 5220-9, 5221-7, 5222-5, 5223-3, 5224-1, 5225-8, 53379-4, 53601-1, 53825-6, 54086-4, 56888-1, 57974-8, 57975-5, 57976-3, 57977-1, 57978-9, 58900-2, 59052-1, 59419-2, 62456-9, 6429-5, 6430-3, 6431-1, 68961-2, 69668-2, 73905-2, 73906-0, 74856-6, 75622-1, 75666-8, 77685-6, 7917-8, 7918-6, 7919-4, 80203-3, 80387-4, 81641-3, 83101-6, 85037-0, 85361-4, 85368-9, 85686-4, 86233-4, 88453-6, 89365-1, 89374-3, 95524-5, 95523-7, 96273-8, 96556-6, 96557-4, 9660-2, 9661-0, 9662-8, 9663-6, 9664-4, 9665-1, 9666-9, 9667-7, 9668-5, 9669-3, 97860-1, 97861-9, 9821-0, 9836-8, 9837-6, 105080-6 [BGP HIV TEST LOINC CODES] • Site-populated taxonomy BGP HIV TESTS Note: The time frame for screening for the pregnant patient’s denominator is anytime during the past 20 months."
+    taxonomies:
+      - "BGP CPT HIV TESTS"
+      - "BGP HIV TEST LOINC CODES"
+    codes:
+      - label: "CPT"
+        code: "80081"
+        through: null
+      - label: "CPT"
+        code: "86689"
+        through: null
+      - label: "CPT"
+        code: "86701"
+        through: "86703"
+      - label: "CPT"
+        code: "87389"
+        through: "87391"
+      - label: "CPT"
+        code: "87534"
+        through: "87539"
+      - label: "CPT"
+        code: "87806"
+        through: null
+      - label: "CPT"
+        code: "87901"
+        through: null
+      - label: "CPT"
+        code: "87906"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "10901-7"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "10902-5"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "11078-3"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "11079-1"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "11080-9"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "11081-7"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "11082-5"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "12855-3"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "12856-1"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "12857-9"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "12858-7"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "12859-5"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "12870-2"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "12871-0"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "12872-8"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "12875-1"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "12876-9"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "12893-4"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "12894-2"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "12895-9"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "13499-9"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "13920-4"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "14092-1"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "14126-7"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "16132-3"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "16974-8"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "16975-5"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "16978-9"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "18396-2"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "19110-6"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "21007-0"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "21009-6"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "21331-4"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "21332-2"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "21334-8"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "21335-5"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "21336-3"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "21337-1"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "21338-9"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "21339-7"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "21340-5"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "22356-0"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "22357-8"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "22358-6"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "23876-6"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "24012-7"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "28004-0"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "28052-9"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "29327-4"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "29893-5"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "30245-5"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "30361-0"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "31072-2"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "31073-0"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "31201-7"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "31430-2"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "32571-2"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "32602-5"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "32827-8"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "32842-7"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "33508-3"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "33660-2"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "33806-1"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "33807-9"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "33866-5"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "34591-8"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "34592-6"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "34699-9"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "35437-3"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "35438-1"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "35439-9"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "35440-7"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "35441-5"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "35442-3"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "35443-1"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "35444-9"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "35445-6"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "35446-4"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "35447-2"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "35448-0"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "35449-8"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "35450-6"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "35452-2"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "35564-4"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "35565-1"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "38998-1"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "40437-6"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "40438-4"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "40439-2"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "40732-0"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "40733-8"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "41143-9"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "41144-7"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "41145-4"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "41290-8"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "42339-2"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "42600-7"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "42627-0"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "42768-2"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "43008-2"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "43009-0"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "43010-8"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "43011-6"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "43012-4"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "43013-2"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "43185-8"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "43599-0"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "44531-2"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "44532-0"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "44533-8"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "44607-0"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "44871-2"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "44872-0"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "44873-8"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "45212-8"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "47029-4"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "48023-6"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "48345-3"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "48346-1"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "49483-1"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "49580-4"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "49718-0"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "49905-3"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "49965-7"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "51786-2"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "51866-2"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "5220-9"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "5221-7"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "5222-5"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "5223-3"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "5224-1"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "5225-8"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "53379-4"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "53601-1"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "53825-6"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "54086-4"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "56888-1"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "57974-8"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "57975-5"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "57976-3"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "57977-1"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "57978-9"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "58900-2"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "59052-1"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "59419-2"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "62456-9"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "6429-5"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "6430-3"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "6431-1"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "68961-2"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "69668-2"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "73905-2"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "73906-0"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "74856-6"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "75622-1"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "75666-8"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "77685-6"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "7917-8"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "7918-6"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "7919-4"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "80203-3"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "80387-4"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "81641-3"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "83101-6"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "85037-0"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "85361-4"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "85368-9"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "85686-4"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "86233-4"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "88453-6"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "89365-1"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "89374-3"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "95524-5"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "95523-7"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "96273-8"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "96556-6"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "96557-4"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "9660-2"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "9661-0"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "9662-8"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "9663-6"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "9664-4"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "9665-1"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "9666-9"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "9667-7"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "9668-5"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "9669-3"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "97860-1"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "97861-9"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "9821-0"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "9836-8"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "9837-6"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "105080-6"
+        through: null
+target:
+  id: "hiv-screening#target"
+  section: "2.7.1.6"
+  page: 91
+  pdf_page: 94
+  marker: null
+  text: "During GPRA Year 2026, achieve the target rate of 43.4% for the proportion of patients who have ever been screened for HIV."
+  taxonomies: []
+  codes: []
+patient_lists:
+  - id: "hiv-screening#patient-list-1"
+    section: "2.7.1.7"
+    page: 91
+    pdf_page: 94
+    marker: null
+    text: "List of pregnant patients with documented HIV test in the past 20 months."
+    taxonomies: []
+    codes: []
+  - id: "hiv-screening#patient-list-2"
+    section: "2.7.1.7"
+    page: 91
+    pdf_page: 94
+    marker: null
+    text: "List of pregnant patients without documented HIV test in the past 20 months."
+    taxonomies: []
+    codes: []
+  - id: "hiv-screening#patient-list-3"
+    section: "2.7.1.7"
+    page: 91
+    pdf_page: 94
+    marker: null
+    text: "List of User Population patients 13–64 years old with documented HIV test ever."
+    taxonomies: []
+    codes: []
+  - id: "hiv-screening#patient-list-4"
+    section: "2.7.1.7"
+    page: 91
+    pdf_page: 94
+    marker: null
+    text: "List of User Population patients 13–64 years old without documented HIV test ever."
+    taxonomies: []
+    codes: []
+notes:
+  - id: "hiv-screening#note-1"
+    section: "2.7.1.4"
+    page: 88
+    pdf_page: 91
+    marker: null
+    text: "Note: These numerators do not include refusals."
+    taxonomies: []
+    codes: []

@@ -1,0 +1,625 @@
+schema_version: "1"
+kind: "topic"
+program: "ihs-crs"
+release: "26.0"
+slug: "colorectal-cancer-screening"
+source:
+  file: "GPRAMeasuresV260.txt"
+  sha256: "eb9e00ad82a4847bcbefdb92e46e53f6f36f27fc31bce33c21ce052bf1fdc909"
+  extractor:
+    tool: "rook measure-definitions"
+    version: "1.0.0"
+section: "2.4.3"
+title: "Colorectal Cancer Screening"
+group: "Cancer Screening Group"
+owner_program: null
+national_reporting:
+  id: "colorectal-cancer-screening#national-reporting"
+  section: "2.4.3.2"
+  page: 56
+  pdf_page: 59
+  marker: null
+  text: "NATIONAL (included in IHS Performance Report; reported to OMB and Congress)"
+  taxonomies: []
+  codes: []
+denominators:
+  - id: "colorectal-cancer-screening#denominator-1"
+    section: "2.4.3.3"
+    page: 56
+    pdf_page: 59
+    marker: null
+    text: "Active Clinical patients ages 45 through 75 without a documented history of colorectal cancer or total colectomy."
+    taxonomies: []
+    codes: []
+  - id: "colorectal-cancer-screening#denominator-2"
+    section: "2.4.3.3"
+    page: 56
+    pdf_page: 59
+    marker: "GPRA"
+    text: "User Population patients ages 45 through 75 without a documented history of colorectal cancer or total colectomy."
+    taxonomies: []
+    codes: []
+numerators:
+  - id: "colorectal-cancer-screening#numerator-1"
+    section: "2.4.3.4"
+    page: 56
+    pdf_page: 59
+    marker: "GPRA"
+    text: "Patients who have had any Colorectal Cancer (CRC) screening, defined as any of the following: A. Fecal Occult Blood Test (FOBT) or FIT during the Report Period B. Flexible sigmoidoscopy or CT colonography in the past five years C. Colonoscopy in the past 10 years D. FIT-DNA in the past three years"
+    taxonomies: []
+    codes: []
+  - id: "colorectal-cancer-screening#numerator-2"
+    section: "2.4.3.4"
+    page: 56
+    pdf_page: 59
+    marker: null
+    text: "Patients with Fecal Occult Blood test (FOBT) or Fecal Immunochemical Test (FIT) during the Report Period."
+    taxonomies: []
+    codes: []
+definitions:
+  - id: "colorectal-cancer-screening#definition-denominator-exclusions"
+    section: "2.4.3.5"
+    page: 56
+    pdf_page: 59
+    marker: null
+    text: "Denominator Exclusions Any diagnosis ever of one of the following: • Colorectal Cancer – Diagnosis (POV or Problem List entry where the status is not Deleted): • ICD-9: 153.*, 154.0, 154.1, 197.5, V10.05, V10.06; ICD-10: C18.*, C19, C20, C21.2, C21.8, C78.5, Z85.030, Z85.038, Z85.048 [BGP COLORECTAL CANCER DXS] • SNOMED data set PXRM COLORECTAL CANCER (Problem List only) • Total Colectomy – CPT 44150 through 44151, 44152 (old code), 44153 (old code), 44155 through 44158, 44210 through 44212, M1295 [BGP TOTAL COLECTOMY CPTS] – Procedure ICD-9: 45.8*; ICD-10: 0DTE*ZZ [BGP TOTAL COLECTOMY PROCS]"
+    taxonomies:
+      - "BGP COLORECTAL CANCER DXS"
+      - "BGP TOTAL COLECTOMY CPTS"
+      - "BGP TOTAL COLECTOMY PROCS"
+    codes:
+      - label: "ICD-9"
+        code: "153.*"
+        through: null
+      - label: "ICD-9"
+        code: "154.0"
+        through: null
+      - label: "ICD-9"
+        code: "154.1"
+        through: null
+      - label: "ICD-9"
+        code: "197.5"
+        through: null
+      - label: "ICD-9"
+        code: "V10.05"
+        through: null
+      - label: "ICD-9"
+        code: "V10.06"
+        through: null
+      - label: "ICD-10"
+        code: "C18.*"
+        through: null
+      - label: "ICD-10"
+        code: "C19"
+        through: null
+      - label: "ICD-10"
+        code: "C20"
+        through: null
+      - label: "ICD-10"
+        code: "C21.2"
+        through: null
+      - label: "ICD-10"
+        code: "C21.8"
+        through: null
+      - label: "ICD-10"
+        code: "C78.5"
+        through: null
+      - label: "ICD-10"
+        code: "Z85.030"
+        through: null
+      - label: "ICD-10"
+        code: "Z85.038"
+        through: null
+      - label: "ICD-10"
+        code: "Z85.048"
+        through: null
+      - label: "CPT"
+        code: "44150"
+        through: "44151"
+      - label: "CPT"
+        code: "44152"
+        through: null
+      - label: "CPT"
+        code: "44153"
+        through: null
+      - label: "CPT"
+        code: "44155"
+        through: "44158"
+      - label: "CPT"
+        code: "44210"
+        through: "44212"
+      - label: "CPT"
+        code: "M1295"
+        through: null
+      - label: "Procedure ICD-9"
+        code: "45.8*"
+        through: null
+      - label: "ICD-10"
+        code: "0DTE*ZZ"
+        through: null
+  - id: "colorectal-cancer-screening#definition-colorectal-cancer-screening"
+    section: "2.4.3.5"
+    page: 57
+    pdf_page: 60
+    marker: null
+    text: "Colorectal Cancer Screening The most recent of any of the following during applicable time frames: • FOBT or FIT – CPT 82270, 82274, 89205 (old code), G0328 [BGP FOBT CPTS] – LOINC taxonomy: 12503-9, 12504-7, 14563-1, 14564-9, 14565-6, 2335- 8, 27396-1, 27401-9, 27925-7, 27926-5, 29771-3, 42912-6, 42913-4, 56490-6, 56491-4, 57905-2, 58453-2, 50196-5, 57803-9, 80372-6, 104738-0 [BGP FOBT LOINC CODES] – Site-populated taxonomy BGP GPRA FOB TESTS • Flexible Sigmoidoscopy – Procedure ICD-9: 45.24; ICD-10: 0DJD8ZZ [BGP SIG PROCS] – CPT 45330 through 45347, 45349, 45350, G0104 [BGP SIG CPTS] • CT Colonography – CPT 74261 through 74263 [BGP CT COLONOGRAPHY CPTS] • Colonoscopy – Procedure ICD-9: 45.22, 45.23, 45.25, 45.42, 45.43; ICD-10: 0D5E4ZZ, 0D5E8ZZ, 0D5F4ZZ, 0D5F8ZZ, 0D5G4ZZ, 0D5G8ZZ, 0D5H4ZZ, 0D5H8ZZ, 0D5K4ZZ, 0D5K8ZZ, 0D5L4ZZ, 0D5L8ZZ, 0D5M4ZZ, 0D5M8ZZ, 0D5N4ZZ, 0D5N8ZZ, 0D9E3ZX, 0D9E4ZX, 0D9E7ZX, 0D9E8ZX, 0D9F3ZX, 0D9F4ZX, 0D9F7ZX, 0D9F8ZX, 0D9G3ZX, 0D9G4ZX, 0D9G7ZX, 0D9G8ZX, 0D9H3ZX, 0D9H4ZX, 0D9H7ZX, 0D9H8ZX, 0D9K3ZX, 0D9K4ZX, 0D9K7ZX, 0D9K8ZX, 0D9L3ZX, 0D9L4ZX, 0D9L7ZX, 0D9L8ZX, 0D9M3ZX, 0D9M4ZX, 0D9M7ZX, 0D9M8ZX, 0D9N3ZX, 0D9N4ZX, 0D9N7ZX, 0D9N8ZX, 0DBE3ZX, 0DBE4ZX, 0DBE7ZX, 0DBE8ZX, 0DBE8ZZ, 0DBF3ZX, 0DBF4ZX, 0DBF7ZX, 0DBF8ZX, 0DBF8ZZ, 0DBG3ZX, 0DBG4ZX, 0DBG7ZX, 0DBG8ZX, 0DBG8ZZ, 0DBH3ZX, 0DBH4ZX, 0DBH7ZX, 0DBH8ZX, 0DBH8ZZ, 0DBK3ZX, 0DBK4ZX, 0DBK7ZX, 0DBK8ZX, 0DBK8ZZ, 0DBL3ZX, 0DBL4ZX, 0DBL7ZX, 0DBL8ZX, 0DBL8ZZ, 0DBM3ZX, 0DBM4ZX, 0DBM7ZX, 0DBM8ZX, 0DBM8ZZ, 0DBN3ZX, 0DBN4ZX, 0DBN7ZX, 0DBN8ZX, 0DBN8ZZ, 0DJD8ZZ [BGP COLO PROCS] – CPT 44388 through 44394, 44397, 44401 through 44408, 45355, 45378 through 45393, 45398, G0105, G0121, G2204, G9252, G9253 [BGP COLO CPTS] • FIT-DNA – CPT 81528, G0464 [BGP FIT-DNA CPTS] – LOINC taxonomy: 77353-1, 77354-9, 104936-0 [BGP FIT-DNA LOINC CODES] – Site-populated taxonomy BGP FIT-DNA TESTS"
+    taxonomies:
+      - "BGP FOBT CPTS"
+      - "BGP FOBT LOINC CODES"
+      - "BGP SIG PROCS"
+      - "BGP SIG CPTS"
+      - "BGP CT COLONOGRAPHY CPTS"
+      - "BGP COLO PROCS"
+      - "BGP COLO CPTS"
+      - "BGP FIT-DNA CPTS"
+      - "BGP FIT-DNA LOINC CODES"
+    codes:
+      - label: "CPT"
+        code: "82270"
+        through: null
+      - label: "CPT"
+        code: "82274"
+        through: null
+      - label: "CPT"
+        code: "89205"
+        through: null
+      - label: "CPT"
+        code: "G0328"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "12503-9"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "12504-7"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "14563-1"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "14564-9"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "14565-6"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "2335-8"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "27396-1"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "27401-9"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "27925-7"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "27926-5"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "29771-3"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "42912-6"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "42913-4"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "56490-6"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "56491-4"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "57905-2"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "58453-2"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "50196-5"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "57803-9"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "80372-6"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "104738-0"
+        through: null
+      - label: "Procedure ICD-9"
+        code: "45.24"
+        through: null
+      - label: "ICD-10"
+        code: "0DJD8ZZ"
+        through: null
+      - label: "CPT"
+        code: "45330"
+        through: "45347"
+      - label: "CPT"
+        code: "45349"
+        through: null
+      - label: "CPT"
+        code: "45350"
+        through: null
+      - label: "CPT"
+        code: "G0104"
+        through: null
+      - label: "CPT"
+        code: "74261"
+        through: "74263"
+      - label: "Procedure ICD-9"
+        code: "45.22"
+        through: null
+      - label: "Procedure ICD-9"
+        code: "45.23"
+        through: null
+      - label: "Procedure ICD-9"
+        code: "45.25"
+        through: null
+      - label: "Procedure ICD-9"
+        code: "45.42"
+        through: null
+      - label: "Procedure ICD-9"
+        code: "45.43"
+        through: null
+      - label: "ICD-10"
+        code: "0D5E4ZZ"
+        through: null
+      - label: "ICD-10"
+        code: "0D5E8ZZ"
+        through: null
+      - label: "ICD-10"
+        code: "0D5F4ZZ"
+        through: null
+      - label: "ICD-10"
+        code: "0D5F8ZZ"
+        through: null
+      - label: "ICD-10"
+        code: "0D5G4ZZ"
+        through: null
+      - label: "ICD-10"
+        code: "0D5G8ZZ"
+        through: null
+      - label: "ICD-10"
+        code: "0D5H4ZZ"
+        through: null
+      - label: "ICD-10"
+        code: "0D5H8ZZ"
+        through: null
+      - label: "ICD-10"
+        code: "0D5K4ZZ"
+        through: null
+      - label: "ICD-10"
+        code: "0D5K8ZZ"
+        through: null
+      - label: "ICD-10"
+        code: "0D5L4ZZ"
+        through: null
+      - label: "ICD-10"
+        code: "0D5L8ZZ"
+        through: null
+      - label: "ICD-10"
+        code: "0D5M4ZZ"
+        through: null
+      - label: "ICD-10"
+        code: "0D5M8ZZ"
+        through: null
+      - label: "ICD-10"
+        code: "0D5N4ZZ"
+        through: null
+      - label: "ICD-10"
+        code: "0D5N8ZZ"
+        through: null
+      - label: "ICD-10"
+        code: "0D9E3ZX"
+        through: null
+      - label: "ICD-10"
+        code: "0D9E4ZX"
+        through: null
+      - label: "ICD-10"
+        code: "0D9E7ZX"
+        through: null
+      - label: "ICD-10"
+        code: "0D9E8ZX"
+        through: null
+      - label: "ICD-10"
+        code: "0D9F3ZX"
+        through: null
+      - label: "ICD-10"
+        code: "0D9F4ZX"
+        through: null
+      - label: "ICD-10"
+        code: "0D9F7ZX"
+        through: null
+      - label: "ICD-10"
+        code: "0D9F8ZX"
+        through: null
+      - label: "ICD-10"
+        code: "0D9G3ZX"
+        through: null
+      - label: "ICD-10"
+        code: "0D9G4ZX"
+        through: null
+      - label: "ICD-10"
+        code: "0D9G7ZX"
+        through: null
+      - label: "ICD-10"
+        code: "0D9G8ZX"
+        through: null
+      - label: "ICD-10"
+        code: "0D9H3ZX"
+        through: null
+      - label: "ICD-10"
+        code: "0D9H4ZX"
+        through: null
+      - label: "ICD-10"
+        code: "0D9H7ZX"
+        through: null
+      - label: "ICD-10"
+        code: "0D9H8ZX"
+        through: null
+      - label: "ICD-10"
+        code: "0D9K3ZX"
+        through: null
+      - label: "ICD-10"
+        code: "0D9K4ZX"
+        through: null
+      - label: "ICD-10"
+        code: "0D9K7ZX"
+        through: null
+      - label: "ICD-10"
+        code: "0D9K8ZX"
+        through: null
+      - label: "ICD-10"
+        code: "0D9L3ZX"
+        through: null
+      - label: "ICD-10"
+        code: "0D9L4ZX"
+        through: null
+      - label: "ICD-10"
+        code: "0D9L7ZX"
+        through: null
+      - label: "ICD-10"
+        code: "0D9L8ZX"
+        through: null
+      - label: "ICD-10"
+        code: "0D9M3ZX"
+        through: null
+      - label: "ICD-10"
+        code: "0D9M4ZX"
+        through: null
+      - label: "ICD-10"
+        code: "0D9M7ZX"
+        through: null
+      - label: "ICD-10"
+        code: "0D9M8ZX"
+        through: null
+      - label: "ICD-10"
+        code: "0D9N3ZX"
+        through: null
+      - label: "ICD-10"
+        code: "0D9N4ZX"
+        through: null
+      - label: "ICD-10"
+        code: "0D9N7ZX"
+        through: null
+      - label: "ICD-10"
+        code: "0D9N8ZX"
+        through: null
+      - label: "ICD-10"
+        code: "0DBE3ZX"
+        through: null
+      - label: "ICD-10"
+        code: "0DBE4ZX"
+        through: null
+      - label: "ICD-10"
+        code: "0DBE7ZX"
+        through: null
+      - label: "ICD-10"
+        code: "0DBE8ZX"
+        through: null
+      - label: "ICD-10"
+        code: "0DBE8ZZ"
+        through: null
+      - label: "ICD-10"
+        code: "0DBF3ZX"
+        through: null
+      - label: "ICD-10"
+        code: "0DBF4ZX"
+        through: null
+      - label: "ICD-10"
+        code: "0DBF7ZX"
+        through: null
+      - label: "ICD-10"
+        code: "0DBF8ZX"
+        through: null
+      - label: "ICD-10"
+        code: "0DBF8ZZ"
+        through: null
+      - label: "ICD-10"
+        code: "0DBG3ZX"
+        through: null
+      - label: "ICD-10"
+        code: "0DBG4ZX"
+        through: null
+      - label: "ICD-10"
+        code: "0DBG7ZX"
+        through: null
+      - label: "ICD-10"
+        code: "0DBG8ZX"
+        through: null
+      - label: "ICD-10"
+        code: "0DBG8ZZ"
+        through: null
+      - label: "ICD-10"
+        code: "0DBH3ZX"
+        through: null
+      - label: "ICD-10"
+        code: "0DBH4ZX"
+        through: null
+      - label: "ICD-10"
+        code: "0DBH7ZX"
+        through: null
+      - label: "ICD-10"
+        code: "0DBH8ZX"
+        through: null
+      - label: "ICD-10"
+        code: "0DBH8ZZ"
+        through: null
+      - label: "ICD-10"
+        code: "0DBK3ZX"
+        through: null
+      - label: "ICD-10"
+        code: "0DBK4ZX"
+        through: null
+      - label: "ICD-10"
+        code: "0DBK7ZX"
+        through: null
+      - label: "ICD-10"
+        code: "0DBK8ZX"
+        through: null
+      - label: "ICD-10"
+        code: "0DBK8ZZ"
+        through: null
+      - label: "ICD-10"
+        code: "0DBL3ZX"
+        through: null
+      - label: "ICD-10"
+        code: "0DBL4ZX"
+        through: null
+      - label: "ICD-10"
+        code: "0DBL7ZX"
+        through: null
+      - label: "ICD-10"
+        code: "0DBL8ZX"
+        through: null
+      - label: "ICD-10"
+        code: "0DBL8ZZ"
+        through: null
+      - label: "ICD-10"
+        code: "0DBM3ZX"
+        through: null
+      - label: "ICD-10"
+        code: "0DBM4ZX"
+        through: null
+      - label: "ICD-10"
+        code: "0DBM7ZX"
+        through: null
+      - label: "ICD-10"
+        code: "0DBM8ZX"
+        through: null
+      - label: "ICD-10"
+        code: "0DBM8ZZ"
+        through: null
+      - label: "ICD-10"
+        code: "0DBN3ZX"
+        through: null
+      - label: "ICD-10"
+        code: "0DBN4ZX"
+        through: null
+      - label: "ICD-10"
+        code: "0DBN7ZX"
+        through: null
+      - label: "ICD-10"
+        code: "0DBN8ZX"
+        through: null
+      - label: "ICD-10"
+        code: "0DBN8ZZ"
+        through: null
+      - label: "ICD-10"
+        code: "0DJD8ZZ"
+        through: null
+      - label: "CPT"
+        code: "44388"
+        through: "44394"
+      - label: "CPT"
+        code: "44397"
+        through: null
+      - label: "CPT"
+        code: "44401"
+        through: "44408"
+      - label: "CPT"
+        code: "45355"
+        through: null
+      - label: "CPT"
+        code: "45378"
+        through: "45393"
+      - label: "CPT"
+        code: "45398"
+        through: null
+      - label: "CPT"
+        code: "G0105"
+        through: null
+      - label: "CPT"
+        code: "G0121"
+        through: null
+      - label: "CPT"
+        code: "G2204"
+        through: null
+      - label: "CPT"
+        code: "G9252"
+        through: null
+      - label: "CPT"
+        code: "G9253"
+        through: null
+      - label: "CPT"
+        code: "81528"
+        through: null
+      - label: "CPT"
+        code: "G0464"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "77353-1"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "77354-9"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "104936-0"
+        through: null
+target:
+  id: "colorectal-cancer-screening#target"
+  section: "2.4.3.6"
+  page: 58
+  pdf_page: 61
+  marker: null
+  text: "During GPRA Year 2026, achieve the target rate of 24.6% for the proportion of clinically appropriate patients ages 45 through 75 years who have received colorectal screening."
+  taxonomies: []
+  codes: []
+patient_lists:
+  - id: "colorectal-cancer-screening#patient-list-1"
+    section: "2.4.3.7"
+    page: 58
+    pdf_page: 61
+    marker: null
+    text: "List of patients ages 45 through 75 years with CRC screening."
+    taxonomies: []
+    codes: []
+  - id: "colorectal-cancer-screening#patient-list-2"
+    section: "2.4.3.7"
+    page: 58
+    pdf_page: 61
+    marker: null
+    text: "List of patients ages 45 through 75 years without CRC screening."
+    taxonomies: []
+    codes: []
+notes:
+  - id: "colorectal-cancer-screening#note-1"
+    section: "2.4.3.0"
+    page: 55
+    pdf_page: 58
+    marker: null
+    text: "Note: Numerator does not include Double Contrast Barium Enema (DCBE)."
+    taxonomies: []
+    codes: []
+  - id: "colorectal-cancer-screening#note-2"
+    section: "2.4.3.3"
+    page: 56
+    pdf_page: 59
+    marker: null
+    text: "Note: For this section, the patient’s age at the beginning of the Report Period must be at least 45 years of age and 46 years of age at the end of the Report Period."
+    taxonomies: []
+    codes: []

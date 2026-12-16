@@ -1,0 +1,976 @@
+schema_version: "1"
+kind: "topic"
+program: "ihs-crs"
+release: "26.0"
+slug: "statin-therapy-to-reduce-cardiovascular-disease-risk-in-patients-with-diabetes"
+source:
+  file: "GPRAMeasuresV260.txt"
+  sha256: "eb9e00ad82a4847bcbefdb92e46e53f6f36f27fc31bce33c21ce052bf1fdc909"
+  extractor:
+    tool: "rook measure-definitions"
+    version: "1.0.0"
+section: "2.1.4"
+title: "Statin Therapy to Reduce Cardiovascular Disease Risk in Patients with Diabetes"
+group: "Diabetes Group"
+owner_program: null
+national_reporting:
+  id: "statin-therapy-to-reduce-cardiovascular-disease-risk-in-patients-with-diabetes#national-reporting"
+  section: "2.1.4.2"
+  page: 14
+  pdf_page: 17
+  marker: null
+  text: "NATIONAL (included in IHS Performance Report; reported to OMB and Congress)"
+  taxonomies: []
+  codes: []
+denominators:
+  - id: "statin-therapy-to-reduce-cardiovascular-disease-risk-in-patients-with-diabetes#denominator-1"
+    section: "2.1.4.3"
+    page: 14
+    pdf_page: 17
+    marker: "GPRA"
+    text: "User Pop Diabetic patients, defined as User Population patients diagnosed with diabetes prior to the Report Period, and at least two visits during the Report Period, and two DM-related visits ever or DM entry on the Problem List, ages 40 through 75; and User Pop Diabetic patients with documented atherosclerotic cardiovascular disease (ASCVD) or age 20 through 75 with a low-density lipoprotein (LDL) greater than or equal to (≥) 190 or an active diagnosis of familial hypercholesterolemia or age 40 through 75 with a 10-year ASCVD risk score of greater than or equal to (≥) 20%. Broken down by age groups."
+    taxonomies: []
+    codes: []
+  - id: "statin-therapy-to-reduce-cardiovascular-disease-risk-in-patients-with-diabetes#denominator-2"
+    section: "2.1.4.3"
+    page: 14
+    pdf_page: 17
+    marker: null
+    text: "User Pop Diabetic patients, defined as User Population patients diagnosed with diabetes prior to the Report Period, and at least two visits during the Report Period, and two DM-related visits ever or DM entry on the Problem List, ages 39 and under with documented ASCVD or an LDL greater than or equal to (≥) 190 or an active diagnosis of familial hypercholesterolemia."
+    taxonomies: []
+    codes: []
+  - id: "statin-therapy-to-reduce-cardiovascular-disease-risk-in-patients-with-diabetes#denominator-3"
+    section: "2.1.4.3"
+    page: 14
+    pdf_page: 17
+    marker: null
+    text: "User Pop Diabetic patients, defined as User Population patients diagnosed with diabetes prior to the Report Period, and at least two visits during the Report Period, and two DM-related visits ever or DM entry on the Problem List, ages 40 through 75 with documented ASCVD or an LDL greater than or equal to (≥) 190 or an active diagnosis of familial hypercholesterolemia or a 10-year ASCVD risk score of greater than or equal to (≥) 20%."
+    taxonomies: []
+    codes: []
+  - id: "statin-therapy-to-reduce-cardiovascular-disease-risk-in-patients-with-diabetes#denominator-4"
+    section: "2.1.4.3"
+    page: 15
+    pdf_page: 18
+    marker: null
+    text: "User Pop Diabetic patients, defined as User Population patients diagnosed with diabetes prior to the Report Period, and at least two visits during the Report Period, and two DM-related visits ever or DM entry on the Problem List, age 76 and older with documented ASCVD."
+    taxonomies: []
+    codes: []
+  - id: "statin-therapy-to-reduce-cardiovascular-disease-risk-in-patients-with-diabetes#denominator-5"
+    section: "2.1.4.3"
+    page: 15
+    pdf_page: 18
+    marker: null
+    text: "User Pop Diabetic patients, defined as User Population patients diagnosed with diabetes prior to the Report Period, and at least two visits during the Report Period, and two DM-related visits ever or DM entry on the Problem List, ages 40 through 75 with LDL less than (<) 190, no ASCVD or active diagnosis of familial hypercholesterolemia, and no 10-year ASCVD risk score of greater than or equal to (≥) 20%."
+    taxonomies: []
+    codes: []
+  - id: "statin-therapy-to-reduce-cardiovascular-disease-risk-in-patients-with-diabetes#denominator-6"
+    section: "2.1.4.3"
+    page: 15
+    pdf_page: 18
+    marker: null
+    text: "User Pop Diabetic patients, defined as User Population patients diagnosed with diabetes prior to the Report Period, and at least two visits during the Report Period, and two DM-related visits ever or DM entry on the Problem List, ages 40 through 75; and User Pop Diabetic patients with documented ASCVD or age 20 through 75 with an LDL greater than or equal to (≥) 190 or an active diagnosis of familial hypercholesterolemia, or age 40 through 75 with a 10-year ASCVD risk score of greater than or equal to (≥) 20%, including denominator exclusions and exceptions."
+    taxonomies: []
+    codes: []
+numerators:
+  - id: "statin-therapy-to-reduce-cardiovascular-disease-risk-in-patients-with-diabetes#numerator-1"
+    section: "2.1.4.4"
+    page: 15
+    pdf_page: 18
+    marker: "GPRA"
+    text: "Patients who are statin therapy users during the Report Period or who receive an order (prescription) to receive statin therapy at any point during the Report Period."
+    taxonomies: []
+    codes: []
+  - id: "statin-therapy-to-reduce-cardiovascular-disease-risk-in-patients-with-diabetes#numerator-2"
+    section: "2.1.4.4"
+    page: 15
+    pdf_page: 18
+    marker: null
+    text: "Patients with any of the listed denominator exclusions or exceptions (with Denominator 6). A. Patients with statin-associated muscle symptoms or an allergy to statin medication."
+    taxonomies: []
+    codes: []
+definitions:
+  - id: "statin-therapy-to-reduce-cardiovascular-disease-risk-in-patients-with-diabetes#definition-diabetes"
+    section: "2.1.4.5"
+    page: 15
+    pdf_page: 18
+    marker: null
+    text: "Diabetes First DM POV recorded in the V POV file or Problem List Entry where the status is not Deleted with Date of Onset or Date Entered prior to the Report Period: • ICD-9: 250.00 through 250.93 or ICD-10: E10.* through E13.* [SURVEILLANCE DIABETES] • SNOMED data set PXRM DIABETES (Problem List only)"
+    taxonomies:
+      - "SURVEILLANCE DIABETES"
+    codes:
+      - label: "ICD-9"
+        code: "250.00"
+        through: "250.93"
+      - label: "ICD-10"
+        code: "E10.*"
+        through: "E13.*"
+  - id: "statin-therapy-to-reduce-cardiovascular-disease-risk-in-patients-with-diabetes#definition-atherosclerotic-cardiovascular-disease-ascvd"
+    section: "2.1.4.5"
+    page: 16
+    pdf_page: 19
+    marker: null
+    text: "Atherosclerotic Cardiovascular Disease (ASCVD) Atherosclerotic Cardiovascular Disease (ASCVD) defined as an active diagnosis of any of the following (POV or Problem List entry where the status is not Inactive or Deleted), or an ASCVD procedure (CABG, PCI, or Carotid Intervention) ever: • Myocardial Infarction (MI) defined as any of the following: – Diagnosis: • ICD-10: I21.* (excluding I21.A1), I22.0, I22.1, I22.8, I22.9 [BGP ECQM MI DXS] • SNOMED data set PXRM BGP ECQM MI • Ischemic Heart Disease or Other Related Diagnoses defined as any of the following: – Diagnosis: • ICD-10: I23.0-I23.6, I23.8, I24.0, I24.81, I24.89, I24.9, I25.2, I25.5, I25.6, I25.82, I25.85, I25.89, I25.9 [BGP ECQM ISCHEM HEART DIS DXS] • SNOMED data set PXRM BGP ECQM ISCHEM HEART DIS • Cerebrovascular Disease, Ischemic Stroke or Transient Ischemic Attack (TIA) defined as any of the following: – Diagnosis: • ICD-10: G45.0 through G45.2, G45.8, G45.9, G46.0 through G46.8, I63.*, I69.*, Z86.73 [BGP ECQM CD STROKE TIA DXS] • SNOMED data set PXRM BGP ECQM CD STROKE TIA • Atherosclerosis and Peripheral Arterial Disease defined as any of the following: – Diagnosis: • ICD-10: E08.51, E08.52, E09.51, E09.52, I25.1*, I25.2, I25.5, I25.700 through I25.812, I25.82 through I25.9, I65.*, I67.2, I70.* [BGP ECQM ARTERIAL DISEASE DXS] • SNOMED data set PXRM BGP ECQM ARTERIAL DIS • Stable and Unstable Angina defined as any of the following: – Diagnosis: • ICD-10: I20.0, I20.1, I20.2, I20.81, I20.89, I20.9, I23.7 [BGP ECQM ANGINA DXS] • SNOMED data set PXRM BGP ECQM ANGINA • Coronary Artery Bypass Graft (CABG) Procedure defined as any of the following: – CPT 33510 through 33514, 33516 through 33519, 33521 through 33523, 33533 through 33536, S2205 through S2209 – Procedure ICD-10: 02100**, 02103**, 02104**, 02110**, 02113**, 02114**, 02120**, 02123**, 02124**, 02130**, 02133**, 02134** [BGP ECQM CABG PROCS] − SNOMED data set PXRM BGP ECQM CABG • Percutaneous Coronary Interventions (PCI) Procedure defined as any of the following: – CPT 92920, 92924, 92928, 92933, 92937, 92941, 92943, 92972, 92980 (old code), 92982 (old code), 92995 (old code), C9600 through C9608 [BGP PCI CPTS] – Procedure ICD-10: 02703**, 02704**, 02713**, 02714**, 02723**, 02724**, 02733**, 02734** [BGP ECQM PCI PROCS] – SNOMED data set PXRM BGP ECQM PCI • Carotid Intervention defined as any of the following: − Procedure ICD-10: 03*H***, 03*J***, 03*K***, 03*L***, 03*M***, 03*N***, 0G*6***, 0G*7***, 0G*8***, B3060ZZ, B3061ZZ, B306YZZ, B3070ZZ, B3071ZZ, B307YZZ, B3080ZZ, B3081ZZ, B308YZZ, B3160ZZ, B3161ZZ, B316YZZ, B3170ZZ, B3171ZZ, B317YZZ, B3180ZZ, B3181ZZ, B318YZZ [BGP ECQM CAROTID INTER PROCS] – SNOMED data set PXRM BGP ECQM CAROTID INTER"
+    taxonomies:
+      - "BGP ECQM MI DXS"
+      - "BGP ECQM ISCHEM HEART DIS DXS"
+      - "BGP ECQM CD STROKE TIA DXS"
+      - "BGP ECQM ARTERIAL DISEASE DXS"
+      - "BGP ECQM ANGINA DXS"
+      - "BGP ECQM CABG PROCS"
+      - "BGP PCI CPTS"
+      - "BGP ECQM PCI PROCS"
+      - "BGP ECQM CAROTID INTER PROCS"
+    codes:
+      - label: "ICD-10"
+        code: "I21.*"
+        through: null
+      - label: "ICD-10"
+        code: "I23.0-I23.6"
+        through: null
+      - label: "ICD-10"
+        code: "I23.8"
+        through: null
+      - label: "ICD-10"
+        code: "I24.0"
+        through: null
+      - label: "ICD-10"
+        code: "I24.81"
+        through: null
+      - label: "ICD-10"
+        code: "I24.89"
+        through: null
+      - label: "ICD-10"
+        code: "I24.9"
+        through: null
+      - label: "ICD-10"
+        code: "I25.2"
+        through: null
+      - label: "ICD-10"
+        code: "I25.5"
+        through: null
+      - label: "ICD-10"
+        code: "I25.6"
+        through: null
+      - label: "ICD-10"
+        code: "I25.82"
+        through: null
+      - label: "ICD-10"
+        code: "I25.85"
+        through: null
+      - label: "ICD-10"
+        code: "I25.89"
+        through: null
+      - label: "ICD-10"
+        code: "I25.9"
+        through: null
+      - label: "ICD-10"
+        code: "G45.0"
+        through: "G45.2"
+      - label: "ICD-10"
+        code: "G45.8"
+        through: null
+      - label: "ICD-10"
+        code: "G45.9"
+        through: null
+      - label: "ICD-10"
+        code: "G46.0"
+        through: "G46.8"
+      - label: "ICD-10"
+        code: "I63.*"
+        through: null
+      - label: "ICD-10"
+        code: "I69.*"
+        through: null
+      - label: "ICD-10"
+        code: "Z86.73"
+        through: null
+      - label: "ICD-10"
+        code: "E08.51"
+        through: null
+      - label: "ICD-10"
+        code: "E08.52"
+        through: null
+      - label: "ICD-10"
+        code: "E09.51"
+        through: null
+      - label: "ICD-10"
+        code: "E09.52"
+        through: null
+      - label: "ICD-10"
+        code: "I25.1*"
+        through: null
+      - label: "ICD-10"
+        code: "I25.2"
+        through: null
+      - label: "ICD-10"
+        code: "I25.5"
+        through: null
+      - label: "ICD-10"
+        code: "I25.700"
+        through: "I25.812"
+      - label: "ICD-10"
+        code: "I25.82"
+        through: "I25.9"
+      - label: "ICD-10"
+        code: "I65.*"
+        through: null
+      - label: "ICD-10"
+        code: "I67.2"
+        through: null
+      - label: "ICD-10"
+        code: "I70.*"
+        through: null
+      - label: "ICD-10"
+        code: "I20.0"
+        through: null
+      - label: "ICD-10"
+        code: "I20.1"
+        through: null
+      - label: "ICD-10"
+        code: "I20.2"
+        through: null
+      - label: "ICD-10"
+        code: "I20.81"
+        through: null
+      - label: "ICD-10"
+        code: "I20.89"
+        through: null
+      - label: "ICD-10"
+        code: "I20.9"
+        through: null
+      - label: "ICD-10"
+        code: "I23.7"
+        through: null
+      - label: "CPT"
+        code: "33510"
+        through: "33514"
+      - label: "CPT"
+        code: "33516"
+        through: "33519"
+      - label: "CPT"
+        code: "33521"
+        through: "33523"
+      - label: "CPT"
+        code: "33533"
+        through: "33536"
+      - label: "CPT"
+        code: "S2205"
+        through: "S2209"
+      - label: "Procedure ICD-10"
+        code: "02100**"
+        through: null
+      - label: "Procedure ICD-10"
+        code: "02103**"
+        through: null
+      - label: "Procedure ICD-10"
+        code: "02104**"
+        through: null
+      - label: "Procedure ICD-10"
+        code: "02110**"
+        through: null
+      - label: "Procedure ICD-10"
+        code: "02113**"
+        through: null
+      - label: "Procedure ICD-10"
+        code: "02114**"
+        through: null
+      - label: "Procedure ICD-10"
+        code: "02120**"
+        through: null
+      - label: "Procedure ICD-10"
+        code: "02123**"
+        through: null
+      - label: "Procedure ICD-10"
+        code: "02124**"
+        through: null
+      - label: "Procedure ICD-10"
+        code: "02130**"
+        through: null
+      - label: "Procedure ICD-10"
+        code: "02133**"
+        through: null
+      - label: "Procedure ICD-10"
+        code: "02134**"
+        through: null
+      - label: "CPT"
+        code: "92920"
+        through: null
+      - label: "CPT"
+        code: "92924"
+        through: null
+      - label: "CPT"
+        code: "92928"
+        through: null
+      - label: "CPT"
+        code: "92933"
+        through: null
+      - label: "CPT"
+        code: "92937"
+        through: null
+      - label: "CPT"
+        code: "92941"
+        through: null
+      - label: "CPT"
+        code: "92943"
+        through: null
+      - label: "CPT"
+        code: "92972"
+        through: null
+      - label: "CPT"
+        code: "92980"
+        through: null
+      - label: "CPT"
+        code: "92982"
+        through: null
+      - label: "CPT"
+        code: "92995"
+        through: null
+      - label: "CPT"
+        code: "C9600"
+        through: "C9608"
+      - label: "Procedure ICD-10"
+        code: "02703**"
+        through: null
+      - label: "Procedure ICD-10"
+        code: "02704**"
+        through: null
+      - label: "Procedure ICD-10"
+        code: "02713**"
+        through: null
+      - label: "Procedure ICD-10"
+        code: "02714**"
+        through: null
+      - label: "Procedure ICD-10"
+        code: "02723**"
+        through: null
+      - label: "Procedure ICD-10"
+        code: "02724**"
+        through: null
+      - label: "Procedure ICD-10"
+        code: "02733**"
+        through: null
+      - label: "Procedure ICD-10"
+        code: "02734**"
+        through: null
+      - label: "Procedure ICD-10"
+        code: "03*H***"
+        through: null
+      - label: "Procedure ICD-10"
+        code: "03*J***"
+        through: null
+      - label: "Procedure ICD-10"
+        code: "03*K***"
+        through: null
+      - label: "Procedure ICD-10"
+        code: "03*L***"
+        through: null
+      - label: "Procedure ICD-10"
+        code: "03*M***"
+        through: null
+      - label: "Procedure ICD-10"
+        code: "03*N***"
+        through: null
+      - label: "Procedure ICD-10"
+        code: "0G*6***"
+        through: null
+      - label: "Procedure ICD-10"
+        code: "0G*7***"
+        through: null
+      - label: "Procedure ICD-10"
+        code: "0G*8***"
+        through: null
+      - label: "Procedure ICD-10"
+        code: "B3060ZZ"
+        through: null
+      - label: "Procedure ICD-10"
+        code: "B3061ZZ"
+        through: null
+      - label: "Procedure ICD-10"
+        code: "B306YZZ"
+        through: null
+      - label: "Procedure ICD-10"
+        code: "B3070ZZ"
+        through: null
+      - label: "Procedure ICD-10"
+        code: "B3071ZZ"
+        through: null
+      - label: "Procedure ICD-10"
+        code: "B307YZZ"
+        through: null
+      - label: "Procedure ICD-10"
+        code: "B3080ZZ"
+        through: null
+      - label: "Procedure ICD-10"
+        code: "B3081ZZ"
+        through: null
+      - label: "Procedure ICD-10"
+        code: "B308YZZ"
+        through: null
+      - label: "Procedure ICD-10"
+        code: "B3160ZZ"
+        through: null
+      - label: "Procedure ICD-10"
+        code: "B3161ZZ"
+        through: null
+      - label: "Procedure ICD-10"
+        code: "B316YZZ"
+        through: null
+      - label: "Procedure ICD-10"
+        code: "B3170ZZ"
+        through: null
+      - label: "Procedure ICD-10"
+        code: "B3171ZZ"
+        through: null
+      - label: "Procedure ICD-10"
+        code: "B317YZZ"
+        through: null
+      - label: "Procedure ICD-10"
+        code: "B3180ZZ"
+        through: null
+      - label: "Procedure ICD-10"
+        code: "B3181ZZ"
+        through: null
+      - label: "Procedure ICD-10"
+        code: "B318YZZ"
+        through: null
+  - id: "statin-therapy-to-reduce-cardiovascular-disease-risk-in-patients-with-diabetes#definition-ldl"
+    section: "2.1.4.5"
+    page: 17
+    pdf_page: 20
+    marker: null
+    text: "LDL For LDL greater than or equal to (≥) 190, CRS will look for any test at any time with result greater than or equal to (≥) 190. LDL defined as any of the following: • LOINC taxonomy: 12773-8, 13457-7, 18261-8, 18262-6, 2089-1, 2090-9, 22748-8, 35198-1, 39469-2, 49132-4, 55440-2, 69419-0, 96258-9, 96259-7, 96597-0 [BGP LDL LOINC CODES] • Site-populated taxonomy DM AUDIT LDL CHOLESTEROL TAX"
+    taxonomies:
+      - "BGP LDL LOINC CODES"
+    codes:
+      - label: "LOINC taxonomy"
+        code: "12773-8"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "13457-7"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "18261-8"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "18262-6"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "2089-1"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "2090-9"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "22748-8"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "35198-1"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "39469-2"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "49132-4"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "55440-2"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "69419-0"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "96258-9"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "96259-7"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "96597-0"
+        through: null
+  - id: "statin-therapy-to-reduce-cardiovascular-disease-risk-in-patients-with-diabetes#definition-familial-hypercholesterolemia"
+    section: "2.1.4.5"
+    page: 17
+    pdf_page: 20
+    marker: null
+    text: "Familial hypercholesterolemia Diagnosis (POV or Problem List entry where the status is not Inactive or Deleted): • POV ICD-10: E78.01 [BGP ECQM HYPERCHOL DXS] • SNOMED data set PXRM BGP ECQM HYPERCHOL"
+    taxonomies:
+      - "BGP ECQM HYPERCHOL DXS"
+    codes:
+      - label: "POV ICD-10"
+        code: "E78.01"
+        through: null
+  - id: "statin-therapy-to-reduce-cardiovascular-disease-risk-in-patients-with-diabetes#definition-10-year-ascvd-risk-score"
+    section: "2.1.4.5"
+    page: 18
+    pdf_page: 21
+    marker: null
+    text: "10-year ASCVD risk score Any of the following during the report period: • Measurement ACC (10 YEAR ASCVD RISK)."
+    taxonomies: []
+    codes: []
+  - id: "statin-therapy-to-reduce-cardiovascular-disease-risk-in-patients-with-diabetes#definition-denominator-exclusions"
+    section: "2.1.4.5"
+    page: 18
+    pdf_page: 21
+    marker: null
+    text: "Denominator Exclusions Patients meeting any of the following conditions will be excluded from the denominator. • Patients who are breastfeeding. • Patients who have a diagnosis of rhabdomyolysis during the report period (POV or Problem List entry where the status is not Inactive or Deleted)."
+    taxonomies: []
+    codes: []
+  - id: "statin-therapy-to-reduce-cardiovascular-disease-risk-in-patients-with-diabetes#definition-denominator-exceptions"
+    section: "2.1.4.5"
+    page: 18
+    pdf_page: 21
+    marker: null
+    text: "Denominator Exceptions The patient is excluded from the denominator if they meet any of the following criteria and do not meet the numerator. • Patients with statin-associated muscle symptoms or an allergy to statin medication during the Report Period. • Patients with active liver disease or hepatic disease (including Hepatitis A or B [POV or Problem List entry where the status is not Inactive or Deleted]) or insufficiency. • Patients who are receiving hospice or palliative care during the Report Period. • Patients with end-stage renal disease (ESRD). • Patients with documentation of a medical reason for not being prescribed statin therapy during the Report Period."
+    taxonomies:
+      - "POV or Problem List entry where the status is not Inactive or Deleted"
+    codes: []
+  - id: "statin-therapy-to-reduce-cardiovascular-disease-risk-in-patients-with-diabetes#definition-statin-associated-muscle-symptoms-or-an-allergy"
+    section: "2.1.4.5"
+    page: 18
+    pdf_page: 21
+    marker: null
+    text: "Statin-associated Muscle Symptoms or an Allergy Defined as any of the following during the Report Period: • POV ICD-10: G72.0, G72.9, M60.9, M79.10 • SNOMED data set PXRM BGP ECQM STATIN ADV • POV ICD-9: 995.0 through 995.3 [BGP ASA ALLERGY 995.0-995.3] and E942.9 [BGP ADV EFF CARDIOVASC NEC] • “Statin” or “Statins” entry (except “Nystatin”) in ART (Patient Allergies File) • “Statin” or “Statins” (except “Nystatin”) contained within Problem List (where status is not Deleted) or in Provider Narrative field for any POV ICD- 9: 995.0 through 995.3, V14.8; ICD-10: Z88.8 [BGP ASA ALLERGY 995.0- 995.3 and BGP HX DRUG ALLERGY NEC] • Problem List entry where the status is not Deleted of SNOMED data set PXRM BGP ADR STATIN • NMI (not medically indicated) refusal for any statin at least once during the Report Period"
+    taxonomies:
+      - "BGP ASA ALLERGY 995.0-995.3"
+      - "BGP ADV EFF CARDIOVASC NEC"
+      - "BGP ASA ALLERGY 995.0- 995.3 and BGP HX DRUG ALLERGY NEC"
+    codes:
+      - label: "POV ICD-10"
+        code: "G72.0"
+        through: null
+      - label: "POV ICD-10"
+        code: "G72.9"
+        through: null
+      - label: "POV ICD-10"
+        code: "M60.9"
+        through: null
+      - label: "POV ICD-10"
+        code: "M79.10"
+        through: null
+      - label: "POV ICD-9"
+        code: "995.0"
+        through: "995.3"
+      - label: "POV ICD-9"
+        code: "995.0"
+        through: "995.3"
+      - label: "POV ICD-9"
+        code: "V14.8"
+        through: null
+      - label: "ICD-10"
+        code: "Z88.8"
+        through: null
+  - id: "statin-therapy-to-reduce-cardiovascular-disease-risk-in-patients-with-diabetes#definition-breastfeeding-definition"
+    section: "2.1.4.5"
+    page: 19
+    pdf_page: 22
+    marker: null
+    text: "Breastfeeding Definition Any of the following documented during the Report Period: • The Lactation Status field in Reproductive Factors file set to “Lactating” • Diagnosis: − POV ICD-10: O91.03, O91.13, O91.23, O92.03, O92.13, O92.5, O92.70, O92.79, Z39.1 [BGP ECQM BREASTFEED DXS] – SNOMED data set PXRM BGP ECQM BREASTFEED • Breastfeeding Patient Education codes BF-BC, BF-BP, BF-CS, BF-EQ, BF- FU, BF-HC, BF-ON, BF-M, BF-MK, BF-N or containing SNOMED data sets PXRM BGP PT ED BREASTFEED or PXRM BGP ECQM BREASTFEED"
+    taxonomies:
+      - "BGP ECQM BREASTFEED DXS"
+    codes:
+      - label: "POV ICD-10"
+        code: "O91.03"
+        through: null
+      - label: "POV ICD-10"
+        code: "O91.13"
+        through: null
+      - label: "POV ICD-10"
+        code: "O91.23"
+        through: null
+      - label: "POV ICD-10"
+        code: "O92.03"
+        through: null
+      - label: "POV ICD-10"
+        code: "O92.13"
+        through: null
+      - label: "POV ICD-10"
+        code: "O92.5"
+        through: null
+      - label: "POV ICD-10"
+        code: "O92.70"
+        through: null
+      - label: "POV ICD-10"
+        code: "O92.79"
+        through: null
+      - label: "POV ICD-10"
+        code: "Z39.1"
+        through: null
+  - id: "statin-therapy-to-reduce-cardiovascular-disease-risk-in-patients-with-diabetes#definition-rhabdomyolysis"
+    section: "2.1.4.5"
+    page: 19
+    pdf_page: 22
+    marker: null
+    text: "Rhabdomyolysis • Diagnosis (POV or Problem List entry where the status is not Inactive or Deleted): − ICD-10: M62.82, T79.6XX* [BGP ECQM RHABDO DXS] − SNOMED data set PXRM BGP ECQM RHABDO (Problem List only)"
+    taxonomies:
+      - "BGP ECQM RHABDO DXS"
+    codes:
+      - label: "ICD-10"
+        code: "M62.82"
+        through: null
+      - label: "ICD-10"
+        code: "T79.6XX*"
+        through: null
+  - id: "statin-therapy-to-reduce-cardiovascular-disease-risk-in-patients-with-diabetes#definition-active-liver-disease-hepatic-disease-or-insufficiency-definition"
+    section: "2.1.4.5"
+    page: 19
+    pdf_page: 22
+    marker: null
+    text: "Active Liver Disease, Hepatic Disease or Insufficiency Definition Diagnosis (POV or Problem List entry where the status is not Deleted): • POV ICD-10: B17.*, B18.2 through B19.0, B19.20, B19.21, B19.9, K70.0 through K74.69, K75.4, O98.41* [BGP ECQM LIVER DISEASE DXS] • SNOMED data set PXRM BGP ECQM LIVER DIS"
+    taxonomies:
+      - "BGP ECQM LIVER DISEASE DXS"
+    codes:
+      - label: "POV ICD-10"
+        code: "B17.*"
+        through: null
+      - label: "POV ICD-10"
+        code: "B18.2"
+        through: "B19.0"
+      - label: "POV ICD-10"
+        code: "B19.20"
+        through: null
+      - label: "POV ICD-10"
+        code: "B19.21"
+        through: null
+      - label: "POV ICD-10"
+        code: "B19.9"
+        through: null
+      - label: "POV ICD-10"
+        code: "K70.0"
+        through: "K74.69"
+      - label: "POV ICD-10"
+        code: "K75.4"
+        through: null
+      - label: "POV ICD-10"
+        code: "O98.41*"
+        through: null
+  - id: "statin-therapy-to-reduce-cardiovascular-disease-risk-in-patients-with-diabetes#definition-hospice-indicator"
+    section: "2.1.4.5"
+    page: 19
+    pdf_page: 22
+    marker: null
+    text: "Hospice Indicator Hospice is defined as any of the following during the Report Period: • SNOMED data set PXRM BGP IPC INPT ENC (Inpatient encounter) with DISCHARGE SNOMED CT data set PXRM BGP IPC DISCHG HOSPICE (discharge to home or health care facility for hospice care). • Visit, V CPT, V POV or Problem List entry where the status is not Inactive or Deleted: SNOMED data set PXRM BGP IPC HOSPICE (hospice care ambulatory, hospice encounter, hospice diagnosis). • CPT 99377, 99378, G0182, G9473, G9474, G9475, G9476, G9477, G9478, G9479, Q5003, Q5004, Q5005, Q5006, Q5007, Q5008, Q5010, S9126, T2042, T2043, T2044, T2045, T2046 [BGP ECQM HOSPICE CPTS]."
+    taxonomies:
+      - "BGP ECQM HOSPICE CPTS"
+    codes:
+      - label: "CPT"
+        code: "99377"
+        through: null
+      - label: "CPT"
+        code: "99378"
+        through: null
+      - label: "CPT"
+        code: "G0182"
+        through: null
+      - label: "CPT"
+        code: "G9473"
+        through: null
+      - label: "CPT"
+        code: "G9474"
+        through: null
+      - label: "CPT"
+        code: "G9475"
+        through: null
+      - label: "CPT"
+        code: "G9476"
+        through: null
+      - label: "CPT"
+        code: "G9477"
+        through: null
+      - label: "CPT"
+        code: "G9478"
+        through: null
+      - label: "CPT"
+        code: "G9479"
+        through: null
+      - label: "CPT"
+        code: "Q5003"
+        through: null
+      - label: "CPT"
+        code: "Q5004"
+        through: null
+      - label: "CPT"
+        code: "Q5005"
+        through: null
+      - label: "CPT"
+        code: "Q5006"
+        through: null
+      - label: "CPT"
+        code: "Q5007"
+        through: null
+      - label: "CPT"
+        code: "Q5008"
+        through: null
+      - label: "CPT"
+        code: "Q5010"
+        through: null
+      - label: "CPT"
+        code: "S9126"
+        through: null
+      - label: "CPT"
+        code: "T2042"
+        through: null
+      - label: "CPT"
+        code: "T2043"
+        through: null
+      - label: "CPT"
+        code: "T2044"
+        through: null
+      - label: "CPT"
+        code: "T2045"
+        through: null
+      - label: "CPT"
+        code: "T2046"
+        through: null
+  - id: "statin-therapy-to-reduce-cardiovascular-disease-risk-in-patients-with-diabetes#definition-palliative-care"
+    section: "2.1.4.5"
+    page: 20
+    pdf_page: 23
+    marker: null
+    text: "Palliative Care Palliative care is defined as any of the following during the Report Period: • CPT G9054 • SNOMED data set PXRM BGP ECQM PALLIATIVE ENC • POV ICD-10: Z51.5"
+    taxonomies: []
+    codes:
+      - label: "CPT"
+        code: "G9054"
+        through: null
+      - label: "POV ICD-10"
+        code: "Z51.5"
+        through: null
+  - id: "statin-therapy-to-reduce-cardiovascular-disease-risk-in-patients-with-diabetes#definition-esrd"
+    section: "2.1.4.5"
+    page: 20
+    pdf_page: 23
+    marker: null
+    text: "ESRD End Stage Renal Disease diagnosis or treatment defined as any of the following ever: • CPT 36145 (old code), 36147, 36800, 36810, 36815, 36818, 36819, 36820, 36821, 36831 through 36833, 50300, 50320, 50340, 50360, 50365, 50370, 50380, 90951 through 90970 or old codes 90918 through 90925, 90935, 90937, 90939 (old code), 90940, 90945, 90947, 90989, 90993, 90997, 90999, 99512, 3066F, G0257, G9231, M1187, M1188, S2065, S9339 [BGP ESRD CPTS] • Diagnosis (POV or Problem List entry where the status is not Inactive or Deleted): – ICD-9: 585.6, V42.0, V45.1 (old code), V45.11, V45.12, V56.*; ICD-10: I12.0, I13.11, I13.2, N18.5, N18.6, N19., Z48.22, Z49.*, Z91.15, Z94.0, Z99.2 [BGP ESRD PMS DXS] – SNOMED data set PXRM END STAGE RENAL DISEASE (Problem List only) • Procedure ICD-9: 38.95, 39.27, 39.42, 39.43, 39.53, 39.93 through 39.95, 54.98, 55.6*; ICD-10 5A1D70Z, 5A1D80Z, 5A1D90Z [BGP ESRD PROCS]"
+    taxonomies:
+      - "BGP ESRD CPTS"
+      - "BGP ESRD PMS DXS"
+      - "BGP ESRD PROCS"
+    codes:
+      - label: "CPT"
+        code: "36145"
+        through: null
+      - label: "CPT"
+        code: "36147"
+        through: null
+      - label: "CPT"
+        code: "36800"
+        through: null
+      - label: "CPT"
+        code: "36810"
+        through: null
+      - label: "CPT"
+        code: "36815"
+        through: null
+      - label: "CPT"
+        code: "36818"
+        through: null
+      - label: "CPT"
+        code: "36819"
+        through: null
+      - label: "CPT"
+        code: "36820"
+        through: null
+      - label: "CPT"
+        code: "36821"
+        through: null
+      - label: "CPT"
+        code: "36831"
+        through: "36833"
+      - label: "CPT"
+        code: "50300"
+        through: null
+      - label: "CPT"
+        code: "50320"
+        through: null
+      - label: "CPT"
+        code: "50340"
+        through: null
+      - label: "CPT"
+        code: "50360"
+        through: null
+      - label: "CPT"
+        code: "50365"
+        through: null
+      - label: "CPT"
+        code: "50370"
+        through: null
+      - label: "CPT"
+        code: "50380"
+        through: null
+      - label: "CPT"
+        code: "90951"
+        through: "90970"
+      - label: "ICD-9"
+        code: "585.6"
+        through: null
+      - label: "ICD-9"
+        code: "V42.0"
+        through: null
+      - label: "ICD-9"
+        code: "V45.1"
+        through: null
+      - label: "ICD-9"
+        code: "V45.11"
+        through: null
+      - label: "ICD-9"
+        code: "V45.12"
+        through: null
+      - label: "ICD-9"
+        code: "V56.*"
+        through: null
+      - label: "ICD-10"
+        code: "I12.0"
+        through: null
+      - label: "ICD-10"
+        code: "I13.11"
+        through: null
+      - label: "ICD-10"
+        code: "I13.2"
+        through: null
+      - label: "ICD-10"
+        code: "N18.5"
+        through: null
+      - label: "ICD-10"
+        code: "N18.6"
+        through: null
+      - label: "ICD-10"
+        code: "N19."
+        through: null
+      - label: "ICD-10"
+        code: "Z48.22"
+        through: null
+      - label: "ICD-10"
+        code: "Z49.*"
+        through: null
+      - label: "ICD-10"
+        code: "Z91.15"
+        through: null
+      - label: "ICD-10"
+        code: "Z94.0"
+        through: null
+      - label: "ICD-10"
+        code: "Z99.2"
+        through: null
+      - label: "Procedure ICD-9"
+        code: "38.95"
+        through: null
+      - label: "Procedure ICD-9"
+        code: "39.27"
+        through: null
+      - label: "Procedure ICD-9"
+        code: "39.42"
+        through: null
+      - label: "Procedure ICD-9"
+        code: "39.43"
+        through: null
+      - label: "Procedure ICD-9"
+        code: "39.53"
+        through: null
+      - label: "Procedure ICD-9"
+        code: "39.93"
+        through: "39.95"
+      - label: "Procedure ICD-9"
+        code: "54.98"
+        through: null
+      - label: "Procedure ICD-9"
+        code: "55.6*"
+        through: null
+      - label: "ICD-10"
+        code: "5A1D70Z"
+        through: null
+      - label: "ICD-10"
+        code: "5A1D80Z"
+        through: null
+      - label: "ICD-10"
+        code: "5A1D90Z"
+        through: null
+  - id: "statin-therapy-to-reduce-cardiovascular-disease-risk-in-patients-with-diabetes#definition-hepatitis-a-definition"
+    section: "2.1.4.5"
+    page: 20
+    pdf_page: 23
+    marker: null
+    text: "Hepatitis A Definition Diagnosis (POV or Problem List entry where the status is not Deleted): • ICD-10: B15.* [BGP IPC HEP A DXS] • SNOMED data set PXRM BGP IPC HEP A EVID"
+    taxonomies:
+      - "BGP IPC HEP A DXS"
+    codes:
+      - label: "ICD-10"
+        code: "B15.*"
+        through: null
+  - id: "statin-therapy-to-reduce-cardiovascular-disease-risk-in-patients-with-diabetes#definition-hepatitis-b-definition"
+    section: "2.1.4.5"
+    page: 20
+    pdf_page: 23
+    marker: null
+    text: "Hepatitis B Definition Diagnosis (POV or Problem List entry where the status is not Deleted): • ICD-10: B16.*, B18.0, B18.1, B19.1*, Z22.51 [BGP ECQM HEP B DXS] • SNOMED data set PXRM BGP ECQM HEP B"
+    taxonomies:
+      - "BGP ECQM HEP B DXS"
+    codes:
+      - label: "ICD-10"
+        code: "B16.*"
+        through: null
+      - label: "ICD-10"
+        code: "B18.0"
+        through: null
+      - label: "ICD-10"
+        code: "B18.1"
+        through: null
+      - label: "ICD-10"
+        code: "B19.1*"
+        through: null
+      - label: "ICD-10"
+        code: "Z22.51"
+        through: null
+  - id: "statin-therapy-to-reduce-cardiovascular-disease-risk-in-patients-with-diabetes#definition-medical-reason-for-not-being-prescribed-statin-therapy"
+    section: "2.1.4.5"
+    page: 20
+    pdf_page: 23
+    marker: null
+    text: "Medical Reason for Not Being Prescribed Statin Therapy • SNOMED data set PXRM BGP IPC NOT DONE MED for statin medication not ordered."
+    taxonomies: []
+    codes: []
+  - id: "statin-therapy-to-reduce-cardiovascular-disease-risk-in-patients-with-diabetes#definition-statins-numerator-logic"
+    section: "2.1.4.5"
+    page: 21
+    pdf_page: 24
+    marker: null
+    text: "Statins Numerator Logic • Statin Therapy Users – CPT 4013F • Statin Medication Codes – Defined with medication taxonomy BGP PQA STATIN MEDS. – Statin medications and combination products: atorvastatin (+/- amlodipine, ezetimibe), fluvastatin, lovastatin (+/- niacin), pitavastatin, pravastatin, rosuvastatin (+/- ezetimibe), simvastatin (+/- ezetimibe, niacin, sitagliptin). Patients must have an active prescription for statin therapy during the Report Period. This includes patients who receive an order during the Report Period, or prior to the Report Period with enough days’ supply to take them into the Report Period. Rx Days’ Supply ≥ (Report Period Begin Date – Prescription Date) Active prescriptions include active outside medications, defined as V Med entry at any time with EHR OUTSIDE MED field not blank and the DATE DISCONTINUED field blank."
+    taxonomies: []
+    codes:
+      - label: "CPT"
+        code: "4013F"
+        through: null
+target:
+  id: "statin-therapy-to-reduce-cardiovascular-disease-risk-in-patients-with-diabetes#target"
+  section: "2.1.4.6"
+  page: 21
+  pdf_page: 24
+  marker: null
+  text: "During GPRA Year 2026, achieve the target rate of 52.6% for the proportion of patients with diagnosed diabetes and cardiovascular disease who are on statin therapy."
+  taxonomies: []
+  codes: []
+patient_lists:
+  - id: "statin-therapy-to-reduce-cardiovascular-disease-risk-in-patients-with-diabetes#patient-list-1"
+    section: "2.1.4.7"
+    page: 21
+    pdf_page: 24
+    marker: null
+    text: "List of diabetic patients age 40–75 or any age with ASCVD or 20–75 years old with LDL greater than or equal to (≥) 190 or familial hypercholesterolemia or 40– 75 years old with a 10-year ASCVD risk score greater than or equal to (≥) 20% with statin therapy."
+    taxonomies: []
+    codes: []
+  - id: "statin-therapy-to-reduce-cardiovascular-disease-risk-in-patients-with-diabetes#patient-list-2"
+    section: "2.1.4.7"
+    page: 21
+    pdf_page: 24
+    marker: null
+    text: "List of diabetic patients age 40–75 or any age with ASCVD or 20–75 years old with LDL greater than or equal to (≥) 190 or familial hypercholesterolemia or 40– 75 years old with a 10-year ASCVD risk score greater than or equal to (≥) 20% without statin therapy."
+    taxonomies: []
+    codes: []
+  - id: "statin-therapy-to-reduce-cardiovascular-disease-risk-in-patients-with-diabetes#patient-list-3"
+    section: "2.1.4.7"
+    page: 21
+    pdf_page: 24
+    marker: null
+    text: "List of patients with denominator exclusions."
+    taxonomies: []
+    codes: []
+notes: []

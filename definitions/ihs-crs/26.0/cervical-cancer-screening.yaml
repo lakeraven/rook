@@ -1,0 +1,977 @@
+schema_version: "1"
+kind: "topic"
+program: "ihs-crs"
+release: "26.0"
+slug: "cervical-cancer-screening"
+source:
+  file: "GPRAMeasuresV260.txt"
+  sha256: "eb9e00ad82a4847bcbefdb92e46e53f6f36f27fc31bce33c21ce052bf1fdc909"
+  extractor:
+    tool: "rook measure-definitions"
+    version: "1.0.0"
+section: "2.4.1"
+title: "Cervical Cancer Screening"
+group: "Cancer Screening Group"
+owner_program: null
+national_reporting:
+  id: "cervical-cancer-screening#national-reporting"
+  section: "2.4.1.2"
+  page: 49
+  pdf_page: 52
+  marker: null
+  text: "NATIONAL (included in IHS Performance Report; reported to OMB and Congress)"
+  taxonomies: []
+  codes: []
+denominators:
+  - id: "cervical-cancer-screening#denominator-1"
+    section: "2.4.1.3"
+    page: 49
+    pdf_page: 52
+    marker: null
+    text: "Female Active Clinical patients ages 24 through 64 without a documented history of hysterectomy. Note: Patients must be at least 24 years of age at the beginning of the Report Period and less than 65 years of age as of the end of the Report Period."
+    taxonomies: []
+    codes: []
+  - id: "cervical-cancer-screening#denominator-2"
+    section: "2.4.1.3"
+    page: 50
+    pdf_page: 53
+    marker: "GPRA"
+    text: "Female User Population patients ages 24 through 64 without a documented history of hysterectomy. Note: Patients must be at least 24 years of age at the beginning of the Report Period and less than 65 years of age as of the end of the Report Period."
+    taxonomies: []
+    codes: []
+  - id: "cervical-cancer-screening#denominator-3"
+    section: "2.4.1.3"
+    page: 50
+    pdf_page: 53
+    marker: null
+    text: "Female User Population patients ages 24 through 29 without documented history of hysterectomy."
+    taxonomies: []
+    codes: []
+  - id: "cervical-cancer-screening#denominator-4"
+    section: "2.4.1.3"
+    page: 50
+    pdf_page: 53
+    marker: null
+    text: "Female User Population patients ages 30 through 64 without documented history of hysterectomy."
+    taxonomies: []
+    codes: []
+numerators:
+  - id: "cervical-cancer-screening#numerator-1"
+    section: "2.4.1.4"
+    page: 50
+    pdf_page: 53
+    marker: "GPRA"
+    text: "Patients with a Pap smear documented in the past three years, or if patient is 30–64 years old, either a Pap Smear documented in the past three years or a Pap Smear and an HPV DNA documented on the same day in the past five years or HPV Primary in the past five years."
+    taxonomies: []
+    codes: []
+  - id: "cervical-cancer-screening#numerator-2"
+    section: "2.4.1.4"
+    page: 50
+    pdf_page: 53
+    marker: null
+    text: "Patients with a Pap Smear documented in the past three years (with Denominators 3 and 4)."
+    taxonomies: []
+    codes: []
+  - id: "cervical-cancer-screening#numerator-3"
+    section: "2.4.1.4"
+    page: 50
+    pdf_page: 53
+    marker: null
+    text: "Patients with a Pap Smear documented three to five years ago, and an HPV DNA documented on the same day in the past five years (with Denominator 4)."
+    taxonomies: []
+    codes: []
+  - id: "cervical-cancer-screening#numerator-4"
+    section: "2.4.1.4"
+    page: 50
+    pdf_page: 53
+    marker: null
+    text: "Patients with HPV Primary in the past 5 years (with Denominator 4)."
+    taxonomies: []
+    codes: []
+definitions:
+  - id: "cervical-cancer-screening#definition-age"
+    section: "2.4.1.5"
+    page: 50
+    pdf_page: 53
+    marker: null
+    text: "Age Age of the patient is calculated at the beginning of the Report Period. Patients must be at least 24 years of age at the beginning of the Report Period and less than 65 years of age as of the end of the Report Period."
+    taxonomies: []
+    codes: []
+  - id: "cervical-cancer-screening#definition-hysterectomy"
+    section: "2.4.1.5"
+    page: 51
+    pdf_page: 54
+    marker: null
+    text: "Hysterectomy Defined as any of the following ever: • Procedure ICD-9: 68.4 through 68.8; ICD-10: 0UTC*ZZ, 0UT90ZL, 0UT9*ZZ [BGP HYSTERECTOMY PROCEDURES] • CPT 51925, 56308 (old code), 58150, 57540, 57545, 57550, 57555, 57556, 58152, 58200 through 58294, 58548, 58550 through 58554, 58570 through 58573, 58575, 58951, 58953 through 58954, 58956, 59135 [BGP HYSTERECTOMY CPTS] • Diagnosis (POV or Problem List entry where the status is not Deleted): – ICD-9: 618.5, 752.43, V88.01, V88.03; ICD-10: N99.3, Z12.72, Z90.710, Z90.712, Q51.5 [BGP HYSTERECTOMY DXS] – SNOMED data set PXRM BGP HYSTERECTOMY DX (Problem List only) • Women’s Health procedure called Hysterectomy"
+    taxonomies:
+      - "BGP HYSTERECTOMY PROCEDURES"
+      - "BGP HYSTERECTOMY CPTS"
+      - "BGP HYSTERECTOMY DXS"
+    codes:
+      - label: "Procedure ICD-9"
+        code: "68.4"
+        through: "68.8"
+      - label: "ICD-10"
+        code: "0UTC*ZZ"
+        through: null
+      - label: "ICD-10"
+        code: "0UT90ZL"
+        through: null
+      - label: "ICD-10"
+        code: "0UT9*ZZ"
+        through: null
+      - label: "CPT"
+        code: "51925"
+        through: null
+      - label: "CPT"
+        code: "56308"
+        through: null
+      - label: "CPT"
+        code: "58150"
+        through: null
+      - label: "CPT"
+        code: "57540"
+        through: null
+      - label: "CPT"
+        code: "57545"
+        through: null
+      - label: "CPT"
+        code: "57550"
+        through: null
+      - label: "CPT"
+        code: "57555"
+        through: null
+      - label: "CPT"
+        code: "57556"
+        through: null
+      - label: "CPT"
+        code: "58152"
+        through: null
+      - label: "CPT"
+        code: "58200"
+        through: "58294"
+      - label: "CPT"
+        code: "58548"
+        through: null
+      - label: "CPT"
+        code: "58550"
+        through: "58554"
+      - label: "CPT"
+        code: "58570"
+        through: "58573"
+      - label: "CPT"
+        code: "58575"
+        through: null
+      - label: "CPT"
+        code: "58951"
+        through: null
+      - label: "CPT"
+        code: "58953"
+        through: "58954"
+      - label: "CPT"
+        code: "58956"
+        through: null
+      - label: "CPT"
+        code: "59135"
+        through: null
+      - label: "ICD-9"
+        code: "618.5"
+        through: null
+      - label: "ICD-9"
+        code: "752.43"
+        through: null
+      - label: "ICD-9"
+        code: "V88.01"
+        through: null
+      - label: "ICD-9"
+        code: "V88.03"
+        through: null
+      - label: "ICD-10"
+        code: "N99.3"
+        through: null
+      - label: "ICD-10"
+        code: "Z12.72"
+        through: null
+      - label: "ICD-10"
+        code: "Z90.710"
+        through: null
+      - label: "ICD-10"
+        code: "Z90.712"
+        through: null
+      - label: "ICD-10"
+        code: "Q51.5"
+        through: null
+  - id: "cervical-cancer-screening#definition-pap-smear"
+    section: "2.4.1.5"
+    page: 51
+    pdf_page: 54
+    marker: null
+    text: "Pap Smear • Lab PAP SMEAR • POV ICD-9: V76.2 Screen Mal Neop-Cervix, V72.32 Encounter for Pap Cervical Smear to Confirm Findings of Recent Normal Smear Following Initial Abnormal Smear, 795.0*; ICD-10: R87.61*, R87.810, R87.820, Z01.42, Z12.4 [BGP PAP SMEAR DXS] • CPT 88141 through 88154, 88160 through 88167, 88174 through 88175, G0123, G0124, G0141, G0143 through G0145, G0147, G0148, P3000, P3001, Q0091 Screening Pap Smear [BGP CPT PAP] • Women’s Health procedure called Pap Smear and where the result does not have “ERROR/DISREGARD” • LOINC taxonomy: 10524-7, 18500-9, 19762-4, 19763-2, 19764-0, 19765-7, 19766-5, 19767-3, 19768-1, 19769-9, 19770-7, 19771-5, 19772-3, 19773-1, 19774-9, 33717-0, 39086-4, 47527-7, 47528-5, 49034-2, 49050-8, 104866-9 [BGP PAP LOINC CODES] • Site-populated taxonomy BGP GPRA PAP SMEAR TAX"
+    taxonomies:
+      - "BGP PAP SMEAR DXS"
+      - "BGP CPT PAP"
+      - "BGP PAP LOINC CODES"
+    codes:
+      - label: "POV ICD-9"
+        code: "V76.2"
+        through: null
+      - label: "ICD-10"
+        code: "R87.61*"
+        through: null
+      - label: "ICD-10"
+        code: "R87.810"
+        through: null
+      - label: "ICD-10"
+        code: "R87.820"
+        through: null
+      - label: "ICD-10"
+        code: "Z01.42"
+        through: null
+      - label: "ICD-10"
+        code: "Z12.4"
+        through: null
+      - label: "CPT"
+        code: "88141"
+        through: "88154"
+      - label: "CPT"
+        code: "88160"
+        through: "88167"
+      - label: "CPT"
+        code: "88174"
+        through: "88175"
+      - label: "CPT"
+        code: "G0123"
+        through: null
+      - label: "CPT"
+        code: "G0124"
+        through: null
+      - label: "CPT"
+        code: "G0141"
+        through: null
+      - label: "CPT"
+        code: "G0143"
+        through: "G0145"
+      - label: "CPT"
+        code: "G0147"
+        through: null
+      - label: "CPT"
+        code: "G0148"
+        through: null
+      - label: "CPT"
+        code: "P3000"
+        through: null
+      - label: "CPT"
+        code: "P3001"
+        through: null
+      - label: "CPT"
+        code: "Q0091"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "10524-7"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "18500-9"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "19762-4"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "19763-2"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "19764-0"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "19765-7"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "19766-5"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "19767-3"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "19768-1"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "19769-9"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "19770-7"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "19771-5"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "19772-3"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "19773-1"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "19774-9"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "33717-0"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "39086-4"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "47527-7"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "47528-5"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "49034-2"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "49050-8"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "104866-9"
+        through: null
+  - id: "cervical-cancer-screening#definition-hpv-dna"
+    section: "2.4.1.5"
+    page: 51
+    pdf_page: 54
+    marker: null
+    text: "HPV DNA Note: CRS will only search for a documented HPV DNA if the patient had a Pap Smear three to five years ago. • Lab HPV • POV ICD-9: V73.81, 079.4, 795.05, 795.09, 795.15, 795.19, 796.75, 796.79; ICD-10: B97.7, R85.618, R85.81, R85.82, R87.628, R87.810, R87.811, R87.820, R87.821, Z11.51 [BGP HPV DXS] • CPT 87620 through 87622 (old codes), 87623 through 87625, G0476, 0429U [BGP HPV CPTS] • Women’s Health procedure called HPV Screen and where the result does not have “ERROR/DISREGARD” • Women’s Health procedure called Pap Smear and where the HPV field equals Yes • LOINC taxonomy: 10705-2, 11083-3, 11481-9, 12222-6, 12223-4, 13321-5, 13322-3, 14499-8, 14500-3, 14502-9, 14503-7, 14504-5, 14506-0, 16280-0, 17398-9, 17399-7, 17400-3, 17401-1, 17402-9, 17403-7, 17404-5, 17405-2, 17406-0, 17407-8, 17408-6, 17409-4, 17410-2, 17411-0, 17412-8, 18478-8, 18479-6, 18480-4, 21440-3, 21441-1, 22434-5, 30167-1, 32047-3, 38372-9, 42481-2, 42770-8, 43170-0, 43209-6, 43210-4, 43211-2, 44543-7, 44544-5, 44545-2, 44546-0, 44547-8, 44548-6, 44549-4, 44550-2, 44551-0, 48560-7, 49891-5, 49896-4, 50642-8, 55298-4, 55299-2, 56140-7, 59263-4, 59264-2, 59420-0, 61372-9, 61373-7, 61374-5, 61375-2, 61376-0, 61377-8, 61378-6, 61379-4, 61380-2, 61381-0, 61382-8, 61383-6, 61384-4, 61385-1, 61386-9, 61387-7, 61388-5, 61389-3, 61390-1, 61391-9, 61392-7, 61393-5, 61394-3, 61395-0, 61396-8, 6510-2, 6511-0, 6512-8, 6513-6, 6514-4, 6515-1, 6516-9, 69002-4, 69358-0, 70061-7, 71431-1, 71432-9, 73732-0, 73959-9, 74763-4, 74776-6, 74777-4, 74778-2, 74779-0, 75406-9, 75664-3, 75694-0, 75695-7, 75696-5, 76498-5, 77375-4, 77376-2, 77377-0, 77378-8, 77379-6, 77380-4, 77394-5, 77395-2, 77396-0, 77399-4, 77400-0, 7975-6, 81439-2, 82354-2, 82456-5, 82457-3, 82675-0, 86560-0, 86561-8, 86562-6, 86563-4, 86564-2, 91073-7, 91851-6, 91852-4, 91853-2, 91854-0, 91855-7, 91856-5, 93777-1, 93778-9, 94425-6, 95539-3, 95538-5, 95537-7, 95536-9, 95535-1, 95534-4, 95533-6, 95532-8, 97156-4, 97157-2, 101822-5, 104132-6, 104170-6, 104752-1, 104766-1, 106051-6, 106508-5, 106509-3 [BGP HPV LOINC CODES] • Site-populated taxonomy BGP HPV TAX"
+    taxonomies:
+      - "BGP HPV DXS"
+      - "BGP HPV CPTS"
+      - "BGP HPV LOINC CODES"
+    codes:
+      - label: "POV ICD-9"
+        code: "V73.81"
+        through: null
+      - label: "POV ICD-9"
+        code: "079.4"
+        through: null
+      - label: "POV ICD-9"
+        code: "795.05"
+        through: null
+      - label: "POV ICD-9"
+        code: "795.09"
+        through: null
+      - label: "POV ICD-9"
+        code: "795.15"
+        through: null
+      - label: "POV ICD-9"
+        code: "795.19"
+        through: null
+      - label: "POV ICD-9"
+        code: "796.75"
+        through: null
+      - label: "POV ICD-9"
+        code: "796.79"
+        through: null
+      - label: "ICD-10"
+        code: "B97.7"
+        through: null
+      - label: "ICD-10"
+        code: "R85.618"
+        through: null
+      - label: "ICD-10"
+        code: "R85.81"
+        through: null
+      - label: "ICD-10"
+        code: "R85.82"
+        through: null
+      - label: "ICD-10"
+        code: "R87.628"
+        through: null
+      - label: "ICD-10"
+        code: "R87.810"
+        through: null
+      - label: "ICD-10"
+        code: "R87.811"
+        through: null
+      - label: "ICD-10"
+        code: "R87.820"
+        through: null
+      - label: "ICD-10"
+        code: "R87.821"
+        through: null
+      - label: "ICD-10"
+        code: "Z11.51"
+        through: null
+      - label: "CPT"
+        code: "87620"
+        through: "87622"
+      - label: "CPT"
+        code: "87623"
+        through: "87625"
+      - label: "CPT"
+        code: "G0476"
+        through: null
+      - label: "CPT"
+        code: "0429U"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "10705-2"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "11083-3"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "11481-9"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "12222-6"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "12223-4"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "13321-5"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "13322-3"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "14499-8"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "14500-3"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "14502-9"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "14503-7"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "14504-5"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "14506-0"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "16280-0"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "17398-9"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "17399-7"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "17400-3"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "17401-1"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "17402-9"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "17403-7"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "17404-5"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "17405-2"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "17406-0"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "17407-8"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "17408-6"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "17409-4"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "17410-2"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "17411-0"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "17412-8"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "18478-8"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "18479-6"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "18480-4"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "21440-3"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "21441-1"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "22434-5"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "30167-1"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "32047-3"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "38372-9"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "42481-2"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "42770-8"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "43170-0"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "43209-6"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "43210-4"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "43211-2"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "44543-7"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "44544-5"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "44545-2"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "44546-0"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "44547-8"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "44548-6"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "44549-4"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "44550-2"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "44551-0"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "48560-7"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "49891-5"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "49896-4"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "50642-8"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "55298-4"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "55299-2"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "56140-7"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "59263-4"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "59264-2"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "59420-0"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "61372-9"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "61373-7"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "61374-5"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "61375-2"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "61376-0"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "61377-8"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "61378-6"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "61379-4"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "61380-2"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "61381-0"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "61382-8"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "61383-6"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "61384-4"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "61385-1"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "61386-9"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "61387-7"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "61388-5"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "61389-3"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "61390-1"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "61391-9"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "61392-7"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "61393-5"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "61394-3"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "61395-0"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "61396-8"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "6510-2"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "6511-0"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "6512-8"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "6513-6"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "6514-4"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "6515-1"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "6516-9"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "69002-4"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "69358-0"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "70061-7"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "71431-1"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "71432-9"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "73732-0"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "73959-9"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "74763-4"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "74776-6"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "74777-4"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "74778-2"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "74779-0"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "75406-9"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "75664-3"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "75694-0"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "75695-7"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "75696-5"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "76498-5"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "77375-4"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "77376-2"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "77377-0"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "77378-8"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "77379-6"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "77380-4"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "77394-5"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "77395-2"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "77396-0"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "77399-4"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "77400-0"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "7975-6"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "81439-2"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "82354-2"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "82456-5"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "82457-3"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "82675-0"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "86560-0"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "86561-8"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "86562-6"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "86563-4"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "86564-2"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "91073-7"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "91851-6"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "91852-4"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "91853-2"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "91854-0"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "91855-7"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "91856-5"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "93777-1"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "93778-9"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "94425-6"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "95539-3"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "95538-5"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "95537-7"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "95536-9"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "95535-1"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "95534-4"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "95533-6"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "95532-8"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "97156-4"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "97157-2"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "101822-5"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "104132-6"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "104170-6"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "104752-1"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "104766-1"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "106051-6"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "106508-5"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "106509-3"
+        through: null
+  - id: "cervical-cancer-screening#definition-hpv-primary"
+    section: "2.4.1.5"
+    page: 52
+    pdf_page: 55
+    marker: null
+    text: "HPV Primary • Lab HPV Primary • CPT 87624 • LOINC taxonomy: 59420-0, 71432-9, 77377-0, 77379-6, 77378-8, 95532-8, 97156-4, 104132-6, 104752-1, 104766-1 [BGP HPV PRIMARY LOINC CODES] • Site-populated taxonomy BGP HPV PRIMARY TAX"
+    taxonomies:
+      - "BGP HPV PRIMARY LOINC CODES"
+    codes:
+      - label: "CPT"
+        code: "87624"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "59420-0"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "71432-9"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "77377-0"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "77379-6"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "77378-8"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "95532-8"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "97156-4"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "104132-6"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "104752-1"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "104766-1"
+        through: null
+target:
+  id: "cervical-cancer-screening#target"
+  section: "2.4.1.6"
+  page: 53
+  pdf_page: 56
+  marker: null
+  text: "During GPRA Year 2026, achieve the target rate of 35.6% for the proportion of female patients ages 24 through 64 years without a documented history of hysterectomy who have had a Pap screen within the previous three years, or if the patient is over 30, have had a Pap screen in the past three years or a Pap screen and HPV DNA on the same day within the previous five years."
+  taxonomies: []
+  codes: []
+patient_lists:
+  - id: "cervical-cancer-screening#patient-list-1"
+    section: "2.4.1.7"
+    page: 53
+    pdf_page: 56
+    marker: null
+    text: "List of female patients with a Pap smear documented in the past three years or Pap plus HPV in past five years."
+    taxonomies: []
+    codes: []
+  - id: "cervical-cancer-screening#patient-list-2"
+    section: "2.4.1.7"
+    page: 53
+    pdf_page: 56
+    marker: null
+    text: "List of female patients without a Pap smear documented in the past three years or Pap plus HPV in past five years."
+    taxonomies: []
+    codes: []
+notes:
+  - id: "cervical-cancer-screening#note-1"
+    section: "2.4.1.4"
+    page: 50
+    pdf_page: 53
+    marker: null
+    text: "Note: The numerators in this section do not include refusals."
+    taxonomies: []
+    codes: []
