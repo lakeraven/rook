@@ -41,6 +41,49 @@ class DefinitionsFailClosedTest < Minitest::Test
     end
   end
 
+  # --- Amendment, round 3: a footnote is referenced on its own page ------------
+  #
+  # Footnote N must be referenced on the page where it is printed, by a bare token N that
+  # directly follows a word or `)` (or, inside a labelled code run, a code, where the run's
+  # footnote-numeral rule skips it), not after a comparison or range word or sign. A number
+  # on an earlier page (the table of contents alone prints most numbers) is not a reference.
+  REFERENCE_EXCLUDED_BEFORE = %w[than (<) (>) (≥) (≤) to through age ages].freeze
+
+  def footnote_pattern(number) = /footnote.*(?<![\d.])#{number}(?![\d.])|(?<![\d.])#{number}(?![\d.]).*footnote/im
+
+  # Tokens of the page body (footnote block removed) that reference footnote `number`.
+  def footnote_references(pdf_page, number)
+    tokens = D.normalized_bodies.fetch(pdf_page - 1).split(" ")
+    tokens.each_index.select do |i|
+      i.positive? && tokens[i] == number && tokens[i - 1].match?(/[[:alnum:])]\z/) &&
+        !REFERENCE_EXCLUDED_BEFORE.include?(tokens[i - 1].downcase)
+    end
+  end
+
+  def test_every_footnote_in_the_committed_rendering_is_referenced_on_its_own_page
+    printed = (1..D.pages.size).flat_map { |n| D.footnotes(n).map { |text| [ n, text[/\A\d+/] ] } }
+    assert_equal (1..8).map(&:to_s), printed.map(&:last), "the rendering prints footnotes 1 to 8"
+    printed.each do |pdf_page, number|
+      refute_empty footnote_references(pdf_page, number), "footnote #{number} is referenced on pdf page #{pdf_page}"
+    end
+    notes = committed_topic("diabetic-retinopathy")["notes"].select { |c| D.footnote_note?(c) }
+    assert_equal 8, notes.size, "the committed rendering still extracts all 8 footnotes"
+  end
+
+  # R:1183: footnotes 7 and 8 lose their references; earlier pages still print 7 and 8.
+  def test_footnotes_whose_references_are_removed_fail_naming_the_footnote
+    assert_tampered_extraction_fails(naming: [ /footnote/i, footnote_pattern(7) ]) do |text|
+      D.tamper(text, "Clinic codes 17 7 or 18 8 with", "Clinic codes 17 or 18 with")
+    end
+  end
+
+  # R:1158: footnote 6 loses its only reference on its page.
+  def test_a_footnote_without_a_reference_on_its_page_fails_naming_the_footnote
+    assert_tampered_extraction_fails(naming: [ /footnote/i, footnote_pattern(6) ]) do |text|
+      D.tamper(text, "Clinic code A2 (Diabetic Retinopathy) 6\n", "Clinic code A2 (Diabetic Retinopathy)\n")
+    end
+  end
+
   # Numbering: an item number out of sequence fails at any indent; lettered sub-items stay allowed.
   def test_an_out_of_sequence_numbered_line_at_a_deeper_indent_fails_naming_the_section
     assert_tampered_extraction_fails(naming: /2\.3\.2\.4/) do |text|

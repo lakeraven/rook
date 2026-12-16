@@ -172,4 +172,60 @@ class DefinitionsCodesTest < Minitest::Test
       assert_includes pregnancy["codes"], code("clinic code", "39"), "#{slug}: (clinic code 39)"
     end
   end
+
+  # --- Amendment, round 3 ---------------------------------------------------
+  #
+  # `[All] Patient Education codes containing` (case-insensitive) is a code label, recorded as
+  # printed from `Patient`. Quoted strings (“TO-”) hold no digit and are not codes; `(old codes)`
+  # is transparent; `SNOMED` inside the list starts its own run with its own label.
+
+  EDUCATION = "Patient Education codes containing"
+
+  def education_codes(clause, label = EDUCATION) = clause["codes"].select { |entry| entry["label"] == label }
+
+  # R:2662-2665
+  def test_tobacco_patient_education_codes_are_recorded_under_their_label
+    slug = "tobacco-use-and-exposure-assessment"
+    screening = clause(committed_topic(slug)["definitions"], "#{slug}#definition-tobacco-screening")
+    assert_codes_in_order(screening, [ code(EDUCATION, "305.1"), code(EDUCATION, "305.1*"),
+                                       code(EDUCATION, "649.00", "649.04"), code(EDUCATION, "Z87.891"),
+                                       code(EDUCATION, "D1320"), code(EDUCATION, "99406"),
+                                       code(EDUCATION, "1034F"), code(EDUCATION, "G9458") ])
+    assert_includes screening["codes"], code("SNOMED", "408939007"), "#{slug}: SNOMED keeps its own label"
+  end
+
+  # R:3010-3014: the label is recorded from `Patient`, without the leading `All`.
+  def test_alcohol_patient_education_codes_are_recorded_under_their_label
+    slug = "alcohol-screening"
+    education = clause(committed_topic(slug)["definitions"], "#{slug}#definition-alcohol-related-patient-education")
+    assert_includes education["text"], "All #{EDUCATION}"
+    assert_codes_in_order(education, %w[F10.1* F10.20 F10.220-F10.29 G62.1 99408 3016F].map { |value| code(EDUCATION, value) })
+    assert_includes education["codes"], code("SNOMED", "408947007"), "#{slug}: SNOMED keeps its own label"
+    refute education["codes"].any? { |entry| entry["label"].start_with?("All ") }, "the label starts at `Patient`"
+  end
+
+  # R:3135-3136
+  def test_sbirt_patient_education_codes_are_recorded_under_their_label
+    slug = "screening-brief-intervention-and-referral-to-treatment-sbirt"
+    label = "Patient education code containing"
+    bni = clause(committed_topic(slug)["definitions"], "#{slug}#definition-bni-bi")
+    assert_codes_in_order(bni, [ code(label, "G0396"), code(label, "H0050"), code(label, "96150", "96155") ])
+    assert_includes bni["codes"], code("SNOMED code", "408947007"), "#{slug}: SNOMED code keeps its own label"
+  end
+
+  # R:3219-3222
+  def test_ipv_patient_education_codes_are_recorded_under_their_label
+    slug = "intimate-partner-domestic-violence-screening"
+    screening = clause(committed_topic(slug)["definitions"],
+                       "#{slug}#definition-intimate-partner-violence-domestic-violence-ipv-dv-screening")
+    assert_codes_in_order(screening, %w[T74.11XA Z91.410].map { |value| code(EDUCATION, value) })
+    assert_includes screening["codes"], code("SNOMED", "413457006"), "#{slug}: SNOMED keeps its own label"
+  end
+
+  def test_quoted_education_strings_and_education_topics_are_not_codes
+    offenders = all_clauses.flat_map do |c|
+      (code_values(c) & %w[AOD-BNI AOD-TX TO- DV-]).map { |value| "#{c['id']}: #{value}" }
+    end
+    assert_empty offenders, "patient education topics and quoted strings hold no digit and are not codes"
+  end
 end
