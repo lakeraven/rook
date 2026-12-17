@@ -3,7 +3,7 @@
 #   spec: docs/measures/evidence/crs-v26/spec/influenza.txt (§2.3.1 Influenza)
 #   M:    CRS 26.0 routines on the twin (;;26.0;IHS CLINICAL REPORTING;;FEB 20, 2026;Build 18):
 #         BGP0D3 (I12: BGPAIM, BGPD13, BGPD16), BGP0D37 (FLU, FLCONT), BGP0D36 (AGE),
-#         BGP0UTL1 (NMIREF)
+#         BGP0UTL1 (NMIREF, CPTREFT)
 #   M:    CPT^BGPXDU in BGPXDU.m @ BGP v25.1 Build 98 (superseded) (docs/measures/evidence/crs-v25/evidence.lock.json; the v25.1 form, superseded, of the CPT lookup behind the [BGP CPT FLU] arm)
 #   populations: docs/measures/evidence/crs-v26/spec/populations.txt (User Population; §1.2.1 age rule)
 #   vocabulary: features/parity/VOCABULARY.md (canonical seed facts)
@@ -80,3 +80,29 @@ Feature: Influenza GPRA measures (CRS 26.0; §2.3.1)
     And "FLU-CPT" has CPT "90686" recorded 2025-10-15
     When the National GPRA report is run
     Then "FLU-CPT" is in the "Influenza 18+" GPRA numerator
+
+  Scenario: A dated CPT NMI refusal counts
+    Given a User Population patient "FLU-CPT-NMI" aged 30 at period end
+    And "FLU-CPT-NMI" has an influenza vaccine CPT "90686" refusal with reason "N" recorded 2025-10-01
+    When the National GPRA report is run
+    Then "FLU-CPT-NMI" is in the "Influenza 18+" GPRA numerator
+
+  Scenario: A refusal with another reason does not count
+    Given a User Population patient "FLU-CPT-R" aged 30 at period end
+    And "FLU-CPT-R" has an influenza vaccine CPT "90686" refusal with reason "R" recorded 2025-10-01
+    When the National GPRA report is run
+    Then "FLU-CPT-R" is not in the "Influenza 18+" GPRA numerator
+
+  Scenario: Conflicting reasons cannot be determined
+    Given a User Population patient "FLU-CPT-CONFLICT" aged 30 at period end
+    And "FLU-CPT-CONFLICT" has an influenza vaccine CPT "90686" refusal with reason "N" recorded 2025-10-01
+    And "FLU-CPT-CONFLICT" has an influenza vaccine CPT "90686" refusal with reason "R" recorded 2025-10-01
+    When the National GPRA report is run
+    Then "FLU-CPT-CONFLICT" is not in the "Influenza 18+" GPRA numerator
+
+  Scenario: An undated refusal is undetermined
+    Given a User Population patient "FLU-CPT-UNDATED" aged 30 at period end
+    And "FLU-CPT-UNDATED" has an influenza vaccine CPT "90686" refusal with reason "N" with no date
+    When the National GPRA report is run
+    Then "FLU-CPT-UNDATED" is not in the "Influenza 18+" GPRA numerator
+    And the run counts 1 undetermined influenza record
