@@ -22,18 +22,43 @@ CRS-relevant information shows up as a parity break. Entries marked
 | POV (V POV) | `Condition` — category `encounter-diagnosis`, ICD-10-CM coding, `encounter` reference, `recordedDate` = visit date |
 | Problem List entry | `Condition` — category `problem-list-item`, `clinicalStatus` active/inactive, `recordedDate` = date entered, optional `onsetDateTime`. A DELETED entry is **not exported** (absence = deleted); CRS status rules ("not Deleted" vs "not Inactive or Deleted") are then per-measure `clinicalStatus` checks |
 | Lab test (V LAB) | `Observation` — category `laboratory`, LOINC coding, `effectiveDateTime` = visit/specimen date-time, **`issued` = result date-time** (CRS orders by result date-time, falling back to visit date-time — mapped as `issued || effectiveDateTime`), `valueQuantity`. Test without result: no `value[x]`, `dataAbsentReason` `unknown`, no `issued` |
-| CPT evidence (V CPT / transactions) | `Procedure` — CPT coding, `performedDateTime` |
+| CPT evidence (V CPT / transactions) | `Procedure` — CPT coding (influenza HCPCS G/Q codes too, as RPMS stores them in its CPT file), `performedDateTime`; dental CPT evidence and an influenza vaccine CPT count only with `status` `completed`. Gap: Access and Sealants read only V CPT in CRS, but this one mapping also carries V TRANSACTION codes, so a transaction-only D0120 or D1351 is counted that CRS would not (#150) |
+| Influenza vaccine (V IMMUNIZATION) | `Immunization` — `patient.reference`, `status` `completed`, `vaccineCode.coding` system `http://hl7.org/fhir/sid/cvx` with a String code (exact match), `occurrenceDateTime`; any other or absent status never counts *(provisional)* |
+| Influenza NMI refusal (PCC refusal) | `Immunization` — `status` `not-done`, a CVX in the influenza list, `statusReason.coding` system `https://terminology.lakeraven.com/CodeSystem/pcc-refusal-reason` code `N` (NOT MEDICALLY INDICATED), `occurrenceDateTime` = refusal date; any other reason never counts *(provisional)* |
+| Influenza CPT NMI refusal (PCC refusal, CPT) | `Procedure` — `subject.reference` naming the patient (the influenza subject rule), `status` `not-done`, `code.coding` CPT system with a code in `[BGP CPT FLU]` (every CPT-system coding influenza), `statusReason.coding` system `https://terminology.lakeraven.com/CodeSystem/pcc-refusal-reason` every code `N`, `performedDateTime` = refusal date, birth..period end; M: `CPTREFT^BGP0UTL1` called from `FLU^BGP0D37` with `[BGP CPT FLU]` and reason `N` *(provisional)* |
+| Influenza contraindication (Immunization package) | `AllergyIntolerance` — `patient.reference`, `code.coding` CVX = the contraindicated vaccine, `reaction.manifestation.coding` system `https://terminology.lakeraven.com/CodeSystem/rpms-immunization-contraindication` code exactly `Anaphylaxis`, `recordedDate` = contraindication date; counts only when every coding of `clinicalStatus`, in any or no system, is `active` and at least one is in `http://terminology.hl7.org/CodeSystem/allergyintolerance-clinical`, and likewise every coding of `verificationStatus` is `confirmed` with at least one in `http://terminology.hl7.org/CodeSystem/allergyintolerance-verification`; anything else is a "no" (never undetermined). An `Anaphylaxis` reason beside another reason, or a CVX conflict, is undetermined. Divergence flag, owner-decided: stricter than `FLCONT^BGP0D37`, which reads no status *(provisional)* |
+| Influenza POV (old ICD-9) | `Condition` — category `encounter-diagnosis`, system `http://hl7.org/fhir/sid/icd-9-cm` code `V04.8` or `V04.81`, `recordedDate` only; rejected when a `verificationStatus` coding is `entered-in-error` or `refuted` (see the influenza verification rule below) *(provisional)* |
 | BP (V MEASUREMENT) | `Observation` — vital-signs, LOINC `85354-9` with `8480-6`/`8462-4` components, `effectiveDateTime`, `encounter` reference (class/clinic determine ER exclusion) |
 | PHQ-9 / PHQ-T / EPDS (V MEASUREMENT) | `Observation` — survey; LOINC `44261-6` (PHQ-9 total) or system `https://terminology.lakeraven.com/CodeSystem/rpms-measurement-type` code `PHQ9`/`PHQT`/`EPDS` *(provisional)*, `valueQuantity`, `effectiveDateTime` |
 | Exam (V EXAM / BH exam 36) | `Observation` — system `https://terminology.lakeraven.com/CodeSystem/bh-exam` code `36`, `valueCodeableConcept` from `…/CodeSystem/bh-exam-result` (`P`/`N`/`R`), `effectiveDateTime` *(provisional)* |
 | BHS problem code (e.g. 14.1) | `Observation` — system `https://terminology.lakeraven.com/CodeSystem/bhs-problem-code` code `14.1`, `effectiveDateTime` *(provisional)* |
+| Dental (V DENTAL) | `Procedure` — system `https://terminology.lakeraven.com/CodeSystem/rpms-dental-ada`, code as RPMS stores it (`0000`, `D1351`, `1206`), `performedDateTime` = visit date, optional `encounter` reference; only `status` `completed` counts, and the code must be a String *(provisional)*. A D-code counts as CPT only in the CPT system; in this system it is V DENTAL |
+| Dental exam (PCC V EXAM 30) | `Observation` — system `https://terminology.lakeraven.com/CodeSystem/pcc-exam` code `30`, `effectiveDateTime`; only status `final`, `amended` or `corrected` counts *(provisional)* |
 | Currently-pregnant (Reproductive Factors) | `Observation` — LOINC `82810-3` (pregnancy status), `valueCodeableConcept` SNOMED `77386006` (pregnant), `effectiveDateTime` in period |
+
+**Conflicts and subject type (influenza only).** On every arm, an influenza code beside another code in the arm's own system (CVX, CPT, ICD-9, the contraindication reason system) never counts and gives the "cannot determine" gap, but only when it would otherwise be read (a completed or unknown-status Immunization or Procedure, a not-done NMI refusal, a verified or malformed-verification POV, an active and confirmed contraindication) and is dated in its window or, for completed, not-done, verified and active-confirmed records, undated; an unknown-status record needs a date in its window. A not-done CPT NMI refusal is read like the Immunization one. The cross-record same-day CPT refusal rule, stricter than `CPTREFT^BGP0UTL1` (rook#273), cannot determine an N refusal that shares a calendar day and a `[BGP CPT FLU]` code with a competitor that is `not-done` or of unreadable status unless that competitor is itself a clean N refusal. Other systems are ignored. A CPT or POV `subject.type`, when present, must be `Patient`.
+
+**Verification rule (influenza POVs only).** An influenza POV is verified when its `verificationStatus` is
+absent, or a Hash with no `coding` key (only `text`, or `{}`); a present `coding` must be an Array of Hashes with no
+`entered-in-error` or `refuted` code. A well-formed refuting coding rejects the record. Anything else present (a String,
+a Hash whose `coding` is not an Array, a non-Hash entry) is malformed: the record never counts, nothing raises, and the
+patient's gap says Rook cannot determine the answer. Dental POVs are read exactly as on main (no `entered-in-error` or
+`refuted` coding when `coding` is an Array); this rule does not change them.
+
+**Attribution.** Every resource type except `Immunization` and `AllergyIntolerance` attaches by `subject.reference` or
+`beneficiary.reference`, exactly as on main. `Immunization` and `AllergyIntolerance` attach by `patient.reference` only: a
+`subject` or `beneficiary` on either is ignored, a `patient.type` that is present must be `Patient`, and when the
+reference carries a resource type it must be `Patient` (`Practitioner/x` or `Group/x` attaches to no one; `Patient/x`,
+`x`, an absolute `.../Patient/x` and a trailing `/_history/<v>` attach; `Patient/` with no id attaches to no one). Influenza
+CPT and POV evidence additionally requires a `subject.reference` that names a Patient by the same rule; one typed
+otherwise is not influenza evidence.
 
 **Known contract gaps (loud — from review, tracked for the adapter design):**
 
 - **Service category I (In Hospital)** has no v3-ActCode equivalent and no row;
   it must not collapse into `IMP` (H) — BP exclusions need H and I distinct.
-- **ICD-9** facts (diabetes 250.\*, HTN 401.\*, ESRD DX/procs) have no row;
+- **ICD-9** facts (diabetes 250.\*, HTN 401.\*, ESRD DX/procs) have no row
+  (influenza V04.8/V04.81 is the exception, see the influenza POV row);
   historical POVs/Problem List entries are unrepresentable yet.
 - **SNOMED Problem List sets** (PXRM DIABETES / ESSENTIAL HYPERTENSION / END
   STAGE RENAL DISEASE) have no specified coding slot and no engine support.

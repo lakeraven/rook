@@ -247,7 +247,7 @@ Given("a problem whose status is absent in the population") do
     "entered" => Date.new(2018, 6, 15),
     "snomed_ct" => "44054006"
   }
-  patient = ParityHarness::ParityPopulation::Patient.new(
+  fields = {
     parity_id: @seed_problem_parity_id,
     name: "ZZROOKPARITY,SEED",
     sex: "F",
@@ -261,7 +261,10 @@ Given("a problem whose status is absent in the population") do
     labs: nil,
     vitals: nil,
     deceased: nil
-  )
+  }
+  # Other members (dentals and exams, rook#150) are absent: empty lists.
+  (ParityHarness::ParityPopulation::Patient.members - fields.keys).each { |member| fields[member] = [] }
+  patient = ParityHarness::ParityPopulation::Patient.new(**fields)
   @seed_population = seed_population_stub([ patient ], [ "ZZROOKPARITY ALPHA" ])
   @seed_calls = nil
   @seed_render_error = nil
@@ -277,7 +280,7 @@ Given(/^a problem with status "(.*)"$/) do |status|
     "entered" => Date.new(2018, 6, 15),
     "snomed_ct" => "44054006"
   }
-  patient = ParityHarness::ParityPopulation::Patient.new(
+  fields = {
     parity_id: @seed_problem_parity_id,
     name: "ZZROOKPARITY,SEED",
     sex: "F",
@@ -291,7 +294,10 @@ Given(/^a problem with status "(.*)"$/) do |status|
     labs: nil,
     vitals: nil,
     deceased: nil
-  )
+  }
+  # Other members (dentals and exams, rook#150) are absent: empty lists.
+  (ParityHarness::ParityPopulation::Patient.members - fields.keys).each { |member| fields[member] = [] }
+  patient = ParityHarness::ParityPopulation::Patient.new(**fields)
   @seed_population = seed_population_stub([ patient ], [ "ZZROOKPARITY ALPHA" ])
   @seed_calls = nil
   @seed_render_error = nil

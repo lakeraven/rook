@@ -1,0 +1,159 @@
+schema_version: "1"
+kind: "topic"
+program: "ihs-crs"
+release: "26.0"
+slug: "topical-fluoride"
+source:
+  file: "GPRAMeasuresV260.txt"
+  sha256: "eb9e00ad82a4847bcbefdb92e46e53f6f36f27fc31bce33c21ce052bf1fdc909"
+  extractor:
+    tool: "rook measure-definitions"
+    version: "1.0.0"
+section: "2.2.3"
+title: "Topical Fluoride"
+group: "Dental Group"
+owner_program: null
+national_reporting:
+  id: "topical-fluoride#national-reporting"
+  section: "2.2.3.2"
+  page: 29
+  pdf_page: 32
+  marker: null
+  text: "NATIONAL (included in IHS Performance Report; reported to OMB and Congress)"
+  taxonomies: []
+  codes: []
+denominators:
+  - id: "topical-fluoride#denominator-1"
+    section: "2.2.3.3"
+    page: 30
+    pdf_page: 33
+    marker: "GPRA"
+    text: "User Population patients ages 1 through 15. Broken down by age groups 1 through 2, 3 through 5, 6 through 9, 10 through 12, and 13 through 15."
+    taxonomies: []
+    codes: []
+numerators:
+  - id: "topical-fluoride#numerator-1"
+    section: "2.2.3.4"
+    page: 30
+    pdf_page: 33
+    marker: "GPRA"
+    text: "Patients who received one or more topical fluoride applications during the Report Period."
+    taxonomies: []
+    codes: []
+  - id: "topical-fluoride#numerator-2"
+    section: "2.2.3.4"
+    page: 30
+    pdf_page: 33
+    marker: null
+    text: "Count only (no percentage comparison to denominator). For patients meeting the User Population definition, the total number of patients with at least one topical fluoride treatment during the Report Period. Broken down by age group 1 through 15. Note: This numerator does not include refusals."
+    taxonomies: []
+    codes: []
+definitions:
+  - id: "topical-fluoride#definition-topical-fluoride-application"
+    section: "2.2.3.5"
+    page: 30
+    pdf_page: 33
+    marker: null
+    text: "Topical Fluoride Application Defined as any of the following: • RPMS Dental/ADA CDT codes 1201 (old code), 1203 (old code), 1204 (old code), 1205 (old code), 1206, 1208, 5986, D1206, D1208, D1354, D5986 • CPT D1201 (old code), D1203 (old code), D1204 (old code), D1205 (old code), D1206, D1208, D5986, 99188, 0792T [BGP CPT TOPICAL FLUORIDE] • POV ICD-10: Z29.3 [BGP TOPICAL FLUORIDE DXS] For the count measure, a maximum of one application per patient per visit is allowed."
+    taxonomies:
+      - "BGP CPT TOPICAL FLUORIDE"
+      - "BGP TOPICAL FLUORIDE DXS"
+    codes:
+      - label: "RPMS Dental/ADA CDT codes"
+        code: "1201"
+        through: null
+      - label: "RPMS Dental/ADA CDT codes"
+        code: "1203"
+        through: null
+      - label: "RPMS Dental/ADA CDT codes"
+        code: "1204"
+        through: null
+      - label: "RPMS Dental/ADA CDT codes"
+        code: "1205"
+        through: null
+      - label: "RPMS Dental/ADA CDT codes"
+        code: "1206"
+        through: null
+      - label: "RPMS Dental/ADA CDT codes"
+        code: "1208"
+        through: null
+      - label: "RPMS Dental/ADA CDT codes"
+        code: "5986"
+        through: null
+      - label: "RPMS Dental/ADA CDT codes"
+        code: "D1206"
+        through: null
+      - label: "RPMS Dental/ADA CDT codes"
+        code: "D1208"
+        through: null
+      - label: "RPMS Dental/ADA CDT codes"
+        code: "D1354"
+        through: null
+      - label: "RPMS Dental/ADA CDT codes"
+        code: "D5986"
+        through: null
+      - label: "CPT"
+        code: "D1201"
+        through: null
+      - label: "CPT"
+        code: "D1203"
+        through: null
+      - label: "CPT"
+        code: "D1204"
+        through: null
+      - label: "CPT"
+        code: "D1205"
+        through: null
+      - label: "CPT"
+        code: "D1206"
+        through: null
+      - label: "CPT"
+        code: "D1208"
+        through: null
+      - label: "CPT"
+        code: "D5986"
+        through: null
+      - label: "CPT"
+        code: "99188"
+        through: null
+      - label: "CPT"
+        code: "0792T"
+        through: null
+      - label: "POV ICD-10"
+        code: "Z29.3"
+        through: null
+target:
+  id: "topical-fluoride#target"
+  section: "2.2.3.6"
+  page: 30
+  pdf_page: 33
+  marker: null
+  text: "During GPRA Year 2026, achieve the target rate of 28.4% for the proportion of patients who receive at least one topical fluoride application."
+  taxonomies: []
+  codes: []
+patient_lists:
+  - id: "topical-fluoride#patient-list-1"
+    section: "2.2.3.7"
+    page: 30
+    pdf_page: 33
+    marker: null
+    text: "List of User Pop patients ages 1 through 15 years with topical fluoride application."
+    taxonomies: []
+    codes: []
+  - id: "topical-fluoride#patient-list-2"
+    section: "2.2.3.7"
+    page: 30
+    pdf_page: 33
+    marker: null
+    text: "List of User Pop patients ages 1 through 15 without topical fluoride application."
+    taxonomies: []
+    codes: []
+  - id: "topical-fluoride#patient-list-3"
+    section: "2.2.3.7"
+    page: 30
+    pdf_page: 33
+    marker: null
+    text: "Patients who received at least one topical fluoride application during Report Period."
+    taxonomies: []
+    codes: []
+notes: []

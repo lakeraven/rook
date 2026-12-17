@@ -16,7 +16,10 @@ module ParityHarness
   # without a value renders value: nil. seed_lab files each of those LOINCs,
   # including a blank result. Each POV, problem, and lab that can be written
   # is its own call. Per patient the order is
-  # seed_patient, visits, vitals, labs, problems, POVs, then a deceased date.
+  # seed_patient, visits, vitals, labs, dentals, exams, problems, POVs, then a
+  # deceased date. A dentals row is one seed_dental call and an exams row one
+  # seed_exam call (rook#150), each with the visit's ref, the patient's ref and
+  # the population's own code.
   # Problems precede POVs because
   # BEHOENPC SAVE reuses the patient's undeleted problem for the concept,
   # while BGOPROB SET never dedupes; seeding the problem first leaves one
@@ -90,6 +93,8 @@ module ParityHarness
         reason: "seed_lab files only LOINC #{LabTaxonomySetup::TESTS.keys.join(', ')}".freeze
       }.freeze,
       "vitals" => { method: :seed_measurement, reason: nil }.freeze,
+      "dentals" => { method: :seed_dental, reason: nil }.freeze,
+      "exams" => { method: :seed_exam, reason: nil }.freeze,
       "deceased" => { method: :seed_death, reason: nil }.freeze,
       "gpra_taxonomy" => {
         method: nil,
@@ -137,7 +142,9 @@ module ParityHarness
       "problems" => :refused,
       "labs" => :refused,
       "vitals" => :rendered,
-      "deceased" => :rendered
+      "deceased" => :rendered,
+      "dentals" => :rendered,
+      "exams" => :rendered
     }.freeze
 
     VISIT_FIELDS = {
@@ -348,7 +355,8 @@ module ParityHarness
       raise ArgumentError, "#{parity_id} problem status #{status.inspect} is outside the problem status table"
     end
 
-    # Per patient: seed_patient, visits, vitals, labs, problems, then POVs.
+    # Per patient: seed_patient, visits, vitals, labs, dentals, exams, problems,
+    # then POVs.
     # BEHOENPC SAVE reuses the patient's undeleted problem for the concept,
     # while BGOPROB SET never dedupes; seeding the problem first leaves one
     # entry. Labs follow vitals and precede problems.
@@ -358,6 +366,8 @@ module ParityHarness
         visit_calls(patient) +
         vital_calls(patient) +
         lab_calls(patient) +
+        coded_calls(patient, "dentals") +
+        coded_calls(patient, "exams") +
         problem_calls(patient) +
         pov_calls(patient) +
         death_calls(patient)
@@ -401,6 +411,18 @@ module ParityHarness
       parity_id = patient.parity_id
       Array(patient.labs).each_with_index.map { |lab, index|
         call(parity_id, "#{parity_id}/labs/#{index + 1}", "labs", lab_args(parity_id, lab))
+      }
+    end
+
+    # Population order, 1-based. Each row is one call; the code is the
+    # population's own string.
+    def coded_calls(patient, fact)
+      parity_id = patient.parity_id
+      patient.public_send(fact).each_with_index.map { |row, index|
+        ref = "#{parity_id}/#{fact}/#{index + 1}"
+        args = { visit_ien: { ref: "#{parity_id}/#{row.fetch("visit")}" }, dfn: { ref: parity_id },
+                 code: row.fetch("code") }
+        call(parity_id, ref, fact, args)
       }
     end
 

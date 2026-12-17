@@ -30,7 +30,10 @@ class GoldenMasterRecorderCompletenessTest < Minitest::Test
     "Good Glycemic Control",
     "Controlling High Blood Pressure",
     "Depression Screening 12-17",
-    "Depression Screening 18+"
+    "Depression Screening 18+",
+    "Dental Access",
+    "Dental Sealants",
+    "Topical Fluoride"
   ].freeze
   FULL_MEASURE_LABELS = {
     [ "Diabetes: Glycemic Control", "Poor Glycemic Control (GPRA)" ] =>
@@ -42,7 +45,13 @@ class GoldenMasterRecorderCompletenessTest < Minitest::Test
     [ "Depression Screening 12-17", "Documented Depression Screening (12-17 UP) (GPRA)" ] =>
       "Depression Screening 12-17",
     [ "Depression Screening", "Documented Depression Screening (18+ UP) (GPRA)" ] =>
-      "Depression Screening 18+"
+      "Depression Screening 18+",
+    [ "Access to Dental Service", "Documented Dental Visit (GPRA)" ] =>
+      "Dental Access",
+    [ "Dental Sealants", "With intact dental sealants (GPRA)" ] =>
+      "Dental Sealants",
+    [ "Topical Fluoride", "With topical fluoride application (GPRA)" ] =>
+      "Topical Fluoride"
   }.freeze
 
   def setup
@@ -342,6 +351,21 @@ class GoldenMasterRecorderCompletenessTest < Minitest::Test
         "numerator" => { "Documented Depression Screening (12-17 UP) (GPRA)" => [ hrn_rp804 ] },
         "denominator" => [ hrn_rp804 ],
         "exclusion" => {}
+      },
+      "Access to Dental Service" => {
+        "numerator" => { "Documented Dental Visit (GPRA)" => [ hrn_rp802 ] },
+        "denominator" => [ hrn_rp801, hrn_rp802 ],
+        "exclusion" => {}
+      },
+      "Dental Sealants" => {
+        "numerator" => { "With intact dental sealants (GPRA)" => [] },
+        "denominator" => [ hrn_rp804 ],
+        "exclusion" => {}
+      },
+      "Topical Fluoride" => {
+        "numerator" => { "With topical fluoride application (GPRA)" => [] },
+        "denominator" => [ hrn_rp804 ],
+        "exclusion" => {}
       }
     }
     attach_patients!(report)
@@ -359,7 +383,8 @@ class GoldenMasterRecorderCompletenessTest < Minitest::Test
     name_by_hrn = default_name_by_hrn
     report.each do |name, entry|
       code = case name
-      when "Depression Screening", "Depression Screening 12-17" then "UP"
+      when "Depression Screening", "Depression Screening 12-17", "Access to Dental Service", "Dental Sealants",
+        "Topical Fluoride" then "UP"
       when "Controlling High Blood Pressure - Million Hearts" then "HTN PT"
       else "UPDM"
       end

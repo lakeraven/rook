@@ -28,7 +28,6 @@ class Rook::Continuity::RunFromGpraTest < Minitest::Test
   CONDITION_CATEGORY = "http://terminology.hl7.org/CodeSystem/condition-category"
   LOCAL_LAB_SYSTEM = "https://example.test/synthetic/local-lab-code"
   SITE_DEPARTMENT_SYSTEM = "https://example.test/synthetic/department"
-  SITE_UNDETERMINED_EXT = "https://terminology.lakeraven.com/StructureDefinition/site-profile-undetermined"
   KEY_SYSTEM = "https://example.test/synthetic/patient-key"
   OTHER_SYSTEM = "https://example.test/synthetic/other-id"
 
@@ -985,12 +984,13 @@ class Rook::Continuity::RunFromGpraTest < Minitest::Test
     encounter(patient_id, id: id, date: date, klass: nil, clinic: nil, status: status)
   end
 
-  # The site-profile fail-closed shape (docs/measures/fhir-mapping.md): no IHS
-  # clinic coding, no class, an undetermined marker, the site's own coding kept.
+  # The site-profile mapping-gap shape (docs/measures/fhir-mapping.md): no IHS
+  # clinic coding, no class, the site's own coding kept. It carries no
+  # undetermined marker: a marked encounter holds its patient out and makes the
+  # run unreadable (see site_profile_report_round1_test.rb).
   def undetermined_encounter(patient_id, date: Date.new(2025, 6, 1))
     encounter(patient_id, date: date, klass: nil, clinic: nil).merge(
-      "type" => [ { "coding" => [ { "system" => SITE_DEPARTMENT_SYSTEM, "code" => "DEPT-X" } ] } ],
-      "extension" => [ { "url" => SITE_UNDETERMINED_EXT, "valueString" => "unmapped" } ]
+      "type" => [ { "coding" => [ { "system" => SITE_DEPARTMENT_SYSTEM, "code" => "DEPT-X" } ] } ]
     )
   end
 
@@ -1044,6 +1044,7 @@ class Rook::Continuity::RunFromGpraTest < Minitest::Test
       "category" => [ { "coding" => [ { "system" => OBS_CATEGORY, "code" => "vital-signs" } ] } ],
       "code" => { "coding" => [ { "system" => T::LOINC, "code" => "85354-9" } ] },
       "subject" => { "reference" => "Patient/#{patient_id}" },
+      "encounter" => { "reference" => "Encounter/enc-#{patient_id}" },
       "effectiveDateTime" => date.iso8601,
       "component" => [
         { "code" => { "coding" => [ { "system" => T::LOINC, "code" => "8480-6" } ] },

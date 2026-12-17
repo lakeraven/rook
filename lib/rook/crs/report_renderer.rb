@@ -7,9 +7,16 @@ module Rook
   module Crs
     # Text and HTML for a NationalGpraReport: banner, sources, period, one
     # row per measure, and the list of diabetic patients without a documented
-    # A1c. Verification status is read from the parity table and fails closed.
+    # A1c. A report built through a site profile also names the profile version,
+    # and a "Could not determine" section (the undetermined Encounter rows and
+    # the held-out patient count) shows when there is a profile or a held-out
+    # patient. Verification status is read from the parity table and fails
+    # closed; it is NOT_VERIFIED for every measure while any patient is held out or any
+    # undetermined Encounter row is listed. The section adds "Encounters not
+    # attributable to a patient: N" when N is above zero. A line "Blood pressure
+    # readings not placed on a known visit: N" shows when N is above zero.
     # An incomplete report (CRS 26.0 §1.2.1: DEMO status unreadable for a
-    # counted patient) reads NOT_VERIFIED for every measure, whatever the
+    # counted patient) also reads NOT_VERIFIED for every measure, whatever the
     # table says, and states each reason on an "Incomplete: " line (one line
     # saying no reason was given when the report gives none).
     class ReportRenderer
@@ -26,6 +33,9 @@ module Rook
       NO_NAME = "(no name recorded)"
       INCOMPLETE_PREFIX = "Incomplete: "
       NO_REASON_GIVEN = "the report gave no reason"
+      UNDETERMINED_HEADING = "Could not determine"
+      NO_UNDETERMINED = "No undetermined encounters."
+      NO_CODE = "(no code)"
 
       def initialize(report, sources:, parity_table:, provenance: nil)
         @report = report
@@ -38,6 +48,7 @@ module Rook
         lines = [ BANNER, "", "Sources" ]
         @sources.each { |source| lines << "#{plain(source.id)} #{plain(source.platform)}" }
         lines << ""
+        lines << version_text if version
         lines << "Period: #{period_start} to #{period_end}"
         lines << ""
         unless incomplete_reasons.empty?
@@ -46,6 +57,8 @@ module Rook
         end
         @report.results.each { |result| lines << measure_line(result) }
         lines << ""
+        lines.concat(undetermined_lines)
+        lines.push(unplaced_bp_text, "") if unplaced_bp?
         lines.concat(patient_list_lines)
         finish_text(lines.join("\n"))
       end
@@ -63,9 +76,12 @@ module Rook
           "<p class=\"banner\">#{h BANNER}</p>",
           "<h1>#{h "CRS National GPRA Report"}</h1>",
           sources_html,
+          version_html,
           "<p>#{h "Period: #{period_start} to #{period_end}"}</p>",
           *incomplete_html,
           measures_table_html,
+          undetermined_html,
+          unplaced_bp_html,
           patient_list_html,
           "<footer>",
           "<p class=\"provenance\">#{h @provenance}</p>",
@@ -190,7 +206,7 @@ module Rook
       end
 
       def status_text(result)
-        return NOT_VERIFIED unless report_complete?
+        return NOT_VERIFIED if unverifiable? || !report_complete?
 
         @parity.matches?(result) ? MATCHES : NOT_VERIFIED
       end
@@ -219,6 +235,88 @@ module Rook
 
       def incomplete_html
         incomplete_reasons.map { |reason| "<p class=\"incomplete\">#{h incomplete_text(reason)}</p>" }
+      end
+
+      def version
+        @report.site_profile_version
+      end
+
+      # Any undetermined Encounter row or held-out patient: the counts are
+      # not the whole population, so no measure verifies.
+      def unverifiable?
+        held_out? || unattributed? || !@report.undetermined_encounters.empty?
+      end
+
+      def unattributed?
+        @report.unattributed_undetermined_encounters.positive?
+      end
+
+      def unattributed_html
+        "\n<p>#{h unattributed_text}</p>" if unattributed?
+      end
+
+      def unplaced_bp?
+        @report.unresolved_bp_readings.positive?
+      end
+
+      def unplaced_bp_html
+        "<p>#{h unplaced_bp_text}</p>" if unplaced_bp?
+      end
+
+      def unplaced_bp_text
+        "Blood pressure readings not placed on a known visit: #{@report.unresolved_bp_readings}"
+      end
+
+      def held_out?
+        !@report.undetermined_patients.empty?
+      end
+
+      def undetermined_section?
+        !version.nil? || held_out? || unattributed?
+      end
+
+      def version_text
+        "Site profile version: #{plain(version)}"
+      end
+
+      def version_html
+        "<p>#{h "Site profile version: #{version}"}</p>" if version
+      end
+
+      def undetermined_row_text(row)
+        "#{plain(row.code.nil? ? NO_CODE : row.code)} #{plain(row.reason)} #{plain(row.count)}"
+      end
+
+      def unattributed_text
+        "Encounters not attributable to a patient: #{@report.unattributed_undetermined_encounters}"
+      end
+
+      def held_out_text
+        "Patients held out of every measure: #{@report.undetermined_patients.size}"
+      end
+
+      def undetermined_lines
+        return [] unless undetermined_section?
+
+        rows = @report.undetermined_encounters
+        lines = [ UNDETERMINED_HEADING ]
+        lines.concat(rows.empty? ? [ NO_UNDETERMINED ] : rows.map { |row| undetermined_row_text(row) })
+        lines << held_out_text
+        lines << unattributed_text if unattributed?
+        lines << ""
+      end
+
+      def undetermined_html
+        return unless undetermined_section?
+
+        rows = @report.undetermined_encounters
+        body =
+          if rows.empty?
+            "<p>#{h NO_UNDETERMINED}</p>"
+          else
+            "<ul>\n#{rows.map { |row| "<li>#{h undetermined_row_text(row)}</li>" }.join("\n")}\n</ul>"
+          end
+        "<h2>#{h UNDETERMINED_HEADING}</h2>\n#{body}\n<p>#{h held_out_text}</p>#{unattributed_html}"
       end
 
       def period_start
@@ -283,7 +381,7 @@ module Rook
 
       # Data must not be able to insert lines into the text report.
       def plain(value)
-        value.to_s.gsub(/[[:cntrl:]]+/, " ")
+        value.to_s.gsub(/[\p{C}\p{Zl}\p{Zp}]+/, " ")
       end
 
       def css
