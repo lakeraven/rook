@@ -118,3 +118,16 @@ Then(/^the run counts (\d+) undetermined influenza records?$/) do |count|
   parity_assert(actual == count.to_i,
     "expected #{count} undetermined influenza record(s), got #{actual.inspect}")
 end
+
+INFLUENZA_GAP_LABELS = {
+  "Influenza 6 months-17" => 0,
+  "Influenza 18+" => 1
+}.freeze
+
+Then(/^"([^"]*)" has a "([^"]*)" care gap saying Rook cannot determine the answer$/) do |patient, label|
+  index = INFLUENZA_GAP_LABELS.fetch(label) { raise "unknown influenza measure label #{label.inspect}" }
+  gap = report.influenza_results.fetch(index).care_gaps.find { |g| g.patient.id == patient }
+  parity_assert(gap, "expected #{patient} to have a #{label.inspect} care gap")
+  parity_assert(gap.reason.include?("cannot determine"),
+    "expected #{label.inspect} care gap reason to include \"cannot determine\", got #{gap.reason.inspect}")
+end

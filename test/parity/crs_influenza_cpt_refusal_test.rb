@@ -141,6 +141,7 @@ class CrsInfluenzaCptRefusalTest < Minitest::Test
       record = cpt_refusal("cptref-12", "90686", date, reasons: %w[N R])
       report = report_for(patient("cptref-12", ADULT_30), record)
       assert_undetermined report, "cptref-12", ADULT, "CPT refusal reasons N+R, date #{date.inspect}"
+      assert_equal 0, report.undetermined_influenza_records if date
     end
   end
 
@@ -149,6 +150,7 @@ class CrsInfluenzaCptRefusalTest < Minitest::Test
       record = with_codings(cpt_refusal("cptref-13", "90686", date), CPT, %w[90686 99213])
       report = report_for(patient("cptref-13", ADULT_30), record)
       assert_undetermined report, "cptref-13", ADULT, "CPT 90686 + 99213 refusal, date #{date.inspect}"
+      assert_equal 0, report.undetermined_influenza_records if date
     end
   end
 
@@ -162,6 +164,64 @@ class CrsInfluenzaCptRefusalTest < Minitest::Test
       cpt_refusal("cptref-14", "90686", day, reasons: [ "R" ])
     )
     assert_undetermined report, "cptref-14", ADULT, "same-day 90686 N and R refusals"
+    assert_equal 0, report.undetermined_influenza_records
+  end
+
+  def test_same_day_n_refusal_with_r_competitor_of_unreadable_status_cannot_be_determined
+    day = Date.new(2025, 10, 1)
+    [ "unknown", :absent, "cancelled", 42 ].each_with_index do |status, i|
+      pid = "cptref-19-#{i}"
+      n = cpt_refusal(pid, "90686", day, reasons: [ "N" ])
+      r = with_status(cpt_refusal(pid, "90686", day, reasons: [ "R" ]), status)
+      report = report_for(patient(pid, ADULT_30), n, r)
+      assert_undetermined report, pid, ADULT, "same-day N and R (R status #{status.inspect})"
+      assert_equal 0, report.undetermined_influenza_records
+    end
+  end
+
+  def test_same_day_n_refusal_still_counts_when_r_competitor_is_not_a_refusal
+    day = Date.new(2025, 10, 1)
+    %w[entered-in-error completed].each do |status|
+      pid = "cptref-20-#{status.tr('-', '_')}"
+      report = report_for(
+        patient(pid, ADULT_30),
+        cpt_refusal(pid, "90686", day, reasons: [ "N" ]),
+        cpt_refusal(pid, "90686", day, reasons: [ "R" ], status: status)
+      )
+      assert_counts true, report, pid, ADULT, "N refusal beside same-day R with status #{status}"
+    end
+  end
+
+  def test_same_day_cpt_refusal_conflict_is_order_independent
+    day = Date.new(2025, 10, 1)
+    report = report_for(
+      patient("cptref-21", ADULT_30),
+      cpt_refusal("cptref-21", "90686", day, reasons: [ "R" ]),
+      cpt_refusal("cptref-21", "90686", day, reasons: [ "N" ])
+    )
+    assert_undetermined report, "cptref-21", ADULT, "same-day 90686 R then N refusals"
+    assert_equal 0, report.undetermined_influenza_records
+  end
+
+  def test_same_day_cpt_refusal_conflict_uses_the_calendar_date_of_performed_date_time
+    n = cpt_refusal("cptref-22", "90686", Date.new(2025, 10, 1), reasons: [ "N" ])
+    n["performedDateTime"] = "2025-10-01T08:00:00Z"
+    r = cpt_refusal("cptref-22", "90686", Date.new(2025, 10, 1), reasons: [ "R" ])
+    r["performedDateTime"] = "2025-10-01T17:30:00Z"
+    report = report_for(patient("cptref-22", ADULT_30), n, r)
+    assert_undetermined report, "cptref-22", ADULT, "same calendar day N and R with times"
+    assert_equal 0, report.undetermined_influenza_records
+  end
+
+  def test_same_day_cpt_refusal_conflict_after_period_end_is_plain_absence
+    day = Date.new(2026, 1, 1)
+    report = report_for(
+      patient("cptref-23", ADULT_30),
+      cpt_refusal("cptref-23", "90686", day, reasons: [ "N" ]),
+      cpt_refusal("cptref-23", "90686", day, reasons: [ "R" ])
+    )
+    assert_absent report, "cptref-23", ADULT, "same-day N and R after period end"
+    assert_equal 0, report.undetermined_influenza_records
   end
 
   def test_conflicting_cpt_refusals_on_different_days_still_counts_the_n_refusal

@@ -93,12 +93,16 @@ Feature: Influenza GPRA measures (CRS 26.0; §2.3.1)
     When the National GPRA report is run
     Then "FLU-CPT-R" is not in the "Influenza 18+" GPRA numerator
 
+  # Recorded divergence: CPTREFT^BGP0UTL1 has no conflict rule, so CRS counts
+  # the N refusal; Rook cannot determine (issue rook#273, fail closed; see
+  # docs/measures/influenza.md).
   Scenario: Conflicting reasons cannot be determined
     Given a User Population patient "FLU-CPT-CONFLICT" aged 30 at period end
     And "FLU-CPT-CONFLICT" has an influenza vaccine CPT "90686" refusal with reason "N" recorded 2025-10-01
     And "FLU-CPT-CONFLICT" has an influenza vaccine CPT "90686" refusal with reason "R" recorded 2025-10-01
     When the National GPRA report is run
     Then "FLU-CPT-CONFLICT" is not in the "Influenza 18+" GPRA numerator
+    And "FLU-CPT-CONFLICT" has a "Influenza 18+" care gap saying Rook cannot determine the answer
 
   Scenario: An undated refusal is undetermined
     Given a User Population patient "FLU-CPT-UNDATED" aged 30 at period end
