@@ -28,7 +28,7 @@ Options considered:
 Hosted options put patient data in Lakeraven's environment, and a site server
 needs IT work before any value is shown. A workstation runner adds no new place
 for patient data: the files already sit on that machine and the shared drive.
-It needs no new network path, and it is no less available than the analyst's
+It needs no new patient-data network path, and it is no less available than the analyst's
 current process.
 
 ## Decision
@@ -37,7 +37,8 @@ current process.
    `status`). Each command has documented exit codes, so a scheduler (Windows
    Task Scheduler, cron, systemd) can run it unattended. The runner is a batch
    job, not a server: it opens no ports. Changed by ADR 0005: the runner
-   still opens none, but its database publishes one port on loopback.
+   still opens none, but its database publishes one port on loopback, and
+   the commands also include `backup`.
 2. **The first deployment at a site runs on the analyst's workstation.** It
    comes as a signed Windows installer with a bundled Ruby runtime and a
    PostgreSQL that listens on localhost only. Superseded by ADR 0005: it
@@ -56,7 +57,9 @@ current process.
    is the containerised PostgreSQL only.
 5. **Operational status is data, not a separate UI.** Run log, rejected files,
    review items and source coverage are written to tables the BI tool shows as
-   a "data health" page.
+   a "data health" page. Narrowed by ADR 0004: the first slice writes run
+   log and rejected files (`file_status`); review items and source coverage
+   come later.
 6. **No system-level EHR credential lives on a workstation.** Bulk FHIR (#64)
    and service SFTP accounts run only on an always-on server deployment, which
    uses the same CLI and the same database schema.
@@ -72,7 +75,10 @@ current process.
 - The disk holding the database must be encrypted. The installer checks and
   warns, and setup documents it.
 - Moving to a server is a relocation, not a rewrite: same commands, same
-  schema, same mappings.
+  schema, same mappings. Narrowed by ADR 0005: each hosting model still needs
+  its own ADR.
 - ADR 0005 replaces the installer with container images. The installer
   consequences above no longer apply: the runtime install needs IT approval
-  instead, and disk encryption is a promise documented at setup.
+  instead, and disk encryption is a promise documented at setup. Setup and
+  upgrades need registry access, or an offline image import; no patient data
+  uses that path.

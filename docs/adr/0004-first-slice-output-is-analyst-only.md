@@ -68,21 +68,26 @@ not beside the extracts on the shared drive, for two reasons:
 2. **Protection moves from the numbers to where they live.** ADR 0005 says
    where the tables live and which of its protections are enforced or only
    promised. Whatever the storage, the runner:
-   - owns its schema, and on each run drops what it does not write, revokes
-     all grants other than its own and clears default privileges;
-   - checks on each run who holds privileges on the schema, and refuses to
-     publish (exit 2) if any ordinary role other than its own and the read
-     role has them;
+   - owns its reporting schema, and on each run drops what it does not write,
+     revokes all grants other than its own and clears default privileges;
+   - keeps the patient-key crosswalk (#163) in a separate schema that
+     persists across runs and that the read role cannot read;
+   - checks on each run who can read either schema, and refuses to publish
+     (exit 2) if anyone other than its own role and the read role can. The
+     check covers direct grants, membership in either role, the predefined
+     read-all roles such as `pg_read_all_data`, and any role that can create
+     roles;
    - is never a database superuser. Superusers and anyone who can administer
-     the machine or the storage are outside what the runner can exclude;
-   - gives the read role to the analyst's BI tool only.
+     the machine or the storage are outside what the runner can exclude.
+
+   The read role is for the analyst's BI tool only. That is a promise.
 
    Server and hosted deployments are outside this ADR. A future ADR decides
    whether these tables move there unchanged, and defines any release
    database for a second reader.
 3. **Sharing the output is outside what this slice supports.** That covers:
    - publishing a report built on these tables to a BI service;
-   - copying the files to a shared location;
+   - exporting the tables to a shared location;
    - giving another login the read role.
 
    A BI report file built on these tables, such as a Power BI `.pbix`, holds
@@ -108,15 +113,21 @@ What is enforced by software and what is a promise, independent of storage
 
 | Claim | How it holds |
 |---|---|
-| No ordinary role other than the runner's and the read role has privileges on the schema | **Enforced** on each run |
+| No role other than the runner's and the read role can read the reporting or crosswalk schema, directly, by membership or through a predefined read-all role | **Enforced** on each run |
+| The read role cannot read the crosswalk | **Enforced** on each run |
 | No stale table or grant remains readable | **Enforced** on each run |
 | Superusers and machine or storage administrators cannot read the tables | **Promise** |
 | The BI report file and its backups stay local, unsynced and private | **Promise**: Rook cannot see where it is saved |
 | No one but the analyst reads the tables | **Promise** |
+| The read role is used only by the analyst's BI tool | **Promise** |
+| Nothing leaves the site, support requests included | **Promise** |
+| Small counts are hidden during a screen share | **Promise**: a BI report setting |
+| Each site confirms the analyst is the only reader before go-live | **Promise** |
+| The covered entity documents its minimum necessary determination before go-live | **Promise** |
 
 ## Retention
 
-- Tables are replaced on each run.
+- Reporting tables are replaced on each run. The crosswalk persists.
 - The run log is appended. It holds run times, exit codes and file counts
   only: no visit counts, file names or patient data.
 - Where the data, backups and secrets are kept, and how uninstall removes
