@@ -33,7 +33,9 @@ module ParityHarness
       "Depression Screening 18+",
       "Dental Access",
       "Dental Sealants",
-      "Topical Fluoride"
+      "Topical Fluoride",
+      "Influenza 6 months-17",
+      "Influenza 18+"
     ].freeze
     PLATFORMS = PopulationRenderer::PLATFORMS
     CAUSES = %w[supplemental-fact rook-bug crs-bug intentional-modernization].freeze

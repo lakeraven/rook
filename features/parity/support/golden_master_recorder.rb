@@ -43,6 +43,10 @@ module ParityHarness
   # mapped measure whose denominator is empty is left out of measures.
   # omitted_measures is those labels, sorted, after the last successful
   # record. Recording raises when every mapped measure would be left out.
+  # REQUIRED_MEASURES (the two influenza labels, rook#257) are never left
+  # out: a mapped required label whose CRS measure is absent from the report
+  # result, or whose denominator is empty after read-back, raises one Error
+  # naming every such label, before any file is written.
   # new takes measure_labels (default MEASURE_LABELS), stores a
   # deep-frozen copy, and checks that copy with assert_measure_labels!.
   # Each key array is duplicated with its strings duplicated and frozen,
@@ -100,8 +104,16 @@ module ParityHarness
       [ "Dental Sealants", "With intact dental sealants (GPRA)" ] =>
         "Dental Sealants",
       [ "Topical Fluoride", "With topical fluoride application (GPRA)" ] =>
-        "Topical Fluoride"
+        "Topical Fluoride",
+      [ "Influenza 6 months-17", "Documented Influenza IZ 6 mos - 17 yrs (GPRA)" ] =>
+        "Influenza 6 months-17",
+      [ "Influenza", "Documented Influenza IZ 18+ (GPRAMA)" ] =>
+        "Influenza 18+"
     }.freeze
+    # Labels a recording must carry (rook#257). When the CRS result lacks the
+    # measure, or its denominator is empty after read-back, record raises
+    # before anything is written. Never recorded as 0/0, never omitted.
+    REQUIRED_MEASURES = [ "Influenza 6 months-17", "Influenza 18+" ].freeze
     private_constant :CRS_NAME_WIDTH
 
     def self.assert_measure_labels!(labels)
@@ -130,6 +142,11 @@ module ParityHarness
       end
     end
     assert_measure_labels!(MEASURE_LABELS)
+    REQUIRED_MEASURES.each do |label|
+      next if ParityTable::MEASURES.include?(label) && MEASURE_LABELS.value?(label)
+
+      raise Error, "#{PREFIX}: required measure #{label} is not a mapped parity measure"
+    end
 
     # File name is the literal stem "crs-v26-" plus the inclusive bounds,
     # never a name derived from the period year. The stem is
@@ -272,7 +289,10 @@ module ParityHarness
       report = @report_for.call(twin)
       hrn_to_parity, hrns_by_parity = health_record_numbers(report, planted)
       result = report.run(period: population.period)
-      crs_measures = read_measures(result, hrn_to_parity, hrns_by_parity, printed)
+      absent = absent_required(result)
+      crs_measures = read_measures(result, hrn_to_parity, hrns_by_parity, printed, skip: absent.values)
+      require_any_seeded_denominator!(crs_measures)
+      require_required_rows!(crs_measures, absent)
       measures, omitted = parity_measures(crs_measures)
       require_population_unchanged!(population_sha)
       body = "#{JSON.pretty_generate(document(population, image, bgp, measures))}\n"
@@ -370,10 +390,46 @@ module ParityHarness
       raise Error, "#{PREFIX}: #{detail} share a health record number"
     end
 
-    def read_measures(result, hrn_to_parity, hrns_by_parity, printed_by_parity)
+    # { label => CRS measure name } for each mapped required label whose CRS
+    # measure is not in the report result at all.
+    def absent_required(result)
+      return {} unless result.is_a?(Hash)
+
+      @measure_labels.each_with_object({}) do |((crs_name, _list_name), label), absent|
+        absent[label] = crs_name if REQUIRED_MEASURES.include?(label) && !result.key?(crs_name)
+      end
+    end
+
+    # Nothing seeded in any mapped CRS denominator is the more basic failure,
+    # so it is named before a required label is.
+    def require_any_seeded_denominator!(crs_measures)
+      present = @measure_labels.filter_map do |(crs_name, _list_name), label|
+        [ label, crs_measures.fetch(crs_name) ] if crs_measures.key?(crs_name)
+      end.to_h
+      return if present.empty?
+
+      require_seeded_denominator!(present)
+    end
+
+    # A required label whose CRS measure is absent, or whose denominator is
+    # empty after read-back, fails the recording before any file is written.
+    # One Error names every such label in ParityTable::MEASURES order.
+    def require_required_rows!(crs_measures, absent)
+      empty = @measure_labels.filter_map do |(crs_name, _list_name), label|
+        next unless REQUIRED_MEASURES.include?(label) && !absent.key?(label)
+
+        label if crs_measures.fetch(crs_name).fetch("denominator").empty?
+      end
+      missing = ParityTable::MEASURES.select { |label| absent.key?(label) || empty.include?(label) }
+      return if missing.empty?
+
+      raise Error, "#{PREFIX}: the CRS output has no rows for #{missing.join(", ")}"
+    end
+
+    def read_measures(result, hrn_to_parity, hrns_by_parity, printed_by_parity, skip: [])
       raise Error, "#{PREFIX}: CRS report returned no measure results" unless result.is_a?(Hash)
 
-      CrsReport::MEASURES.to_h do |measure|
+      CrsReport::MEASURES.reject { |measure| skip.include?(measure.name) }.to_h do |measure|
         name = measure.name
         entry = read_measure(measure, result[name], hrn_to_parity, hrns_by_parity, printed_by_parity)
         [ name, entry ]

@@ -75,6 +75,18 @@ module ParityHarness
     V_DENTAL_FILE = "9000010.05"
     V_EXAM_FILE = "9000010.13"
     ADA_FILE = "9999999.31"
+    IMMUNIZATION_FILE = "9999999.14"
+    V_IMMUNIZATION_FILE = "9000010.11"
+    CONTRAINDICATION_FILE = "9002084.11"
+    CONTRA_REASON_FILE = "9002084.81"
+    REFUSAL_FILE = "9000022"
+    REFUSAL_TYPE_FILE = "9999999.73"
+    # The CVX code as the population carries it, and the PCC REASON NOT DONE
+    # codes (#9000022 field .07). Defined here so the seeder does not depend
+    # on ParityPopulation.
+    CVX_CODE = /\A[1-9]\d{0,2}\z/
+    REFUSAL_REASONS = %w[R N F P U S].freeze
+    REFUSAL_TYPE_NAME = "IMMUNIZATION"
     EXAM_FILE = "9999999.15"
     LAB_TEST_FILE = "60"
     LAB_LOINC_FILE = "95.3"
@@ -341,6 +353,65 @@ module ParityHarness
         raise SeedRejected, "no ADA code #{code} on the twin" if ada.nil?
 
         file_v_visit_fact(V_DENTAL_FILE, "V DENTAL #{code}", ada[:ien], dfn, visit_ien)
+      end
+    end
+
+    # V IMMUNIZATION (#9000010.11): .01 the IMMUNIZATION (#9999999.14) entry
+    # whose CVX (.03) is exactly +cvx+, .02 the patient, .03 the visit. One DDR
+    # FILER ADD as the provider, read back with flags "I". The visit must be
+    # one this seeder opened for that patient, and the CVX exactly one
+    # IMMUNIZATION entry (none, or more than one, is SeedRejected before any
+    # write: CRS resolves a CVX with $O(^AUTTIMM("C",CVX,0)), so two entries
+    # would make the seeded pointer ambiguous).
+    # @return [Integer] V IMMUNIZATION IEN
+    def seed_immunization(visit_ien:, dfn:, cvx:)
+      require_cvx(cvx)
+      seeded_visit(visit_ien, dfn)
+      @twin.as_provider do
+        vaccine = vaccine_ien(cvx)
+        file_v_visit_fact(V_IMMUNIZATION_FILE, "V IMMUNIZATION #{cvx}", vaccine, dfn, visit_ien)
+      end
+    end
+
+    # BI PATIENT CONTRAINDICATIONS (#9002084.11): .01 the patient, .02 the
+    # vaccine (as seed_immunization resolves +cvx+), .03 the BI TABLE CONTRA
+    # REASON (#9002084.81) entry whose .01 is exactly +reason+, .04 DATE NOTED.
+    # +date+ is a Date. One DDR FILER ADD as the provider, read back on
+    # .01-.04 with flags "I"; a read-back that differs is SeedRejected.
+    # @return [Integer] contraindication IEN
+    def seed_contraindication(dfn:, cvx:, reason:, date:)
+      require_cvx(cvx)
+      require_seed_date(date, "contraindication")
+      raise ArgumentError, "contraindication reason #{reason.inspect} must be a non-empty String" unless reason.is_a?(String) && !reason.strip.empty?
+
+      @twin.as_provider do
+        vaccine = vaccine_ien(cvx)
+        reason_ien = exact_entry(CONTRA_REASON_FILE, reason, "contraindication reason")
+        file_entry(CONTRAINDICATION_FILE, "contraindication #{cvx}",
+          { ".01" => Integer(dfn).to_s, ".02" => vaccine.to_s, ".03" => reason_ien.to_s, ".04" => fm_date(date).to_s })
+      end
+    end
+
+    # PCC refusal (#9000022), an NMI refusal of an immunization: .01 SERVICE
+    # TYPE, the REFUSAL TYPE (#9999999.73) entry named exactly "IMMUNIZATION",
+    # .02 the patient, .03 the date, .05 POINTER FILE "9999999.14", .06 POINTER
+    # VALUE the vaccine IEN (as a String), .07 the reason, one of R N F P U S.
+    # One DDR FILER ADD as the provider, read back on the six filed fields
+    # with flags "I".
+    # @return [Integer] refusal IEN
+    def seed_refusal(dfn:, cvx:, reason:, date:)
+      require_cvx(cvx)
+      require_seed_date(date, "refusal")
+      unless REFUSAL_REASONS.include?(reason)
+        raise ArgumentError, "refusal reason #{reason.inspect} is not one of #{REFUSAL_REASONS.join(" ")}"
+      end
+
+      @twin.as_provider do
+        vaccine = vaccine_ien(cvx)
+        type_ien = exact_entry(REFUSAL_TYPE_FILE, REFUSAL_TYPE_NAME, "refusal type")
+        file_entry(REFUSAL_FILE, "refusal #{cvx}",
+          { ".01" => type_ien.to_s, ".02" => Integer(dfn).to_s, ".03" => fm_date(date).to_s,
+            ".05" => IMMUNIZATION_FILE, ".06" => vaccine.to_s, ".07" => reason })
       end
     end
 
@@ -891,6 +962,13 @@ module ParityHarness
     # .03 visit, then a read-back of the three with flags "I".
     def file_v_visit_fact(file, label, pointer_ien, dfn, visit_ien)
       expected = { ".01" => Integer(pointer_ien).to_s, ".02" => Integer(dfn).to_s, ".03" => Integer(visit_ien).to_s }
+      file_entry(file, label, expected)
+    end
+
+    # One DDR FILER ADD of +expected+ (field => value) on +file+, then a
+    # read-back of every field with flags "I".
+    # @return [Integer] the new entry's IEN
+    def file_entry(file, label, expected)
       rows = expected.map { |field, filed| { file: file, field: field, iens: "+1,", value: filed } }
       result = RpmsRpc::DdrFileman.filer(mode: "ADD", rows: rows)
       raise SeedRejected, "#{label} filer refused: #{lab_refusal(result)}" unless result && result[:success]
@@ -913,6 +991,38 @@ module ParityHarness
 
         raise SeedRejected, "#{label} field #{field} read back #{actual.inspect}, not #{wanted}"
       end
+    end
+
+    def require_cvx(cvx)
+      return if cvx.is_a?(String) && cvx.match?(CVX_CODE)
+
+      raise ArgumentError, "cvx #{cvx.inspect} must be a CVX code string of 1-3 digits with no leading zero"
+    end
+
+    def require_seed_date(date, kind)
+      return if date.instance_of?(Date)
+
+      raise ArgumentError, "#{kind} date #{date.inspect} must be a Date"
+    end
+
+    # The IMMUNIZATION entry on the C (CVX) index whose CVX piece (.03) is
+    # exactly +cvx+. The index match is a prefix, so entries are filtered
+    # here; none, or more than one, is SeedRejected naming the CVX.
+    def vaccine_ien(cvx)
+      rows = RpmsRpc::DdrFileman.list_all(file: IMMUNIZATION_FILE, fields: "@;.01;.03", xref: "C")
+        .select { |entry| entry[:pieces][1] == cvx }
+      raise SeedRejected, "no IMMUNIZATION with CVX #{cvx} on the twin" if rows.empty?
+      raise SeedRejected, "CVX #{cvx} is on the twin more than once" if rows.size > 1
+
+      Integer(rows.first[:ien])
+    end
+
+    # The entry of a small lookup file whose .01 is exactly +name+.
+    def exact_entry(file, name, what)
+      entry = exact_indexed(file, "B", name)
+      raise SeedRejected, "no #{what} #{name} on the twin" if entry.nil?
+
+      Integer(entry[:ien])
     end
 
     def exact_indexed(file, xref, value)

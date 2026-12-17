@@ -19,7 +19,11 @@ module ParityHarness
   # seed_patient, visits, vitals, labs, dentals, exams, problems, POVs, then a
   # deceased date. A dentals row is one seed_dental call and an exams row one
   # seed_exam call (rook#150), each with the visit's ref, the patient's ref and
-  # the population's own code.
+  # the population's own code. Influenza (rook#257) adds immunizations
+  # (seed_immunization, with the visit's ref), contraindications and refusals
+  # (seed_contraindication and seed_refusal, each with the patient's ref, the
+  # CVX, the reason and the date), one call per row after the exams and before
+  # the problems.
   # Problems precede POVs because
   # BEHOENPC SAVE reuses the patient's undeleted problem for the concept,
   # while BGOPROB SET never dedupes; seeding the problem first leaves one
@@ -95,6 +99,9 @@ module ParityHarness
       "vitals" => { method: :seed_measurement, reason: nil }.freeze,
       "dentals" => { method: :seed_dental, reason: nil }.freeze,
       "exams" => { method: :seed_exam, reason: nil }.freeze,
+      "immunizations" => { method: :seed_immunization, reason: nil }.freeze,
+      "contraindications" => { method: :seed_contraindication, reason: nil }.freeze,
+      "refusals" => { method: :seed_refusal, reason: nil }.freeze,
       "deceased" => { method: :seed_death, reason: nil }.freeze,
       "gpra_taxonomy" => {
         method: nil,
@@ -144,7 +151,10 @@ module ParityHarness
       "vitals" => :rendered,
       "deceased" => :rendered,
       "dentals" => :rendered,
-      "exams" => :rendered
+      "exams" => :rendered,
+      "immunizations" => :rendered,
+      "contraindications" => :rendered,
+      "refusals" => :rendered
     }.freeze
 
     VISIT_FIELDS = {
@@ -355,8 +365,8 @@ module ParityHarness
       raise ArgumentError, "#{parity_id} problem status #{status.inspect} is outside the problem status table"
     end
 
-    # Per patient: seed_patient, visits, vitals, labs, dentals, exams, problems,
-    # then POVs.
+    # Per patient: seed_patient, visits, vitals, labs, dentals, exams,
+    # immunizations, contraindications, refusals, problems, then POVs.
     # BEHOENPC SAVE reuses the patient's undeleted problem for the concept,
     # while BGOPROB SET never dedupes; seeding the problem first leaves one
     # entry. Labs follow vitals and precede problems.
@@ -368,6 +378,9 @@ module ParityHarness
         lab_calls(patient) +
         coded_calls(patient, "dentals") +
         coded_calls(patient, "exams") +
+        immunization_calls(patient) +
+        dated_calls(patient, "contraindications") +
+        dated_calls(patient, "refusals") +
         problem_calls(patient) +
         pov_calls(patient) +
         death_calls(patient)
@@ -423,6 +436,26 @@ module ParityHarness
         args = { visit_ien: { ref: "#{parity_id}/#{row.fetch("visit")}" }, dfn: { ref: parity_id },
                  code: row.fetch("code") }
         call(parity_id, ref, fact, args)
+      }
+    end
+
+    def immunization_calls(patient)
+      parity_id = patient.parity_id
+      patient.immunizations.each_with_index.map { |row, index|
+        args = { visit_ien: { ref: "#{parity_id}/#{row.fetch("visit")}" }, dfn: { ref: parity_id },
+                 cvx: row.fetch("cvx") }
+        call(parity_id, "#{parity_id}/immunizations/#{index + 1}", "immunizations", args)
+      }
+    end
+
+    # contraindications and refusals: population order, 1-based, one call per
+    # row with the population's own cvx, reason and date.
+    def dated_calls(patient, fact)
+      parity_id = patient.parity_id
+      patient.public_send(fact).each_with_index.map { |row, index|
+        args = { dfn: { ref: parity_id }, cvx: row.fetch("cvx"), reason: row.fetch("reason"),
+                 date: row.fetch("date") }
+        call(parity_id, "#{parity_id}/#{fact}/#{index + 1}", fact, args)
       }
     end
 
