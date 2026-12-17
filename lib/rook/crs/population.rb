@@ -557,12 +557,14 @@ module Rook
         nil
       end
 
-      # -- Influenza (§2.3.1; FLU^BGP0D37, NMIREF^BGP0UTL1; rook#256) ----------
+      # -- Influenza (§2.3.1; FLU^BGP0D37, NMIREF^BGP0UTL1, CPTREFT^BGP0UTL1; rook#256, rook#273) --
 
       # A documented influenza vaccine (Immunization CVX, CPT/HCPCS Procedure
       # or ICD-9 POV) in the vaccine window, an Anaphylaxis contraindication,
-      # or an NMI refusal, the last two dated from birth through the period
-      # end. Undated or malformed-dated records never count.
+      # or an NMI refusal (Immunization via NMIREF^BGP0UTL1, or a not-done
+      # CPT Procedure via CPTREFT^BGP0UTL1). Contraindications and both
+      # refusals are dated from birth through the period end. Undated or
+      # malformed-dated records never count.
       def influenza_vaccinated_or_excepted?(period)
         window = influenza_vaccine_window(period)
         influenza_evidence.any? do |kind, raw_date|
@@ -715,16 +717,20 @@ module Rook
 
       # Influenza evidence as [kind, raw date] pairs, classified by status or
       # form and code BEFORE the date is read. :vaccine records are dated by the
-      # vaccine window; :history records (contraindication, NMI refusal) from
-      # birth through the period end.
+      # vaccine window; :history records (contraindication, Immunization NMI
+      # refusal, CPT NMI refusal) from birth through the period end. A CPT NMI
+      # refusal in a same-day conflict (rook#273) is left out, so it neither
+      # counts nor adds to the undated count.
       def influenza_evidence
         vaccines = immunizations.select { |r| r["status"] == "completed" && influenza_cvx_coded?(r["vaccineCode"]) }
         refusals = immunizations.select { |r| nmi_influenza_refusal?(r) }
         cpts = influenza_procedures.select { |r| r["status"] == "completed" && influenza_cpt_coded?(r["code"]) }
+        cpt_refusals = influenza_procedures.select { |r| cpt_nmi_refusal?(r) && !same_day_conflicting_cpt_refusal?(r) }
         povs = influenza_povs.select { |c| verification_state(c) == :verified && influenza_dx_coded?(c["code"]) }
         contraindications = allergy_intolerances.select { |r| influenza_contraindication?(r) }
         [ [ vaccines, :vaccine, "occurrenceDateTime" ], [ cpts, :vaccine, "performedDateTime" ],
           [ povs, :vaccine, "recordedDate" ], [ refusals, :history, "occurrenceDateTime" ],
+          [ cpt_refusals, :history, "performedDateTime" ],
           [ contraindications, :history, "recordedDate" ] ].flat_map do |records, kind, key|
           records.map { |r| [ kind, r[key] ] }
         end
@@ -735,28 +741,31 @@ module Rook
       # arm uses, or has no parseable date.
       #   - an influenza-coded Immunization or Procedure whose status is
       #     outside its FHIR R4 value set, "unknown", absent or not a String
-      #     (vaccine window), or an NMI-reason influenza Immunization with such
-      #     a status (birth..period end);
+      #     (vaccine window), or an NMI-reason influenza Immunization or CPT
+      #     Procedure with such a status (birth..period end);
       #   - conflicting codings (an influenza code beside a non-influenza one
       #     in the one system the arm classifies by) on an Immunization (CVX),
-      #     a completed Procedure (CPT), a verified POV (ICD-9) or an active,
-      #     confirmed contraindication (CVX, or the Anaphylaxis reason beside
-      #     another in the contraindication system); refusal reasons mixing
-      #     N with another code. Codings in other systems are ignored;
+      #     a completed Procedure (CPT), a not-done CPT Procedure that carries
+      #     reason N, a verified POV (ICD-9) or an active, confirmed
+      #     contraindication (CVX, or the Anaphylaxis reason beside another in
+      #     the contraindication system); refusal reasons mixing N with another
+      #     code on an Immunization or an influenza CPT. Codings in other
+      #     systems are ignored;
+      #   - a CPT NMI refusal that shares a parseable date and a [BGP CPT FLU]
+      #     code with another Procedure that is not-done or whose status
+      #     cannot be read, unless that competitor is itself a clean N refusal,
+      #     when that date is in birth..period end (rook#273). The Immunization refusal
+      #     has no cross-record conflict rule;
       #   - a verificationStatus that is present but malformed on an
       #     influenza POV. A contraindication that is not active and
       #     confirmed is a "no", never undetermined.
       def unknown_status_influenza_record?(period)
         vaccine = vaccine_window_test(period)
         history = history_window_test(period)
-        unknown_status_immunization?(vaccine, history) ||
-          influenza_procedures.any? do |r|
-            unknown_dental_status?(r, PROCEDURE_STATUSES) && vaccine.call(r["performedDateTime"], strict: true) &&
-              !cpt_agreement(r["code"]).nil?
-          end ||
-          conflicting_immunization?(vaccine, history) || conflicting_procedure?(vaccine) ||
+        unknown_status_immunization?(vaccine, history) || unknown_status_procedure?(vaccine, history) ||
+          conflicting_immunization?(vaccine, history) || conflicting_procedure?(vaccine, history) ||
           conflicting_pov?(vaccine) || conflicting_contraindication?(history) ||
-          malformed_verification_influenza_record?(vaccine)
+          malformed_verification_influenza_record?(vaccine) || same_day_cpt_refusal_conflict?(history)
       end
 
       # A lambda: true when the raw date is parseable and in the window, or
@@ -781,6 +790,18 @@ module Rook
         end
       end
 
+      # The vaccine-window rule is unchanged. An N-reason CPT Procedure with
+      # an unknown status is also unreadable from birth through the period end.
+      def unknown_status_procedure?(vaccine, history)
+        influenza_procedures.any? do |r|
+          next false unless unknown_dental_status?(r, PROCEDURE_STATUSES)
+
+          (!cpt_agreement(r["code"]).nil? && vaccine.call(r["performedDateTime"], strict: true)) ||
+            (!cpt_agreement(r["code"]).nil? && n_reason_coded?(r["statusReason"]) &&
+              history.call(r["performedDateTime"], strict: true))
+        end
+      end
+
       def conflicting_immunization?(vaccine, history)
         immunizations.any? do |r|
           (r["status"] == "completed" && conflicting_cvx?(r["vaccineCode"]) &&
@@ -792,9 +813,13 @@ module Rook
         end
       end
 
-      def conflicting_procedure?(vaccine)
+      def conflicting_procedure?(vaccine, history)
         influenza_procedures.any? do |r|
-          r["status"] == "completed" && conflicting_cpt?(r["code"]) && vaccine.call(r["performedDateTime"])
+          (r["status"] == "completed" && conflicting_cpt?(r["code"]) && vaccine.call(r["performedDateTime"])) ||
+            (r["status"] == "not-done" && n_reason_coded?(r["statusReason"]) &&
+              (conflicting_cpt?(r["code"]) || (influenza_cpt_coded?(r["code"]) &&
+                conflicting_reasons?(r["statusReason"]))) &&
+              history.call(r["performedDateTime"]))
         end
       end
 
@@ -824,8 +849,8 @@ module Rook
         [ period.start_date, period.end_date - 365 ].max..period.end_date
       end
 
-      # FLCONT / NMIREF: from the date of birth through the period end. No
-      # usable birth date gives an empty window.
+      # FLCONT / NMIREF / CPTREFT: from the date of birth through the period
+      # end. No usable birth date gives an empty window.
       def influenza_history_window(period)
         born = self.class.parse_fhir_date(@patient["birthDate"])
         born ? born..period.end_date : (1..0)
@@ -886,6 +911,54 @@ module Rook
       def nmi_influenza_refusal?(immunization)
         immunization["status"] == "not-done" && influenza_cvx_coded?(immunization["vaccineCode"]) &&
           nmi_reason?(immunization["statusReason"])
+      end
+
+      # A not-done Procedure in [BGP CPT FLU] whose status reason is PCC
+      # refusal reason N (CPTREFT^BGP0UTL1). The subject already names a Patient.
+      def cpt_nmi_refusal?(procedure)
+        procedure["status"] == "not-done" && influenza_cpt_coded?(procedure["code"]) &&
+          nmi_reason?(procedure["statusReason"])
+      end
+
+      # CPTREFT counts an N refusal even beside an R of the same code on the
+      # same day. Rook does not (rook#273): another influenza Procedure that
+      # is a refusal (status not-done) or whose status cannot be read
+      # (unknown, absent, non-String, or outside the FHIR R4 value set),
+      # shares a [BGP CPT FLU] code and a parseable performedDateTime, and is
+      # not itself a clean N refusal (its pcc-refusal-reason may be R, absent
+      # or unreadable). A known non-refusal
+      # status (completed, entered-in-error, in-progress, and the rest of
+      # the value set) is no conflict.
+      def same_day_conflicting_cpt_refusal?(refusal)
+        day = self.class.parse_fhir_date(refusal["performedDateTime"])
+        return false unless day
+
+        influenza_procedures.any? do |other|
+          next false if other.equal?(refusal)
+          next false unless other["status"] == "not-done" || unknown_dental_status?(other, PROCEDURE_STATUSES)
+          next false unless shares_influenza_cpt?(refusal["code"], other["code"])
+          next false unless self.class.parse_fhir_date(other["performedDateTime"]) == day
+
+          !nmi_reason?(other["statusReason"])
+        end
+      end
+
+      # Undetermined only when the shared date is in birth..period end. A
+      # separate qualifying record still counts; the conflicted refusal is
+      # already excluded from #influenza_evidence.
+      def same_day_cpt_refusal_conflict?(history)
+        influenza_procedures.any? do |r|
+          cpt_nmi_refusal?(r) && same_day_conflicting_cpt_refusal?(r) &&
+            history.call(r["performedDateTime"], strict: true)
+        end
+      end
+
+      def shares_influenza_cpt?(left, right)
+        (influenza_cpt_codes(left) & influenza_cpt_codes(right)).any?
+      end
+
+      def influenza_cpt_codes(concept)
+        codes_in(concept, Terminology::CPT).select { |code| Terminology.influenza_cpt?(Terminology::CPT, code) }
       end
 
       # An AllergyIntolerance contraindicating an influenza vaccine with the
