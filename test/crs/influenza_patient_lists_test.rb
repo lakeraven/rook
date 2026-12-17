@@ -17,6 +17,9 @@ class InfluenzaPatientListsTest < Minitest::Test
   CVX = "http://hl7.org/fhir/sid/cvx"
   NDC = "http://hl7.org/fhir/sid/ndc"
   ACT_CODE = "http://terminology.hl7.org/CodeSystem/v3-ActCode"
+  CPT = "http://www.ama-assn.org/go/cpt"
+  ICD9 = "http://hl7.org/fhir/sid/icd-9-cm"
+  REFUSAL_REASON = "https://terminology.lakeraven.com/CodeSystem/pcc-refusal-reason"
 
   PEDS = "Influenza 6 months-17"
   ADULT = "Influenza 18+"
@@ -262,6 +265,138 @@ class InfluenzaPatientListsTest < Minitest::Test
     assert with.on_patient_list?("flu-list-trio", ADULT_WITH)
   end
 
+  # -- 7. Amendment round 1: an undated unknown-status record is undetermined --
+  #
+  # An influenza-coded Immunization (CVX 150) or Procedure (CPT 90686) whose
+  # status is unknown and whose date is missing or unparseable fails closed:
+  # the patient is undetermined, never on a "without" list. Rates and
+  # undetermined_influenza_records are unchanged.
+
+  UNKNOWN_STATUSES = { "unknown" => "unknown", "absent" => :absent }.freeze
+  BAD_DATES = { "undated" => nil, "malformed date" => "10/15/2025" }.freeze
+
+  def test_undated_immunization_with_unknown_status_is_undetermined_not_without
+    each_unknown_undated do |status, date, what|
+      pid = "flu-list-adl-imm-unk"
+      assert_undetermined_unknown_status(pid, with_status(immunization(pid, "150", date), status), "Immunization #{what}")
+    end
+  end
+
+  def test_undated_procedure_with_unknown_status_is_undetermined_not_without
+    each_unknown_undated do |status, date, what|
+      pid = "flu-list-adl-proc-unk"
+      assert_undetermined_unknown_status(pid, with_status(procedure(pid, "90686", date), status), "Procedure #{what}")
+    end
+  end
+
+  def test_undated_n_reason_immunization_refusal_with_unknown_status_is_undetermined_not_without
+    each_unknown_undated do |status, date, what|
+      pid = "flu-list-adl-imm-nref"
+      record = with_status(refusal_reason(immunization(pid, "150", date), "N"), status)
+      assert_undetermined_unknown_status(pid, record, "Immunization N refusal #{what}")
+    end
+  end
+
+  def test_undated_n_reason_procedure_refusal_with_unknown_status_is_undetermined_not_without
+    each_unknown_undated do |status, date, what|
+      pid = "flu-list-adl-proc-nref"
+      record = with_status(refusal_reason(procedure(pid, "90686", date), "N"), status)
+      assert_undetermined_unknown_status(pid, record, "Procedure N refusal #{what}")
+    end
+  end
+
+  def test_dated_unknown_status_immunization_outside_its_window_stays_without
+    pid = "flu-list-adl-unk-old"
+    report = report_for(patient(pid, ADULT_40), with_status(immunization(pid, "150", Date.new(2023, 10, 15)), "unknown"))
+    refute report.in_numerator?(pid, ADULT), "precondition: not in the 18+ numerator"
+    assert report.on_patient_list?(pid, ADULT_WITHOUT), "a dated unknown-status record outside its window is a plain no"
+    refute_includes undetermined_ids(report), pid
+    assert_equal 0, report.undetermined_influenza_records
+  end
+
+  # -- 8. Amendment round 1: returned lists cannot be changed by callers --------
+
+  def test_mutating_a_returned_influenza_patient_list_leaves_later_calls_unchanged
+    report = mixed_report
+    LISTS.each do |name|
+      original = report.patient_list(name).map(&:id)
+      outsider = report.patient_records.find { |record| !original.include?(record.id) }
+      refute_nil outsider, "precondition: #{name} leaves someone out"
+
+      list = report.patient_list(name)
+      begin
+        list << outsider
+      rescue FrozenError
+        nil
+      end
+      assert_equal original, report.patient_list(name).map(&:id), "#{name}: << changed a later call"
+      refute report.on_patient_list?(outsider.id, name), "#{name}: << changed on_patient_list?"
+
+      list = report.patient_list(name)
+      begin
+        list.clear
+      rescue FrozenError
+        nil
+      end
+      assert_equal original, report.patient_list(name).map(&:id), "#{name}: clear changed a later call"
+      original.each { |id| assert report.on_patient_list?(id, name), "#{name}: clear changed on_patient_list?(#{id})" }
+    end
+  end
+
+  def test_mutating_a_returned_influenza_undetermined_list_leaves_later_calls_unchanged
+    report = mixed_report
+    STRATA.each_key do |label|
+      original = report.influenza_undetermined_list(label).map { |gap| gap.patient.id }
+      refute_empty original, "precondition: #{label} has an undetermined patient"
+
+      list = report.influenza_undetermined_list(label)
+      begin
+        list << list.first
+      rescue FrozenError
+        nil
+      end
+      assert_equal original, report.influenza_undetermined_list(label).map { |gap| gap.patient.id }, "#{label}: <<"
+
+      list = report.influenza_undetermined_list(label)
+      begin
+        list.clear
+      rescue FrozenError
+        nil
+      end
+      assert_equal original, report.influenza_undetermined_list(label).map { |gap| gap.patient.id }, "#{label}: clear"
+    end
+  end
+
+  # -- 9. Amendment round 1: other "cannot determine" causes on the lists ------
+
+  def test_conflicting_cvx_codings_in_one_record_are_undetermined_not_without
+    pid = "flu-list-adl-cvx-conflict"
+    record = with_codings(immunization(pid, "150", IN_PERIOD), CVX, %w[150 115])
+    assert_undetermined_adult(pid, record)
+  end
+
+  def test_malformed_pov_verification_status_is_undetermined_not_without
+    pid = "flu-list-adl-pov-ver"
+    record = pov(pid, "V04.81", IN_PERIOD)
+    record["verificationStatus"] = "confirmed"
+    assert_undetermined_adult(pid, record)
+  end
+
+  def test_same_day_cpt_refusal_conflict_is_undetermined_not_without
+    pid = "flu-list-adl-cpt-ref"
+    report = report_for(
+      patient(pid, ADULT_40),
+      refusal_reason(with_status(procedure(pid, "90686", IN_PERIOD), "not-done"), "N"),
+      refusal_reason(with_status(procedure(pid, "90686", IN_PERIOD), "not-done"), "R"),
+      patient("flu-list-adl-plain", ADULT_40)
+    )
+    refute report.in_numerator?(pid, ADULT), "precondition: not in the 18+ numerator"
+    assert_empty on_lists(report, pid), "#{pid} must be on no influenza list"
+    gaps = report.influenza_undetermined_list(ADULT)
+    assert_equal [ pid ], gaps.map { |gap| gap.patient.id }
+    assert_includes gaps.first.reason, CANNOT_DETERMINE
+  end
+
   # -- Errors ------------------------------------------------------------------
 
   def test_unknown_list_name_still_raises_argument_error
@@ -393,13 +528,88 @@ class InfluenzaPatientListsTest < Minitest::Test
     }
   end
 
+  def each_unknown_undated
+    UNKNOWN_STATUSES.each do |status_name, status|
+      BAD_DATES.each do |date_name, date|
+        yield status, date, "status #{status_name}, #{date_name}"
+      end
+    end
+  end
+
+  # Section 1: the patient is outside the numerator, on no "without" list, in
+  # the 18+ undetermined section with the "cannot determine" reason that the
+  # rate's care gap also gives, and the counts are unchanged.
+  def assert_undetermined_unknown_status(pid, record, what)
+    report = report_for(patient(pid, ADULT_40), record, patient("flu-list-adl-plain", ADULT_40))
+    result = report.influenza_results[1]
+    assert_equal 2, result.denominator, "#{what}: denominator unchanged"
+    assert_equal 0, result.numerator, "#{what}: numerator unchanged"
+    assert_equal 0, report.undetermined_influenza_records, "#{what}: not a qualifying undated record"
+    refute report.in_numerator?(pid, ADULT), "#{what}: not in the 18+ numerator"
+    refute report.on_patient_list?(pid, ADULT_WITHOUT), "#{what}: must not be on the 18+ without list"
+    refute report.on_patient_list?(pid, PEDS_WITHOUT), "#{what}: must not be on the 6 months-17 without list"
+    assert_equal [ "flu-list-adl-plain" ], report.patient_list(ADULT_WITHOUT).map(&:id), what
+
+    gaps = report.influenza_undetermined_list(ADULT)
+    assert_equal [ pid ], gaps.map { |gap| gap.patient.id }, "#{what}: in the 18+ undetermined section"
+    assert_includes gaps.first.reason, CANNOT_DETERMINE, what
+    rate_gap = result.care_gaps.find { |gap| gap.patient.id == pid }
+    assert_equal gaps.first.reason, rate_gap.reason, "#{what}: the rate and the list agree"
+  end
+
+  def iso(date)
+    date.respond_to?(:iso8601) ? date.iso8601 : date
+  end
+
+  def procedure(patient_id, code, date, system: CPT)
+    resource = {
+      "resourceType" => "Procedure", "id" => "proc-#{patient_id}-#{next_seq}", "status" => "completed",
+      "code" => { "coding" => [ { "system" => system, "code" => code } ] },
+      "subject" => { "reference" => "Patient/#{patient_id}" }
+    }
+    resource["performedDateTime"] = iso(date) unless date.nil?
+    resource
+  end
+
+  def pov(patient_id, code, date, system: ICD9)
+    resource = {
+      "resourceType" => "Condition", "id" => "cond-#{patient_id}-#{next_seq}",
+      "category" => [ { "coding" => [ { "code" => "encounter-diagnosis" } ] } ],
+      "code" => { "coding" => [ { "system" => system, "code" => code } ] },
+      "subject" => { "reference" => "Patient/#{patient_id}" }
+    }
+    resource["recordedDate"] = iso(date) unless date.nil?
+    resource
+  end
+
+  # Sets +status+, or removes it for :absent.
+  def with_status(resource, status)
+    if status == :absent
+      resource.delete("status")
+    else
+      resource["status"] = status
+    end
+    resource
+  end
+
+  def with_codings(resource, system, codes)
+    key = resource["resourceType"] == "Immunization" ? "vaccineCode" : "code"
+    resource[key] = { "coding" => codes.map { |code| { "system" => system, "code" => code } } }
+    resource
+  end
+
+  def refusal_reason(resource, code)
+    resource["statusReason"] = { "coding" => [ { "system" => REFUSAL_REASON, "code" => code } ] }
+    resource
+  end
+
   def immunization(patient_id, code, date, system: CVX)
     resource = {
       "resourceType" => "Immunization", "id" => "imm-#{patient_id}-#{next_seq}", "status" => "completed",
       "patient" => { "reference" => "Patient/#{patient_id}" },
       "vaccineCode" => { "coding" => [ { "system" => system, "code" => code } ] }
     }
-    resource["occurrenceDateTime"] = date.iso8601 unless date.nil?
+    resource["occurrenceDateTime"] = iso(date) unless date.nil?
     resource
   end
 
