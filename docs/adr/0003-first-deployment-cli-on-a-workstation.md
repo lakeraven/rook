@@ -36,7 +36,8 @@ current process.
 1. **Rook ships a command-line runner** (`rook setup`, `check`, `load`, `ndw`,
    `status`). Each command has documented exit codes, so a scheduler (Windows
    Task Scheduler, cron, systemd) can run it unattended. The runner is a batch
-   job, not a server: it opens no ports.
+   job, not a server: it opens no ports. Changed by ADR 0005: the runner
+   still opens none, but its database publishes one port on loopback.
 2. **The first deployment at a site runs on the analyst's workstation.** It
    comes as a signed Windows installer with a bundled Ruby runtime and a
    PostgreSQL that listens on localhost only. Superseded by ADR 0005: it
@@ -46,7 +47,8 @@ current process.
    database can be rebuilt from retained files, except the patient-key
    crosswalk (#163), which Rook backs up to a configured controlled folder
    after every run. Changed by ADR 0005: the runner reads a local inbox
-   mounted read-only, and the analyst copies the extracts there.
+   mounted read-only, the analyst copies the extracts there, and
+   `rook backup` holds the crosswalk.
 4. **The BI tool reads the configured local output** (#161): a per-user CSV
    folder by default, or PostgreSQL on localhost through a read-only role.
    Publishing stays the analyst's step. Narrowed by ADR 0004: the first
@@ -71,3 +73,6 @@ current process.
   warns, and setup documents it.
 - Moving to a server is a relocation, not a rewrite: same commands, same
   schema, same mappings.
+- ADR 0005 replaces the installer with container images. The installer
+  consequences above no longer apply: the runtime install needs IT approval
+  instead, and disk encryption is a promise documented at setup.

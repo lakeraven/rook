@@ -3,8 +3,8 @@
 **Status:** Proposed
 **Date:** 2026-12-16
 **Narrows:** ADR 0003, item 4
-**Changed by:** ADR 0005, which replaces decision 2's output folder with a
-database in a container
+**Depends on:** ADR 0005, which says where the tables live and how that
+place is protected
 
 ## Context
 
@@ -51,10 +51,10 @@ analysts who publish from the desktop.
 - Nothing leaves the site, including the run log and `file_status` in a
   support request.
 
-The inputs, which hold patient rows, sit on the shared drive (ADR 0003). The
-output is still kept off it, for two reasons:
+The tables are kept where only the analyst's own tools reach them (ADR 0005),
+not beside the extracts on the shared drive, for two reasons:
 
-- It names providers with their productivity, which is a different
+- They name providers with their productivity, which is a different
   sensitivity.
 - A shared drive's audience is wider than the analyst.
 
@@ -65,53 +65,29 @@ output is still kept off it, for two reasons:
    `clinic_week_check` and `file_status`. They carry no "fewer than 11" text,
    no `_exact` twins and no analyst subfolder. Cell masking is removed, and
    `rules.small_count` is removed and refused.
-2. **Protection moves from the numbers to where they live.**
-   - The default CSV output folder is the user's own application-data
-     folder, for example `%LOCALAPPDATA%\Rook\<site>\` or
-     `~/.local/share/rook/<site>/`.
-   - Before every publish, `check` and `load` confirm four properties of the
-     output folder, after resolving links:
-     - **local**: not on a network path;
-     - **unsynced**: not in a recognised cloud-sync folder, such as OneDrive
-       (including synced SharePoint libraries), Google Drive, Dropbox, iCloud
-       or Box;
-     - **separate**: not inside, or linked into, an input folder;
-     - **private**: no user other than the analyst is granted access. The
-       operating system's administrators and backup software can always read
-       it.
-   - The rules name properties, not operating-system mechanisms. The runner
-     asks one platform probe, which answers yes, no or unknown for each
-     property. Each supported platform supplies its own probe.
-   - A "no" refuses. An "unknown" also refuses, except in one case: when the
-     site's config records that the folder was checked by hand
-     (`output_checked_by_hand: <date>`), an unknown "local" or "private" is
-     accepted with a warning that names the promise. "Unsynced" and
-     "separate" never accept unknown.
-   - The refusal exits 3 and names the folder and the property it failed.
-   - CSV is the default output; PostgreSQL is opt-in. The installer
-     (ADR 0003) provisions a dedicated local cluster bound only to `127.0.0.1`
-     and `::1`, and sets its ownership and grants.
-   - With PostgreSQL, the runner connects only to a literal loopback address
-     or a local socket, not a hostname. On each run it checks who has
-     privileges on its schema, and refuses to publish if any role other than
-     its own and the configured read role has them. It cannot exclude database
-     superusers or operating-system administrators.
-   - The read role is a PostgreSQL role used only by the analyst's BI tool.
-   - The runner owns its schema. On each run it drops what it does not write,
-     revokes all grants other than its own, and clears default privileges.
-   - Server deployments are outside this ADR. A future ADR decides whether
-     these tables move to a server unchanged, and defines any release database
-     for a second reader.
-   - `check` names any output folder left by an earlier version. The analyst
-     deletes it.
+2. **Protection moves from the numbers to where they live.** ADR 0005 says
+   where the tables live and which of its protections are enforced or only
+   promised. Whatever the storage, the runner:
+   - owns its schema, and on each run drops what it does not write, revokes
+     all grants other than its own and clears default privileges;
+   - checks on each run who holds privileges on the schema, and refuses to
+     publish (exit 2) if any ordinary role other than its own and the read
+     role has them;
+   - is never a database superuser. Superusers and anyone who can administer
+     the machine or the storage are outside what the runner can exclude;
+   - gives the read role to the analyst's BI tool only.
+
+   Server and hosted deployments are outside this ADR. A future ADR decides
+   whether these tables move there unchanged, and defines any release
+   database for a second reader.
 3. **Sharing the output is outside what this slice supports.** That covers:
    - publishing a report built on these tables to a BI service;
    - copying the files to a shared location;
    - giving another login the read role.
 
    A BI report file built on these tables, such as a Power BI `.pbix`, holds
-   a full copy of them. It must be saved under the same rules as the output
-   folder, autosave and backup copies included. That rules out a Documents
+   a full copy of them. It must be saved somewhere local, unsynced and
+   private, autosave and backup copies included. That rules out a Documents
    folder that a sync client manages.
 
    This narrows ADR 0003 item 4: "Publishing stays the analyst's step" now
@@ -127,27 +103,24 @@ output is still kept off it, for two reasons:
    - Second readers include vacation cover, a successor, IT administrators,
      backup operators and a screen-share audience.
 
-What is enforced by software and what is a promise:
+What is enforced by software and what is a promise, independent of storage
+(ADR 0005 has the storage rows):
 
 | Claim | How it holds |
 |---|---|
-| The output folder is separate from every input folder | **Enforced** on every platform, after resolving links |
-| The output folder is local and private | **Enforced** where the platform's probe can answer. A folder the site records as checked by hand is a **promise** |
-| The output folder is not in a cloud-sync folder | **Best effort**: recognised providers are refused. Other sync clients, locally shared folders and virtual-desktop profile shares are a **promise** |
-| Only the analyst reads the output folder | **Promise**: administrators, backup software and the system can always read it |
-| The database listens only on loopback | Set by the installer's dedicated cluster. A **promise** until the installer ships |
-| No role other than the runner's and the read role has privileges on the schema | **Enforced** on each run. Database superusers and other users on the machine are kept out only by the cluster's configuration and passwords: a **promise** |
-| No stale table or grant remains readable | **Enforced** in the database. An old output folder is named by `check`, and the analyst removes it |
-| The BI report file and its backups stay off shares and sync folders | **Promise**: Rook cannot see where it is saved |
+| No ordinary role other than the runner's and the read role has privileges on the schema | **Enforced** on each run |
+| No stale table or grant remains readable | **Enforced** on each run |
+| Superusers and machine or storage administrators cannot read the tables | **Promise** |
+| The BI report file and its backups stay local, unsynced and private | **Promise**: Rook cannot see where it is saved |
 | No one but the analyst reads the tables | **Promise** |
-| The disk is encrypted | **Promise** until the installer (ADR 0003) ships its check |
 
 ## Retention
 
 - Tables are replaced on each run.
-- The run log is appended. It holds run times, exit codes and file counts only: no visit counts, file names or patient data.
-- Uninstall leaves the output folder and the database. The setup docs say how
-  to remove both.
+- The run log is appended. It holds run times, exit codes and file counts
+  only: no visit counts, file names or patient data.
+- Where the data, backups and secrets are kept, and how uninstall removes
+  them, is in ADR 0005.
 
 ## Deferred: the release output for a second reader
 
