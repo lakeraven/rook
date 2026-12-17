@@ -3,6 +3,8 @@
 **Status:** Proposed
 **Date:** 2026-12-16
 **Narrows:** ADR 0003, item 4
+**Changed by:** ADR 0005, which replaces decision 2's output folder with a
+database in a container
 
 ## Context
 

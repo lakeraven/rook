@@ -39,7 +39,8 @@ current process.
    job, not a server: it opens no ports.
 2. **The first deployment at a site runs on the analyst's workstation.** It
    comes as a signed Windows installer with a bundled Ruby runtime and a
-   PostgreSQL that listens on localhost only.
+   PostgreSQL that listens on localhost only. Superseded by ADR 0005: it
+   ships as container images run by a container runtime.
 3. **Inputs are the files the analyst already saves to the shared drive**
    (#162, folder source). The shared drive stays the system of record. The
    database can be rebuilt from retained files, except the patient-key
