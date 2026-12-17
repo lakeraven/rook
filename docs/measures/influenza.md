@@ -114,7 +114,7 @@ periods longer than a year the window start is later than the period start and R
   form is the NMI refusal (`not-done` with the NMI reason). `entered-in-error`, any other status, or none never
   counts. A Procedure counts as a vaccine only with status `completed`; the only other counted Procedure form is the
   CPT NMI refusal (`not-done`, every CPT-system coding in `[BGP CPT FLU]`, every `pcc-refusal-reason` coding `N`).
-  An influenza-coded Immunization or Procedure dated in the vaccine window whose status is outside its FHIR R4 value
+  An influenza-coded Immunization or Procedure dated in the vaccine window, or undated or unparseable, whose status is outside its FHIR R4 value
   set, `unknown`, absent or not a String is status-unknown: it never counts and gives the "cannot determine" gap (it
   does not change `undetermined_influenza_records`). Unreadable records never count and give the "cannot determine"
   gap as well: an NMI-reason influenza Immunization or CPT Procedure with an unknown or absent status dated
@@ -147,8 +147,8 @@ periods longer than a year the window start is later than the period start and R
   150, or reasons R and N) never counts and gives the "cannot determine" gap. A conflicting record is undetermined only when it would otherwise be read: a completed or
   unknown-status Immunization or Procedure, a not-done NMI refusal (Immunization or CPT), a verified or
   malformed-verification POV, or an active and confirmed contraindication. It must be dated in its window or, for
-  completed, not-done, verified and active-confirmed records, undated; an unknown-status record needs a date in its
-  window. A contraindication needs
+  completed, not-done, verified and active-confirmed records, undated; an unknown-status record is undetermined when
+  dated in its window or undated or unparseable. A contraindication needs
   every coding of each status concept, in any or no system, to carry the wanted code (`active`, `confirmed`) with at
   least one in the HL7 system, otherwise it is a plain "no" (never undetermined). Codes must be Strings and match exactly (no padding or whitespace folding), under the declared
   system.

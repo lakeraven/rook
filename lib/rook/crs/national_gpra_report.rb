@@ -319,7 +319,7 @@ module Rook
           in_with = with.to_set.compare_by_identity
           others = measure.denominator(denominator_base, @period).reject { |patient| in_with.include?(patient) }
           undetermined, without = others.partition { |patient| patient.undetermined_influenza_evidence?(@period) }
-          { with: with, without: without, undetermined: undetermined }.freeze
+          { with: with.freeze, without: without.freeze, undetermined: undetermined.freeze }.freeze
         end
       end
 
