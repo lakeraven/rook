@@ -329,7 +329,8 @@ class CrsInfluenzaMeasuresRound2Test < Minitest::Test
       report = report_for(hypertensive("r2-htn"), hash_coded_esrd("r2-htn", category), flu_pov)
       results = survive(category) { report.influenza_results }
       assert_equal 0, survive(category) { report.undetermined_influenza_records }
-      assert_equal [ 1, 0 ], [ results.last.denominator, results.last.numerator ], category
+      adult = results.fetch(FLU_LABELS.index(ADULT))
+      assert_equal [ 1, 0 ], [ adult.denominator, adult.numerator ], category
     end
   end
 

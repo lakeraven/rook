@@ -204,6 +204,13 @@ module Rook
         strict_date(@patient["birthDate"])
       end
 
+      # True when Patient.birthDate is a parseable FHIR date. The influenza
+      # denominators check this first: no usable birth date means no CRS age,
+      # so the patient is in no influenza stratum ("cannot determine age").
+      def birth_date_known?
+        !self.class.parse_fhir_date(@patient["birthDate"]).nil?
+      end
+
       # Calendar age as of +date+. Controlling High Blood Pressure uses this
       # as of the end of the Report Period (§2.6.2.5 "Age"). Depression
       # Screening ages at the period start via #crs_age_on.
