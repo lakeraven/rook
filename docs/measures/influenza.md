@@ -7,6 +7,7 @@ Clause ids (CRS 26.0):
 - §2.3.1.3: `influenza#denominator-3`, `influenza#denominator-4`
 - §2.3.1.4: `influenza#numerator-1`
 - §2.3.1.5: `influenza#definition-influenza-vaccine`, `influenza#definition-contraindication-to-influenza-vaccine`
+- §2.3.1.7: `influenza#patient-list-1`, `influenza#patient-list-2`, `influenza#patient-list-3`, `influenza#patient-list-4`
 
 - Spec: `evidence/crs-v26/spec/influenza.txt` (§2.3.1 Influenza)
 - Age rule: `evidence/crs-v26/spec/populations.txt` (§1.2.1)
@@ -167,6 +168,31 @@ periods longer than a year the window start is later than the period start and R
 - Influenza is not in `results`, `memberships`, the renderers or the golden master until twin parity; it is computed
   through `influenza_results` and the label lookup only (`Influenza 6 months-17`, `Influenza 18+`).
 
+## Patient lists (§2.3.1.7)
+
+Four lists, named by `NationalGpraReport::INFLUENZA_PATIENT_LISTS` and read through `patient_list(name)` /
+`on_patient_list?(id, name)` (PatientRecords in resource order):
+
+- `influenza 6 months-17 with vaccination, contraindication or NMI refusal`
+- `influenza 6 months-17 without vaccination, contraindication or NMI refusal`
+- `influenza 18+ with vaccination, contraindication or NMI refusal`
+- `influenza 18+ without vaccination, contraindication or NMI refusal`
+
+Membership comes from the rates, never a second implementation: a "with" list is the stratum's numerator, a "without"
+list its denominator minus the numerator minus the undetermined patients, all from the same measure objects and
+denominator base `influenza_results` uses (so held-out patients, DEMO patients and patients under 6 months are on no
+list, and every list is empty while an undetermined Encounter is unattributed).
+
+A denominator patient outside the numerator whose answer Rook cannot determine
+(`PatientRecord#undetermined_influenza_evidence?`) is on neither list. `influenza_undetermined_list(label)` (label an
+`INFLUENZA_MEASURES` key, ArgumentError otherwise) returns them as `CareGap` entries whose reason is the measure's gap
+reason ("... cannot determine whether an influenza vaccine, contraindication or NMI refusal was documented"). One
+predicate makes both the section and the exclusion from "without", so for each stratum
+
+    without + undetermined = denominator - numerator
+
+The lists and the undetermined section are not in `results`, `memberships`, the renderers or the golden master.
+
 ## Not encoded (fail closed; open questions)
 
 1. A refusal recorded against the Immunization file entry, which the M resolves through `^AUTTIMM("C",CVX)`, versus
@@ -174,4 +200,4 @@ periods longer than a year the window start is later than the period start and R
 
 ## Out of scope
 
-- Denominators 1, 2 and 5; patient lists (§2.3.1.7); twin parity recording.
+- Denominators 1, 2 and 5; twin parity recording.
