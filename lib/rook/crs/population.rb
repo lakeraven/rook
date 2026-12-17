@@ -1155,8 +1155,10 @@ module Rook
       end
 
       # The single DPST flag's valueBoolean (true/false), or nil when the flag
-      # cannot be read: extension not an Array, zero or several Hash entries
-      # with the DPST url, a value that is not a real boolean, or the entry also
+      # cannot be read: extension not an Array, any Hash entry whose url is not
+      # a readable string (#readable_string), zero or several Hash entries
+      # with the DPST url (compared in readable UTF-8 form), a value that is
+      # not a real boolean, or the entry also
       # carrying any other value[x] key or any key starting with "_value" (a
       # primitive extension on the value). Every String key and every String
       # value of that entry must be readable (#readable_string); one that is
@@ -1166,8 +1168,12 @@ module Rook
         extensions = @patient["extension"]
         return nil unless extensions.is_a?(Array)
 
+        # An entry whose url is not a readable string makes the flag unreadable
+        # (issue #246); urls compare in their readable UTF-8 form.
+        return nil if extensions.any? { |entry| entry.is_a?(Hash) && readable_string(entry["url"]).nil? }
+
         entries = extensions.select do |entry|
-          entry.is_a?(Hash) && entry["url"] == Terminology::DEMO_PATIENT_EXT
+          entry.is_a?(Hash) && readable_string(entry["url"]) == Terminology::DEMO_PATIENT_EXT
         end
         return nil unless entries.size == 1
 
