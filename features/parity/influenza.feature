@@ -151,3 +151,39 @@ Feature: Influenza GPRA measures (CRS 26.0; §2.3.1)
     When the National GPRA report is run
     Then "FLU-NODOB" is in no influenza denominator
     And "FLU-NODOB" is reported as "cannot determine age"
+
+  # rook#275: the four §2.3.1.7 patient lists ("2.3.1.7 Patient Lists" in the spec extract cited above),
+  # built from the same membership as the rates. A patient whose answer Rook cannot
+  # determine is shown in an undetermined section with the gap reason, never on a
+  # "without" list. Ages are taken at the beginning of the report period.
+  Scenario: Influenza patient lists: Lists match the rates
+    Given a User Population patient "FLU-LIST-PED-W" born 2015-06-01
+    And "FLU-LIST-PED-W" has influenza vaccine CVX "150" recorded 2025-10-15
+    And a User Population patient "FLU-LIST-PED-N" born 2015-06-01
+    And a User Population patient "FLU-LIST-ADL-W" born 1984-06-01
+    And "FLU-LIST-ADL-W" has influenza vaccine CVX "150" recorded 2025-10-15
+    And a User Population patient "FLU-LIST-ADL-N" born 1984-06-01
+    And a User Population patient "FLU-LIST-ADL-N2" born 1984-06-01
+    When the National GPRA report is run
+    Then each influenza "with" list's count equals its rate's numerator
+    And each influenza "without" list's count equals its rate's denominator minus numerator
+    And the "influenza 18+ without vaccination, contraindication or NMI refusal" patient list is "FLU-LIST-ADL-N, FLU-LIST-ADL-N2"
+
+  Scenario: Influenza patient lists: An undetermined patient is marked, not listed as "without"
+    Given a User Population patient "FLU-LIST-ADL-U" born 1984-06-01
+    And "FLU-LIST-ADL-U" has influenza vaccine CVX "150" with no date
+    When the National GPRA report is run
+    Then "FLU-LIST-ADL-U" is in the "Influenza 18+" GPRA denominator
+    And "FLU-LIST-ADL-U" is on no influenza "without" list
+    And "FLU-LIST-ADL-U" is in the "Influenza 18+" undetermined section with the gap reason
+
+  Scenario: Influenza patient lists: Pediatric and adult lists are split by the CRS age rule
+    Given a User Population patient "FLU-LIST-PED-17" born 2007-06-01
+    And "FLU-LIST-PED-17" has influenza vaccine CVX "150" recorded 2025-10-15
+    And a User Population patient "FLU-LIST-ADL-18" born 2006-06-01
+    And "FLU-LIST-ADL-18" has influenza vaccine CVX "150" recorded 2025-10-15
+    When the National GPRA report is run
+    Then "FLU-LIST-PED-17" is on the "influenza 6 months-17 with vaccination, contraindication or NMI refusal" patient list
+    And "FLU-LIST-PED-17" is on no influenza "18+" list
+    And "FLU-LIST-ADL-18" is on the "influenza 18+ with vaccination, contraindication or NMI refusal" patient list
+    And "FLU-LIST-ADL-18" is on no influenza "6 months-17" list

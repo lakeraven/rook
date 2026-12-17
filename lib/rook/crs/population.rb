@@ -629,7 +629,8 @@ module Rook
       # True when the influenza answer for this patient is not known: an
       # undated influenza record, an unclassified Immunization, or an
       # influenza-coded Immunization or Procedure dated in the vaccine window
-      # whose status is unknown (see #unknown_status_influenza_record?).
+      # whose status is unknown, or undated or with an unreadable date (see
+      # #unknown_status_influenza_record?).
       def undetermined_influenza_evidence?(period)
         undetermined_influenza_record_count.positive? || unclassified_immunization_count.positive? ||
           unknown_status_influenza_record?(period)
@@ -773,7 +774,8 @@ module Rook
 
       # Influenza records that would qualify but cannot be read reliably: the
       # patient's answer is unknown, not "no". Each is dated in the window its
-      # arm uses, or has no parseable date.
+      # arm uses; an unknown-status record is also undetermined with no
+      # parseable date (it could be in the window).
       #   - an influenza-coded Immunization or Procedure whose status is
       #     outside its FHIR R4 value set, "unknown", absent or not a String
       #     (vaccine window), or an NMI-reason influenza Immunization or CPT
@@ -804,7 +806,8 @@ module Rook
       end
 
       # A lambda: true when the raw date is parseable and in the window, or
-      # (unless +strict+) not parseable at all.
+      # (unless +strict+) not parseable at all. Only the same-day CPT refusal
+      # rule passes +strict+ (its date is always parseable there).
       def window_test(window)
         lambda do |raw, strict: false|
           date = self.class.parse_fhir_date(raw)
@@ -819,9 +822,9 @@ module Rook
         immunizations.any? do |r|
           next false unless unknown_dental_status?(r, IMMUNIZATION_STATUSES)
 
-          (!cvx_agreement(r["vaccineCode"]).nil? && vaccine.call(r["occurrenceDateTime"], strict: true)) ||
+          (!cvx_agreement(r["vaccineCode"]).nil? && vaccine.call(r["occurrenceDateTime"])) ||
             (!cvx_agreement(r["vaccineCode"]).nil? && n_reason_coded?(r["statusReason"]) &&
-              history.call(r["occurrenceDateTime"], strict: true))
+              history.call(r["occurrenceDateTime"]))
         end
       end
 
@@ -831,9 +834,9 @@ module Rook
         influenza_procedures.any? do |r|
           next false unless unknown_dental_status?(r, PROCEDURE_STATUSES)
 
-          (!cpt_agreement(r["code"]).nil? && vaccine.call(r["performedDateTime"], strict: true)) ||
+          (!cpt_agreement(r["code"]).nil? && vaccine.call(r["performedDateTime"])) ||
             (!cpt_agreement(r["code"]).nil? && n_reason_coded?(r["statusReason"]) &&
-              history.call(r["performedDateTime"], strict: true))
+              history.call(r["performedDateTime"]))
         end
       end
 

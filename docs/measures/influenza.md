@@ -7,6 +7,7 @@ Clause ids (CRS 26.0):
 - §2.3.1.3: `influenza#denominator-3`, `influenza#denominator-4`, `influenza#denominator-5`
 - §2.3.1.4: `influenza#numerator-1`
 - §2.3.1.5: `influenza#definition-influenza-vaccine`, `influenza#definition-contraindication-to-influenza-vaccine`
+- §2.3.1.7: `influenza#patient-list-1`, `influenza#patient-list-2`, `influenza#patient-list-3`, `influenza#patient-list-4`
 
 - Spec: `evidence/crs-v26/spec/influenza.txt` (§2.3.1 Influenza)
 - Age rule: `evidence/crs-v26/spec/populations.txt` (§1.2.1)
@@ -126,7 +127,7 @@ periods longer than a year the window start is later than the period start and R
   form is the NMI refusal (`not-done` with the NMI reason). `entered-in-error`, any other status, or none never
   counts. A Procedure counts as a vaccine only with status `completed`; the only other counted Procedure form is the
   CPT NMI refusal (`not-done`, every CPT-system coding in `[BGP CPT FLU]`, every `pcc-refusal-reason` coding `N`).
-  An influenza-coded Immunization or Procedure dated in the vaccine window whose status is outside its FHIR R4 value
+  An influenza-coded Immunization or Procedure dated in the vaccine window, or undated or unparseable, whose status is outside its FHIR R4 value
   set, `unknown`, absent or not a String is status-unknown: it never counts and gives the "cannot determine" gap (it
   does not change `undetermined_influenza_records`). Unreadable records never count and give the "cannot determine"
   gap as well: an NMI-reason influenza Immunization or CPT Procedure with an unknown or absent status dated
@@ -159,8 +160,8 @@ periods longer than a year the window start is later than the period start and R
   150, or reasons R and N) never counts and gives the "cannot determine" gap. A conflicting record is undetermined only when it would otherwise be read: a completed or
   unknown-status Immunization or Procedure, a not-done NMI refusal (Immunization or CPT), a verified or
   malformed-verification POV, or an active and confirmed contraindication. It must be dated in its window or, for
-  completed, not-done, verified and active-confirmed records, undated; an unknown-status record needs a date in its
-  window. A contraindication needs
+  completed, not-done, verified and active-confirmed records, undated; an unknown-status record is undetermined when
+  dated in its window or undated or unparseable. A contraindication needs
   every coding of each status concept, in any or no system, to carry the wanted code (`active`, `confirmed`) with at
   least one in the HL7 system, otherwise it is a plain "no" (never undetermined). Codes must be Strings and match exactly (no padding or whitespace folding), under the declared
   system.
@@ -180,6 +181,35 @@ periods longer than a year the window start is later than the period start and R
 - Influenza is not in `results`, `memberships`, the renderers or the golden master until twin parity; it is computed
   through `influenza_results` and the label lookup only (`Influenza 6 months-17`, `Influenza 18+`, `Influenza 65+`).
 
+## Patient lists (§2.3.1.7)
+
+Four lists, named by `NationalGpraReport::INFLUENZA_PATIENT_LISTS` and read through `patient_list(name)` /
+`on_patient_list?(id, name)` (PatientRecords in resource order):
+
+- `influenza 6 months-17 with vaccination, contraindication or NMI refusal`
+- `influenza 6 months-17 without vaccination, contraindication or NMI refusal`
+- `influenza 18+ with vaccination, contraindication or NMI refusal`
+- `influenza 18+ without vaccination, contraindication or NMI refusal`
+
+Membership comes from the rates, never a second implementation: a "with" list is the stratum's numerator, a "without"
+list its denominator minus the numerator minus the undetermined patients, all from the same measure objects and
+denominator base `influenza_results` uses (so held-out patients, DEMO patients and patients under 6 months are on no
+list, and every list is empty while an undetermined Encounter is unattributed).
+
+Denominator 5 (65+) has no list: its patients are on the 18+ lists and in the 18+ undetermined section. A User
+Population patient with no usable birth date is in no influenza denominator, so on no list and in no undetermined
+section; they are reported through `influenza_undetermined_age_patients` ("cannot determine age").
+
+A denominator patient outside the numerator whose answer Rook cannot determine
+(`PatientRecord#undetermined_influenza_evidence?`) is on neither list. `influenza_undetermined_list(label)` (label
+`Influenza 6 months-17` or `Influenza 18+`; any other label, `Influenza 65+` included, raises ArgumentError) returns
+them as `CareGap` entries whose reason is the measure's gap reason ("... cannot determine whether an influenza vaccine, contraindication or NMI refusal was documented"). One
+predicate makes both the section and the exclusion from "without", so for each stratum
+
+    without + undetermined = denominator - numerator
+
+The lists and the undetermined section are not in `results`, `memberships`, the renderers or the golden master.
+
 ## Not encoded (fail closed; open questions)
 
 1. A refusal recorded against the Immunization file entry, which the M resolves through `^AUTTIMM("C",CVX)`, versus
@@ -187,4 +217,4 @@ periods longer than a year the window start is later than the period start and R
 
 ## Out of scope
 
-- Denominators 1 and 2 (Active Clinical); patient lists (§2.3.1.7); twin parity recording.
+- Denominators 1 and 2 (Active Clinical); a 65+ patient list (§2.3.1.7 names none); twin parity recording.

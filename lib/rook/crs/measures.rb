@@ -339,6 +339,7 @@ module Rook
         implements "influenza#denominator-4", release: "26.0"
         implements "influenza#denominator-5", release: "26.0"
         implements "influenza#numerator-1", release: "26.0"
+        (1..4).each { |n| implements "influenza#patient-list-#{n}", release: "26.0" }
         implements "influenza#definition-influenza-vaccine", release: "26.0"
         implements "influenza#definition-contraindication-to-influenza-vaccine", release: "26.0"
         USER_POPULATION_CRITERIA.each { |id| implements id, release: "26.0" }
