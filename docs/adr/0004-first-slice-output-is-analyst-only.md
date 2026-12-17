@@ -2,6 +2,7 @@
 
 **Status:** Proposed
 **Date:** 2026-12-16
+**Narrows:** ADR 0003, item 4
 
 ## Context
 
@@ -17,7 +18,7 @@ week, on both sides.
 The first runner slice hid counts from 1 to 10 cell by cell in the tables the
 BI tool reads, and kept the exact values in analyst-only tables. Two
 independent reviews found nine ways to recover the hidden cells from what was
-left visible:
+left visible. They included:
 
 - totals minus the visible cells;
 - a Match/Differs column next to one of its operands;
@@ -33,55 +34,106 @@ Masking protects the data from a second reader. In this slice there is none:
 the analyst is the only reader, and they already hold the patient-level
 extracts. Exact counts tell them nothing they cannot already see.
 
+That premise was confirmed for the first site on 2026-12-16. It must be
+confirmed again with each site before go-live, because ADR 0003 describes
+analysts who publish from the desktop.
+
+## Basis
+
+- The analyst is a workforce member of the covered entity, using the data for
+  health care operations.
+- Their role already includes the patient-level extracts, so exact aggregate
+  counts meet the minimum necessary standard.
+- Nothing leaves the site, including the run log and `file_status` in a
+  support request.
+
+The inputs, which hold patient rows, sit on the shared drive (ADR 0003). The
+output is still kept off it, for two reasons:
+
+- It names providers with their productivity, which is a different
+  sensitivity.
+- A shared drive's audience is wider than the analyst.
+
 ## Decision
 
 1. **The first slice publishes exact numbers for the analyst only.** The
-   tables keep numeric columns: `provider_week`, `clinic_week`,
-   `provider_week_check`, `clinic_week_check` and `file_status`. They carry no
-   "fewer than 11" text, no `_exact` twins and no analyst subfolder. Cell
-   masking is removed.
+   tables are `provider_week`, `clinic_week`, `provider_week_check`,
+   `clinic_week_check` and `file_status`. They carry no "fewer than 11" text,
+   no `_exact` twins and no analyst subfolder. Cell masking is removed, and
+   `rules.small_count` is removed and refused.
 2. **Protection moves from the numbers to where they live.**
    - The default CSV output folder is per user: `%LOCALAPPDATA%\Rook\<site>\`
      on Windows and `~/.local/share/rook/<site>/` elsewhere.
-   - `check` and `load` refuse an output folder that is inside, or resolves
-     through a link or junction to, any of these:
+   - The runner creates that folder for the user only (mode 0700). On Windows
+     it checks that no user or group other than the user, SYSTEM and
+     Administrators has access, and refuses to publish otherwise.
+   - `check` and `load` resolve links and junctions, then refuse an output
+     folder that is in any of these places:
+     - a UNC or mapped network path;
      - an input folder;
-     - a network path;
-     - a known cloud-sync root (OneDrive, Google Drive, Dropbox, iCloud).
+     - a known cloud-sync root: OneDrive (including synced SharePoint
+       libraries), Google Drive, Dropbox, iCloud or Box.
    - The refusal exits 3 and names the folder and the rule it broke.
-   - PostgreSQL listens on localhost only (ADR 0003). The read role is the
-     analyst's own login. The runner refuses a database host other than
-     localhost or a Unix socket.
-   - On each run the runner drops any table in its schema that the current
-     version does not write, so no older table stays readable.
-3. **Sharing the output is outside what this slice supports.** That covers
-   publishing a report built on these tables to a BI service, copying the
-   files or a `.pbix` to a shared location, and giving another login the read
-   role. This narrows ADR 0003 item 4: "Publishing stays the analyst's step"
-   now means publishing the analyst's own work outside Rook, under the site's
+   - On a workstation deployment, the runner connects to PostgreSQL only over
+     loopback or a local socket. It refuses to publish in either case:
+     - `listen_addresses` is not loopback-only;
+     - any role other than the owner and the configured read role can read the
+       schema.
+   - The read role is a PostgreSQL role used only by the analyst's BI tool.
+   - A server deployment (ADR 0003, item 6) keeps the same schema. Its
+     reader rules are set by the release output below, not by this slice.
+   - The runner owns its schema. On each run it drops what it does not write,
+     revokes all grants other than its own, and clears default privileges.
+   - `check` names any output folder left by an earlier version. The analyst
+     deletes it.
+3. **Sharing the output is outside what this slice supports.** That covers:
+   - publishing a report built on these tables to a BI service;
+   - copying the files to a shared location;
+   - giving another login the read role.
+
+   A `.pbix` built on these tables holds a full copy of them, so it must be
+   saved under the same rules as the output folder. That includes its
+   autosave and backup copies, and not under a Documents folder that OneDrive
+   syncs.
+
+   This narrows ADR 0003 item 4: "Publishing stays the analyst's step" now
+   means publishing the analyst's own work outside Rook, under the site's
    rules. It does not mean publishing these tables. `docs/runner/desktop.md`
-   says so in its first section.
-4. **Screen sharing is a display concern.** If small counts must not appear
-   during a screen share, the BI report hides them. The data does not change.
+   will say so in its first section.
+4. **A screen-share audience is a second reader.** Hiding small counts for a
+   screen share is a setting in the BI report, and a promise, not a control.
 5. **A second reader gets a separate release output, never masked copies of
-   the analyst's tables.** That output is deferred until a site asks for one
-   (see below).
+   the analyst's tables.**
+   - It ships only under a new ADR.
+   - The config has no key for it.
+   - Second readers include vacation cover, a successor, IT administrators,
+     backup operators and a screen-share audience.
 
 What is enforced by software and what is a promise:
 
 | Claim | How it holds |
 |---|---|
-| The output folder is not on a share, a sync root or the input path | Enforced: `check` and `load` refuse to run (exit 3) |
-| The database is reachable only on this machine | Enforced for the runner's connection (localhost or socket only). Listening on localhost only is an installer setting (ADR 0003) |
-| No stale table remains readable | Enforced: tables the runner does not write are dropped on each run |
-| The output folder is readable only by the analyst | Mostly enforced: the per-user default inherits the user-only ACL. A custom path is the site's choice |
-| No one but the analyst reads the tables | **Promise.** Documented, not enforceable |
-| The disk is encrypted | Checked with a warning (ADR 0003), not enforced |
+| The output folder is not on a network path, an input folder or a listed sync root | **Enforced** after resolving links (needs a Windows CI test before release) |
+| The output folder is not on other sync clients, a locally shared folder or a virtual-desktop profile share | **Promise**: best effort only |
+| The output folder is readable only by the analyst | **Enforced** at creation and checked on each run. Administrators and SYSTEM can always read it |
+| Only the owner and the read role can read the database | **Enforced** on a workstation: loopback only, listen-address and grant checks. Other Windows users on the PC are kept out by the database password only |
+| No stale table or grant remains readable | **Enforced** in the database. An old output folder is named by `check`, and the analyst removes it |
+| The `.pbix` and its backups stay off shares and sync roots | **Promise**: Rook cannot see where it is saved |
+| No one but the analyst reads the tables | **Promise** |
+| The disk is encrypted | **Promise** until the installer (ADR 0003) ships its check |
+
+## Retention
+
+- Tables are replaced on each run.
+- The run log is appended. It holds run times, exit codes and file counts only: no visit counts, file names or patient data.
+- Uninstall leaves the output folder and the database. The setup docs say how
+  to remove both.
 
 ## Deferred: the release output for a second reader
 
-When a site wants these numbers read by anyone other than the analyst, Rook
-adds a second output that shares no tables with the analyst's.
+When a site wants these numbers read by anyone other than the analyst, a new
+ADR adds a second output that shares no tables with the analyst's. The
+proposed shape:
 
 - **Two tables only.**
   - `measure_week`: long format, with a numeric `value` column.
@@ -89,24 +141,28 @@ adds a second output that shares no tables with the analyst's.
     counts or dates.
 - **One grain per measure.** Each source record counts in exactly one
   released row.
-- **Every released number comes from at least 11 records.** Small cells are
-  combined into "Other providers". If that row is still under 11, the smallest
-  named provider is folded in until it reaches 11. If the whole period is
-  under 11, the period is withheld.
-- **Nothing that invites subtraction.** No totals, comparison tables, zeros or
+- **A minimum per released number.** Small cells are combined into "Other
+  providers". If that row is still under the minimum, the smallest named
+  provider is folded in until it reaches it. If the whole period is under the
+  minimum, the period is withheld.
+- **Nothing that invites subtraction.** No totals, comparison tables or
   "fewer than 11" text.
 - **Settle, then freeze.** A period is released once settled and then frozen,
-  so comparing two releases reveals nothing.
-- **Verified before every swap.** An independent verifier checks the release
-  first. An adversarial test suite must recover the known leaks from the
-  masked design before it is trusted on the new one.
+  so a later release never restates an earlier one.
+- **Checked before every swap.** An independent verifier checks the release
+  first. Adversarial tests must recover the known leaks from the masked
+  design before they are trusted on the new one.
 - **Locked-down database.** The release has its own database. The read role
   checks what it can reach on every run.
 
-Questions to settle before that work starts:
+Open questions for that ADR:
 
-- Who the second reader is.
+- Who the second reader is, and who approves each release.
 - The legal basis for the threshold.
+- Whether the threshold counts records or distinct patients. Ten no-shows can
+  be one patient, and work RVUs are sums.
+- Whether a missing row, or a provider who is named one week and folded the
+  next, can be differenced.
 - The release grain for each measure.
 - Freezing, and whether restatement is allowed.
 - What happens when the site's own published report already carries small
@@ -115,11 +171,11 @@ Questions to settle before that work starts:
 ## Consequences
 
 - The analyst reconciles in the BI tool or a spreadsheet against exact
-  numbers, which is their current job without the copying and pasting.
-- The tables are simpler than the masked design, and all of their columns are
-  numeric.
-- The main remaining risk is a reader going around the controls, by
-  publishing or copying the output. Software cannot prevent that. The docs
-  name it, and the release output is the supported way to share.
-- A site that wants to share the numbers waits for the release output. It
-  does not get a configuration switch.
+  numbers. That is their current job without the copying and pasting.
+- The tables are simpler than the masked design, and all count and RVU
+  columns are numeric.
+- The main remaining risk is a reader going around the controls by publishing
+  or copying the output, the `.pbix` included. Software cannot prevent that.
+  The docs name it, and the release output is the supported way to share.
+- A site that wants to share the numbers waits for the release output. It does
+  not get a configuration switch.
