@@ -42,7 +42,9 @@ module Rook
     # influenza measures (§2.3.1; rook#256) are kept apart the same way:
     # INFLUENZA_MEASURES, #influenza_results, #undetermined_influenza_records
     # and #unclassified_immunizations, answering #in_denominator? /
-    # #in_numerator?.
+    # #in_numerator?. #influenza_undetermined_age_patients lists the
+    # User Population patients with no usable birth date (in no influenza
+    # denominator).
     class NationalGpraReport
       MEASURES = {
         "Diabetes: Glycemic Control" => -> { Measures::PoorGlycemicControl.new },
@@ -66,11 +68,12 @@ module Rook
         "Topical Fluoride" => -> { Measures::TopicalFluoride.new }
       }.freeze
 
-      # CRS 26.0 influenza GPRA measures (§2.3.1; GPRA denominators 3 and 4).
+      # CRS 26.0 influenza measures (§2.3.1; GPRA denominators 3 and 4, and denominator 5).
       # Kept apart from MEASURES until twin parity, like DENTAL_MEASURES.
       INFLUENZA_MEASURES = {
         "Influenza 6 months-17" => -> { Measures::InfluenzaImmunization.new(stratum: :pediatric) },
-        "Influenza 18+" => -> { Measures::InfluenzaImmunization.new(stratum: :adult) }
+        "Influenza 18+" => -> { Measures::InfluenzaImmunization.new(stratum: :adult) },
+        "Influenza 65+" => -> { Measures::InfluenzaImmunization.new(stratum: :elderly) }
       }.freeze
 
       # Alias keys name a measure that already has a parity-table label.
@@ -164,6 +167,13 @@ module Rook
         @influenza_results ||= @influenza_measures.values.map do |measure|
           measure.evaluate(determined_patients, @period)
         end
+      end
+
+      # Ids (Strings, resource order) of determined User Population patients
+      # whose birthDate is missing or not a parseable FHIR date: in no
+      # influenza denominator, "cannot determine age".
+      def influenza_undetermined_age_patients
+        determined_patients.select { |p| p.user_population?(@period) && !p.birth_date_known? }.map { |p| p.id.to_s }
       end
 
       # Otherwise-qualifying influenza records, across every patient record in

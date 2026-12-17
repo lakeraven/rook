@@ -326,41 +326,54 @@ module Rook
       end
 
       # GPRA: Influenza Immunization (§2.3.1; dossier influenza.md). User
-      # Population in two strata (BGPD13/BGPD16, I12^BGP0D3): 6 months through
-      # 17 years (BGPAIM>5, BGPAGEB<18) and 18 and older (BGPAGEB>17), both with
-      # BGPAGEB the CRS age at the period start. One numerator: an influenza
+      # Population in three strata (I12^BGP0D3): 6 months through 17 years
+      # (BGPD13: BGPAIM>5, BGPAGEB<18), 18 and older (BGPD16: BGPAGEB>17) and
+      # 65 and older (BGPD7: BGPAGEB>64), all with BGPAGEB the CRS age at the
+      # period start. A patient with no usable birth date is in no stratum.
+      # Active Clinical denominators 1 and 2 are not encoded. One numerator: an influenza
       # vaccine in the vaccine window, an Anaphylaxis contraindication, or an
       # NMI refusal (an Immunization via NMIREF^BGP0UTL1, or a CPT Procedure
       # via CPTREFT^BGP0UTL1; FLU^BGP0D37 returns 1 or 3).
       class InfluenzaImmunization < MeasureDefinition
         implements "influenza#denominator-3", release: "26.0"
         implements "influenza#denominator-4", release: "26.0"
+        implements "influenza#denominator-5", release: "26.0"
         implements "influenza#numerator-1", release: "26.0"
         implements "influenza#definition-influenza-vaccine", release: "26.0"
         implements "influenza#definition-contraindication-to-influenza-vaccine", release: "26.0"
         USER_POPULATION_CRITERIA.each { |id| implements id, release: "26.0" }
         implements AGE_AT_PERIOD_START, release: "26.0"
 
+        STRATA = {
+          pediatric: { id: "crs-v26-influenza-6mo-17", label: "6 months-17" },
+          adult: { id: "crs-v26-influenza-18-plus", label: "18+" },
+          elderly: { id: "crs-v26-influenza-65-plus", label: "65+" }
+        }.freeze
+
         def initialize(stratum:, **options)
           super(**options)
+          raise ArgumentError, "unknown influenza stratum: #{stratum.inspect}" unless STRATA.key?(stratum)
+
           @stratum = stratum
         end
 
         attr_reader :stratum
 
-        def id = @stratum == :pediatric ? "crs-v26-influenza-6mo-17" : "crs-v26-influenza-18-plus"
-        def title = "Influenza Immunization (#{@stratum == :pediatric ? '6 months-17' : '18+'})"
+        def id = STRATA.fetch(@stratum).fetch(:id)
+        def title = "Influenza Immunization (#{STRATA.fetch(@stratum).fetch(:label)})"
         def interpretation = "Higher is better. Numerator = influenza vaccine, Anaphylaxis contraindication or NMI refusal documented."
 
         def in_denominator?(patient, period)
           return false unless patient.user_population?(period)
+          return false unless patient.birth_date_known?
 
           age = patient.crs_age_on(period.start_date)
-          if @stratum == :pediatric
+          case @stratum
+          when :pediatric
             months = patient.crs_age_in_months_on(period.start_date)
             !months.nil? && months >= 6 && age <= 17
-          else
-            age >= 18
+          when :elderly then age >= 65
+          else age >= 18
           end
         end
 

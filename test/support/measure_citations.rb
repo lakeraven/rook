@@ -84,7 +84,7 @@ module MeasureCitationsSpec
       topical-fluoride#definition-topical-fluoride-application
     ],
     "InfluenzaImmunization" => %w[
-      influenza#denominator-3 influenza#denominator-4 influenza#numerator-1
+      influenza#denominator-3 influenza#denominator-4 influenza#denominator-5 influenza#numerator-1
       influenza#definition-influenza-vaccine influenza#definition-contraindication-to-influenza-vaccine
     ]
   }.freeze
