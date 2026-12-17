@@ -45,11 +45,13 @@ current process.
    (#162, folder source). The shared drive stays the system of record. The
    database can be rebuilt from retained files, except the patient-key
    crosswalk (#163), which Rook backs up to a configured controlled folder
-   after every run.
+   after every run. Changed by ADR 0005: the runner reads a local inbox
+   mounted read-only, and the analyst copies the extracts there.
 4. **The BI tool reads the configured local output** (#161): a per-user CSV
    folder by default, or PostgreSQL on localhost through a read-only role.
    Publishing stays the analyst's step. Narrowed by ADR 0004: the first
-   slice's tables are for the analyst only.
+   slice's tables are for the analyst only. Changed by ADR 0005: the output
+   is the containerised PostgreSQL only.
 5. **Operational status is data, not a separate UI.** Run log, rejected files,
    review items and source coverage are written to tables the BI tool shows as
    a "data health" page.
