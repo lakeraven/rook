@@ -93,13 +93,19 @@ class ParityTableInfluenzaTest < Minitest::Test
       row = json.fetch("measures").find { |entry| entry.fetch("measure") == label }
       refute_nil row, "committed parity_table.json lacks #{label}"
       assert_equal TABLE::MATCHES_CRS, row.fetch("crs_parity"), label
+      assert_equal 0, row.fetch("cells").fetch("rpms").fetch("mismatch_count"), "#{label} rpms mismatches"
       TABLE::PLATFORMS.each do |platform|
         cell = row.fetch("cells").fetch(platform)
-        mismatch = cell.fetch("mismatch_count")
-        next if mismatch.zero?
-
-        explained = explained_mismatch?(label, platform, cell)
-        refute explained.nil?, "#{label} #{platform}: #{mismatch} mismatches without a recorded cause"
+        mismatches = cell.fetch("mismatches")
+        assert_equal cell.fetch("mismatch_count").zero?, mismatches.empty?,
+                     "#{label} #{platform}: mismatch_count disagrees with the mismatches list"
+        mismatches.each do |entry|
+          cause = entry["cause"]
+          assert cause.is_a?(String) && !cause.empty?,
+                 "#{label} #{platform} #{entry["parity_id"]}: mismatch carries no cause"
+        end
+        unexplained = unexplained_mismatches(label, platform, mismatches)
+        assert_empty unexplained, "#{label} #{platform}: mismatches without a recorded cause"
       end
     end
   end
@@ -114,18 +120,16 @@ class ParityTableInfluenzaTest < Minitest::Test
 
   private
 
-  def explained_mismatch?(measure, platform, cell)
+  # Each mismatch must be matched by a committed cause on measure, platform,
+  # population, rook direction and parity id.
+  def unexplained_mismatches(measure, platform, mismatches)
     causes = YAML.safe_load_file(COMMITTED_CAUSES, permitted_classes: [ Date ], aliases: false).fetch("causes")
-    ids = []
-    %w[denominator numerator].each do |population|
-      cell.fetch(population).fetch("mismatches").each { |entry| ids << entry.fetch("parity_id") }
-    end
-    return true if ids.empty?
-
-    ids.all? do |parity_id|
+    mismatches.reject do |entry|
+      rook = entry.fetch("rook") ? "in" : "out"
       causes.any? do |cause|
         cause["measure"] == measure && cause["platform"] == platform &&
-          Array(cause["parity_ids"]).include?(parity_id)
+          cause["population"] == entry.fetch("population") && cause["rook"] == rook &&
+          Array(cause["parity_ids"]).include?(entry.fetch("parity_id"))
       end
     end
   end

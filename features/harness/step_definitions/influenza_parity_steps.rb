@@ -109,21 +109,27 @@ Then("{string} and {string} read {string} for every platform") do |first, second
     influenza_assert(row.fetch("crs_parity") == table::MATCHES_CRS, "#{label} crs_parity")
     table::PLATFORMS.each do |platform|
       cell = row.fetch("cells").fetch(platform)
-      mismatch = cell.fetch("mismatch_count")
-      next if mismatch.zero?
-
+      mismatches = cell.fetch("mismatches")
+      influenza_assert(cell.fetch("mismatch_count").zero? == mismatches.empty?,
+        "#{label} #{platform}: mismatch_count disagrees with the mismatches list")
+      if platform == "rpms"
+        influenza_assert(mismatches.empty?, "#{label} rpms: #{mismatches.size} mismatches")
+      end
       causes = YAML.safe_load_file(InfluenzaParityHarnessWorld::COMMITTED_CAUSES, permitted_classes: [ Date ], aliases: false)
         .fetch("causes")
-      ids = []
-      %w[denominator numerator].each do |population|
-        cell.fetch(population).fetch("mismatches").each { |entry| ids << entry.fetch("parity_id") }
+      mismatches.each do |entry|
+        cause = entry["cause"]
+        influenza_assert(cause.is_a?(String) && !cause.empty?,
+          "#{label} #{platform} #{entry["parity_id"]}: mismatch carries no cause")
       end
-      unexplained = ids.reject { |parity_id|
+      unexplained = mismatches.reject { |entry|
+        rook = entry.fetch("rook") ? "in" : "out"
         causes.any? { |cause|
           cause["measure"] == label && cause["platform"] == platform &&
-            Array(cause["parity_ids"]).include?(parity_id)
+            cause["population"] == entry.fetch("population") && cause["rook"] == rook &&
+            Array(cause["parity_ids"]).include?(entry.fetch("parity_id"))
         }
-      }
+      }.map { |entry| entry.fetch("parity_id") }
       influenza_assert(unexplained.empty?,
         "#{label} #{platform}: unexplained mismatches #{unexplained.inspect}")
     end

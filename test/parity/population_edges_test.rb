@@ -1,10 +1,12 @@
 # frozen_string_literal: true
 
 require "fileutils"
+require "json"
 require "test_helper"
 require "tmpdir"
 require_relative "../../features/parity/support/parity_population"
 require_relative "../../features/parity/support/population_renderer"
+require_relative "../../features/parity/support/parity_table"
 
 class PopulationEdgesTest < Minitest::Test
   POP = ParityHarness::ParityPopulation
@@ -14,38 +16,56 @@ class PopulationEdgesTest < Minitest::Test
   DEP12 = "Depression Screening 12-17"
   DEP18 = "Depression Screening 18+"
   GOOD = "Good Glycemic Control"
+  FLU6 = "Influenza 6 months-17"
+  FLU18 = "Influenza 18+"
   NO_A1C = "diabetic patients without a documented A1c"
   GOLDEN_MEMBERSHIP = {
-    "RP001" => { denom: %w[DM DEP18], numer: %w[DM], no_a1c: false },
-    "RP002" => { denom: %w[CBP DEP18], numer: %w[CBP], no_a1c: false },
-    "RP003" => { denom: %w[DEP12], numer: %w[DEP12], no_a1c: false },
-    "RP004" => { denom: %w[DEP12], numer: %w[DEP12], no_a1c: false },
-    "RP005" => { denom: %w[DEP12], numer: %w[DEP12], no_a1c: false },
-    "RP006" => { denom: %w[CBP DEP18], numer: [], no_a1c: false },
+    "RP001" => { denom: %w[DM DEP18 FLU18], numer: %w[DM], no_a1c: false },
+    "RP002" => { denom: %w[CBP DEP18 FLU18], numer: %w[CBP], no_a1c: false },
+    "RP003" => { denom: %w[DEP12 FLU6], numer: %w[DEP12], no_a1c: false },
+    "RP004" => { denom: %w[DEP12 FLU6], numer: %w[DEP12], no_a1c: false },
+    "RP005" => { denom: %w[DEP12 FLU6], numer: %w[DEP12], no_a1c: false },
+    "RP006" => { denom: %w[CBP DEP18 FLU18], numer: [], no_a1c: false },
     "RP007" => { denom: [], numer: [], no_a1c: false },
-    "RP008" => { denom: %w[DM DEP18], numer: %w[GOOD], no_a1c: false },
-    "RP009" => { denom: %w[DEP18], numer: [], no_a1c: false },
+    "RP008" => { denom: %w[DM DEP18 FLU18], numer: %w[GOOD], no_a1c: false },
+    "RP009" => { denom: %w[DEP18 FLU18], numer: [], no_a1c: false },
     "RP010" => { denom: [], numer: [], no_a1c: false },
-    "RP011" => { denom: %w[CBP DEP18], numer: %w[CBP], no_a1c: false },
+    "RP011" => { denom: %w[CBP DEP18 FLU18], numer: %w[CBP], no_a1c: false },
     "RP012" => { denom: [], numer: [], no_a1c: false },
-    "RP013" => { denom: %w[DEP18], numer: [], no_a1c: false },
-    "RP014" => { denom: %w[DM DEP18], numer: [], no_a1c: false },
-    "RP015" => { denom: %w[DM DEP18], numer: [], no_a1c: true },
-    "RP016" => { denom: %w[DEP18], numer: [], no_a1c: false },
-    "RP017" => { denom: %w[DEP18], numer: [], no_a1c: false },
-    "RP018" => { denom: %w[DM DEP18], numer: %w[DM], no_a1c: false },
-    "RP019" => { denom: %w[CBP DEP18], numer: %w[CBP], no_a1c: false },
+    "RP013" => { denom: %w[DEP18 FLU18], numer: [], no_a1c: false },
+    "RP014" => { denom: %w[DM DEP18 FLU18], numer: [], no_a1c: false },
+    "RP015" => { denom: %w[DM DEP18 FLU18], numer: [], no_a1c: true },
+    "RP016" => { denom: %w[DEP18 FLU18], numer: [], no_a1c: false },
+    "RP017" => { denom: %w[DEP18 FLU18], numer: [], no_a1c: false },
+    "RP018" => { denom: %w[DM DEP18 FLU18], numer: %w[DM], no_a1c: false },
+    "RP019" => { denom: %w[CBP DEP18 FLU18], numer: %w[CBP], no_a1c: false },
     "RP020" => { denom: [], numer: [], no_a1c: false },
-    "RP021" => { denom: %w[DEP18], numer: %w[DEP18], no_a1c: false },
-    "RP022" => { denom: [], numer: [], no_a1c: false },
-    "RP023" => { denom: %w[DEP18], numer: [], no_a1c: false },
-    "RP024" => { denom: %w[DEP12], numer: [], no_a1c: false },
-    "RP025" => { denom: [], numer: [], no_a1c: false }
+    "RP021" => { denom: %w[DEP18 FLU18], numer: %w[DEP18], no_a1c: false },
+    "RP022" => { denom: %w[FLU6], numer: [], no_a1c: false },
+    "RP023" => { denom: %w[DEP18 FLU18], numer: [], no_a1c: false },
+    "RP024" => { denom: %w[DEP12 FLU6], numer: [], no_a1c: false },
+    "RP025" => { denom: %w[FLU6], numer: [], no_a1c: false },
+    "RP026" => { denom: %w[FLU6], numer: %w[FLU6], no_a1c: false },
+    "RP027" => { denom: %w[DEP18 FLU18], numer: %w[FLU18], no_a1c: false },
+    "RP028" => { denom: %w[DEP18 FLU18], numer: %w[FLU18], no_a1c: false },
+    "RP029" => { denom: %w[DEP18 FLU18], numer: [], no_a1c: false },
+    "RP030" => { denom: %w[FLU6], numer: [], no_a1c: false },
+    "RP031" => { denom: %w[DEP18 FLU18], numer: %w[FLU18], no_a1c: false }
   }.freeze
   DENOM_LABEL = {
-    "DM" => DM, "CBP" => CBP, "DEP12" => DEP12, "DEP18" => DEP18
+    "DM" => DM, "CBP" => CBP, "DEP12" => DEP12, "DEP18" => DEP18, "FLU6" => FLU6, "FLU18" => FLU18
   }.freeze
   NUMER_LABEL = DENOM_LABEL.merge("GOOD" => GOOD).freeze
+  # Committed CRS golden master label for each hand-kept key. DM's denominator
+  # is both glycemic lists; DM's numerator is CRS's poor-control list.
+  CRS_DENOM_LABELS = {
+    "DM" => [ "Poor Glycemic Control", "Good Glycemic Control" ],
+    "CBP" => [ CBP ], "DEP12" => [ DEP12 ], "DEP18" => [ DEP18 ], "FLU6" => [ FLU6 ], "FLU18" => [ FLU18 ]
+  }.freeze
+  CRS_NUMER_LABEL = {
+    "DM" => "Poor Glycemic Control", "GOOD" => GOOD, "CBP" => CBP,
+    "DEP12" => DEP12, "DEP18" => DEP18, "FLU6" => FLU6, "FLU18" => FLU18
+  }.freeze
   COMMERCIAL_PLATFORMS = (RENDERER::PLATFORMS - %w[rpms]).freeze
 
   def setup
@@ -164,6 +184,26 @@ class PopulationEdgesTest < Minitest::Test
     assert_equal 86, record("RP017").age_on(@period.end)
   end
 
+  # The hand-kept table is worked from the population and the measure rules;
+  # the committed CRS recording must agree with it id by id (rook#257).
+  def test_golden_membership_agrees_with_committed_crs_golden_master
+    path = ParityHarness::ParityTable.crs_golden_path(@population)
+    assert File.file?(path), "committed CRS golden master #{File.basename(path)} is missing"
+    measures = JSON.parse(File.read(path, encoding: "UTF-8")).fetch("measures")
+
+    CRS_DENOM_LABELS.each do |key, labels|
+      expected = GOLDEN_MEMBERSHIP.select { |_id, row| row[:denom].include?(key) }.keys.sort
+      refute_empty expected, "hand table lists no #{key} denominator member"
+      labels.each do |label|
+        assert_equal expected, measures.fetch(label).fetch("denominator").sort, "#{label} CRS denominator"
+      end
+    end
+    CRS_NUMER_LABEL.each do |key, label|
+      expected = GOLDEN_MEMBERSHIP.select { |_id, row| row[:numer].include?(key) }.keys.sort
+      assert_equal expected, measures.fetch(label).fetch("numerator").sort, "#{label} CRS numerator"
+    end
+  end
+
   def test_commercial_platform_records_match_rpms_clinical_facts
     rpms_root = Dir.mktmpdir
     rpms_feeds = RENDERER.new(@population).render("rpms", root: rpms_root)
@@ -206,8 +246,7 @@ class PopulationEdgesTest < Minitest::Test
 
   def assert_golden_membership(parity_id, expected)
     id = rpms_id(parity_id)
-    %w[DM CBP DEP12 DEP18].each do |key|
-      label = DENOM_LABEL.fetch(key)
+    DENOM_LABEL.each do |key, label|
       if expected[:denom].include?(key)
         assert @report.in_denominator?(id, label), "#{parity_id} expected in #{label} denominator"
       else
