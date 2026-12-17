@@ -3,6 +3,7 @@
 **Status:** Proposed
 **Date:** 2026-12-16
 **Supersedes:** ADR 0003, item 2 (the signed Windows installer)
+**Changes:** ADR 0003, items 1, 3 and 4
 **Completes:** ADR 0004, decision 2 (where the analyst's tables live)
 
 ## Context
@@ -44,9 +45,10 @@ tables.
 4. **The only readable output is a PostgreSQL database inside the
    container.**
    - There is no CSV output and no output folder. The encrypted backups in
-     decision 9 are the only files Rook writes to the host.
+     decision 9 are the only data files Rook writes to the host.
    - The database port is published on `127.0.0.1` only, and accepts only TLS
-     connections.
+     connections. Setup issues the certificate and installs its authority
+     where the analyst's BI tool will trust it.
    - The runner reaches the database on a private container network.
 5. **Secrets are split, and superuser access is bounded.**
    - The superuser's credentials are visible only to the database and to
@@ -80,8 +82,8 @@ tables.
 10. **Upgrades need a fresh backup.** A PostgreSQL major-version upgrade is
     never automatic.
 11. **Uninstall makes one final backup, then removes the volumes, the secrets
-    and the trusted certificate.** The analyst decides whether to keep that
-    backup.
+    and the trusted certificate.** If the final backup fails, uninstall stops
+    and removes nothing. The analyst decides whether to keep that backup.
 12. **Lakeraven releases security fixes for PostgreSQL, Ruby and base images
     within 30 days** of the upstream fix. Applying them is the site's step.
 
@@ -114,6 +116,9 @@ the rows that hold whatever the storage):
 | Backups are encrypted | **Enforced** by `backup` |
 | The backup folder is controlled by the site | **Promise**, named at setup |
 | An upgrade has a fresh backup | **Enforced**: upgrades refuse without one |
+| A PostgreSQL major-version upgrade never happens automatically | **Enforced**: images pin the major version |
+| Only the most recent backups, up to the site's count, are kept | **Enforced** by `backup` |
+| Uninstall removes nothing unless its final backup succeeds | **Enforced** by the wrapper |
 | Each credential is visible only to the containers decision 5 names | **Enforced** by what each container mounts. Anyone who can drive the runtime is the **promise** above |
 | Runs happen only while the analyst is signed in | **Promise**: a scheduler setting |
 | The site's runtime licence covers its use | **Promise**, confirmed at setup |

@@ -2,7 +2,7 @@
 
 **Status:** Proposed
 **Date:** 2026-12-16
-**Narrows:** ADR 0003, item 4
+**Narrows:** ADR 0003, items 4 and 5
 **Depends on:** ADR 0005, which says where the tables live and how that
 place is protected
 
@@ -69,16 +69,22 @@ not beside the extracts on the shared drive, for two reasons:
    where the tables live and which of its protections are enforced or only
    promised. Whatever the storage, the runner:
    - owns its reporting schema, and on each run drops what it does not write,
-     revokes all grants other than its own and clears default privileges;
+     revokes all grants other than its own and the read role's, and clears
+     default privileges;
    - keeps the patient-key crosswalk (#163) in a separate schema that
      persists across runs and that the read role cannot read;
    - checks on each run who can read each schema. The reporting schema must
      be readable only by its own role and the read role; the crosswalk schema
      only by its own role. The check covers direct grants, membership in
-     either role, the predefined read-all roles such as `pg_read_all_data`,
+     either role, the predefined roles that can read data or server files
+     (`pg_read_all_data`, `pg_read_server_files`, `pg_execute_server_program`),
      and any non-superuser role that can create roles. If the check fails,
-     the runner drops the reporting tables, publishes nothing and exits 2, so
-     last run's tables do not stay readable by the role it found;
+     the runner drops every reporting table except `run_log`, publishes
+     nothing, records the failure in `run_log` and exits 2, so last run's
+     tables do not stay readable by the role it found. `run_log` holds no
+     patient data;
+   - checks on each run that its own role is not a superuser, and exits 2 if
+     it is;
    - is never a database superuser. Rook cannot stop database superusers or
      anyone who administers the machine or the storage from reading the
      tables; the site restricts those accounts.
@@ -117,8 +123,9 @@ What is enforced by software and what is a promise, independent of storage
 
 | Claim | How it holds |
 |---|---|
-| No non-superuser role other than the runner's and the read role can read the reporting schema, directly, by membership or through a predefined read-all role | **Enforced** on each run: a failure drops the reporting tables |
+| No non-superuser role other than the runner's and the read role can read the reporting schema, directly, by membership or through a predefined read-all role | **Enforced** on each run: a failure drops every reporting table except `run_log` |
 | No non-superuser role other than the runner's can read the crosswalk schema | **Enforced** on each run |
+| The runner's role is not a superuser | **Enforced** on each run (exit 2) |
 | `rules.small_count` is refused | **Enforced** at config load (exit 3) |
 | The run log holds no visit counts, file names or patient data | **Enforced** by its fixed columns |
 | No stale table or grant remains readable | **Enforced** on each run |
