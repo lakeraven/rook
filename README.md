@@ -112,7 +112,7 @@ These measures are implemented in `Rook::Crs`. Their current per-platform result
 
 ## Designed, not built
 
-- #148 CRS golden-master parity on every platform. The twin recording covers all ten measures and the rpms cells show no mismatch against it. The other platforms still mismatch on the supplemental feed.
+- #148 CRS golden-master parity on every platform. The twin recording covers all five measures and the rpms cells show no mismatch against it. The other platforms still mismatch on the supplemental feed.
 - #150 Dental parity, remaining slice: sealant and fluoride numerator facts. The twin's ADA and CPT files lack those codes, so the CRS numerators for Dental Sealants and Topical Fluoride are empty and those two rows read "not yet shown to match CRS".
 - #139 The rest of the CRS national GPRA measure set. The engine today implements the ten measures listed above.
 - #98 Area and National export flat file.
