@@ -96,6 +96,15 @@ tables.
   from the shared drive.
 - A site's licence for its container runtime is the site's to check, and
   setup names it.
+- The images are built to run unchanged on a site server or as one tenant's
+  worker in a hosted service. That makes hosting a deployment choice, not a
+  rebuild. It does not make hosting ready: each hosting model needs its own
+  ADR covering where the inputs come from, network exposure, who the readers
+  are (ADR 0004), and the agreements it needs (a business associate agreement
+  and, for tribal sites, tribal authorization).
+- The same extracts give the same tables wherever the image runs. CI checks
+  this by running the image on a synthetic practice data set against a
+  checked-in answer key.
 
 ## Open questions
 
