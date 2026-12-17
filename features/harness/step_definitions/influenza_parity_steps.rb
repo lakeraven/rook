@@ -3,9 +3,11 @@
 # Steps for features/harness/influenza_parity.feature (rook#257).
 #
 # Scenario 1 reads the committed golden master and regenerates the table with
-# committed mismatch causes. The five commercial platforms carry supplemental-fact
-# causes, so "for every platform" means no unexplained mismatch, not that every
-# commercial cell is 0. Scenario 2 drives the recorder with fakes only.
+# committed mismatch causes. It checks crs_parity "matches CRS" and zero rpms
+# mismatches; the five commercial platforms carry supplemental-fact causes, so for
+# them it checks only that every mismatch is explained by a recorded cause, not that
+# every commercial cell is 0. The issue's "for every platform" is read that way.
+# Scenario 2 drives the recorder with fakes only.
 
 require "date"
 require "fileutils"
@@ -100,7 +102,7 @@ When("the parity table is regenerated") do
   )
 end
 
-Then("{string} and {string} read {string} for every platform") do |first, second, expected_parity|
+Then("{string} and {string} read {string} on rpms with every other platform's mismatch explained by a recorded cause") do |first, second, expected_parity|
   table = InfluenzaParityHarnessWorld::TABLE
   influenza_assert(expected_parity == table::MATCHES_CRS, "step expects matches CRS")
   [ first, second ].each do |label|
