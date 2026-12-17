@@ -76,8 +76,10 @@ Only denominators 3 and 4 of §2.3.1.3 (GPRA, User Population) are encoded. Deno
    "no". **Divergence flag, decided by the owner:** `FLCONT^BGP0D37` reads no status, so this is stricter than CRS.
 5. NMI refusal, dated from the date of birth through the period end, inclusive (DOB..ED). Two forms: an
    Immunization refusal (`NMIREF^BGP0UTL1`) of an influenza vaccine with refusal reason `N` (NOT MEDICALLY
-   INDICATED), and a CPT refusal (`CPTREFT^BGP0UTL1`) of file 81 whose CPT is in `[BGP CPT FLU]` with refusal
-   reason `N`. No other refusal counts.
+   INDICATED), and a CPT refusal of file 81 whose CPT is in `[BGP CPT FLU]` with refusal
+   reason `N`: `FLU^BGP0D37` (BGP0D37.m line 37) calls
+   `$$CPTREFT^BGP0UTL1(P,$$DOB^AUPNPAT(P),ED,<[BGP CPT FLU] ien>,"N")`, and `CPTREFT` walks
+   `^AUPNPREF("AA",P,81,…)` requiring piece 7 = "N". No other refusal counts.
 
 CVX 338, a zero-padded CVX such as `015`, CPT 90665, 90667, 90675, Q2040 and ICD-10 Z23 do not count.
 
@@ -100,7 +102,8 @@ periods longer than a year the window start is later than the period start and R
   `test_vaccine_window_edges_in_a_one_year_period`.
 - **Same-day CPT refusal conflict (rook#273).** CRS counts the N refusal: `CPTREFT^BGP0UTL1` has no conflict rule,
   so an N refusal counts even beside an R of the same code on the same day. Rook cannot determine when the
-  competitor is a not-done or unreadable-status Procedure (fail closed, issue-mandated). Pinned by
+  competitor is a not-done or unreadable-status Procedure that is not itself a clean N refusal (its reason may be R,
+  absent or unreadable; fail closed, issue-mandated). Pinned by
   `test_same_day_conflicting_cpt_refusals_for_the_same_code_cannot_be_determined`.
   The Immunization-refusal same-day rule is unchanged: there is no cross-record conflict rule there.
 
@@ -137,7 +140,7 @@ periods longer than a year the window start is later than the period start and R
   one). A not-done CPT Procedure is read like the Immunization refusal: conflicting CPT codings on a record that
   carries reason `N`, or conflicting refusal reasons on an influenza CPT, are undetermined when dated birth..period
   end or undated. A CPT NMI refusal that shares a parseable calendar date and a `[BGP CPT FLU]` code with another
-  not-done or unreadable-status Procedure carrying a `pcc-refusal-reason` other than `N` does not count, and the
+  not-done or unreadable-status Procedure that is not itself a clean N refusal (reason R, absent or unreadable) does not count, and the
   patient cannot be determined when that date is in birth..period end (Divergence flags). The Immunization refusal
   has no cross-record conflict rule. A record that fails only because of such a conflict (for example CVX 115 beside
   150, or reasons R and N) never counts and gives the "cannot determine" gap. A conflicting record is undetermined only when it would otherwise be read: a completed or

@@ -374,8 +374,8 @@ module Rook
 
         def gap_reason(patient, period)
           if patient.undetermined_influenza_evidence?(period)
-            "An influenza record has no parseable date, an unknown status or conflicting codings, an Immunization " \
-              "is not coded in CVX, or a POV verificationStatus is malformed; " \
+            "An influenza record has no parseable date, an unknown status or conflicting codings or a same-day conflicting CPT refusal, " \
+              "an Immunization is not coded in CVX, or a POV verificationStatus is malformed; " \
               "cannot determine whether an influenza vaccine, contraindication or NMI refusal was documented"
           else
             "No influenza vaccine, contraindication or NMI refusal documented"

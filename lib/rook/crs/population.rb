@@ -753,8 +753,8 @@ module Rook
       #     systems are ignored;
       #   - a CPT NMI refusal that shares a parseable date and a [BGP CPT FLU]
       #     code with another Procedure that is not-done or whose status
-      #     cannot be read, and whose pcc-refusal-reason is not N, when that
-      #     date is in birth..period end (rook#273). The Immunization refusal
+      #     cannot be read, unless that competitor is itself a clean N refusal,
+      #     when that date is in birth..period end (rook#273). The Immunization refusal
       #     has no cross-record conflict rule;
       #   - a verificationStatus that is present but malformed on an
       #     influenza POV. A contraindication that is not active and
@@ -924,8 +924,9 @@ module Rook
       # same day. Rook does not (rook#273): another influenza Procedure that
       # is a refusal (status not-done) or whose status cannot be read
       # (unknown, absent, non-String, or outside the FHIR R4 value set),
-      # shares a [BGP CPT FLU] code and a parseable performedDateTime, and
-      # carries a pcc-refusal-reason other than N. A known non-refusal
+      # shares a [BGP CPT FLU] code and a parseable performedDateTime, and is
+      # not itself a clean N refusal (its pcc-refusal-reason may be R, absent
+      # or unreadable). A known non-refusal
       # status (completed, entered-in-error, in-progress, and the rest of
       # the value set) is no conflict.
       def same_day_conflicting_cpt_refusal?(refusal)
@@ -938,7 +939,7 @@ module Rook
           next false unless shares_influenza_cpt?(refusal["code"], other["code"])
           next false unless self.class.parse_fhir_date(other["performedDateTime"]) == day
 
-          refusal_reason_other_than_n?(other["statusReason"])
+          !nmi_reason?(other["statusReason"])
         end
       end
 
@@ -958,10 +959,6 @@ module Rook
 
       def influenza_cpt_codes(concept)
         codes_in(concept, Terminology::CPT).select { |code| Terminology.influenza_cpt?(Terminology::CPT, code) }
-      end
-
-      def refusal_reason_other_than_n?(concept)
-        refusal_reasons(concept).any? { |code| code != "N" }
       end
 
       # An AllergyIntolerance contraindicating an influenza vaccine with the
