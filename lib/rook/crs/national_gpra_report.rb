@@ -110,6 +110,34 @@ module Rook
 
       attr_reader :period
 
+      # False when a patient whose DEMO status could not be read (CRS 26.0
+      # §1.2.1) is in a denominator: those patients are counted as before,
+      # so the run is not proof that every DEMO patient was left out.
+      def complete?
+        incomplete_reasons.empty?
+      end
+
+      # Patients whose PatientRecord#demo_status is :unreadable and who are
+      # in at least one denominator of the measures this report runs, those
+      # denominators taken with them included (they are counted as before).
+      # An unreadable patient in no denominator changes no count.
+      def demo_status_unreadable_count
+        @demo_status_unreadable_count ||= begin
+          counted = denominator_patient_ids
+          demo_statuses.count { |patient, status| status == :unreadable && counted.include?(patient.id) }
+        end
+      end
+
+      def incomplete_reasons
+        count = demo_status_unreadable_count
+        return [] if count.zero?
+
+        noun = count == 1 ? "patient" : "patients"
+        [ "DEMO status unreadable for #{count} #{noun} in a denominator (CRS §1.2.1): " \
+          "they are counted as before; " \
+          "each needs a current, usable name and exactly one rpms-demo-patient flag" ]
+      end
+
       # The site profile version the resources were mapped under, or nil
       # when the report was not built through a profile.
       def site_profile_version
@@ -144,14 +172,14 @@ module Rook
       # One MeasureReport-backed result per distinct measure.
       def results
         @results ||= @measures.values.uniq(&:id).map do |measure|
-          measure.evaluate(determined_patients, @period)
+          measure.evaluate(denominator_base, @period)
         end
       end
 
       # One MeasureResult per dental measure, in DENTAL_MEASURES label order.
       def dental_results
         @dental_results ||= @dental_measures.values.map do |measure|
-          measure.evaluate(determined_patients, @period)
+          measure.evaluate(denominator_base, @period)
         end
       end
 
@@ -165,7 +193,7 @@ module Rook
       # One MeasureResult per influenza measure, in INFLUENZA_MEASURES order.
       def influenza_results
         @influenza_results ||= @influenza_measures.values.map do |measure|
-          measure.evaluate(determined_patients, @period)
+          measure.evaluate(denominator_base, @period)
         end
       end
 
@@ -229,7 +257,7 @@ module Rook
       # dated after the last resolved reading.
       def unresolved_bp_readings
         measure = @measures.fetch("Controlling High Blood Pressure")
-        measure.denominator(determined_patients, @period).sum { |p| p.unresolved_bp_readings(@period) }
+        measure.denominator(denominator_base, @period).sum { |p| p.unresolved_bp_readings(@period) }
       end
 
       # CRS patient lists (§2.1.2.7). Trio scope: the no-documented-A1c list;
@@ -239,7 +267,7 @@ module Rook
         case name
         when "diabetic patients without a documented A1c"
           measure = @measures.fetch("Poor Glycemic Control")
-          measure.denominator(determined_patients, @period)
+          measure.denominator(denominator_base, @period)
                  .reject { |patient| patient.a1c_documented?(@period) }
         else
           raise ArgumentError, "unknown patient list: #{name.inspect}"
@@ -251,6 +279,33 @@ module Rook
       end
 
       private
+
+      # DEMO status of each patient (PatientRecord#demo_status), with name
+      # periods read as of the end of the report period, never today, so a
+      # run gives the same answer on any day.
+      def demo_statuses
+        @demo_statuses ||= @population.patients.map { |patient| [ patient, patient.demo_status(@period.end) ] }
+      end
+
+      # Every measure, membership query and patient list runs over this:
+      # the determined patients with DEMO patients removed (CRS 26.0 §1.2.1,
+      # docs/measures/populations.md). :unreadable patients stay in.
+      def denominator_base
+        @denominator_base ||= begin
+          demo = Set.new.compare_by_identity
+          demo_statuses.each { |patient, status| demo << patient if status == :demo }
+          determined_patients.reject { |patient| demo.include?(patient) }
+        end
+      end
+
+      # Ids of every patient in the denominator of any measure this report
+      # runs, over denominator_base.
+      def denominator_patient_ids
+        all_measures = @measures.values.uniq(&:id) + @dental_measures.values + @influenza_measures.values
+        all_measures.each_with_object(Set.new) do |measure, ids|
+          measure.denominator(denominator_base, @period).each { |patient| ids << patient.id }
+        end
+      end
 
       # A report must not claim a version a reader cannot see or trust: a
       # non-empty String, no edge whitespace, no format, private-use,
@@ -292,8 +347,8 @@ module Rook
         end
         patients =
           case population_kind
-          when :denominator then measure.denominator(determined_patients, @period)
-          when :numerator then measure.numerator(determined_patients, @period)
+          when :denominator then measure.denominator(denominator_base, @period)
+          when :numerator then measure.numerator(denominator_base, @period)
           end
         patients.map(&:id)
       end
