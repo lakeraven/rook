@@ -83,7 +83,8 @@ class ParityTableDentalTest < Minitest::Test
         assert_equal "determined", cell.fetch("status"), label
         assert_equal 0, cell.fetch("mismatch_count"), label
       end
-      assert_equal 21, table.cell("Dental Access", "rpms").fetch("denominator")
+      # 21 + the six influenza patients RP026..RP031 (rook#257), all user population
+      assert_equal 27, table.cell("Dental Access", "rpms").fetch("denominator")
       assert_equal 2, table.cell("Dental Access", "rpms").fetch("numerator")
     end
   end

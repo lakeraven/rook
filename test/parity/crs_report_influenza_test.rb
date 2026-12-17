@@ -93,15 +93,19 @@ class CrsReportInfluenzaTest < Minitest::Test
     assert_equal({ "Documented Influenza IZ 6 mos - 17 yrs (GPRA)" => %w[990059] }, peds.fetch("numerator"))
 
     adult = result.fetch(INFLUENZA)
-    assert_equal %w[990060 990061], adult.fetch("denominator").sort
-    assert_equal({ "Documented Influenza IZ 18+ (GPRAMA)" => %w[990060] }, adult.fetch("numerator"))
+    assert_equal %w[990060 990061 990062], adult.fetch("denominator").sort
+    assert_equal({ "Documented Influenza IZ 18+ (GPRAMA)" => %w[990060 990061] },
+      adult.fetch("numerator").transform_values(&:sort))
   end
 
   def test_parse_reads_immunization_contraindication_and_nmi_refusal_evidence
     result = parse(influenza_report)
     assert_includes result.dig(INFLUENZA_6MO_17, "numerator", "Documented Influenza IZ 6 mos - 17 yrs (GPRA)"), "990059"
     assert_includes result.dig(INFLUENZA, "numerator", "Documented Influenza IZ 18+ (GPRAMA)"), "990060"
+    assert_includes result.dig(INFLUENZA, "numerator", "Documented Influenza IZ 18+ (GPRAMA)"), "990061"
     assert_includes result.dig(INFLUENZA, "denominator"), "990061"
+    assert_includes result.dig(INFLUENZA, "denominator"), "990062"
+    refute_includes result.dig(INFLUENZA, "numerator", "Documented Influenza IZ 18+ (GPRAMA)"), "990062"
   end
 
   def test_parse_accepts_wrapped_list_descriptions
@@ -126,6 +130,7 @@ class CrsReportInfluenzaTest < Minitest::Test
     child = patient("ZZROOKPARITY,ZEST-ABCD", "990059", "F", 6, "04/01/19")
     adult_imm = patient("ZZROOKPARITY,ASH-ABCD", "990060", "M", 41, "03/01/84")
     adult_refusal = patient("ZZROOKPARITY,BIRCH", "990061", "F", 46, "05/01/79")
+    adult_declined = patient("ZZROOKPARITY,CEDAR", "990062", "M", 34, "08/01/90")
     pages = [
       [ INFLUENZA_6MO_17, 419, [ [ child, evidence("UP", "10/15/25 Imm 150") ] ] ],
       [ nil, 420, [] ],
@@ -133,7 +138,7 @@ class CrsReportInfluenzaTest < Minitest::Test
         [ adult_imm, evidence("UP", "03/01/19 Contra Anaphylaxis") ],
         [ adult_refusal, evidence("UP", "10/01/25 NMI Refusal") ]
       ] ],
-      [ nil, 422, [] ]
+      [ nil, 422, [ [ adult_declined, evidence("UP") ] ] ]
     ]
     pages.each_with_index.flat_map do |(heading, ien, rows), index|
       page(30 + index, heading, description_for(ien, wrap_descriptions), rows)

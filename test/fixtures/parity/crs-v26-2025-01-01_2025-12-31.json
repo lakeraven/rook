@@ -2,7 +2,7 @@
   "source": "crs",
   "bgp_build": "SYNTHETIC CLINICAL REPORTING 26.0",
   "twin_image": "synthetic-twin-image",
-  "population_hash": "sha256:7dc28f6855178cb4dc0c2eb71a237cdf8984756326d6c629da7c14fdccdfe321",
+  "population_hash": "sha256:2f910f1abc9c14311111ca4684af5ad02658fb4a7b630ae191956209b1c343ec",
   "period": {
     "start": "2025-01-01",
     "end": "2025-12-31"
@@ -20,9 +20,7 @@
         "RP001",
         "RP018"
       ],
-      "exclusion": [
-
-      ]
+      "exclusion": []
     },
     "Good Glycemic Control": {
       "denominator": [
@@ -35,9 +33,7 @@
       "numerator": [
         "RP008"
       ],
-      "exclusion": [
-
-      ]
+      "exclusion": []
     },
     "Controlling High Blood Pressure": {
       "denominator": [
@@ -51,9 +47,7 @@
         "RP011",
         "RP019"
       ],
-      "exclusion": [
-
-      ]
+      "exclusion": []
     },
     "Depression Screening 12-17": {
       "denominator": [
@@ -67,9 +61,7 @@
         "RP004",
         "RP005"
       ],
-      "exclusion": [
-
-      ]
+      "exclusion": []
     },
     "Depression Screening 18+": {
       "denominator": [
@@ -87,14 +79,16 @@
         "RP018",
         "RP019",
         "RP021",
-        "RP023"
+        "RP023",
+        "RP027",
+        "RP028",
+        "RP029",
+        "RP031"
       ],
       "numerator": [
         "RP021"
       ],
-      "exclusion": [
-
-      ]
+      "exclusion": []
     },
     "Dental Access": {
       "denominator": [
@@ -118,53 +112,76 @@
         "RP022",
         "RP023",
         "RP024",
-        "RP025"
+        "RP025",
+        "RP026",
+        "RP027",
+        "RP028",
+        "RP029",
+        "RP030",
+        "RP031"
       ],
       "numerator": [
         "RP022",
         "RP023"
       ],
-      "exclusion": [
-
-      ]
+      "exclusion": []
     },
     "Dental Sealants": {
       "denominator": [
         "RP003",
         "RP022",
-        "RP024"
+        "RP024",
+        "RP026",
+        "RP030"
       ],
       "numerator": [],
-      "exclusion": [
-
-      ]
+      "exclusion": []
     },
     "Topical Fluoride": {
       "denominator": [
         "RP003",
         "RP022",
         "RP024",
-        "RP025"
+        "RP025",
+        "RP026",
+        "RP030"
       ],
       "numerator": [],
-      "exclusion": [
-
-      ]
+      "exclusion": []
     },
     "Influenza 6 months-17": {
       "denominator": [
+        "RP003",
+        "RP004",
+        "RP005",
+        "RP022",
+        "RP024",
+        "RP025",
         "RP026",
         "RP030"
       ],
       "numerator": [
         "RP026"
       ],
-      "exclusion": [
-
-      ]
+      "exclusion": []
     },
     "Influenza 18+": {
       "denominator": [
+        "RP001",
+        "RP002",
+        "RP006",
+        "RP008",
+        "RP009",
+        "RP011",
+        "RP013",
+        "RP014",
+        "RP015",
+        "RP016",
+        "RP017",
+        "RP018",
+        "RP019",
+        "RP021",
+        "RP023",
         "RP027",
         "RP028",
         "RP029",
@@ -175,9 +192,7 @@
         "RP028",
         "RP031"
       ],
-      "exclusion": [
-
-      ]
+      "exclusion": []
     }
   }
 }

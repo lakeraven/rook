@@ -52,6 +52,15 @@ class CrsReportDentalTest < Minitest::Test
     244 => "List of User Population patients 12-17 not screened for depression/diagnosed with mood disorder."
   }.freeze
 
+  # The influenza lists (rook#257) are in CrsReport::MEASURES, so a default
+  # run reads their descriptions too.
+  INFLUENZA_DESCRIPTIONS = {
+    419 => "List of patients 6 months to 17 yrs with influenza vaccination, contraindication, or NMI refusal.",
+    420 => "List of patients 6 months to 17 yrs without influenza vaccination, contraindication, or NMI refusal.",
+    421 => "List of patients 18+ yrs with influenza vaccination, contraindication, or NMI refusal.",
+    422 => "List of patients 18+ yrs without influenza vaccination, contraindication, or NMI refusal."
+  }.freeze
+
   EXPECTED_DENTAL_ACCESS = REPORT::Measure.new(
     name: ACCESS,
     indicator: 9,
@@ -224,7 +233,8 @@ class CrsReportDentalTest < Minitest::Test
     twin = FakeTwin.new
     queued = nil
     lines = five_measures_lines
-    lines.insert(lines.rindex { |line| line.strip == "END OF SECTION 2" }, *dental_pages(page_start: 90))
+    lines.insert(lines.rindex { |line| line.strip == "END OF SECTION 2" },
+      *dental_pages(page_start: 90), *influenza_pages(page_start: 96))
     result = with_run_stubs(twin, lines, ->(**kwargs) { queued = kwargs }) do
       REPORT.new(twin).run(period: PERIOD)
     end
@@ -287,6 +297,17 @@ class CrsReportDentalTest < Minitest::Test
     end
   end
 
+  # Empty influenza lists (rook#257): a default run queues them, so the
+  # output carries their pages; this test checks only the dental lists.
+  def influenza_pages(page_start:)
+    pages = [
+      [ "Influenza 6 months-17", 419 ], [ nil, 420 ], [ "Influenza", 421 ], [ nil, 422 ]
+    ]
+    pages.each_with_index.flat_map do |(heading, ien), index|
+      page(page_start + index, heading, INFLUENZA_DESCRIPTIONS.fetch(ien), [])
+    end
+  end
+
   def page(number, heading, description, rows)
     [
       "", "", "", "\f", "",
@@ -313,7 +334,7 @@ class CrsReportDentalTest < Minitest::Test
   end
 
   def with_run_stubs(twin, lines, on_queue, &block)
-    descriptions = FIVE_MEASURES_DESCRIPTIONS.merge(DENTAL_DESCRIPTIONS)
+    descriptions = FIVE_MEASURES_DESCRIPTIONS.merge(DENTAL_DESCRIPTIONS).merge(INFLUENZA_DESCRIPTIONS)
     site = [ { location: { ien: DIVISION.fetch(:ien) }, community_taxonomy: { ien: 7, name: "ZZROOK PARITY COMMUNITIES" } } ]
     gets = lambda do |*, **kwargs|
       twin.record(:gets_entry, [], kwargs)
