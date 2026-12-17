@@ -32,8 +32,8 @@ module SiteProfileReportSupport
     Rook::SiteProfile.load(FIXTURE_PROFILE)
   end
 
-  # A qualifying GPRA diabetic patient: Beneficiary 01, GPRA community, a
-  # diabetes POV on both visits, a diabetes Problem List entry, and an A1c
+  # A qualifying GPRA diabetic patient: Beneficiary 01, GPRA community, not
+  # a DEMO patient (rpms-demo-patient false; CRS 26.0 §1.2.1), a diabetes POV on both visits, a diabetes Problem List entry, and an A1c
   # result unless +a1c+ is nil. +departments+ gives the site department of
   # the two visits in the period; +extra+ adds further Encounters as
   # [department, status] pairs on EXTRA_VISIT_DATE (a nil department leaves
@@ -58,7 +58,8 @@ module SiteProfileReportSupport
       "birthDate" => "1970-01-15",
       "extension" => [
         { "url" => Rook::Crs::Terminology::IHS_BENEFICIARY_EXT, "valueCode" => "01" },
-        { "url" => Rook::Crs::Terminology::GPRA_COMMUNITY_EXT, "valueBoolean" => true }
+        { "url" => Rook::Crs::Terminology::GPRA_COMMUNITY_EXT, "valueBoolean" => true },
+        { "url" => Rook::Crs::Terminology::DEMO_PATIENT_EXT, "valueBoolean" => false }
       ]
     }
   end
