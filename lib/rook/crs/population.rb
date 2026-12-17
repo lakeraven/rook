@@ -752,9 +752,10 @@ module Rook
       #     code on an Immunization or an influenza CPT. Codings in other
       #     systems are ignored;
       #   - a CPT NMI refusal that shares a parseable date and a [BGP CPT FLU]
-      #     code with another not-done Procedure whose pcc-refusal-reason is
-      #     not N, when that date is in birth..period end (rook#273). The
-      #     Immunization refusal has no cross-record conflict rule;
+      #     code with another Procedure that is not-done or whose status
+      #     cannot be read, and whose pcc-refusal-reason is not N, when that
+      #     date is in birth..period end (rook#273). The Immunization refusal
+      #     has no cross-record conflict rule;
       #   - a verificationStatus that is present but malformed on an
       #     influenza POV. A contraindication that is not active and
       #     confirmed is a "no", never undetermined.
@@ -920,16 +921,20 @@ module Rook
       end
 
       # CPTREFT counts an N refusal even beside an R of the same code on the
-      # same day. Rook does not (rook#273): another not-done Procedure that
-      # shares a [BGP CPT FLU] code and a parseable performedDateTime and
-      # carries a pcc-refusal-reason other than N.
+      # same day. Rook does not (rook#273): another influenza Procedure that
+      # is a refusal (status not-done) or whose status cannot be read
+      # (unknown, absent, non-String, or outside the FHIR R4 value set),
+      # shares a [BGP CPT FLU] code and a parseable performedDateTime, and
+      # carries a pcc-refusal-reason other than N. A known non-refusal
+      # status (completed, entered-in-error, in-progress, and the rest of
+      # the value set) is no conflict.
       def same_day_conflicting_cpt_refusal?(refusal)
         day = self.class.parse_fhir_date(refusal["performedDateTime"])
         return false unless day
 
         influenza_procedures.any? do |other|
           next false if other.equal?(refusal)
-          next false unless other["status"] == "not-done"
+          next false unless other["status"] == "not-done" || unknown_dental_status?(other, PROCEDURE_STATUSES)
           next false unless shares_influenza_cpt?(refusal["code"], other["code"])
           next false unless self.class.parse_fhir_date(other["performedDateTime"]) == day
 
