@@ -64,6 +64,11 @@ site's `^BGPCTRL` 2026 primary (field 11) and secondary (field 12) clinic lists,
 FHIR date has no CRS age. They are in no influenza denominator (and so no numerator), and `NationalGpraReport#influenza_undetermined_age_patients`
 lists the determined User Population patients in this state: "cannot determine age".
 
+This rule is influenza-only. The trio and dental measures still raise `ArgumentError` for such a patient (unchanged,
+pre-existing), so a caller that evaluates the whole report fails before reaching the influenza answer. A birth date
+after the period start gives a negative CRS age: the patient is in no stratum, but is not listed as "cannot determine
+age" (only a missing or unparseable value is).
+
 ## Numerator
 
 `FLU^BGP0D37` returns 1 (vaccine) or 3 (contraindication or NMI refusal); both count. Arms:
