@@ -179,17 +179,57 @@ class CrsInfluenzaCptRefusalTest < Minitest::Test
     end
   end
 
-  def test_same_day_n_refusal_still_counts_when_r_competitor_is_not_a_refusal
+  def test_same_day_n_refusal_with_not_done_competitor_of_unreadable_reason_cannot_be_determined
     day = Date.new(2025, 10, 1)
+    act_reason = "http://terminology.hl7.org/CodeSystem/v3-ActReason"
+    [
+      [ :absent, "absent statusReason" ],
+      [ { "coding" => [ { "code" => "R" } ] }, "statusReason coding without system" ],
+      [ { "text" => "patient refused" }, "statusReason text only" ],
+      [ { "coding" => [ { "system" => act_reason, "code" => "R" } ] }, "reason R in v3-ActReason" ],
+      [ [ { "coding" => [ { "system" => REFUSAL_REASON, "code" => "R" } ] } ], "statusReason as Array" ]
+    ].each_with_index do |(status_reason, label), i|
+      pid = "cptref-25-#{i}"
+      n = cpt_refusal(pid, "90686", day, reasons: [ "N" ])
+      competitor = not_done_flu_competitor(pid, "90686", day, status_reason)
+      [ [ n, competitor ], [ competitor, n ] ].each_with_index do |pair, order|
+        report = report_for(patient(pid, ADULT_30), *pair)
+        assert_undetermined report, pid, ADULT, "same-day N + unreadable competitor (#{label}), order #{order}"
+        assert_equal 0, report.undetermined_influenza_records, label
+      end
+    end
+  end
+
+  def test_same_day_n_refusal_still_counts_when_r_competitor_is_not_a_refusal
+    day = Date.new(2010, 1, 1)
     %w[entered-in-error completed].each do |status|
       pid = "cptref-20-#{status.tr('-', '_')}"
+      competitor = cpt_refusal(pid, "90686", day, reasons: [ "R" ], status: status)
+      report_alone = report_for(patient(pid, ADULT_30), competitor)
+      assert_absent report_alone, pid, ADULT, "same-day #{status} R competitor alone"
       report = report_for(
         patient(pid, ADULT_30),
         cpt_refusal(pid, "90686", day, reasons: [ "N" ]),
-        cpt_refusal(pid, "90686", day, reasons: [ "R" ], status: status)
+        competitor
       )
       assert_counts true, report, pid, ADULT, "N refusal beside same-day R with status #{status}"
     end
+  end
+
+  def test_same_day_two_clean_n_refusals_for_the_same_code_still_count
+    day = Date.new(2025, 10, 1)
+    pid = "cptref-26"
+    report = report_for(
+      patient(pid, ADULT_30),
+      cpt_refusal(pid, "90686", day, reasons: [ "N" ]),
+      cpt_refusal(pid, "90686", day, reasons: [ "N" ])
+    )
+    assert_counts true, report, pid, ADULT, "two same-day clean N refusals for 90686"
+    result = report.influenza_results.fetch(FLU_LABELS.index(ADULT))
+    gaps = result.care_gaps.select { |g| g.patient.id == pid }
+    assert_empty gaps, "two clean N refusals must leave no #{ADULT} care gap"
+    refute(gaps.any? { |g| g.reason.to_s.include?(CANNOT_DETERMINE) },
+           "two clean N refusals must not produce cannot determine")
   end
 
   def test_same_day_cpt_refusal_conflict_is_order_independent
@@ -362,6 +402,12 @@ class CrsInfluenzaCptRefusalTest < Minitest::Test
     else
       resource["status"] = status
     end
+    resource
+  end
+
+  def not_done_flu_competitor(patient_id, code, date, status_reason)
+    resource = procedure(patient_id, code, date, status: "not-done")
+    resource["statusReason"] = status_reason unless status_reason == :absent
     resource
   end
 
