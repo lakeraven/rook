@@ -619,10 +619,13 @@ module ParityHarness
         @lines[start..] || []
       end
 
+      # Every header line (stripped text starting with "Report Period:") must
+      # carry the requested dates. Prose that merely mentions the Report Period
+      # mid-line, as on the CRS 26.0 influenza definition page, is not a header.
       def check_report_period!(lines)
         return if @period.nil?
 
-        dated = lines.select { |line| line.to_s.include?("Report Period:") }
+        dated = lines.select { |line| line.to_s.strip.start_with?("Report Period:") }
         output_error!("Report Period is not in the patient-list section") if dated.empty?
 
         dated.each do |line|
