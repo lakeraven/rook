@@ -23,10 +23,15 @@ tables.
 
 1. **Rook ships a runner image, a PostgreSQL image, a compose file and a
    small wrapper.** The same images run on Windows, macOS, Linux and in CI.
-   They pin their time zone (UTC) and locale.
+   They pin their time zone (UTC) and locale. UTC applies to run timestamps
+   only: week boundaries come from the dates in the extracts, which are the
+   site's local dates.
 2. **Images are pinned by digest and signed.** CI builds and signs them. The
    wrapper verifies signatures at setup and upgrade and refuses anything it
-   cannot verify.
+   cannot verify. Images come from Rook's one registry (GitHub Container
+   Registry, under the lakeraven organisation) or from an offline import of
+   the release archive. That registry is the only outbound network path the
+   workstation needs, and no patient data uses it.
 3. **A site needs a container runtime on Rook's published support list.**
    - The wrapper refuses a runtime that is not on the list or that it cannot
      identify.
@@ -36,33 +41,48 @@ tables.
      entities among those that need a paid subscription.
    - Podman Desktop and Rancher Desktop are open source, under Apache 2.0.
    - Each site confirms its licence position at setup.
-4. **The output is a PostgreSQL database inside the container, and only
-   that.**
-   - There is no CSV output and no output folder.
+4. **The only readable output is a PostgreSQL database inside the
+   container.**
+   - There is no CSV output and no output folder. The encrypted backups in
+     decision 9 are the only files Rook writes to the host.
    - The database port is published on `127.0.0.1` only, and accepts only TLS
      connections.
    - The runner reaches the database on a private container network.
 5. **Secrets are split, and superuser access is bounded.**
    - The superuser's credentials are visible only to the database and to
      setup.
-   - The runner's credentials are visible only to the runner, read-only.
-   - The runner is never a superuser (ADR 0004).
+   - The runner's credentials are visible only to the runner container. They
+     allow only the writes and schema upkeep ADR 0004 gives it, and the
+     runner is never a superuser.
+   - The read role's credential is given once, to the analyst, for the BI
+     tool. It reads the reporting schema only.
 6. **Inputs come from a local inbox folder, mounted read-only.**
    - Network paths and mapped drives are refused.
    - A file that changes during a run is rejected.
 7. **The wrapper is the only per-platform code, and it fails closed.**
-   - Before each run it checks that the runtime is supported and running, and
-     that the database is published on loopback only.
+   - Before each run it checks that the runtime is supported and running,
+     that the inbox is a local path, and that the database is published on
+     loopback only.
    - If any check fails, it stops the database and exits 2.
    - It passes the runner's exit codes through unchanged (ADR 0003, #164).
 8. **Runs happen only while the analyst is signed in.** A scheduler starts
    the wrapper.
-9. **Every successful load ends with an encrypted backup.** The backup
-   includes the patient-key crosswalk (#163). Only the analyst holds the key
-   that can restore it.
+9. **Every load ends with an encrypted backup.**
+   - The backup includes the patient-key crosswalk (#163), which cannot be
+     rebuilt from the extracts.
+   - If the backup fails, the load exits 2.
+   - Only the analyst holds the key that can restore it, kept off the PC.
+   - Because the backup is encrypted, it may be written to a controlled folder
+     off the PC, such as the site's shared drive, so that losing the PC does
+     not lose the crosswalk.
+   - Rook keeps the most recent backups up to a count the site sets, and
+     deletes older ones.
 10. **Upgrades need a fresh backup.** A PostgreSQL major-version upgrade is
     never automatic.
-11. **Lakeraven releases security fixes for PostgreSQL, Ruby and base images
+11. **Uninstall makes one final backup, then removes the volumes, the secrets
+    and the trusted certificate.** The analyst decides whether to keep that
+    backup.
+12. **Lakeraven releases security fixes for PostgreSQL, Ruby and base images
     within 30 days** of the upstream fix. Applying them is the site's step.
 
 How each decision is carried out is specified as executable features, not in
@@ -88,11 +108,18 @@ the rows that hold whatever the storage):
 | Other users and processes on the PC cannot read the tables | **Promise**: only the database password stands in the way |
 | Only the analyst can reach the volumes | **Promise**: anyone who can drive the runtime, and administrators, can read them |
 | Volumes stay local, unsynced and not backed up off the PC | **Promise**: setup prints where they live |
-| The inbox is not a network path or mapped drive | **Enforced** by the wrapper |
-| The inbox and backup folder are local, unsynced and private | **Promise**, named at setup |
+| The inbox is a local path, not a network path or mapped drive | **Enforced** by the wrapper on each run |
+| The inbox is unsynced and private | **Promise**, named at setup |
+| Each load is followed by a backup | **Enforced**: a failed backup fails the load |
+| Backups are encrypted | **Enforced** by `backup` |
+| The backup folder is controlled by the site | **Promise**, named at setup |
+| An upgrade has a fresh backup | **Enforced**: upgrades refuse without one |
+| Each credential is visible only to the containers decision 5 names | **Enforced** by what each container mounts. Anyone who can drive the runtime is the **promise** above |
+| Runs happen only while the analyst is signed in | **Promise**: a scheduler setting |
+| The site's runtime licence covers its use | **Promise**, confirmed at setup |
 | The runner cannot write to the inbox | **Enforced** by the read-only mount |
 | A file changed during a run is rejected | **Enforced** by `load` |
-| The backup key is kept off the PC | **Promise** |
+| The backup key is kept off the PC, apart from the backups | **Promise** |
 | Security fixes are released, and applied | **Promise** by Lakeraven, and by the site |
 | The disk is encrypted | **Promise** |
 

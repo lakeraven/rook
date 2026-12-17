@@ -28,14 +28,17 @@ Options considered:
 Hosted options put patient data in Lakeraven's environment, and a site server
 needs IT work before any value is shown. A workstation runner adds no new place
 for patient data: the files already sit on that machine and the shared drive.
-It needs no new patient-data network path, and it is no less available than the analyst's
-current process.
+It needs no new network path, and it is no less available than the analyst's
+current process. Changed by ADR 0005: the local inbox is a new place for
+patient data, and setup and upgrades reach one image registry, which carries
+no patient data.
 
 ## Decision
 
 1. **Rook ships a command-line runner** (`rook setup`, `check`, `load`, `ndw`,
    `status`). Each command has documented exit codes, so a scheduler (Windows
-   Task Scheduler, cron, systemd) can run it unattended. The runner is a batch
+   Task Scheduler, cron, systemd) can run it unattended (ADR 0005: only while
+   the analyst is signed in). The runner is a batch
    job, not a server: it opens no ports. Changed by ADR 0005: the runner
    still opens none, but its database publishes one port on loopback, and
    the commands also include `backup`.
@@ -48,13 +51,12 @@ current process.
    database can be rebuilt from retained files, except the patient-key
    crosswalk (#163), which Rook backs up to a configured controlled folder
    after every run. Changed by ADR 0005: the runner reads a local inbox
-   mounted read-only, the analyst copies the extracts there, and
-   `rook backup` holds the crosswalk.
-4. **The BI tool reads the configured local output** (#161): a per-user CSV
-   folder by default, or PostgreSQL on localhost through a read-only role.
-   Publishing stays the analyst's step. Narrowed by ADR 0004: the first
-   slice's tables are for the analyst only. Changed by ADR 0005: the output
-   is the containerised PostgreSQL only.
+   mounted read-only, the analyst copies the extracts there, and the
+   encrypted backup holds the crosswalk.
+4. **The BI tool reads PostgreSQL on localhost** through a read-only role
+   (#161). Publishing stays the analyst's step. Narrowed by ADR 0004: the
+   first slice's tables are for the analyst only. Changed by ADR 0005: the
+   PostgreSQL runs in a container.
 5. **Operational status is data, not a separate UI.** Run log, rejected files,
    review items and source coverage are written to tables the BI tool shows as
    a "data health" page. Narrowed by ADR 0004: the first slice writes run

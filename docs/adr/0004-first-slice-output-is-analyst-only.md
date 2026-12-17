@@ -72,13 +72,16 @@ not beside the extracts on the shared drive, for two reasons:
      revokes all grants other than its own and clears default privileges;
    - keeps the patient-key crosswalk (#163) in a separate schema that
      persists across runs and that the read role cannot read;
-   - checks on each run who can read either schema, and refuses to publish
-     (exit 2) if anyone other than its own role and the read role can. The
-     check covers direct grants, membership in either role, the predefined
-     read-all roles such as `pg_read_all_data`, and any role that can create
-     roles;
-   - is never a database superuser. Superusers and anyone who can administer
-     the machine or the storage are outside what the runner can exclude.
+   - checks on each run who can read each schema. The reporting schema must
+     be readable only by its own role and the read role; the crosswalk schema
+     only by its own role. The check covers direct grants, membership in
+     either role, the predefined read-all roles such as `pg_read_all_data`,
+     and any non-superuser role that can create roles. If the check fails,
+     the runner drops the reporting tables, publishes nothing and exits 2, so
+     last run's tables do not stay readable by the role it found;
+   - is never a database superuser. Rook cannot stop database superusers or
+     anyone who administers the machine or the storage from reading the
+     tables; the site restricts those accounts.
 
    The read role is for the analyst's BI tool only. That is a promise.
 
@@ -90,8 +93,9 @@ not beside the extracts on the shared drive, for two reasons:
    - exporting the tables to a shared location;
    - giving another login the read role.
 
-   A BI report file built on these tables, such as a Power BI `.pbix`, holds
-   a full copy of them. It must be saved somewhere local, unsynced and
+   A BI report file built on these tables, such as a Power BI `.pbix`, can
+   hold a full copy of them (when the data is imported) and their connection
+   details. It must be saved somewhere local, unsynced and
    private, autosave and backup copies included. That rules out a Documents
    folder that a sync client manages.
 
@@ -113,10 +117,12 @@ What is enforced by software and what is a promise, independent of storage
 
 | Claim | How it holds |
 |---|---|
-| No role other than the runner's and the read role can read the reporting or crosswalk schema, directly, by membership or through a predefined read-all role | **Enforced** on each run |
-| The read role cannot read the crosswalk | **Enforced** on each run |
+| No non-superuser role other than the runner's and the read role can read the reporting schema, directly, by membership or through a predefined read-all role | **Enforced** on each run: a failure drops the reporting tables |
+| No non-superuser role other than the runner's can read the crosswalk schema | **Enforced** on each run |
+| `rules.small_count` is refused | **Enforced** at config load (exit 3) |
+| The run log holds no visit counts, file names or patient data | **Enforced** by its fixed columns |
 | No stale table or grant remains readable | **Enforced** on each run |
-| Superusers and machine or storage administrators cannot read the tables | **Promise** |
+| Database superusers and machine or storage administrators are restricted by the site | **Promise**: Rook cannot prevent them reading the tables |
 | The BI report file and its backups stay local, unsynced and private | **Promise**: Rook cannot see where it is saved |
 | No one but the analyst reads the tables | **Promise** |
 | The read role is used only by the analyst's BI tool | **Promise** |
@@ -128,10 +134,11 @@ What is enforced by software and what is a promise, independent of storage
 ## Retention
 
 - Reporting tables are replaced on each run. The crosswalk persists.
-- The run log is appended. It holds run times, exit codes and file counts
-  only: no visit counts, file names or patient data.
-- Where the data, backups and secrets are kept, and how uninstall removes
-  them, is in ADR 0005.
+- The run log is a `run_log` table in the reporting schema. It is appended,
+  not replaced, and holds run times, exit codes and file counts only: no
+  visit counts, file names or patient data.
+- Where the data, backups and secrets are kept, how long backups are kept,
+  and how uninstall removes them, is in ADR 0005.
 
 ## Deferred: the release output for a second reader
 
