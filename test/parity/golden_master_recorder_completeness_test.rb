@@ -33,7 +33,9 @@ class GoldenMasterRecorderCompletenessTest < Minitest::Test
     "Depression Screening 18+",
     "Dental Access",
     "Dental Sealants",
-    "Topical Fluoride"
+    "Topical Fluoride",
+    "Influenza 6 months-17",
+    "Influenza 18+"
   ].freeze
   FULL_MEASURE_LABELS = {
     [ "Diabetes: Glycemic Control", "Poor Glycemic Control (GPRA)" ] =>
@@ -51,7 +53,11 @@ class GoldenMasterRecorderCompletenessTest < Minitest::Test
     [ "Dental Sealants", "With intact dental sealants (GPRA)" ] =>
       "Dental Sealants",
     [ "Topical Fluoride", "With topical fluoride application (GPRA)" ] =>
-      "Topical Fluoride"
+      "Topical Fluoride",
+    [ "Influenza 6 months-17", "Documented Influenza IZ 6 mos - 17 yrs (GPRA)" ] =>
+      "Influenza 6 months-17",
+    [ "Influenza", "Documented Influenza IZ 18+ (GPRAMA)" ] =>
+      "Influenza 18+"
   }.freeze
 
   def setup
@@ -366,6 +372,16 @@ class GoldenMasterRecorderCompletenessTest < Minitest::Test
         "numerator" => { "With topical fluoride application (GPRA)" => [] },
         "denominator" => [ hrn_rp804 ],
         "exclusion" => {}
+      },
+      "Influenza 6 months-17" => {
+        "numerator" => { "Documented Influenza IZ 6 mos - 17 yrs (GPRA)" => [] },
+        "denominator" => [ hrn_rp801 ],
+        "exclusion" => {}
+      },
+      "Influenza" => {
+        "numerator" => { "Documented Influenza IZ 18+ (GPRAMA)" => [] },
+        "denominator" => [ hrn_rp801 ],
+        "exclusion" => {}
       }
     }
     attach_patients!(report)
@@ -384,7 +400,7 @@ class GoldenMasterRecorderCompletenessTest < Minitest::Test
     report.each do |name, entry|
       code = case name
       when "Depression Screening", "Depression Screening 12-17", "Access to Dental Service", "Dental Sealants",
-        "Topical Fluoride" then "UP"
+        "Topical Fluoride", "Influenza 6 months-17", "Influenza" then "UP"
       when "Controlling High Blood Pressure - Million Hearts" then "HTN PT"
       else "UPDM"
       end

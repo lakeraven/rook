@@ -18,6 +18,12 @@ module ParityHarness
   # stores it ("0180"); exams carry the PCC exam code ("30"). visit names one
   # of the patient's visits. Unlike the other lists, an absent key is an empty
   # list, so a reader never has to tell absent from empty.
+  # Influenza (rook#257) adds three more optional lists, absent = empty:
+  # immunizations { cvx:, visit: }, contraindications { cvx:, reason:, date: }
+  # and refusals { cvx:, reason:, date: }. cvx is a CVX code string of one to
+  # three digits with no leading zero. A contraindication reason is the BI
+  # TABLE CONTRA REASON name, a refusal reason is one of the PCC REASON NOT
+  # DONE codes R N F P U S, and a date is a Date that is not before dob.
   class ParityPopulation
     DEFAULT_PATH = File.expand_path("../population/population.yml", __dir__).freeze
     NAME_PREFIX = "ZZROOKPARITY,"
@@ -33,10 +39,10 @@ module ParityHarness
     LAB_UNITS = [ "%", "mmol/mol" ].freeze
     COHORTS = %w[
       baseline age-boundary taxonomy-edge mid-period-change visit-window-boundary beneficiary-fence
-      community-fence dental
+      community-fence dental influenza
     ].freeze
     REQUIRED_KEYS = %w[parity_id name sex dob beneficiary community visits].freeze
-    OPTIONAL_KEYS = %w[cohorts povs problems labs vitals deceased dentals exams].freeze
+    OPTIONAL_KEYS = %w[cohorts povs problems labs vitals deceased dentals exams immunizations contraindications refusals].freeze
     TOP_KEYS = %w[period communities patients].freeze
     PERIOD_KEYS = %w[start end].freeze
     COMMUNITY_KEYS = %w[name gpra_taxonomy].freeze
@@ -49,7 +55,12 @@ module ParityHarness
     EXAM_KEYS = %w[code visit].freeze
     DENTAL_CODE = /\A\d{4}\z/
     EXAM_CODE = /\A\d{2}\z/
-    LIST_KEYS = %w[povs problems labs vitals cohorts dentals exams].freeze
+    IMMUNIZATION_KEYS = %w[cvx visit].freeze
+    CONTRAINDICATION_KEYS = %w[cvx reason date].freeze
+    REFUSAL_KEYS = %w[cvx reason date].freeze
+    CVX_CODE = /\A[1-9]\d{0,2}\z/
+    REFUSAL_REASONS = %w[R N F P U S].freeze
+    LIST_KEYS = %w[povs problems labs vitals cohorts dentals exams immunizations contraindications refusals].freeze
     SEXES = %w[F M].freeze
     SERVICE_CATEGORIES = %w[A H].freeze
     VITAL_TYPES = %w[BP PHQ9].freeze
@@ -59,7 +70,8 @@ module ParityHarness
 
     Patient = Data.define(
       :parity_id, :name, :sex, :dob, :beneficiary, :community, :cohorts,
-      :visits, :povs, :problems, :labs, :vitals, :deceased, :dentals, :exams
+      :visits, :povs, :problems, :labs, :vitals, :deceased, :dentals, :exams,
+      :immunizations, :contraindications, :refusals
     )
     attr_reader :period, :patients, :communities, :gpra_communities, :content_hash
 
@@ -179,7 +191,10 @@ module ParityHarness
         labs: facts(raw, "labs", id, visits), vitals: facts(raw, "vitals", id, visits),
         deceased: deceased,
         dentals: coded_rows(raw, "dentals", id, visits, DENTAL_KEYS, DENTAL_CODE, "dental"),
-        exams: coded_rows(raw, "exams", id, visits, EXAM_KEYS, EXAM_CODE, "exam")
+        exams: coded_rows(raw, "exams", id, visits, EXAM_KEYS, EXAM_CODE, "exam"),
+        immunizations: immunization_rows(raw, id, visits),
+        contraindications: dated_rows(raw, "contraindications", id, dob, CONTRAINDICATION_KEYS, "contraindication"),
+        refusals: dated_rows(raw, "refusals", id, dob, REFUSAL_KEYS, "refusal")
       )
     end
 
@@ -256,6 +271,62 @@ module ParityHarness
 
         row.freeze
       }.freeze
+    end
+
+    # immunizations: absent or nil is an empty list. A row is a CVX code and
+    # the visit it was given at.
+    def immunization_rows(raw, id, visits)
+      return [].freeze if !raw.key?("immunizations") || raw["immunizations"].nil?
+
+      visit_keys = visits.map { |visit| visit["key"] }
+      copy_rows(raw["immunizations"], id, "immunizations").map { |row|
+        reject_unknown_keys(row, IMMUNIZATION_KEYS, "#{id} immunization")
+        check_cvx(row, id, "immunization")
+        unless visit_keys.include?(row["visit"])
+          raise ArgumentError, "#{id} immunization references missing visit #{row["visit"].inspect}"
+        end
+
+        row.freeze
+      }.freeze
+    end
+
+    # contraindications and refusals: absent or nil is an empty list. A row
+    # is a CVX code, a reason and a date that is not before dob.
+    def dated_rows(raw, key, id, dob, allowed, kind)
+      return [].freeze if !raw.key?(key) || raw[key].nil?
+
+      copy_rows(raw[key], id, key).map { |row|
+        reject_unknown_keys(row, allowed, "#{id} #{kind}")
+        check_cvx(row, id, kind)
+        check_dated_reason(row, id, kind)
+        unless row["date"].is_a?(Date)
+          raise ArgumentError, "#{id} #{kind} date #{row["date"].inspect} is not a date"
+        end
+        if row["date"] < dob
+          raise ArgumentError, "#{id} #{kind} date #{row["date"]} is before dob #{dob}"
+        end
+
+        row.freeze
+      }.freeze
+    end
+
+    def check_cvx(row, id, kind)
+      cvx = row["cvx"]
+      raise ArgumentError, "#{id} #{kind} is missing a cvx" if cvx.nil?
+      return if cvx.is_a?(String) && cvx.match?(CVX_CODE)
+
+      raise ArgumentError, "#{id} #{kind} cvx #{cvx.inspect} is not a CVX code"
+    end
+
+    def check_dated_reason(row, id, kind)
+      reason = row["reason"]
+      raise ArgumentError, "#{id} #{kind} is missing a reason" if reason.nil?
+      unless reason.is_a?(String) && !reason.strip.empty?
+        raise ArgumentError, "#{id} #{kind} reason #{reason.inspect} is not a reason name"
+      end
+      return unless kind == "refusal" && !REFUSAL_REASONS.include?(reason)
+
+      raise ArgumentError, "#{id} refusal reason #{reason.inspect} is not one of #{REFUSAL_REASONS.join(" ")}"
     end
 
     def check_fact(key, row, id, visits)

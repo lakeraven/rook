@@ -111,6 +111,8 @@ class GoldenMasterRecorderTest < Minitest::Test
         dental_access_denominator: %w[880801 880804],
         dental_sealants_denominator: %w[880804],
         topical_fluoride_denominator: %w[880804],
+        influenza_6mo_17_denominator: %w[880801],
+        influenza_18_denominator: %w[880801],
         name_by_hrn: name_by_hrn
       )
     )
@@ -204,49 +206,50 @@ class GoldenMasterRecorderTest < Minitest::Test
     assert_equal expected_replay_calls(dfn_by_parity), seeder.calls
   end
 
+  # Influenza 6 months-17 and Influenza 18+ are REQUIRED_MEASURES (rook#257):
+  # a recording carries them with a seeded denominator or raises, so they can
+  # never be omitted. What this test protects is the omission of every other
+  # mapped label whose CRS denominator is empty.
   def test_only_depression_with_seeded_denominator_omits_other_mapped_measures
     foreign = "999999"
-    name_by_hrn = { foreign => "FOREIGN,SYNTHETIC", default_hrns.fetch(default_dfn_map.fetch("RP801")) => printed_name_for_parity("RP801") }
+    rp801_hrn = default_hrns.fetch(default_dfn_map.fetch("RP801"))
+    name_by_hrn = { foreign => "FOREIGN,SYNTHETIC", rp801_hrn => printed_name_for_parity("RP801") }
     twin = ClosableTwin.new
     report = FakeReport.new(
       hrns: default_hrns,
       run_result: success_report(
         glycemic_denominator: [ foreign ],
         bp_denominator: [ foreign ],
-        depression_denominator: [ default_hrns.fetch(default_dfn_map.fetch("RP801")) ],
+        depression_denominator: [ rp801_hrn ],
+        influenza_6mo_17_denominator: [ rp801_hrn ],
+        influenza_18_denominator: [ rp801_hrn ],
         name_by_hrn: name_by_hrn
       )
     )
     recorder = build_recorder(twin: twin, report_for: ->(_twin) { report })
     path = recorder.record
     payload = JSON.parse(File.read(path))
-    assert_equal [ "Depression Screening 18+" ], payload.fetch("measures").keys.sort
+    assert_equal(
+      [ "Depression Screening 18+", "Influenza 18+", "Influenza 6 months-17" ],
+      payload.fetch("measures").keys.sort
+    )
     assert_equal %w[RP801], payload.dig("measures", "Depression Screening 18+", "denominator")
-    assert_equal(
-      [
-        "Controlling High Blood Pressure",
-        "Dental Access",
-        "Dental Sealants",
-        "Depression Screening 12-17",
-        "Good Glycemic Control",
-        "Poor Glycemic Control",
-        "Topical Fluoride"
-      ],
-      recorder.omitted_measures
-    )
+    assert_equal %w[RP801], payload.dig("measures", "Influenza 6 months-17", "denominator")
+    assert_equal %w[RP801], payload.dig("measures", "Influenza 18+", "denominator")
+    omitted = [
+      "Controlling High Blood Pressure",
+      "Dental Access",
+      "Dental Sealants",
+      "Depression Screening 12-17",
+      "Good Glycemic Control",
+      "Poor Glycemic Control",
+      "Topical Fluoride"
+    ]
+    assert_equal omitted, recorder.omitted_measures
+    refute_includes recorder.omitted_measures, "Influenza 6 months-17"
+    refute_includes recorder.omitted_measures, "Influenza 18+"
     refute recorder.complete?
-    assert_equal(
-      [
-        "Controlling High Blood Pressure",
-        "Dental Access",
-        "Dental Sealants",
-        "Depression Screening 12-17",
-        "Good Glycemic Control",
-        "Poor Glycemic Control",
-        "Topical Fluoride"
-      ].sort,
-      recorder.incomplete_measures.sort
-    )
+    assert_equal omitted.sort, recorder.incomplete_measures.sort
     TABLE.load_golden_master(path, population: POP.load(@population_path))
   end
 
@@ -959,8 +962,12 @@ class GoldenMasterRecorderTest < Minitest::Test
       end,
       report_for: lambda do |_t|
         seen << :report
+        # Influenza is required (rook#257): seed RP801 in both influenza
+        # denominators so the recording succeeds and the order is checked.
         run_result = success_report(
           depression_denominator: %w[000201],
+          influenza_6mo_17_denominator: %w[000201],
+          influenza_18_denominator: %w[000201],
           name_by_hrn: { "000201" => printed_name_for_parity("RP801") }
         )
         FakeReport.new(hrns: seeder.dfn_hrns, run_result: run_result)
@@ -1079,11 +1086,15 @@ class GoldenMasterRecorderTest < Minitest::Test
     dental_access_denominator: [],
     dental_sealants_denominator: [],
     topical_fluoride_denominator: [],
+    influenza_6mo_17_denominator: nil,
+    influenza_18_denominator: nil,
     name_by_hrn: nil
   )
     name_by_hrn ||= default_name_by_hrn
     depression_denominator ||= default_denominator_for_parity("RP801", name_by_hrn)
     depression_12_17_denominator ||= default_denominator_for_parity("RP804", name_by_hrn)
+    influenza_6mo_17_denominator ||= default_denominator_for_parity("RP801", name_by_hrn)
+    influenza_18_denominator ||= default_denominator_for_parity("RP801", name_by_hrn)
     report = {
       "Diabetes: Glycemic Control" => {
         "numerator" => glycemic_numerator,
@@ -1125,6 +1136,16 @@ class GoldenMasterRecorderTest < Minitest::Test
       "Topical Fluoride" => {
         "numerator" => { "With topical fluoride application (GPRA)" => [] },
         "denominator" => topical_fluoride_denominator,
+        "exclusion" => {}
+      },
+      "Influenza 6 months-17" => {
+        "numerator" => { "Documented Influenza IZ 6 mos - 17 yrs (GPRA)" => [] },
+        "denominator" => influenza_6mo_17_denominator,
+        "exclusion" => {}
+      },
+      "Influenza" => {
+        "numerator" => { "Documented Influenza IZ 18+ (GPRAMA)" => [] },
+        "denominator" => influenza_18_denominator,
         "exclusion" => {}
       }
     }

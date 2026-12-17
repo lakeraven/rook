@@ -72,7 +72,8 @@ module ParityHarness
     private
 
     def primary_resources(platform)
-      buckets = { "Patient" => [], "Encounter" => [], "Condition" => [], "Observation" => [], "Procedure" => [] }
+      buckets = { "Patient" => [], "Encounter" => [], "Condition" => [], "Observation" => [], "Procedure" => [],
+                  "Immunization" => [], "AllergyIntolerance" => [] }
       @population.patients.each do |patient|
         buckets["Patient"] << patient_resource(platform, patient)
         numbered(patient.visits).each { |visit, n|
@@ -90,6 +91,15 @@ module ParityHarness
           buckets["Procedure"] << dental_resource(platform, patient, dental, n)
         }
         numbered(patient.exams).each { |exam, n| buckets["Observation"] << exam_resource(platform, patient, exam, n) }
+        numbered(patient.immunizations).each { |row, n|
+          buckets["Immunization"] << immunization_resource(platform, patient, row, n)
+        }
+        numbered(patient.refusals).each { |row, n|
+          buckets["Immunization"] << refusal_resource(platform, patient, row, n)
+        }
+        numbered(patient.contraindications).each { |row, n|
+          buckets["AllergyIntolerance"] << contraindication_resource(platform, patient, row, n)
+        }
       end
       buckets
     end
@@ -178,6 +188,33 @@ module ParityHarness
       encounter_id, visit_date = encounter_for(platform, patient, exam["visit"])
       observation(platform, patient, "exam", n, "exam", T::PCC_EXAM_SYSTEM, exam["code"].to_s).merge(
         "encounter" => ref("Encounter", encounter_id), "effectiveDateTime" => visit_date)
+    end
+
+    # A V IMMUNIZATION row: a completed Immunization on its visit's date.
+    def immunization_resource(platform, patient, row, n)
+      encounter_id, visit_date = encounter_for(platform, patient, row["visit"])
+      document("Immunization", resource_id(platform, patient, "immunization", n),
+        "status" => "completed", "vaccineCode" => codeable(T::CVX, row["cvx"].to_s),
+        "patient" => subject(platform, patient), "encounter" => ref("Encounter", encounter_id),
+        "occurrenceDateTime" => visit_date)
+    end
+
+    # A PCC refusal (NMI): a not-done Immunization with the PCC reason, no visit.
+    def refusal_resource(platform, patient, row, n)
+      document("Immunization", resource_id(platform, patient, "refusal", n),
+        "status" => "not-done", "vaccineCode" => codeable(T::CVX, row["cvx"].to_s),
+        "statusReason" => codeable(T::PCC_REFUSAL_REASON_SYSTEM, row["reason"].to_s),
+        "patient" => subject(platform, patient), "occurrenceDateTime" => iso_date(row["date"]))
+    end
+
+    # A BI patient contraindication: a confirmed, active AllergyIntolerance to the vaccine.
+    def contraindication_resource(platform, patient, row, n)
+      document("AllergyIntolerance", resource_id(platform, patient, "contraindication", n),
+        "clinicalStatus" => codeable(T::ALLERGY_CLINICAL_SYSTEM, "active"),
+        "verificationStatus" => codeable(T::ALLERGY_VERIFICATION_SYSTEM, "confirmed"),
+        "code" => codeable(T::CVX, row["cvx"].to_s),
+        "reaction" => [ { "manifestation" => [ codeable(T::IMMUNIZATION_CONTRAINDICATION_SYSTEM, row["reason"].to_s) ] } ],
+        "patient" => subject(platform, patient), "recordedDate" => iso_date(row["date"]))
     end
 
     def supplemental_observations(platform, facts)

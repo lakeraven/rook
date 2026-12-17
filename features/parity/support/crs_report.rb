@@ -126,9 +126,40 @@ module ParityHarness
         exclusion: {}.freeze
       }.freeze
     )
+    # Influenza lists on the CRS patient-list file (rook#257). Ien 419/420 and
+    # 421/422 are the twin's own list-file rows; every row's denominator
+    # column is UP. CRS prints "Influenza" for the 18+ list, the way
+    # "Depression Screening" is the 18+ list.
+    INFLUENZA = Measure.new(
+      name: "Influenza",
+      indicator: 12,
+      denominator_code: "UP",
+      lists: {
+        numerator: { 421 => "Documented Influenza IZ 18+ (GPRAMA)" }.freeze,
+        denominator: {
+          421 => "Documented Influenza IZ 18+ (GPRAMA)",
+          422 => "No Documented Influenza IZ 18+ (GPRAMA)"
+        }.freeze,
+        exclusion: {}.freeze
+      }.freeze
+    )
+    INFLUENZA_6MO_17 = Measure.new(
+      name: "Influenza 6 months-17",
+      indicator: 12,
+      denominator_code: "UP",
+      lists: {
+        numerator: { 419 => "Documented Influenza IZ 6 mos - 17 yrs (GPRA)" }.freeze,
+        denominator: {
+          419 => "Documented Influenza IZ 6 mos - 17 yrs (GPRA)",
+          420 => "No Documented Influenza IZ 6 mos - 17 yrs (GPRA)"
+        }.freeze,
+        exclusion: {}.freeze
+      }.freeze
+    )
     MEASURES = [
       GLYCEMIC_CONTROL, GOOD_GLYCEMIC_CONTROL, BP_CONTROL, DEPRESSION_SCREENING,
-      DEPRESSION_SCREENING_12_17, DENTAL_ACCESS, DENTAL_SEALANTS, TOPICAL_FLUORIDE
+      DEPRESSION_SCREENING_12_17, DENTAL_ACCESS, DENTAL_SEALANTS, TOPICAL_FLUORIDE,
+      INFLUENZA_6MO_17, INFLUENZA
     ].freeze
 
     # Denominator codes a measure's lists may print beyond the legend's. The
@@ -588,10 +619,13 @@ module ParityHarness
         @lines[start..] || []
       end
 
+      # Every header line (stripped text starting with "Report Period:") must
+      # carry the requested dates. Prose that merely mentions the Report Period
+      # mid-line, as on the CRS 26.0 influenza definition page, is not a header.
       def check_report_period!(lines)
         return if @period.nil?
 
-        dated = lines.select { |line| line.to_s.include?("Report Period:") }
+        dated = lines.select { |line| line.to_s.strip.start_with?("Report Period:") }
         output_error!("Report Period is not in the patient-list section") if dated.empty?
 
         dated.each do |line|

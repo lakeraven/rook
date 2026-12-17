@@ -17,15 +17,26 @@ class ParityTableTest < Minitest::Test
   REPO_FIXTURE = File.expand_path("../../features/parity/golden_master/fixture.yml", __dir__)
   COMMITTED_CAUSES = File.expand_path("../../features/parity/mismatch_causes.yml", __dir__).freeze
 
+  # The six influenza patients (rook#257) are all user population with a
+  # 2025 visit: RP027, RP028, RP029 and RP031 are 18+ on 2025-01-01;
+  # RP026 (5) and RP030 (10) are children.
   RPMS_COUNTS = {
     "Poor Glycemic Control" => { denominator: 5, numerator: 2 },
     "Good Glycemic Control" => { denominator: 5, numerator: 1 },
     "Controlling High Blood Pressure" => { denominator: 4, numerator: 3 },
     "Depression Screening 12-17" => { denominator: 4, numerator: 3 },
-    "Depression Screening 18+" => { denominator: 15, numerator: 1 },
-    "Dental Access" => { denominator: 21, numerator: 2 },
-    "Dental Sealants" => { denominator: 3, numerator: 0 },
-    "Topical Fluoride" => { denominator: 4, numerator: 0 }
+    # 15 + RP027, RP028, RP029, RP031
+    "Depression Screening 18+" => { denominator: 19, numerator: 1 },
+    # 21 + RP026..RP031
+    "Dental Access" => { denominator: 27, numerator: 2 },
+    # 2-15: RP003, RP022, RP024 + RP026, RP030
+    "Dental Sealants" => { denominator: 5, numerator: 0 },
+    # 1-15: RP003, RP022, RP024, RP025 + RP026, RP030
+    "Topical Fluoride" => { denominator: 6, numerator: 0 },
+    # 6 months-17: RP003, RP004, RP005, RP022, RP024, RP025, RP026, RP030; RP026 immunized
+    "Influenza 6 months-17" => { denominator: 8, numerator: 1 },
+    # the Depression 18+ denominator; RP027 contraindication, RP028 NMI refusal, RP031 immunized
+    "Influenza 18+" => { denominator: 19, numerator: 3 }
   }.freeze
 
   COMMERCIAL = (RENDERER::PLATFORMS - %w[rpms]).freeze
@@ -38,7 +49,7 @@ class ParityTableTest < Minitest::Test
   # Dental labels (rook#150) are NationalGpraReport::DENTAL_MEASURES keys.
   def test_measures_match_each_distinct_national_gpra_report_measure_id_once
     gpra = Rook::Crs::NationalGpraReport
-    report = gpra::MEASURES.merge(gpra::DENTAL_MEASURES)
+    report = gpra::MEASURES.merge(gpra::DENTAL_MEASURES).merge(gpra::INFLUENZA_MEASURES)
     expected_ids = report.values.map { |factory| factory.call.id }.uniq.sort
     table_ids = TABLE::MEASURES.map { |label| report.fetch(label).call.id }
     assert_equal TABLE::MEASURES.size, table_ids.uniq.size

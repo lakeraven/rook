@@ -443,6 +443,10 @@ causes:
   - RP019
   - RP021
   - RP023
+  - RP027
+  - RP028
+  - RP029
+  - RP031
   cause: supplemental-fact
   note: Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there.
 - measure: Depression Screening 18+
@@ -473,6 +477,10 @@ causes:
   - RP019
   - RP021
   - RP023
+  - RP027
+  - RP028
+  - RP029
+  - RP031
   cause: supplemental-fact
   note: Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there.
 - measure: Depression Screening 18+
@@ -503,6 +511,10 @@ causes:
   - RP019
   - RP021
   - RP023
+  - RP027
+  - RP028
+  - RP029
+  - RP031
   cause: supplemental-fact
   note: Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there.
 - measure: Depression Screening 18+
@@ -533,6 +545,10 @@ causes:
   - RP019
   - RP021
   - RP023
+  - RP027
+  - RP028
+  - RP029
+  - RP031
   cause: supplemental-fact
   note: Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there.
 - measure: Depression Screening 18+
@@ -563,6 +579,10 @@ causes:
   - RP019
   - RP021
   - RP023
+  - RP027
+  - RP028
+  - RP029
+  - RP031
   cause: supplemental-fact
   note: Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there.
 - measure: Depression Screening 18+
@@ -599,6 +619,12 @@ causes:
   - RP023
   - RP024
   - RP025
+  - RP026
+  - RP027
+  - RP028
+  - RP029
+  - RP030
+  - RP031
   cause: supplemental-fact
   note: Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there.
 - measure: Dental Access
@@ -636,6 +662,12 @@ causes:
   - RP023
   - RP024
   - RP025
+  - RP026
+  - RP027
+  - RP028
+  - RP029
+  - RP030
+  - RP031
   cause: supplemental-fact
   note: Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there.
 - measure: Dental Access
@@ -673,6 +705,12 @@ causes:
   - RP023
   - RP024
   - RP025
+  - RP026
+  - RP027
+  - RP028
+  - RP029
+  - RP030
+  - RP031
   cause: supplemental-fact
   note: Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there.
 - measure: Dental Access
@@ -710,6 +748,12 @@ causes:
   - RP023
   - RP024
   - RP025
+  - RP026
+  - RP027
+  - RP028
+  - RP029
+  - RP030
+  - RP031
   cause: supplemental-fact
   note: Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there.
 - measure: Dental Access
@@ -747,6 +791,12 @@ causes:
   - RP023
   - RP024
   - RP025
+  - RP026
+  - RP027
+  - RP028
+  - RP029
+  - RP030
+  - RP031
   cause: supplemental-fact
   note: Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there.
 - measure: Dental Access
@@ -766,6 +816,8 @@ causes:
   - RP003
   - RP022
   - RP024
+  - RP026
+  - RP030
   cause: supplemental-fact
   note: Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there.
 - measure: Dental Sealants
@@ -776,6 +828,8 @@ causes:
   - RP003
   - RP022
   - RP024
+  - RP026
+  - RP030
   cause: supplemental-fact
   note: Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there.
 - measure: Dental Sealants
@@ -786,6 +840,8 @@ causes:
   - RP003
   - RP022
   - RP024
+  - RP026
+  - RP030
   cause: supplemental-fact
   note: Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there.
 - measure: Dental Sealants
@@ -796,6 +852,8 @@ causes:
   - RP003
   - RP022
   - RP024
+  - RP026
+  - RP030
   cause: supplemental-fact
   note: Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there.
 - measure: Dental Sealants
@@ -806,6 +864,8 @@ causes:
   - RP003
   - RP022
   - RP024
+  - RP026
+  - RP030
   cause: supplemental-fact
   note: Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there.
 - measure: Topical Fluoride
@@ -817,6 +877,8 @@ causes:
   - RP022
   - RP024
   - RP025
+  - RP026
+  - RP030
   cause: supplemental-fact
   note: Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there.
 - measure: Topical Fluoride
@@ -828,6 +890,8 @@ causes:
   - RP022
   - RP024
   - RP025
+  - RP026
+  - RP030
   cause: supplemental-fact
   note: Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there.
 - measure: Topical Fluoride
@@ -839,6 +903,8 @@ causes:
   - RP022
   - RP024
   - RP025
+  - RP026
+  - RP030
   cause: supplemental-fact
   note: Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there.
 - measure: Topical Fluoride
@@ -850,6 +916,8 @@ causes:
   - RP022
   - RP024
   - RP025
+  - RP026
+  - RP030
   cause: supplemental-fact
   note: Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there.
 - measure: Topical Fluoride
@@ -861,5 +929,302 @@ causes:
   - RP022
   - RP024
   - RP025
+  - RP026
+  - RP030
+  cause: supplemental-fact
+  note: Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there.
+- measure: Influenza 6 months-17
+  platform: epic
+  population: denominator
+  rook: out
+  parity_ids:
+  - RP003
+  - RP004
+  - RP005
+  - RP022
+  - RP024
+  - RP025
+  - RP026
+  - RP030
+  cause: supplemental-fact
+  note: Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there.
+- measure: Influenza 6 months-17
+  platform: epic
+  population: numerator
+  rook: out
+  parity_ids:
+  - RP026
+  cause: supplemental-fact
+  note: Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there.
+- measure: Influenza 6 months-17
+  platform: greenway
+  population: denominator
+  rook: out
+  parity_ids:
+  - RP003
+  - RP004
+  - RP005
+  - RP022
+  - RP024
+  - RP025
+  - RP026
+  - RP030
+  cause: supplemental-fact
+  note: Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there.
+- measure: Influenza 6 months-17
+  platform: greenway
+  population: numerator
+  rook: out
+  parity_ids:
+  - RP026
+  cause: supplemental-fact
+  note: Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there.
+- measure: Influenza 6 months-17
+  platform: ecw
+  population: denominator
+  rook: out
+  parity_ids:
+  - RP003
+  - RP004
+  - RP005
+  - RP022
+  - RP024
+  - RP025
+  - RP026
+  - RP030
+  cause: supplemental-fact
+  note: Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there.
+- measure: Influenza 6 months-17
+  platform: ecw
+  population: numerator
+  rook: out
+  parity_ids:
+  - RP026
+  cause: supplemental-fact
+  note: Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there.
+- measure: Influenza 6 months-17
+  platform: nextgen
+  population: denominator
+  rook: out
+  parity_ids:
+  - RP003
+  - RP004
+  - RP005
+  - RP022
+  - RP024
+  - RP025
+  - RP026
+  - RP030
+  cause: supplemental-fact
+  note: Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there.
+- measure: Influenza 6 months-17
+  platform: nextgen
+  population: numerator
+  rook: out
+  parity_ids:
+  - RP026
+  cause: supplemental-fact
+  note: Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there.
+- measure: Influenza 6 months-17
+  platform: cerner
+  population: denominator
+  rook: out
+  parity_ids:
+  - RP003
+  - RP004
+  - RP005
+  - RP022
+  - RP024
+  - RP025
+  - RP026
+  - RP030
+  cause: supplemental-fact
+  note: Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there.
+- measure: Influenza 6 months-17
+  platform: cerner
+  population: numerator
+  rook: out
+  parity_ids:
+  - RP026
+  cause: supplemental-fact
+  note: Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there.
+- measure: Influenza 18+
+  platform: epic
+  population: denominator
+  rook: out
+  parity_ids:
+  - RP001
+  - RP002
+  - RP006
+  - RP008
+  - RP009
+  - RP011
+  - RP013
+  - RP014
+  - RP015
+  - RP016
+  - RP017
+  - RP018
+  - RP019
+  - RP021
+  - RP023
+  - RP027
+  - RP028
+  - RP029
+  - RP031
+  cause: supplemental-fact
+  note: Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there.
+- measure: Influenza 18+
+  platform: epic
+  population: numerator
+  rook: out
+  parity_ids:
+  - RP027
+  - RP028
+  - RP031
+  cause: supplemental-fact
+  note: Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there.
+- measure: Influenza 18+
+  platform: greenway
+  population: denominator
+  rook: out
+  parity_ids:
+  - RP001
+  - RP002
+  - RP006
+  - RP008
+  - RP009
+  - RP011
+  - RP013
+  - RP014
+  - RP015
+  - RP016
+  - RP017
+  - RP018
+  - RP019
+  - RP021
+  - RP023
+  - RP027
+  - RP028
+  - RP029
+  - RP031
+  cause: supplemental-fact
+  note: Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there.
+- measure: Influenza 18+
+  platform: greenway
+  population: numerator
+  rook: out
+  parity_ids:
+  - RP027
+  - RP028
+  - RP031
+  cause: supplemental-fact
+  note: Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there.
+- measure: Influenza 18+
+  platform: ecw
+  population: denominator
+  rook: out
+  parity_ids:
+  - RP001
+  - RP002
+  - RP006
+  - RP008
+  - RP009
+  - RP011
+  - RP013
+  - RP014
+  - RP015
+  - RP016
+  - RP017
+  - RP018
+  - RP019
+  - RP021
+  - RP023
+  - RP027
+  - RP028
+  - RP029
+  - RP031
+  cause: supplemental-fact
+  note: Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there.
+- measure: Influenza 18+
+  platform: ecw
+  population: numerator
+  rook: out
+  parity_ids:
+  - RP027
+  - RP028
+  - RP031
+  cause: supplemental-fact
+  note: Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there.
+- measure: Influenza 18+
+  platform: nextgen
+  population: denominator
+  rook: out
+  parity_ids:
+  - RP001
+  - RP002
+  - RP006
+  - RP008
+  - RP009
+  - RP011
+  - RP013
+  - RP014
+  - RP015
+  - RP016
+  - RP017
+  - RP018
+  - RP019
+  - RP021
+  - RP023
+  - RP027
+  - RP028
+  - RP029
+  - RP031
+  cause: supplemental-fact
+  note: Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there.
+- measure: Influenza 18+
+  platform: nextgen
+  population: numerator
+  rook: out
+  parity_ids:
+  - RP027
+  - RP028
+  - RP031
+  cause: supplemental-fact
+  note: Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there.
+- measure: Influenza 18+
+  platform: cerner
+  population: denominator
+  rook: out
+  parity_ids:
+  - RP001
+  - RP002
+  - RP006
+  - RP008
+  - RP009
+  - RP011
+  - RP013
+  - RP014
+  - RP015
+  - RP016
+  - RP017
+  - RP018
+  - RP019
+  - RP021
+  - RP023
+  - RP027
+  - RP028
+  - RP029
+  - RP031
+  cause: supplemental-fact
+  note: Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there.
+- measure: Influenza 18+
+  platform: cerner
+  population: numerator
+  rook: out
+  parity_ids:
+  - RP027
+  - RP028
+  - RP031
   cause: supplemental-fact
   note: Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there.

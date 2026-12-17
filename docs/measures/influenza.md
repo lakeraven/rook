@@ -164,8 +164,19 @@ periods longer than a year the window start is later than the period start and R
   conflicting record (read only as described above), a malformed POV verificationStatus or an unclassified
   Immunization gets a reason saying Rook cannot determine the answer; otherwise the reason is "No influenza vaccine,
   contraindication or NMI refusal documented".
-- Influenza is not in `results`, `memberships`, the renderers or the golden master until twin parity; it is computed
-  through `influenza_results` and the label lookup only (`Influenza 6 months-17`, `Influenza 18+`).
+- Influenza is not in `results`, `memberships` or the renderers; it is computed through `influenza_results` and the
+  label lookup only (`Influenza 6 months-17`, `Influenza 18+`), which is what the parity table reads.
+
+## Twin parity (rook#257)
+
+The CRS 26.0 golden master (`features/parity/golden/crs-v26-2025-01-01_2025-12-31.json`, openrpms
+`bcer-9.0-20261203-78e84d9-ydb`) records both GPRA rates from CRS's patient lists 419/420 (6 months-17) and 421/422
+(18+). The synthetic parity population seeds RP026-RP031: a CVX 150 vaccine in the period (child), an "Anaphylaxis"
+contraindication from 2019, an NMI refusal, a declined (`R`) refusal, a CVX 150 vaccine from the previous season
+(child) and a CVX 141 vaccine (adult). CRS and Rook agree on rpms: 6 months-17 N 1 / D 8, 18+ N 3 / D 19. The commercial
+platforms carry supplemental-fact causes, as every other measure does. The seeded facts avoid the recorded
+divergences (CVX 338, the ED-365 window edge, an inactive contraindication, a same-day CPT refusal conflict) and seed no
+CPT NMI refusal (rook#273), so this parity does not test them.
 
 ## Not encoded (fail closed; open questions)
 
@@ -174,4 +185,4 @@ periods longer than a year the window start is later than the period start and R
 
 ## Out of scope
 
-- Denominators 1, 2 and 5; patient lists (§2.3.1.7); twin parity recording.
+- Denominators 1, 2 and 5; patient lists (§2.3.1.7).

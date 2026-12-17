@@ -11,6 +11,9 @@
 # V DENTAL ADA 0180 and a V EXAM 30 (DENTAL EXAM) on a visit. Sealant and
 # topical fluoride numerator facts are not seeded: the twin's ADA (#9999999.31)
 # and CPT (#81) files lack those codes, so they wait for a follow-up.
+# Influenza (rook#257): RP026-RP031 carry a V IMMUNIZATION (CVX 150 or 141), a
+# BI contraindication (Anaphylaxis) or a PCC NMI refusal (reason N or R). CVX
+# 150 and 141 each resolve to one IMMUNIZATION entry on the twin.
 period:
   start: 2025-01-01
   end: 2025-12-31
@@ -442,3 +445,100 @@ patients:
     problems: []
     labs: []
     vitals: []
+
+  - parity_id: RP026
+    name: "ZZROOKPARITY,ZEST"
+    sex: F
+    dob: 2019-04-01
+    beneficiary: "01"
+    community: ZZROOKPARITY ALPHA
+    cohorts: [influenza]
+    visits:
+      - { key: v1, date: 2025-10-15, service_category: A, clinic: "28" }
+    povs: []
+    problems: []
+    labs: []
+    vitals: []
+    immunizations:
+      - { cvx: "150", visit: v1 }
+
+  - parity_id: RP027
+    name: "ZZROOKPARITY,ASH"
+    sex: M
+    dob: 1984-03-01
+    beneficiary: "01"
+    community: ZZROOKPARITY BRAVO
+    cohorts: [influenza]
+    visits:
+      - { key: v1, date: 2025-02-10, service_category: A, clinic: "28" }
+    povs: []
+    problems: []
+    labs: []
+    vitals: []
+    contraindications:
+      - { cvx: "150", reason: Anaphylaxis, date: 2019-03-01 }
+
+  - parity_id: RP028
+    name: "ZZROOKPARITY,BIRCH"
+    sex: F
+    dob: 1979-05-01
+    beneficiary: "01"
+    community: ZZROOKPARITY ALPHA
+    cohorts: [influenza]
+    visits:
+      - { key: v1, date: 2025-06-12, service_category: A, clinic: "28" }
+    povs: []
+    problems: []
+    labs: []
+    vitals: []
+    refusals:
+      - { cvx: "150", reason: "N", date: 2025-10-01 }
+
+  - parity_id: RP029
+    name: "ZZROOKPARITY,CEDAR"
+    sex: M
+    dob: 1990-08-01
+    beneficiary: "01"
+    community: ZZROOKPARITY BRAVO
+    cohorts: [influenza]
+    visits:
+      - { key: v1, date: 2025-07-01, service_category: A, clinic: "28" }
+    povs: []
+    problems: []
+    labs: []
+    vitals: []
+    refusals:
+      - { cvx: "150", reason: "R", date: 2025-10-01 }
+
+  - parity_id: RP030
+    name: "ZZROOKPARITY,DUNE"
+    sex: F
+    dob: 2014-09-01
+    beneficiary: "01"
+    community: ZZROOKPARITY ALPHA
+    cohorts: [influenza]
+    visits:
+      - { key: v1, date: 2024-11-01, service_category: A, clinic: "28" }
+      - { key: v2, date: 2025-04-02, service_category: A, clinic: "28" }
+    povs: []
+    problems: []
+    labs: []
+    vitals: []
+    immunizations:
+      - { cvx: "150", visit: v1 }
+
+  - parity_id: RP031
+    name: "ZZROOKPARITY,FROST"
+    sex: M
+    dob: 1960-01-01
+    beneficiary: "01"
+    community: ZZROOKPARITY BRAVO
+    cohorts: [influenza]
+    visits:
+      - { key: v1, date: 2025-11-03, service_category: A, clinic: "28" }
+    povs: []
+    problems: []
+    labs: []
+    vitals: []
+    immunizations:
+      - { cvx: "141", visit: v1 }
