@@ -83,7 +83,7 @@ module DefinitionsSpec
   INDEX_ENTRY_KEYS = %w[slug file section title group markers].freeze
   # The lock of the files shared by every program and release (rook#232 amendment).
   SHARED_LOCK_REL = "definitions.lock.json"
-  SHARED_LOCKED_RELS = [ "LICENSE", "README.md", "ihs-crs/program.yaml", SCHEMA_REL ].sort.freeze
+  SHARED_LOCKED_RELS = [ "LICENSE", "README.md", "hrsa-uds/program.yaml", "ihs-crs/program.yaml", SCHEMA_REL ].sort.freeze
   RELEASE_JSON_KEYS = %w[schema_version kind program release source populations index topics].freeze
   MARKERS = [ "GPRA", "GPRAMA", "+", "§", nil ].freeze
 
