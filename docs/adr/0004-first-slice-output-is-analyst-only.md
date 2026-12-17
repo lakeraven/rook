@@ -64,22 +64,28 @@ output is still kept off it, for two reasons:
    no `_exact` twins and no analyst subfolder. Cell masking is removed, and
    `rules.small_count` is removed and refused.
 2. **Protection moves from the numbers to where they live.**
-   - The default CSV output folder is per user: `%LOCALAPPDATA%\Rook\<site>\`
-     on Windows and `~/.local/share/rook/<site>/` elsewhere.
-   - On Windows the runner sets a protected access list on that folder. It
-     grants only the analyst's account, SYSTEM and Administrators, and the
-     runner refuses to publish if the folder allows anyone else. Elsewhere the
-     folder is mode 0700. Neither proves exclusive access: administrators,
-     backup software and the system can still read it.
-   - `check` and `load` must classify the output folder as local before
-     publishing. On Windows that uses the volume and handle APIs after
-     resolving links and junctions. If classification fails, they refuse.
-     They also refuse a folder that is in any of these places:
-     - a network path;
-     - an input folder;
-     - a recognised cloud-sync root: OneDrive (including synced SharePoint
-       libraries), Google Drive, Dropbox, iCloud or Box.
-   - The refusal exits 3 and names the folder and the rule it broke.
+   - The default CSV output folder is the user's own application-data
+     folder, for example `%LOCALAPPDATA%\Rook\<site>\` or
+     `~/.local/share/rook/<site>/`.
+   - Before every publish, `check` and `load` confirm four properties of the
+     output folder, after resolving links:
+     - **local**: not on a network path;
+     - **unsynced**: not in a recognised cloud-sync folder, such as OneDrive
+       (including synced SharePoint libraries), Google Drive, Dropbox, iCloud
+       or Box;
+     - **separate**: not inside, or linked into, an input folder;
+     - **private**: no user other than the analyst is granted access. The
+       operating system's administrators and backup software can always read
+       it.
+   - The rules name properties, not operating-system mechanisms. The runner
+     asks one platform probe, which answers yes, no or unknown for each
+     property. Each supported platform supplies its own probe.
+   - A "no" refuses. An "unknown" also refuses, except in one case: when the
+     site's config records that the folder was checked by hand
+     (`output_checked_by_hand: <date>`), an unknown "local" or "private" is
+     accepted with a warning that names the promise. "Unsynced" and
+     "separate" never accept unknown.
+   - The refusal exits 3 and names the folder and the property it failed.
    - CSV is the default output; PostgreSQL is opt-in. The installer
      (ADR 0003) provisions a dedicated local cluster bound only to `127.0.0.1`
      and `::1`, and sets its ownership and grants.
@@ -101,10 +107,10 @@ output is still kept off it, for two reasons:
    - copying the files to a shared location;
    - giving another login the read role.
 
-   A `.pbix` built on these tables holds a full copy of them, so it must be
-   saved under the same rules as the output folder. That includes its
-   autosave and backup copies, and not under a Documents folder that OneDrive
-   syncs.
+   A BI report file built on these tables, such as a Power BI `.pbix`, holds
+   a full copy of them. It must be saved under the same rules as the output
+   folder, autosave and backup copies included. That rules out a Documents
+   folder that a sync client manages.
 
    This narrows ADR 0003 item 4: "Publishing stays the analyst's step" now
    means publishing the analyst's own work outside Rook, under the site's
@@ -123,14 +129,14 @@ What is enforced by software and what is a promise:
 
 | Claim | How it holds |
 |---|---|
-| The output folder is classified as local, and is not a network path or an input folder | **Enforced**, failing closed when classification fails (needs a Windows CI test before release) |
-| The output folder is not in a cloud-sync folder | **Best effort**: the listed providers are refused. Other sync clients, SharePoint libraries Rook cannot recognise, locally shared folders and virtual-desktop profile shares are a **promise** |
-| The output folder's access list allows only the analyst, SYSTEM and Administrators | **Enforced** when the folder is created, and checked on each run |
+| The output folder is separate from every input folder | **Enforced** on every platform, after resolving links |
+| The output folder is local and private | **Enforced** where the platform's probe can answer. A folder the site records as checked by hand is a **promise** |
+| The output folder is not in a cloud-sync folder | **Best effort**: recognised providers are refused. Other sync clients, locally shared folders and virtual-desktop profile shares are a **promise** |
 | Only the analyst reads the output folder | **Promise**: administrators, backup software and the system can always read it |
 | The database listens only on loopback | Set by the installer's dedicated cluster. A **promise** until the installer ships |
-| No role other than the runner's and the read role has privileges on the schema | **Enforced** on each run. Database superusers and other Windows users on the PC are kept out only by the cluster's configuration and passwords: a **promise** |
+| No role other than the runner's and the read role has privileges on the schema | **Enforced** on each run. Database superusers and other users on the machine are kept out only by the cluster's configuration and passwords: a **promise** |
 | No stale table or grant remains readable | **Enforced** in the database. An old output folder is named by `check`, and the analyst removes it |
-| The `.pbix` and its backups stay off shares and sync roots | **Promise**: Rook cannot see where it is saved |
+| The BI report file and its backups stay off shares and sync folders | **Promise**: Rook cannot see where it is saved |
 | No one but the analyst reads the tables | **Promise** |
 | The disk is encrypted | **Promise** until the installer (ADR 0003) ships its check |
 
@@ -190,7 +196,7 @@ Open questions for that ADR:
 - The tables are simpler than the masked design, and all count and RVU
   columns are numeric.
 - The main remaining risk is a reader going around the controls by publishing
-  or copying the output, the `.pbix` included. Software cannot prevent that.
+  or copying the output, the BI report file included. Software cannot prevent that.
   The docs name it, and the release output is the supported way to share.
 - A site that wants to share the numbers waits for the release output. It does
   not get a configuration switch.
