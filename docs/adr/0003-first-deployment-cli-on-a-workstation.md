@@ -45,9 +45,10 @@ current process.
    database can be rebuilt from retained files, except the patient-key
    crosswalk (#163), which Rook backs up to a configured controlled folder
    after every run.
-4. **The BI tool reads PostgreSQL on localhost** through a read-only role
-   (#161). Publishing stays the analyst's step. Narrowed by ADR 0004: the
-   first slice's tables are for the analyst only.
+4. **The BI tool reads the configured local output** (#161): a per-user CSV
+   folder by default, or PostgreSQL on localhost through a read-only role.
+   Publishing stays the analyst's step. Narrowed by ADR 0004: the first
+   slice's tables are for the analyst only.
 5. **Operational status is data, not a separate UI.** Run log, rejected files,
    review items and source coverage are written to tables the BI tool shows as
    a "data health" page.

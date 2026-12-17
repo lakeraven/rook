@@ -42,8 +42,10 @@ analysts who publish from the desktop.
 
 - The analyst is a workforce member of the covered entity, using the data for
   health care operations.
-- Their role already includes the patient-level extracts, so exact aggregate
-  counts meet the minimum necessary standard.
+- Before go-live, the covered entity documents that this role's stated use
+  and access satisfy its role-based minimum necessary policy. The analyst's
+  existing access to the patient-level extracts supports that determination
+  but is not the determination.
 - Nothing leaves the site, including the run log and `file_status` in a
   support request.
 
@@ -64,26 +66,34 @@ output is still kept off it, for two reasons:
 2. **Protection moves from the numbers to where they live.**
    - The default CSV output folder is per user: `%LOCALAPPDATA%\Rook\<site>\`
      on Windows and `~/.local/share/rook/<site>/` elsewhere.
-   - The runner creates that folder for the user only (mode 0700). On Windows
-     it checks that no user or group other than the user, SYSTEM and
-     Administrators has access, and refuses to publish otherwise.
-   - `check` and `load` resolve links and junctions, then refuse an output
-     folder that is in any of these places:
-     - a UNC or mapped network path;
+   - On Windows the runner sets a protected access list on that folder. It
+     grants only the analyst's account, SYSTEM and Administrators, and the
+     runner refuses to publish if the folder allows anyone else. Elsewhere the
+     folder is mode 0700. Neither proves exclusive access: administrators,
+     backup software and the system can still read it.
+   - `check` and `load` must classify the output folder as local before
+     publishing. On Windows that uses the volume and handle APIs after
+     resolving links and junctions. If classification fails, they refuse.
+     They also refuse a folder that is in any of these places:
+     - a network path;
      - an input folder;
-     - a known cloud-sync root: OneDrive (including synced SharePoint
+     - a recognised cloud-sync root: OneDrive (including synced SharePoint
        libraries), Google Drive, Dropbox, iCloud or Box.
    - The refusal exits 3 and names the folder and the rule it broke.
-   - On a workstation deployment, the runner connects to PostgreSQL only over
-     loopback or a local socket. It refuses to publish in either case:
-     - `listen_addresses` is not loopback-only;
-     - any role other than the owner and the configured read role can read the
-       schema.
+   - CSV is the default output; PostgreSQL is opt-in. The installer
+     (ADR 0003) provisions a dedicated local cluster bound only to `127.0.0.1`
+     and `::1`, and sets its ownership and grants.
+   - With PostgreSQL, the runner connects only to a literal loopback address
+     or a local socket, not a hostname. On each run it checks who has
+     privileges on its schema, and refuses to publish if any role other than
+     its own and the configured read role has them. It cannot exclude database
+     superusers or operating-system administrators.
    - The read role is a PostgreSQL role used only by the analyst's BI tool.
-   - A server deployment (ADR 0003, item 6) keeps the same schema. Its
-     reader rules are set by the release output below, not by this slice.
    - The runner owns its schema. On each run it drops what it does not write,
      revokes all grants other than its own, and clears default privileges.
+   - Server deployments are outside this ADR. A future ADR decides whether
+     these tables move to a server unchanged, and defines any release database
+     for a second reader.
    - `check` names any output folder left by an earlier version. The analyst
      deletes it.
 3. **Sharing the output is outside what this slice supports.** That covers:
@@ -113,10 +123,12 @@ What is enforced by software and what is a promise:
 
 | Claim | How it holds |
 |---|---|
-| The output folder is not on a network path, an input folder or a listed sync root | **Enforced** after resolving links (needs a Windows CI test before release) |
-| The output folder is not on other sync clients, a locally shared folder or a virtual-desktop profile share | **Promise**: best effort only |
-| The output folder is readable only by the analyst | **Enforced** at creation and checked on each run. Administrators and SYSTEM can always read it |
-| Only the owner and the read role can read the database | **Enforced** on a workstation: loopback only, listen-address and grant checks. Other Windows users on the PC are kept out by the database password only |
+| The output folder is classified as local, and is not a network path or an input folder | **Enforced**, failing closed when classification fails (needs a Windows CI test before release) |
+| The output folder is not in a cloud-sync folder | **Best effort**: the listed providers are refused. Other sync clients, SharePoint libraries Rook cannot recognise, locally shared folders and virtual-desktop profile shares are a **promise** |
+| The output folder's access list allows only the analyst, SYSTEM and Administrators | **Enforced** when the folder is created, and checked on each run |
+| Only the analyst reads the output folder | **Promise**: administrators, backup software and the system can always read it |
+| The database listens only on loopback | Set by the installer's dedicated cluster. A **promise** until the installer ships |
+| No role other than the runner's and the read role has privileges on the schema | **Enforced** on each run. Database superusers and other Windows users on the PC are kept out only by the cluster's configuration and passwords: a **promise** |
 | No stale table or grant remains readable | **Enforced** in the database. An old output folder is named by `check`, and the analyst removes it |
 | The `.pbix` and its backups stay off shares and sync roots | **Promise**: Rook cannot see where it is saved |
 | No one but the analyst reads the tables | **Promise** |
@@ -139,8 +151,10 @@ proposed shape:
   - `measure_week`: long format, with a numeric `value` column.
   - `run_status`: outcome codes and file counts only, with no file names, row
     counts or dates.
-- **One grain per measure.** Each source record counts in exactly one
-  released row.
+- **One grain per measure.** For each released measure, the contributing
+  records are split across its released rows with no overlap. No other grain,
+  overlapping subtotal or linked measure that would let one be derived from
+  another is published.
 - **A minimum per released number.** Small cells are combined into "Other
   providers". If that row is still under the minimum, the smallest named
   provider is folded in until it reaches it. If the whole period is under the
@@ -150,8 +164,9 @@ proposed shape:
 - **Settle, then freeze.** A period is released once settled and then frozen,
   so a later release never restates an earlier one.
 - **Checked before every swap.** An independent verifier checks the release
-  first. Adversarial tests must recover the known leaks from the masked
-  design before they are trusted on the new one.
+  first. An attack harness must first show it recovers each known leak from
+  the masked design. It must then fail to recover, or narrowly bound, any
+  withheld value from the candidate release.
 - **Locked-down database.** The release has its own database. The read role
   checks what it can reach on every run.
 
