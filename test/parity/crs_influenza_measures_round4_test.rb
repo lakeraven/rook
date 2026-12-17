@@ -336,7 +336,7 @@ class CrsInfluenzaMeasuresRound4Test < Minitest::Test
   # the FHIR R4 value set) and whose CVX codings conflict (CVX 141, influenza,
   # beside CVX 03, MMR) is undetermined when dated in its window, as the CPT
   # arm already treats an unknown-status Procedure with conflicting CPT.
-  # Undated or out of its window it stays a "no".
+  # Out of its window it stays a "no"; undated it is undetermined (rook#275).
 
   UNKNOWN_STATUSES = { "unknown" => "unknown", "absent" => :absent, "bogus" => "bogus" }.freeze
   CONFLICTING_CVX = %w[141 03].freeze
@@ -372,8 +372,9 @@ class CrsInfluenzaMeasuresRound4Test < Minitest::Test
   end
 
   # Guard: the fix must not widen the window rule.
-  def test_undated_or_out_of_window_unknown_status_immunization_with_conflicting_cvx_is_a_no
-    [ [ nil, "undated" ], [ PRIOR_SEASON, "dated #{PRIOR_SEASON}" ], [ AFTER_PERIOD, "dated #{AFTER_PERIOD}" ] ].each do |date, dated|
+  # An undated record is undetermined instead (rook#275), covered below.
+  def test_out_of_window_unknown_status_immunization_with_conflicting_cvx_is_a_no
+    [ [ PRIOR_SEASON, "dated #{PRIOR_SEASON}" ], [ AFTER_PERIOD, "dated #{AFTER_PERIOD}" ] ].each do |date, dated|
       UNKNOWN_STATUSES.each do |what, status|
         record = with_cvx_codings(with_status(immunization("r4-o", "141", date), "status", status), CONFLICTING_CVX)
         report = report_for(patient("r4-o", ADULT_40), record)
@@ -381,6 +382,18 @@ class CrsInfluenzaMeasuresRound4Test < Minitest::Test
         assert_equal 0, report.undetermined_influenza_records, "#{label}: not undetermined"
         assert_absent report, "r4-o", ADULT, label
       end
+    end
+  end
+
+  # rook#275: with no parseable date the record could fall in the window, so
+  # it is "cannot determine"; undetermined_influenza_records does not count it.
+  def test_undated_unknown_status_immunization_with_conflicting_cvx_is_undetermined_not_counted
+    UNKNOWN_STATUSES.each do |what, status|
+      record = with_cvx_codings(with_status(immunization("r4-d", "141", nil), "status", status), CONFLICTING_CVX)
+      report = report_for(patient("r4-d", ADULT_40), record)
+      label = "Immunization status #{what}, CVX 141 + 03, undated"
+      assert_undetermined report, "r4-d", ADULT, label
+      assert_equal 0, report.undetermined_influenza_records, "#{label}: not counted"
     end
   end
 
