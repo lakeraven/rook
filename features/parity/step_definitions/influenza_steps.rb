@@ -19,6 +19,7 @@ module InfluenzaParityDriver
   ALLERGY_VERIFICATION_SYSTEM = "http://terminology.hl7.org/CodeSystem/allergyintolerance-verification"
   # CVX 88: influenza virus vaccine, unspecified formulation (in §2.3.1.5).
   REFUSED_OR_CONTRAINDICATED_CVX = "88"
+  CPT_SYSTEM = "http://www.ama-assn.org/go/cpt"
 
   # V IMMUNIZATION, CVX +code+, on an ambulatory visit (svc cat A, clinic 01)
   # dated +date+; the Immunization references that visit. With a nil +date+
@@ -35,6 +36,19 @@ module InfluenzaParityDriver
       immunization["occurrenceDateTime"] = date.iso8601
     end
     resources << immunization
+  end
+
+  # PCC refusal of influenza vaccine CPT (file 81) with refusal reason +reason+,
+  # dated +date+: a not-done Procedure in the CPT system. No visit.
+  def add_influenza_cpt_refusal(patient, code, reason, date)
+    procedure = {
+      "resourceType" => "Procedure", "id" => "proc-#{next_id}", "status" => "not-done",
+      "subject" => { "reference" => "Patient/#{patient}" },
+      "code" => { "coding" => [ { "system" => CPT_SYSTEM, "code" => code } ] },
+      "statusReason" => { "coding" => [ { "system" => REFUSAL_REASON_SYSTEM, "code" => reason } ] }
+    }
+    procedure["performedDateTime"] = date.iso8601 if date
+    resources << procedure
   end
 
   # PCC refusal of influenza vaccine (CVX 88) with refusal reason +reason+,
@@ -83,6 +97,14 @@ Given(/^"([^"]*)" has an influenza vaccine refusal with reason "([^"]*)" recorde
   add_influenza_refusal(patient, reason, Date.parse(date))
 end
 
+Given(/^"([^"]*)" has an influenza vaccine CPT "([^"]*)" refusal with reason "([^"]*)" recorded (#{INFLUENZA_STEP_DATE})$/) do |patient, code, reason, date|
+  add_influenza_cpt_refusal(patient, code, reason, Date.parse(date))
+end
+
+Given(/^"([^"]*)" has an influenza vaccine CPT "([^"]*)" refusal with reason "([^"]*)" with no date$/) do |patient, code, reason|
+  add_influenza_cpt_refusal(patient, code, reason, nil)
+end
+
 Given(/^"([^"]*)" has an "([^"]*)" contraindication to influenza vaccine recorded (#{INFLUENZA_STEP_DATE})$/) do |patient, reason, date|
   add_influenza_contraindication(patient, reason, Date.parse(date))
 end
@@ -95,4 +117,17 @@ Then(/^the run counts (\d+) undetermined influenza records?$/) do |count|
   actual = report.undetermined_influenza_records
   parity_assert(actual == count.to_i,
     "expected #{count} undetermined influenza record(s), got #{actual.inspect}")
+end
+
+INFLUENZA_GAP_LABELS = {
+  "Influenza 6 months-17" => 0,
+  "Influenza 18+" => 1
+}.freeze
+
+Then(/^"([^"]*)" has a "([^"]*)" care gap saying Rook cannot determine the answer$/) do |patient, label|
+  index = INFLUENZA_GAP_LABELS.fetch(label) { raise "unknown influenza measure label #{label.inspect}" }
+  gap = report.influenza_results.fetch(index).care_gaps.find { |g| g.patient.id == patient }
+  parity_assert(gap, "expected #{patient} to have a #{label.inspect} care gap")
+  parity_assert(gap.reason.include?("cannot determine"),
+    "expected #{label.inspect} care gap reason to include \"cannot determine\", got #{gap.reason.inspect}")
 end

@@ -74,8 +74,12 @@ Only denominators 3 and 4 of §2.3.1.3 (GPRA, User Population) are encoded. Deno
    `verificationStatus` a coding in `http://terminology.hl7.org/CodeSystem/allergyintolerance-verification` and every
    coding in that system `confirmed`. Any other shape (absent, wrong system, text only, non-Hash, mixed) is a plain
    "no". **Divergence flag, decided by the owner:** `FLCONT^BGP0D37` reads no status, so this is stricter than CRS.
-5. NMI refusal (`NMIREF^BGP0UTL1`): a refusal of an influenza vaccine with refusal reason `N` (NOT MEDICALLY
-   INDICATED), dated from the date of birth through the period end, inclusive. No other refusal counts.
+5. NMI refusal, dated from the date of birth through the period end, inclusive (DOB..ED). Two forms: an
+   Immunization refusal (`NMIREF^BGP0UTL1`) of an influenza vaccine with refusal reason `N` (NOT MEDICALLY
+   INDICATED), and a CPT refusal of file 81 whose CPT is in `[BGP CPT FLU]` with refusal
+   reason `N`: `FLU^BGP0D37` (BGP0D37.m line 37) calls
+   `$$CPTREFT^BGP0UTL1(P,$$DOB^AUPNPAT(P),ED,<[BGP CPT FLU] ien>,"N")`, and `CPTREFT` walks
+   `^AUPNPREF("AA",P,81,…)` requiring piece 7 = "N". No other refusal counts.
 
 CVX 338, a zero-padded CVX such as `015`, CPT 90665, 90667, 90675, Q2040 and ICD-10 Z23 do not count.
 
@@ -96,16 +100,24 @@ periods longer than a year the window start is later than the period start and R
   dated the day before the period start of a one-year period ending Dec 31 (BD=ED-365 inclusive); Rook does not. A
   recurring one-day parity divergence: fail closed, contract-mandated (the Report Period governs). Pinned by
   `test_vaccine_window_edges_in_a_one_year_period`.
+- **Same-day CPT refusal conflict (rook#273).** CRS counts the N refusal: `CPTREFT^BGP0UTL1` has no conflict rule,
+  so an N refusal counts even beside an R of the same code on the same day. Rook cannot determine when the
+  competitor is a not-done or unreadable-status Procedure that is not itself a clean N refusal (its reason may be R,
+  absent or unreadable; fail closed, issue-mandated). Pinned by
+  `test_same_day_conflicting_cpt_refusals_for_the_same_code_cannot_be_determined`.
+  The Immunization-refusal same-day rule is unchanged: there is no cross-record conflict rule there.
 
 ## Fail-closed rules
 
-- Status: an Immunization counts as a vaccine only with `status` `completed`; the only other counted form is the
-  NMI-refusal Immunization (`not-done` with the NMI reason). `entered-in-error`, any other status, or none never
-  counts. A Procedure counts only with status `completed`. An influenza-coded Immunization or Procedure dated in the
-  vaccine window whose status is outside its FHIR R4 value set, `unknown`, absent or not a String is status-unknown:
-  it never counts and gives the "cannot determine" gap (it does not change `undetermined_influenza_records`).
-  Unreadable records never count and give the "cannot determine" gap as well: an NMI-reason influenza Immunization with an
-  unknown or absent status dated birth..period end, and the conflicting codings and malformed verification below.
+- Status: an Immunization counts as a vaccine only with `status` `completed`; the only other counted Immunization
+  form is the NMI refusal (`not-done` with the NMI reason). `entered-in-error`, any other status, or none never
+  counts. A Procedure counts as a vaccine only with status `completed`; the only other counted Procedure form is the
+  CPT NMI refusal (`not-done`, every CPT-system coding in `[BGP CPT FLU]`, every `pcc-refusal-reason` coding `N`).
+  An influenza-coded Immunization or Procedure dated in the vaccine window whose status is outside its FHIR R4 value
+  set, `unknown`, absent or not a String is status-unknown: it never counts and gives the "cannot determine" gap (it
+  does not change `undetermined_influenza_records`). Unreadable records never count and give the "cannot determine"
+  gap as well: an NMI-reason influenza Immunization or CPT Procedure with an unknown or absent status dated
+  birth..period end, and the conflicting codings and malformed verification below.
 - Attribution, all five arms. `Immunization` and `AllergyIntolerance` attach by `patient.reference` only (a `subject` or
   `beneficiary` is ignored); a `patient.type` that is present must be `Patient`, a reference whose type segment is not
   `Patient` attaches to no one, and `Patient/` (no id) attaches to no one. A flu CPT `Procedure` or flu ICD-9 POV
@@ -124,19 +136,28 @@ periods longer than a year the window start is later than the period start and R
   for contraindications), evidence needs at least one influenza (or `Anaphylaxis`) code and every code in that system
   to agree; codings in other systems are ignored. A record with an influenza code beside another in that system never
   counts and, dated in its window or undated, gives the "cannot determine" gap (a contraindication only when active and
-  confirmed). Likewise an NMI refusal needs every `pcc-refusal-reason` coding to be `N` (at least one). A record that
-  fails only because of such a conflict (for example CVX 115 beside 150, or reasons R and N) never counts and gives the
-  "cannot determine" gap. A conflicting record is undetermined only when it would otherwise be read: a completed or
-  unknown-status Immunization or Procedure, a not-done NMI refusal, a verified or malformed-verification POV, or an
-  active and confirmed contraindication. It must be dated in its window or, for completed, not-done, verified and
-  active-confirmed records, undated; an unknown-status record needs a date in its window. A contraindication needs
+  confirmed). Likewise an NMI refusal, Immunization or CPT, needs every `pcc-refusal-reason` coding to be `N` (at least
+  one). A not-done CPT Procedure is read like the Immunization refusal: conflicting CPT codings on a record that
+  carries reason `N`, or conflicting refusal reasons on an influenza CPT, are undetermined when dated birth..period
+  end or undated. A CPT NMI refusal that shares a parseable calendar date and a `[BGP CPT FLU]` code with another
+  not-done or unreadable-status Procedure that is not itself a clean N refusal (reason R, absent or unreadable) does not count, and the
+  patient cannot be determined when that date is in birth..period end (Divergence flags). The Immunization refusal
+  has no cross-record conflict rule. A record that fails only because of such a conflict (for example CVX 115 beside
+  150, or reasons R and N) never counts and gives the "cannot determine" gap. A conflicting record is undetermined only when it would otherwise be read: a completed or
+  unknown-status Immunization or Procedure, a not-done NMI refusal (Immunization or CPT), a verified or
+  malformed-verification POV, or an active and confirmed contraindication. It must be dated in its window or, for
+  completed, not-done, verified and active-confirmed records, undated; an unknown-status record needs a date in its
+  window. A contraindication needs
   every coding of each status concept, in any or no system, to carry the wanted code (`active`, `confirmed`) with at
   least one in the HL7 system, otherwise it is a plain "no" (never undetermined). Codes must be Strings and match exactly (no padding or whitespace folding), under the declared
   system.
 - Dates are read with `PatientRecord.parse_fhir_date` after the record is classified by status or form and code. A
-  qualifying influenza record with no parseable date (missing or malformed) never counts, never raises, and is counted
-  by `NationalGpraReport#undetermined_influenza_records` (across every patient record, held-out patients included). A
-  non-influenza record's date is never read.
+  qualifying influenza record, including a CPT NMI refusal, with no parseable date (missing or malformed) never counts,
+  never raises, and is counted by `NationalGpraReport#undetermined_influenza_records` (across every patient record,
+  held-out patients included). "Same day" is the calendar date part of each `performedDateTime` as
+  `PatientRecord.parse_fhir_date` reads it (no zone conversion); a competitor with no parseable date is not a same-day
+  conflict (the issue's rule is same-day, and CRS counts the N refusal regardless); a refusal excluded by the rule is
+  dated, so it never enters the undated count. A non-influenza record's date is never read.
 - Immunizations (not `entered-in-error`) with no coding in the CVX system carrying a String code are counted by
   `#unclassified_immunizations`: Rook cannot tell whether they are influenza. They never count.
 - Care gaps: a denominator patient outside the numerator who has an undated qualifying record, an unknown-status or
@@ -154,13 +175,12 @@ The CRS 26.0 golden master (`features/parity/golden/crs-v26-2025-01-01_2025-12-3
 contraindication from 2019, an NMI refusal, a declined (`R`) refusal, a CVX 150 vaccine from the previous season
 (child) and a CVX 141 vaccine (adult). CRS and Rook agree on rpms: 6 months-17 N 1 / D 8, 18+ N 3 / D 19. The commercial
 platforms carry supplemental-fact causes, as every other measure does. The seeded facts avoid the recorded
-divergences (CVX 338, the ED-365 window edge, an inactive contraindication, CPT NMI refusals), so this parity does not
-test them.
+divergences (CVX 338, the ED-365 window edge, an inactive contraindication, a same-day CPT refusal conflict) and seed no
+CPT NMI refusal (rook#273), so this parity does not test them.
 
 ## Not encoded (fail closed; open questions)
 
-3. CPT NMI refusals (`CPTREFT^BGP0UTL1` with "N" on `[BGP CPT FLU]`) are not read: a Procedure refusal never counts.
-4. A refusal recorded against the Immunization file entry, which the M resolves through `^AUTTIMM("C",CVX)`, versus
+1. A refusal recorded against the Immunization file entry, which the M resolves through `^AUTTIMM("C",CVX)`, versus
    any CVX: Rook accepts a refusal Immunization whose CVX is in the influenza list.
 
 ## Out of scope
