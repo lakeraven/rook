@@ -81,7 +81,8 @@ not beside the extracts on the shared drive, for two reasons:
      or that can read, write or execute on the server (`pg_read_all_data`,
      `pg_read_server_files`, `pg_write_server_files`,
      `pg_execute_server_program`),
-     and any non-superuser role that can create roles. If the check fails,
+     and any non-superuser role that can create roles or has replication
+     rights. If the check fails,
      the runner drops every reporting table except `run_log`, publishes
      nothing, records the failure in `run_log` and exits 2, so last run's
      tables do not stay readable by the role it found. `run_log` holds no
@@ -126,7 +127,7 @@ What is enforced by software and what is a promise, independent of storage
 
 | Claim | How it holds |
 |---|---|
-| No non-superuser role other than the runner's and the read role can read the reporting tables, directly, by membership or through the predefined roles decision 2 names | **Enforced** on each run: a failure drops every reporting table except `run_log`, which holds no patient data and stays readable |
+| No non-superuser role other than the runner's and the read role can read the reporting tables, directly, by membership, through the predefined roles decision 2 names, or by being able to create roles or replicate | **Enforced** on each run: a failure drops every reporting table except `run_log`, which holds no patient data and stays readable |
 | No non-superuser role other than the runner's holds a grant on the crosswalk schema | **Enforced** on each run: such grants are revoked |
 | No role reads the crosswalk through membership or a predefined role | **Enforced** as detection: the run stops (exit 2). Removing that access is a **promise** by the site |
 | The runner's role is not a superuser | **Enforced** on each run (exit 2) |

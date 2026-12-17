@@ -45,7 +45,9 @@ tables.
 4. **The only readable output is a PostgreSQL database inside the
    container.**
    - There is no CSV output and no output folder. The encrypted backups in
-     decision 9 are the only data files Rook writes to the host.
+     decision 9 are the only data files Rook writes to host folders.
+     PostgreSQL's data lives in a volume the container runtime manages on the
+     host, unencrypted, under the disk-encryption promise.
    - The database port is published on `127.0.0.1` only, and accepts only TLS
      connections. Setup issues the certificate and installs its authority
      where the analyst's BI tool will trust it.
@@ -79,8 +81,8 @@ tables.
      not lose the crosswalk.
    - Rook keeps the most recent backups up to a count the site sets, and
      deletes older ones.
-10. **Upgrades need a fresh backup.** A PostgreSQL major-version upgrade is
-    never automatic.
+10. **Upgrades need a fresh backup.** Schema changes run through `migrate`.
+    A PostgreSQL major-version upgrade is never automatic.
 11. **Uninstall makes one final backup, then removes the volumes, the secrets
     and the trusted certificate.** If the final backup fails, uninstall stops
     and removes nothing. The analyst decides whether to keep that backup.
@@ -106,7 +108,8 @@ the rows that hold whatever the storage):
 | Images are the ones Rook's CI built and signed | **Enforced**: digests by the runtime, signatures by the wrapper at setup and upgrade |
 | The wrapper and compose file are Rook's | **Promise**: checksum checked at download |
 | The runtime is on the support list | **Enforced** by the wrapper on each run |
-| The database is published only on loopback | **Enforced** when the wrapper checks, on each run. Host forwarding added later is a **promise** |
+| The database is published only on loopback when the wrapper checks, before each run | **Enforced** |
+| It stays loopback-only after that check | **Promise** |
 | Connections from the host are encrypted | **Enforced**: the database accepts only TLS |
 | The BI tool trusts the setup certificate | **Promise**: the first site's go-live test proves it |
 | Other users and processes on the PC cannot read the tables | **Promise**: only the database password stands in the way |
@@ -123,7 +126,7 @@ the rows that hold whatever the storage):
 | Uninstall removes nothing unless its final backup succeeds | **Enforced** by the wrapper |
 | A successful uninstall removes the volumes, secrets and trusted certificate | **Enforced** by the wrapper |
 | The inbox and earlier backups are removed after uninstall | **Promise**, named at uninstall |
-| Rook writes no data files to the host except encrypted backups | **Enforced** by what the runner container mounts |
+| Outside the database volume, Rook writes no data files to the host except encrypted backups | **Enforced** by what the containers mount: the runner gets the inbox read-only and the backup folder, the database only its volume |
 | Each container receives only the credential decision 5 gives it: the superuser credential to the database and setup, the runner credential to the runner | **Enforced** by what each container mounts. Anyone who can drive the runtime is the **promise** above |
 | The read credential is held only by the analyst and their BI tool | **Promise** |
 | Runs happen only while the analyst is signed in | **Promise**: a scheduler setting |
