@@ -38,7 +38,7 @@ class ParityTableTest < Minitest::Test
   # Dental labels (rook#150) are NationalGpraReport::DENTAL_MEASURES keys.
   def test_measures_match_each_distinct_national_gpra_report_measure_id_once
     gpra = Rook::Crs::NationalGpraReport
-    report = gpra::MEASURES.merge(gpra::DENTAL_MEASURES)
+    report = gpra::MEASURES.merge(gpra::DENTAL_MEASURES).merge(gpra::INFLUENZA_MEASURES)
     expected_ids = report.values.map { |factory| factory.call.id }.uniq.sort
     table_ids = TABLE::MEASURES.map { |label| report.fetch(label).call.id }
     assert_equal TABLE::MEASURES.size, table_ids.uniq.size

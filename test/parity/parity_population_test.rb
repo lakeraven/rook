@@ -14,7 +14,7 @@ class ParityPopulationTest < Minitest::Test
   T = Rook::Crs::Terminology
   ALLOWED_COHORT_TAGS = %w[
     baseline age-boundary taxonomy-edge mid-period-change visit-window-boundary beneficiary-fence
-    community-fence dental
+    community-fence dental influenza
   ].freeze
 
   def test_committed_population_loads_with_valid_identity_and_communities

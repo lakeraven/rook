@@ -248,8 +248,17 @@ Given("a twin whose BGP build is not 26.0") do
 end
 
 When("the golden master is recorded") do
-  harness_assert @golden_recorder, "offline recorder must be configured"
-  @golden_written_path = @golden_recorder.record
+  if @influenza_recorder
+    begin
+      @influenza_recorder.record
+      raise "influenza parity assertion failed: expected GoldenMasterRecorder::Error"
+    rescue ParityHarness::GoldenMasterRecorder::Error => error
+      @influenza_record_error = error
+    end
+  else
+    harness_assert @golden_recorder, "offline recorder must be configured"
+    @golden_written_path = @golden_recorder.record
+  end
 end
 
 Then("the file is named crs-v26-2025-01-01_2025-12-31.json") do

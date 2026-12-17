@@ -111,6 +111,8 @@ class GoldenMasterRecorderTest < Minitest::Test
         dental_access_denominator: %w[880801 880804],
         dental_sealants_denominator: %w[880804],
         topical_fluoride_denominator: %w[880804],
+        influenza_6mo_17_denominator: %w[880801],
+        influenza_18_denominator: %w[880801],
         name_by_hrn: name_by_hrn
       )
     )
@@ -230,7 +232,9 @@ class GoldenMasterRecorderTest < Minitest::Test
         "Depression Screening 12-17",
         "Good Glycemic Control",
         "Poor Glycemic Control",
-        "Topical Fluoride"
+        "Topical Fluoride",
+        "Influenza 6 months-17",
+        "Influenza 18+"
       ],
       recorder.omitted_measures
     )
@@ -243,7 +247,9 @@ class GoldenMasterRecorderTest < Minitest::Test
         "Depression Screening 12-17",
         "Good Glycemic Control",
         "Poor Glycemic Control",
-        "Topical Fluoride"
+        "Topical Fluoride",
+        "Influenza 6 months-17",
+        "Influenza 18+"
       ].sort,
       recorder.incomplete_measures.sort
     )
@@ -1079,11 +1085,15 @@ class GoldenMasterRecorderTest < Minitest::Test
     dental_access_denominator: [],
     dental_sealants_denominator: [],
     topical_fluoride_denominator: [],
+    influenza_6mo_17_denominator: nil,
+    influenza_18_denominator: nil,
     name_by_hrn: nil
   )
     name_by_hrn ||= default_name_by_hrn
     depression_denominator ||= default_denominator_for_parity("RP801", name_by_hrn)
     depression_12_17_denominator ||= default_denominator_for_parity("RP804", name_by_hrn)
+    influenza_6mo_17_denominator ||= default_denominator_for_parity("RP801", name_by_hrn)
+    influenza_18_denominator ||= default_denominator_for_parity("RP801", name_by_hrn)
     report = {
       "Diabetes: Glycemic Control" => {
         "numerator" => glycemic_numerator,
@@ -1125,6 +1135,16 @@ class GoldenMasterRecorderTest < Minitest::Test
       "Topical Fluoride" => {
         "numerator" => { "With topical fluoride application (GPRA)" => [] },
         "denominator" => topical_fluoride_denominator,
+        "exclusion" => {}
+      },
+      "Influenza 6 months-17" => {
+        "numerator" => { "Documented Influenza IZ 6 mos - 17 yrs (GPRA)" => [] },
+        "denominator" => influenza_6mo_17_denominator,
+        "exclusion" => {}
+      },
+      "Influenza" => {
+        "numerator" => { "Documented Influenza IZ 18+ (GPRAMA)" => [] },
+        "denominator" => influenza_18_denominator,
         "exclusion" => {}
       }
     }

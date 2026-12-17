@@ -119,7 +119,9 @@ class CrsReportDentalTest < Minitest::Test
       REPORT::DEPRESSION_SCREENING_12_17,
       REPORT::DENTAL_ACCESS,
       REPORT::DENTAL_SEALANTS,
-      REPORT::TOPICAL_FLUORIDE
+      REPORT::TOPICAL_FLUORIDE,
+      REPORT::INFLUENZA_6MO_17,
+      REPORT::INFLUENZA
     ]
     assert_equal expected, REPORT::MEASURES
   end

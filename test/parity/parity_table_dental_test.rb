@@ -49,7 +49,8 @@ class ParityTableDentalTest < Minitest::Test
   # -- measure tables ------------------------------------------------------------
 
   def test_parity_table_measures_append_the_three_dental_rows_after_the_five
-    assert_equal TRIO_LABELS + DENTAL_LABELS, TABLE::MEASURES
+    influenza = [ "Influenza 6 months-17", "Influenza 18+" ]
+    assert_equal TRIO_LABELS + DENTAL_LABELS + influenza, TABLE::MEASURES
   end
 
   def test_dental_labels_are_national_gpra_report_dental_measure_keys

@@ -150,6 +150,34 @@
       "exclusion": [
 
       ]
+    },
+    "Influenza 6 months-17": {
+      "denominator": [
+        "RP026",
+        "RP030"
+      ],
+      "numerator": [
+        "RP026"
+      ],
+      "exclusion": [
+
+      ]
+    },
+    "Influenza 18+": {
+      "denominator": [
+        "RP027",
+        "RP028",
+        "RP029",
+        "RP031"
+      ],
+      "numerator": [
+        "RP027",
+        "RP028",
+        "RP031"
+      ],
+      "exclusion": [
+
+      ]
     }
   }
 }
