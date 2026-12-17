@@ -15,6 +15,10 @@ module Rook
     # undetermined Encounter row is listed. The section adds "Encounters not
     # attributable to a patient: N" when N is above zero. A line "Blood pressure
     # readings not placed on a known visit: N" shows when N is above zero.
+    # An incomplete report (CRS 26.0 §1.2.1: DEMO status unreadable for a
+    # counted patient) also reads NOT_VERIFIED for every measure, whatever the
+    # table says, and states each reason on an "Incomplete: " line (one line
+    # saying no reason was given when the report gives none).
     class ReportRenderer
       BANNER = "Synthetic data. Targets CRS 26.0. Logic for 5 measures is encoded from the previous " \
                "CRS release's specification and not yet updated for 26.0. Compared with a CRS 26.0 recording on " \
@@ -27,6 +31,8 @@ module Rook
       NO_A1C_LIST = "diabetic patients without a documented A1c"
       NO_A1C_HEADING = "Diabetic patients without a documented A1c"
       NO_NAME = "(no name recorded)"
+      INCOMPLETE_PREFIX = "Incomplete: "
+      NO_REASON_GIVEN = "the report gave no reason"
       UNDETERMINED_HEADING = "Could not determine"
       NO_UNDETERMINED = "No undetermined encounters."
       NO_CODE = "(no code)"
@@ -45,6 +51,10 @@ module Rook
         lines << version_text if version
         lines << "Period: #{period_start} to #{period_end}"
         lines << ""
+        unless incomplete_reasons.empty?
+          incomplete_reasons.each { |reason| lines << plain(incomplete_text(reason)) }
+          lines << ""
+        end
         @report.results.each { |result| lines << measure_line(result) }
         lines << ""
         lines.concat(undetermined_lines)
@@ -68,6 +78,7 @@ module Rook
           sources_html,
           version_html,
           "<p>#{h "Period: #{period_start} to #{period_end}"}</p>",
+          *incomplete_html,
           measures_table_html,
           undetermined_html,
           unplaced_bp_html,
@@ -195,9 +206,35 @@ module Rook
       end
 
       def status_text(result)
-        return NOT_VERIFIED if unverifiable?
+        return NOT_VERIFIED if unverifiable? || !report_complete?
 
         @parity.matches?(result) ? MATCHES : NOT_VERIFIED
+      end
+
+      def report_complete?
+        @report_complete = @report.complete? == true unless defined?(@report_complete)
+        @report_complete
+      end
+
+      # Each reason the report gives for being incomplete; none for a
+      # complete report. An incomplete report that gives no reason still gets
+      # one line saying so.
+      def incomplete_reasons
+        @incomplete_reasons ||=
+          if report_complete?
+            []
+          else
+            reasons = Array(@report.incomplete_reasons).map(&:to_s)
+            reasons.empty? ? [ NO_REASON_GIVEN ] : reasons
+          end
+      end
+
+      def incomplete_text(reason)
+        "#{INCOMPLETE_PREFIX}#{reason}"
+      end
+
+      def incomplete_html
+        incomplete_reasons.map { |reason| "<p class=\"incomplete\">#{h incomplete_text(reason)}</p>" }
       end
 
       def version
@@ -353,6 +390,7 @@ module Rook
           table { border-collapse: collapse; width: 100%; }
           th, td { text-align: left; padding: .4rem .6rem; border-bottom: 1px solid #ccc; vertical-align: top; }
           .banner { max-width: 42rem; }
+          .incomplete { font-weight: bold; color: #8a1c00; border-left: 4px solid #8a1c00; padding-left: .6rem; }
         CSS
       end
     end
