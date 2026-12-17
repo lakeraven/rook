@@ -29,6 +29,10 @@ new explicit step, never a looser parse.
 - One qualifying User-Population visit: **ambulatory** (service category A),
   general clinic (code 01), dated `period_start + 151 days`.
 
+**`a User Population patient "X" with no birth date`**
+- As `born <date>`, but the Patient resource carries no `birthDate` (rook#274):
+  Rook cannot compute a CRS age for the patient.
+
 **`a qualifying GPRA diabetic patient "X"`** ≡ User Population patient aged 50
 (above) + diabetes POV (below) first recorded `2018-06-15` + diabetes Problem
 List entry (population status `active`, filed as Chronic, entered `2018-06-15`)
@@ -178,6 +182,9 @@ replay driver.
 - `Influenza 6 months-17` / `Influenza 18+` — the two GPRA (denominator,
   numerator) pairs of §2.3.1 (GPRA denominators 3 and 4; one numerator
   definition applied per denominator)
+- `Influenza 65+` — the (denominator, numerator) pair of §2.3.1 denominator 5
+  (User Population, CRS age 65 or older at the period start; not GPRA-marked,
+  so scenarios write `"Influenza 65+" denominator` without `GPRA`)
 
 ## Run counts (Then side)
 
@@ -194,3 +201,9 @@ replay driver.
   or `Influenza 18+`) has a reason that includes `cannot determine` (undated,
   unknown-status, conflicting codings, malformed POV verification, unclassified
   Immunization, or same-day CPT refusal conflict per rook#273)
+- `"<patient>" is in no influenza denominator` — the patient is in no
+  influenza denominator or numerator (`Influenza 6 months-17`, `Influenza 18+`,
+  `Influenza 65+`)
+- `"<patient>" is reported as "cannot determine age"` — the patient is listed
+  by the report's influenza undetermined-age patients: a User Population
+  patient, not held out, whose birth date is missing or unparseable

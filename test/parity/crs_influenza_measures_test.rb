@@ -45,6 +45,10 @@ class CrsInfluenzaMeasuresTest < Minitest::Test
   ADULT = "Influenza 18+"
   FLU_LABELS = [ PEDS, ADULT ].freeze
   FLU_IDS = %w[crs-v26-influenza-6mo-17 crs-v26-influenza-18-plus].freeze
+  # rook#274: denominator 5 (65+) joins INFLUENZA_MEASURES as the third label.
+  # FLU_LABELS / FLU_IDS stay the GPRA pair the tests below index into.
+  ALL_FLU_LABELS = [ PEDS, ADULT, "Influenza 65+" ].freeze
+  ALL_FLU_IDS = (FLU_IDS + %w[crs-v26-influenza-65-plus]).freeze
   DENTAL_LABELS = [ "Dental Access", "Dental Sealants", "Topical Fluoride" ].freeze
 
   ABSENCE_TEXT = "No influenza vaccine, contraindication or NMI refusal documented"
@@ -113,11 +117,11 @@ class CrsInfluenzaMeasuresTest < Minitest::Test
 
   # -- Report API ----------------------------------------------------------------
 
-  def test_influenza_measures_constant_names_the_two_labels_in_order
+  def test_influenza_measures_constant_names_the_three_labels_in_order
     measures = Rook::Crs::NationalGpraReport::INFLUENZA_MEASURES
-    assert_equal FLU_LABELS, measures.keys
+    assert_equal ALL_FLU_LABELS, measures.keys
     built = measures.values.map(&:call)
-    assert_equal FLU_IDS, built.map(&:id)
+    assert_equal ALL_FLU_IDS, built.map(&:id)
     built.each do |measure|
       assert_kind_of Rook::Crs::Measures::InfluenzaImmunization, measure
       assert_kind_of Rook::MeasureDefinition, measure
@@ -128,7 +132,7 @@ class CrsInfluenzaMeasuresTest < Minitest::Test
   def test_influenza_results_are_one_measure_result_per_label_in_order
     report = report_for(patient("ir-1", CHILD_4), immunization("ir-1", "150", IN_PERIOD))
     results = report.influenza_results
-    assert_equal FLU_IDS, results.map { |r| r.measure.id }
+    assert_equal ALL_FLU_IDS, results.map { |r| r.measure.id }
     results.each { |r| assert_kind_of Rook::MeasureResult, r }
   end
 
@@ -136,9 +140,9 @@ class CrsInfluenzaMeasuresTest < Minitest::Test
     report = report_for(patient("ir-2", ADULT_40), immunization("ir-2", "150", IN_PERIOD))
     refute_empty report.results
     report.results.map { |r| r.measure.id }.each do |id|
-      refute_includes FLU_IDS, id, "influenza must not enter #results until twin parity"
+      refute_includes ALL_FLU_IDS, id, "influenza must not enter #results until twin parity"
     end
-    FLU_LABELS.each do |label|
+    ALL_FLU_LABELS.each do |label|
       refute_includes report.memberships.keys, label, "influenza must not enter #memberships"
       refute_includes Rook::Crs::NationalGpraReport::MEASURES.keys, label
       refute_includes Rook::Crs::NationalGpraReport::DENTAL_MEASURES.keys, label
@@ -363,7 +367,7 @@ class CrsInfluenzaMeasuresTest < Minitest::Test
       refute report.in_denominator?("held", label)
       refute report.in_numerator?("held", label)
     end
-    adult = report.influenza_results.last
+    adult = report.influenza_results.fetch(FLU_LABELS.index(ADULT))
     assert_equal [ 1, 1 ], [ adult.denominator, adult.numerator ]
   end
 
@@ -705,7 +709,8 @@ class CrsInfluenzaMeasuresTest < Minitest::Test
 
   def test_unknown_labels_still_raise
     report = report_for(patient("lbl", ADULT_40))
-    assert_raises(ArgumentError) { report.in_denominator?("lbl", "Influenza 65+") }
+    # "Influenza 65+" became a real label in rook#274; another stratum stays unknown.
+    assert_raises(ArgumentError) { report.in_denominator?("lbl", "Influenza 50+") }
     assert_raises(ArgumentError) { report.in_numerator?("lbl", "Influenza") }
   end
 
