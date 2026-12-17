@@ -19,8 +19,7 @@ module Rook
       # provenance note that pins it by sha256, parsed by the one shared Parser. Releases
       # differ only in the source directory and the rendering's name.
       class Layout
-        RENDERING_HEADING = "## The committed text rendering"
-        SHA256_ROW = /^\|\s*sha256\s*\|\s*`([0-9a-f]{64})`\s*\|/
+        include Rook::Definitions::RenderingProvenance
 
         attr_reader :source_dir, :rendering_name
 
@@ -34,17 +33,6 @@ module Rook
         def default_provenance = File.join(source_dir, "PROVENANCE.md")
 
         def hand_written = [ "source.yaml" ]
-
-        # The rendering's sha256 from the provenance note's "committed text rendering" table.
-        def recorded_sha256(provenance_text)
-          lines = provenance_text.lines
-          start = lines.index { |line| line.strip == RENDERING_HEADING } or
-            raise Rook::Definitions::ExtractionError, "the provenance note has no #{RENDERING_HEADING.inspect} heading"
-          section = lines[(start + 1)..].take_while { |line| !line.start_with?("## ") }.join
-          row = section.match(SHA256_ROW) or
-            raise Rook::Definitions::ExtractionError, "the provenance note records no sha256 for the rendering"
-          row[1]
-        end
 
         def parse(text, program:, release:, source:)
           Parser.new(text, program: program, release: release, source: source).parse

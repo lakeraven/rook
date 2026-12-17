@@ -23,8 +23,10 @@ schema/definition-1.json      the JSON Schema (draft 2020-12) every data file sa
 definitions.lock.json                  the sha256 of the shared files above (LICENSE, README.md, the schema, each program's program.yaml)
 ```
 
-Today there is one program, `ihs-crs` (the Indian Health Service Clinical Reporting System
-National GPRA/GPRAMA Report), and one release, `26.0`.
+Today there are two programs. `ihs-crs` is the Indian Health Service Clinical Reporting
+System National GPRA/GPRAMA Report (release `26.0` committed, `25.0` pending). `hrsa-uds` is the
+Health Resources and Services Administration Uniform Data System (release `2025` pending: its
+rendering is not committed yet, so it has no release directory or lock).
 
 ## The schema
 

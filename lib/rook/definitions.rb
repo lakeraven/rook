@@ -25,6 +25,7 @@ module Rook
 end
 
 require "rook/definitions/extraction_error"
+require "rook/definitions/rendering_provenance"
 require "rook/definitions/yaml_writer"
 require "rook/definitions/lock"
 require "rook/definitions/self_containment"
