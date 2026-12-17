@@ -41,7 +41,7 @@ no patient data.
    the analyst is signed in). The runner is a batch
    job, not a server: it opens no ports. Changed by ADR 0005: the runner
    still opens none, but its database publishes one port on loopback, and
-   the commands also include `backup`.
+   the commands also include `backup`, `migrate`, `upgrade` and `uninstall`.
 2. **The first deployment at a site runs on the analyst's workstation.** It
    comes as a signed Windows installer with a bundled Ruby runtime and a
    PostgreSQL that listens on localhost only. Superseded by ADR 0005: it

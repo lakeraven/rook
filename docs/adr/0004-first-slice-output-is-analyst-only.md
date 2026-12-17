@@ -72,12 +72,15 @@ not beside the extracts on the shared drive, for two reasons:
      revokes all grants other than its own and the read role's, and clears
      default privileges;
    - keeps the patient-key crosswalk (#163) in a separate schema that
-     persists across runs and that the read role cannot read;
+     persists across runs and that the read role cannot read. On each run it
+     revokes every grant on that schema except its own;
    - checks on each run who can read each schema. The reporting schema must
      be readable only by its own role and the read role; the crosswalk schema
      only by its own role. The check covers direct grants, membership in
      either role, the predefined roles that can read data or server files
-     (`pg_read_all_data`, `pg_read_server_files`, `pg_execute_server_program`),
+     or that can read, write or execute on the server (`pg_read_all_data`,
+     `pg_read_server_files`, `pg_write_server_files`,
+     `pg_execute_server_program`),
      and any non-superuser role that can create roles. If the check fails,
      the runner drops every reporting table except `run_log`, publishes
      nothing, records the failure in `run_log` and exits 2, so last run's
@@ -123,8 +126,9 @@ What is enforced by software and what is a promise, independent of storage
 
 | Claim | How it holds |
 |---|---|
-| No non-superuser role other than the runner's and the read role can read the reporting schema, directly, by membership or through a predefined read-all role | **Enforced** on each run: a failure drops every reporting table except `run_log` |
-| No non-superuser role other than the runner's can read the crosswalk schema | **Enforced** on each run |
+| No non-superuser role other than the runner's and the read role can read the reporting tables, directly, by membership or through the predefined roles decision 2 names | **Enforced** on each run: a failure drops every reporting table except `run_log`, which holds no patient data and stays readable |
+| No non-superuser role other than the runner's holds a grant on the crosswalk schema | **Enforced** on each run: such grants are revoked |
+| No role reads the crosswalk through membership or a predefined role | **Enforced** as detection: the run stops (exit 2). Removing that access is a **promise** by the site |
 | The runner's role is not a superuser | **Enforced** on each run (exit 2) |
 | `rules.small_count` is refused | **Enforced** at config load (exit 3) |
 | The run log holds no visit counts, file names or patient data | **Enforced** by its fixed columns |
@@ -142,10 +146,10 @@ What is enforced by software and what is a promise, independent of storage
 
 - Reporting tables are replaced on each run. The crosswalk persists.
 - The run log is a `run_log` table in the reporting schema. It is appended,
-  not replaced, and holds run times, exit codes and file counts only: no
-  visit counts, file names or patient data.
+  not replaced, and holds run times, exit codes, a fixed reason code and file
+  counts only: no visit counts, file names or patient data.
 - Where the data, backups and secrets are kept, how long backups are kept,
-  and how uninstall removes them, is in ADR 0005.
+  and what uninstall removes and leaves, is in ADR 0005.
 
 ## Deferred: the release output for a second reader
 

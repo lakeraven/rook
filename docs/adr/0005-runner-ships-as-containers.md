@@ -3,7 +3,7 @@
 **Status:** Proposed
 **Date:** 2026-12-16
 **Supersedes:** ADR 0003, item 2 (the signed Windows installer)
-**Changes:** ADR 0003, items 1, 3 and 4
+**Changes:** ADR 0003, items 1, 3 and 4, its context and its consequences
 **Completes:** ADR 0004, decision 2 (where the analyst's tables live)
 
 ## Context
@@ -84,6 +84,8 @@ tables.
 11. **Uninstall makes one final backup, then removes the volumes, the secrets
     and the trusted certificate.** If the final backup fails, uninstall stops
     and removes nothing. The analyst decides whether to keep that backup.
+    Uninstall does not remove the inbox or earlier backups. It prints where
+    they are, and the analyst removes them.
 12. **Lakeraven releases security fixes for PostgreSQL, Ruby and base images
     within 30 days** of the upstream fix. Applying them is the site's step.
 
@@ -119,7 +121,11 @@ the rows that hold whatever the storage):
 | A PostgreSQL major-version upgrade never happens automatically | **Enforced**: images pin the major version |
 | Only the most recent backups, up to the site's count, are kept | **Enforced** by `backup` |
 | Uninstall removes nothing unless its final backup succeeds | **Enforced** by the wrapper |
-| Each credential is visible only to the containers decision 5 names | **Enforced** by what each container mounts. Anyone who can drive the runtime is the **promise** above |
+| A successful uninstall removes the volumes, secrets and trusted certificate | **Enforced** by the wrapper |
+| The inbox and earlier backups are removed after uninstall | **Promise**, named at uninstall |
+| Rook writes no data files to the host except encrypted backups | **Enforced** by what the runner container mounts |
+| Each container receives only the credential decision 5 gives it: the superuser credential to the database and setup, the runner credential to the runner | **Enforced** by what each container mounts. Anyone who can drive the runtime is the **promise** above |
+| The read credential is held only by the analyst and their BI tool | **Promise** |
 | Runs happen only while the analyst is signed in | **Promise**: a scheduler setting |
 | The site's runtime licence covers its use | **Promise**, confirmed at setup |
 | The runner cannot write to the inbox | **Enforced** by the read-only mount |
