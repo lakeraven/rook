@@ -21,6 +21,20 @@ module InfluenzaParityDriver
   REFUSED_OR_CONTRAINDICATED_CVX = "88"
   CPT_SYSTEM = "http://www.ama-assn.org/go/cpt"
 
+  # A User Population patient (beneficiary 01, GPRA community, one ambulatory
+  # visit 151 days into the period) whose Patient resource carries no
+  # birthDate (rook#274).
+  def build_patient_without_birth_date(name)
+    resources << {
+      "resourceType" => "Patient", "id" => name, "gender" => "female",
+      "extension" => [
+        { "url" => Rook::Crs::Terminology::IHS_BENEFICIARY_EXT, "valueCode" => "01" },
+        { "url" => Rook::Crs::Terminology::GPRA_COMMUNITY_EXT, "valueBoolean" => true }
+      ]
+    }
+    add_visit(name, period_start + 151)
+  end
+
   # V IMMUNIZATION, CVX +code+, on an ambulatory visit (svc cat A, clinic 01)
   # dated +date+; the Immunization references that visit. With a nil +date+
   # no visit is seeded and the Immunization carries no occurrenceDateTime.
@@ -85,6 +99,10 @@ end
 
 World(InfluenzaParityDriver)
 
+Given(/^a User Population patient "([^"]*)" with no birth date$/) do |patient|
+  build_patient_without_birth_date(patient)
+end
+
 Given(/^"([^"]*)" has influenza vaccine CVX "([^"]*)" recorded (#{INFLUENZA_STEP_DATE})$/) do |patient, code, date|
   add_influenza_immunization(patient, code, Date.parse(date))
 end
@@ -121,7 +139,8 @@ end
 
 INFLUENZA_GAP_LABELS = {
   "Influenza 6 months-17" => 0,
-  "Influenza 18+" => 1
+  "Influenza 18+" => 1,
+  "Influenza 65+" => 2
 }.freeze
 
 Then(/^"([^"]*)" has a "([^"]*)" care gap saying Rook cannot determine the answer$/) do |patient, label|
@@ -130,4 +149,22 @@ Then(/^"([^"]*)" has a "([^"]*)" care gap saying Rook cannot determine the answe
   parity_assert(gap, "expected #{patient} to have a #{label.inspect} care gap")
   parity_assert(gap.reason.include?("cannot determine"),
     "expected #{label.inspect} care gap reason to include \"cannot determine\", got #{gap.reason.inspect}")
+end
+
+# Every INFLUENZA_MEASURES label (GPRA denominators 3 and 4, and denominator 5).
+INFLUENZA_LABELS = [ "Influenza 6 months-17", "Influenza 18+", "Influenza 65+" ].freeze
+
+Then(/^"([^"]*)" is in no influenza denominator$/) do |patient|
+  INFLUENZA_LABELS.each do |label|
+    parity_assert(!report.in_denominator?(patient, label),
+      "expected #{patient} NOT in the #{label.inspect} denominator")
+    parity_assert(!report.in_numerator?(patient, label),
+      "expected #{patient} NOT in the #{label.inspect} numerator")
+  end
+end
+
+Then(/^"([^"]*)" is reported as "cannot determine age"$/) do |patient|
+  listed = report.influenza_undetermined_age_patients
+  parity_assert(listed.include?(patient),
+    "expected #{patient} among the influenza undetermined-age patients, got #{listed.inspect}")
 end

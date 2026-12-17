@@ -4,7 +4,7 @@ Clause ids (CRS 26.0):
 
 - §1.2.3.1: `populations#criterion-1.2.3.1-1`, `populations#criterion-1.2.3.1-2`, `populations#criterion-1.2.3.1-3`, `populations#criterion-1.2.3.1-4`
 - §1.2.1: `populations#criterion-1.2.1-2`
-- §2.3.1.3: `influenza#denominator-3`, `influenza#denominator-4`
+- §2.3.1.3: `influenza#denominator-3`, `influenza#denominator-4`, `influenza#denominator-5`
 - §2.3.1.4: `influenza#numerator-1`
 - §2.3.1.5: `influenza#definition-influenza-vaccine`, `influenza#definition-contraindication-to-influenza-vaccine`
 - §2.3.1.7: `influenza#patient-list-1`, `influenza#patient-list-2`, `influenza#patient-list-3`, `influenza#patient-list-4`
@@ -40,7 +40,7 @@ text: children 18.3%, adults 21.0% (§2.3.1.6).
 
 ## Age
 
-Both GPRA strata age at the **report period start**. `I12^BGP0D3` sets `BGPAGEB` (the CRS day-count age,
+All three strata age at the **report period start**. `I12^BGP0D3` sets `BGPAGEB` (the CRS day-count age,
 `PatientRecord#crs_age_on(period.start_date)`) and `BGPAIM=$$AGE^BGP0D36(DFN,2,BGPBDATE)`, the age in completed
 calendar months. `AGE^BGP0D36` computes `12*(y2-y1) + (m2-m1)`, less one when the day of month is earlier than the
 birth day: integer year/month/day arithmetic (`PatientRecord#crs_age_in_months_on`), not `Date#>>`, which clamps to
@@ -49,13 +49,26 @@ in no stratum. §1.2.1 (`evidence/crs-v26/spec/populations.txt`) agrees: age is 
 
 - 6 months through 17 years: `BGPD13` is `BGPAIM>5,BGPAGEB<18,BGPACTUP`.
 - 18 and older: `BGPD16` is `BGPAGEB>17,BGPACTUP`.
+- 65 and older: `BGPD7` is `BGPAGEB>64,BGPACTUP` (`I12^BGP0D3` line 67). `BGPAGEB` is the CRS age at the period
+  start, so a patient who turns 65 during the period is not in it. A 65+ patient is also in the 18+ stratum.
 
 A patient who is 17 at the period start and 18 by its end is in the pediatric stratum only.
 
 ## Denominators
 
-Only denominators 3 and 4 of §2.3.1.3 (GPRA, User Population) are encoded. Denominators 1, 2 (Active Clinical) and 5
-(User Population 65 and older) are not GPRA and are out of scope.
+Denominators 3, 4 and 5 of §2.3.1.3 (User Population: 6 months-17, 18 and older, 65 and older) are encoded.
+Denominators 1 and 2 (Active Clinical) are not: Rook has no Active Clinical population, and `ACTCL^BGP0D1` needs the
+site's `^BGPCTRL` 2026 primary (field 11) and secondary (field 12) clinic lists, which Rook does not pin (`BGPD9` is
+`BGPAIM>5,BGPAGEB<18,BGPACTCL`, `BGPD17` is `BGPAGEB>17,BGPACTCL`).
+
+**Missing or unparseable birth date (fail closed).** A patient whose `Patient.birthDate` is absent or not a parseable
+FHIR date has no CRS age. They are in no influenza denominator (and so no numerator), and `NationalGpraReport#influenza_undetermined_age_patients`
+lists the determined User Population patients in this state: "cannot determine age".
+
+This rule is influenza-only. The trio and dental measures still raise `ArgumentError` for such a patient (unchanged,
+pre-existing), so a caller that evaluates the whole report fails before reaching the influenza answer. A birth date
+after the period start gives a negative CRS age: the patient is in no stratum, but is not listed as "cannot determine
+age" (only a missing or unparseable value is).
 
 ## Numerator
 
@@ -166,7 +179,7 @@ periods longer than a year the window start is later than the period start and R
   Immunization gets a reason saying Rook cannot determine the answer; otherwise the reason is "No influenza vaccine,
   contraindication or NMI refusal documented".
 - Influenza is not in `results`, `memberships`, the renderers or the golden master until twin parity; it is computed
-  through `influenza_results` and the label lookup only (`Influenza 6 months-17`, `Influenza 18+`).
+  through `influenza_results` and the label lookup only (`Influenza 6 months-17`, `Influenza 18+`, `Influenza 65+`).
 
 ## Patient lists (§2.3.1.7)
 
@@ -183,10 +196,14 @@ list its denominator minus the numerator minus the undetermined patients, all fr
 denominator base `influenza_results` uses (so held-out patients, DEMO patients and patients under 6 months are on no
 list, and every list is empty while an undetermined Encounter is unattributed).
 
+Denominator 5 (65+) has no list: its patients are on the 18+ lists and in the 18+ undetermined section. A User
+Population patient with no usable birth date is in no influenza denominator, so on no list and in no undetermined
+section; they are reported through `influenza_undetermined_age_patients` ("cannot determine age").
+
 A denominator patient outside the numerator whose answer Rook cannot determine
-(`PatientRecord#undetermined_influenza_evidence?`) is on neither list. `influenza_undetermined_list(label)` (label an
-`INFLUENZA_MEASURES` key, ArgumentError otherwise) returns them as `CareGap` entries whose reason is the measure's gap
-reason ("... cannot determine whether an influenza vaccine, contraindication or NMI refusal was documented"). One
+(`PatientRecord#undetermined_influenza_evidence?`) is on neither list. `influenza_undetermined_list(label)` (label
+`Influenza 6 months-17` or `Influenza 18+`; any other label, `Influenza 65+` included, raises ArgumentError) returns
+them as `CareGap` entries whose reason is the measure's gap reason ("... cannot determine whether an influenza vaccine, contraindication or NMI refusal was documented"). One
 predicate makes both the section and the exclusion from "without", so for each stratum
 
     without + undetermined = denominator - numerator
@@ -200,4 +217,4 @@ The lists and the undetermined section are not in `results`, `memberships`, the 
 
 ## Out of scope
 
-- Denominators 1, 2 and 5; twin parity recording.
+- Denominators 1 and 2 (Active Clinical); a 65+ patient list (§2.3.1.7 names none); twin parity recording.

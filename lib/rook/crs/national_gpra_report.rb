@@ -47,7 +47,9 @@ module Rook
     # with the patients Rook cannot place in #influenza_undetermined_list;
     # they come from the same measure objects and denominator base the rates
     # use, and stay out of #results, #memberships, the renderers and the golden
-    # master.
+    # master. #influenza_undetermined_age_patients lists the
+    # User Population patients with no usable birth date (in no influenza
+    # denominator, so on no list).
     class NationalGpraReport
       MEASURES = {
         "Diabetes: Glycemic Control" => -> { Measures::PoorGlycemicControl.new },
@@ -71,11 +73,12 @@ module Rook
         "Topical Fluoride" => -> { Measures::TopicalFluoride.new }
       }.freeze
 
-      # CRS 26.0 influenza GPRA measures (§2.3.1; GPRA denominators 3 and 4).
+      # CRS 26.0 influenza measures (§2.3.1; GPRA denominators 3 and 4, and denominator 5).
       # Kept apart from MEASURES until twin parity, like DENTAL_MEASURES.
       INFLUENZA_MEASURES = {
         "Influenza 6 months-17" => -> { Measures::InfluenzaImmunization.new(stratum: :pediatric) },
-        "Influenza 18+" => -> { Measures::InfluenzaImmunization.new(stratum: :adult) }
+        "Influenza 18+" => -> { Measures::InfluenzaImmunization.new(stratum: :adult) },
+        "Influenza 65+" => -> { Measures::InfluenzaImmunization.new(stratum: :elderly) }
       }.freeze
 
       # CRS 26.0 §2.3.1.7 influenza patient lists, in CRS order, each mapped to
@@ -91,7 +94,10 @@ module Rook
           [ "Influenza 18+", :without ]
       }.freeze
       INFLUENZA_PATIENT_LISTS = INFLUENZA_PATIENT_LIST_SPECS.keys.freeze
-      private_constant :INFLUENZA_PATIENT_LIST_SPECS
+      # The INFLUENZA_MEASURES labels §2.3.1.7 gives lists to. Denominator 5
+      # (65+) has none: its patients are on the 18+ lists.
+      INFLUENZA_LIST_STRATA = INFLUENZA_PATIENT_LIST_SPECS.values.map(&:first).uniq.freeze
+      private_constant :INFLUENZA_PATIENT_LIST_SPECS, :INFLUENZA_LIST_STRATA
 
       # Alias keys name a measure that already has a parity-table label.
       # "Diabetes: Glycemic Control" is the poor-control measure; the label
@@ -214,6 +220,13 @@ module Rook
         end
       end
 
+      # Ids (Strings, resource order) of determined User Population patients
+      # whose birthDate is missing or not a parseable FHIR date: in no
+      # influenza denominator, "cannot determine age".
+      def influenza_undetermined_age_patients
+        determined_patients.select { |p| p.user_population?(@period) && !p.birth_date_known? }.map { |p| p.id.to_s }
+      end
+
       # Otherwise-qualifying influenza records, across every patient record in
       # the set (held-out patients included), with no parseable date. They
       # never satisfy a numerator.
@@ -291,11 +304,15 @@ module Rook
       # The patients of an influenza stratum's denominator outside its
       # numerator whose answer Rook cannot determine, as CareGap entries with
       # the measure's gap reason, in resource order. They are on neither the
-      # "with" nor the "without" list. +label+ is an INFLUENZA_MEASURES key.
+      # "with" nor the "without" list. +label+ is an INFLUENZA_MEASURES key
+      # with §2.3.1.7 lists ("Influenza 6 months-17" or "Influenza 18+");
+      # "Influenza 65+" has no list, so it raises like an unknown label.
       def influenza_undetermined_list(label)
-        measure = @influenza_measures.fetch(label) do
-          raise ArgumentError, "unknown influenza measure label: #{label.inspect}"
+        unless INFLUENZA_LIST_STRATA.include?(label)
+          raise ArgumentError, "unknown influenza patient-list stratum: #{label.inspect}"
         end
+
+        measure = @influenza_measures.fetch(label)
         influenza_partition(label).fetch(:undetermined).map do |patient|
           Rook::MeasureResult::CareGap.new(patient: patient, reason: measure.gap_reason(patient, @period))
         end

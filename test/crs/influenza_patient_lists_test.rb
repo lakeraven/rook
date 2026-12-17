@@ -397,6 +397,44 @@ class InfluenzaPatientListsTest < Minitest::Test
     assert_includes gaps.first.reason, CANNOT_DETERMINE
   end
 
+  # -- Merge with rook#274: denominator 5 and "cannot determine age" ------------
+
+  # CRS age 70 at 2025-01-01.
+  AGE_70 = Date.new(1954, 6, 1)
+
+  def test_patients_aged_65_or_older_are_on_the_18_plus_lists_and_section
+    report = report_for(
+      patient("flu-list-eld-w", AGE_70), immunization("flu-list-eld-w", "150", IN_PERIOD),
+      patient("flu-list-eld-n", AGE_70),
+      patient("flu-list-eld-u", AGE_70), immunization("flu-list-eld-u", "150", nil)
+    )
+    _peds, adult, elder = report.influenza_results
+    assert_equal [ 3, 1 ], [ adult.denominator, adult.numerator ], "precondition: 18+ rate"
+    assert_equal [ 3, 1 ], [ elder.denominator, elder.numerator ], "precondition: 65+ rate"
+    assert_equal [ "flu-list-eld-w" ], report.patient_list(ADULT_WITH).map(&:id)
+    assert_equal [ "flu-list-eld-n" ], report.patient_list(ADULT_WITHOUT).map(&:id)
+    assert_equal [ "flu-list-eld-u" ], report.influenza_undetermined_list(ADULT).map { |gap| gap.patient.id }
+    assert_equal [ [ ADULT_WITH ], [ ADULT_WITHOUT ], [] ],
+                 %w[flu-list-eld-w flu-list-eld-n flu-list-eld-u].map { |pid| on_lists(report, pid) }
+    assert_empty report.patient_list(PEDS_WITH) + report.patient_list(PEDS_WITHOUT)
+  end
+
+  def test_missing_birth_date_is_on_no_list_and_in_no_undetermined_section
+    [ IN_PERIOD, nil ].each do |date|
+      pid = "flu-list-nodob"
+      report = report_for(
+        [ bare_patient(pid, nil), visit(pid, "enc-#{pid}", Date.new(2025, 6, 1)) ],
+        immunization(pid, "150", date),
+        patient("flu-list-adl-n", ADULT_40)
+      )
+      what = "vaccine dated #{date.inspect}"
+      assert_equal [ pid ], report.influenza_undetermined_age_patients, "precondition: #{what}"
+      assert_empty on_lists(report, pid), what
+      refute_includes undetermined_ids(report), pid, what
+      assert_equal [ "flu-list-adl-n" ], report.patient_list(ADULT_WITHOUT).map(&:id), what
+    end
+  end
+
   # -- Errors ------------------------------------------------------------------
 
   def test_unknown_list_name_still_raises_argument_error
@@ -489,7 +527,7 @@ class InfluenzaPatientListsTest < Minitest::Test
   def bare_patient(id, dob, extra_extensions: [])
     {
       "resourceType" => "Patient", "id" => id, "gender" => "female",
-      "birthDate" => dob.iso8601,
+      "birthDate" => dob&.iso8601,
       "name" => [ { "text" => "ZZTEST,FLULIST" } ],
       "extension" => [
         { "url" => T::IHS_BENEFICIARY_EXT, "valueCode" => "01" },

@@ -40,6 +40,7 @@ class CrsInfluenzaMeasuresRound1Test < Minitest::Test
 
   PEDS = "Influenza 6 months-17"
   ADULT = "Influenza 18+"
+  FLU_LABELS = [ PEDS, ADULT ].freeze
   ACCESS = "Dental Access"
   FLUORIDE = "Topical Fluoride"
   DENTAL_LABELS = [ "Dental Access", "Dental Sealants", "Topical Fluoride" ].freeze
@@ -295,8 +296,8 @@ class CrsInfluenzaMeasuresRound1Test < Minitest::Test
         report = report_for(patient("r1-mpov", ADULT_40), resource)
         results = survive("#{shape} #{iso(date).inspect}") { report.influenza_results }
         undetermined = survive("#{shape} #{iso(date).inspect}") { report.undetermined_influenza_records }
-        assert_equal [ 1, 0 ], [ results.last.denominator, results.last.numerator ],
-                     "a POV with #{shape} must not count"
+        adult = results.fetch(FLU_LABELS.index(ADULT))
+        assert_equal [ 1, 0 ], [ adult.denominator, adult.numerator ], "a POV with #{shape} must not count"
         assert_equal 0, undetermined, "a POV with #{shape} (#{iso(date).inspect}) is not influenza evidence"
       end
     end
