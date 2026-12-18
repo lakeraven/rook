@@ -296,7 +296,8 @@ module XlsxBuilder
   end
 
   # Minimal zip writer and central-directory reader (no zip64, no data
-  # descriptors). Entries are deflated unless +store: true+.
+  # descriptors). Entries are deflated unless +store: true+; +crc:+ forges
+  # the CRC-32 written in both headers (default: the data's real CRC).
   module Zip
     LOCAL_SIG = 0x04034b50
     CENTRAL_SIG = 0x02014b50
@@ -316,7 +317,7 @@ module XlsxBuilder
         payload = store ? data : deflate(data)
         method = store ? 0 : 8
         size = entry[:declared_size] || data.bytesize
-        crc = Zlib.crc32(data)
+        crc = entry[:crc] || Zlib.crc32(data)
         name = entry.fetch(:name).b
         offset = out.bytesize
         out << [ LOCAL_SIG, VERSION, 0, method, DOS_TIME, DOS_DATE, crc, payload.bytesize, size,
