@@ -84,6 +84,29 @@ class Rook::Continuity::DocumentExtractedRunTest < Minitest::Test
     assert_equal %w[pt-001], run.population(GOOD, "numerator")
   end
 
+  # rook#202 round 2: the extractor's own tagged Provenance is lineage, not
+  # evidence, so it neither counts nor makes the run unreadable.
+  def test_confirmed_evidence_beside_its_extraction_lineage_keeps_the_run_readable
+    resources = primary_all(diabetic("pt-001", a1c: 6.5).reject { |r| r["resourceType"] == "Observation" }) + [
+      extracted(lab("pt-001", value: 6.5)), extraction_lineage_for("Observation/lab-pt-001"),
+      confirmation("Observation/lab-pt-001"), clinician
+    ]
+
+    run = build(resources)
+
+    assert run.readable?, run.reason
+    assert_equal %w[pt-001], run.population(GOOD, "numerator")
+  end
+
+  def test_an_unconfirmed_observation_beside_its_lineage_counts_once
+    run = build(primary_all(diabetic("pt-001", a1c: 6.5).reject { |r| r["resourceType"] == "Observation" }),
+      extracted(lab("pt-001", value: 6.5)), extraction_lineage_for("Observation/lab-pt-001"))
+
+    assert_unreadable run
+    assert_includes run.reason, "could not determine"
+    assert_match(/(?<![\d.])1(?!\.?\d)/, run.reason, "the lineage Provenance was counted as excluded evidence")
+  end
+
   private
 
   def primary(resource)
@@ -96,6 +119,17 @@ class Rook::Continuity::DocumentExtractedRunTest < Minitest::Test
 
   def extracted(resource)
     resource.merge("meta" => { "source" => DOCS_SOURCE, "tag" => [ EXTRACTED_TAG.dup ] })
+  end
+
+  def extraction_lineage_for(target)
+    extracted({
+      "resourceType" => "Provenance",
+      "id" => "prov-extract-#{target.split('/').last}",
+      "target" => [ { "reference" => target } ],
+      "recorded" => "2025-10-01T12:00:00Z",
+      "agent" => [ { "type" => { "coding" => [ { "system" => PARTICIPANT_TYPE, "code" => "assembler" } ] },
+                     "who" => { "reference" => "Device/synthetic-extractor" } } ]
+    })
   end
 
   def clinician

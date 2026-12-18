@@ -281,6 +281,83 @@ class DocumentExtractedPopulationTest < Minitest::Test
     assert_equal [ "document_extracted" ], report.confirmed_extracted.map(&:channel)
   end
 
+  # -- Round 2: an excluded resource is not also held out ---------------------------
+
+  def test_an_excluded_resource_of_an_unconfirmed_patient_is_not_also_held_out
+    resources = extracted_patient_set + [ extracted(screening_observation) ]
+    untagged_children = resources.count { |r| !tagged?(r) && belonging_to([ r ], "P-EXT-NUM") == 1 }
+    report = report_for(resources)
+
+    assert_equal 5, untagged_children, "fixture bug: expected five untagged resources of the patient"
+    assert_equal %w[Observation Patient], report.excluded_unconfirmed.map(&:resource_type).sort
+    assert_equal 5, report.held_out_with_unconfirmed_patients
+    assert_equal 5, Rook::Crs::Population.new(resources).held_out_with_unconfirmed_patients
+    reasons = report.incomplete_reasons.select { |r| r.include?("could not determine") }
+    assert_match(/(?<![\d.])2(?!\.?\d)/, reasons.first, "the reason does not state the excluded count")
+    assert_match(/(?<![\d.])5(?!\.?\d)/, reasons.first, "the reason does not state the held-out count")
+  end
+
+  # -- Round 2: the extractor's own Provenance is lineage, not evidence --------------
+
+  def test_population_exposes_the_extraction_lineage
+    population = Rook::Crs::Population.new(confirmed_with_lineage)
+
+    entry = only(population.extraction_lineage)
+    assert_equal [ "Provenance", "prov-extract-obs-ext-phq9", "site-docs" ], [ entry.resource_type, entry.id, entry.source_id ]
+    assert_empty population.excluded_unconfirmed
+    assert_equal [ "obs-ext-phq9" ], population.confirmed_extracted.map(&:id)
+  end
+
+  def test_a_run_whose_only_tagged_resources_are_confirmed_evidence_and_its_lineage_is_complete
+    report = report_for(confirmed_with_lineage)
+
+    assert report.complete?, "the run must be complete: #{report.incomplete_reasons.inspect}"
+    assert_empty report.incomplete_reasons
+    assert_empty report.excluded_unconfirmed
+    assert report.in_numerator?("P-EXT-NUM", DEPRESSION)
+    assert_equal [ "prov-extract-obs-ext-phq9" ], report.extraction_lineage.map(&:id)
+  end
+
+  def test_lineage_is_empty_without_extracted_resources
+    report = report_for(screening_patient + [ primary(screening_observation) ])
+
+    assert_empty report.extraction_lineage
+    assert_empty Rook::Crs::Population.new(screening_patient).extraction_lineage
+  end
+
+  def test_an_unconfirmed_screening_beside_its_lineage_counts_once_in_the_reason
+    report = report_for(screening_patient + [ extracted(screening_observation), extraction_lineage_for("Observation/obs-ext-phq9") ])
+
+    assert_equal [ "obs-ext-phq9" ], report.excluded_unconfirmed.map(&:id)
+    assert_equal [ "prov-extract-obs-ext-phq9" ], report.extraction_lineage.map(&:id)
+    reasons = report.incomplete_reasons.select { |r| r.include?("could not determine") }
+    assert_match(/(?<![\d.])1(?!\.?\d)/, reasons.first)
+  end
+
+  def test_confirmed_screening_and_its_lineage_loaded_through_ingest_make_a_complete_run
+    primary_source = Rook::SourceDescriptor.new(id: "site-fhir", platform: :rpms, channel: :primary_fhir)
+    docs_source = Rook::SourceDescriptor.new(id: "site-docs", platform: :rpms, channel: :document_extracted)
+    resources = Rook::Ingest.load(
+      Rook::Ingest::ResourceFeed.new(
+        resources: untagged(screening_patient) + [ untagged_one(clinician), untagged_one(confirmation("Observation/obs-ext-phq9")) ],
+        source: primary_source
+      ),
+      Rook::Ingest::ResourceFeed.new(
+        resources: [ screening_observation, untagged_one(extraction_lineage_for("Observation/obs-ext-phq9")) ],
+        source: docs_source
+      )
+    )
+
+    report = report_for(resources)
+
+    assert report.in_numerator?("P-EXT-NUM", DEPRESSION)
+    assert report.complete?, "the run must be complete: #{report.incomplete_reasons.inspect}"
+    assert_empty report.excluded_unconfirmed
+    assert_equal [ [ "obs-ext-phq9", VERIFIER ] ], report.confirmed_extracted.map { |e| [ e.id, e.verifier ] }
+    assert_equal [ [ "Provenance", "prov-extract-obs-ext-phq9", "site-docs" ] ],
+      report.extraction_lineage.map { |e| [ e.resource_type, e.id, e.source_id ] }
+  end
+
   private
 
   def report_for(resources)
@@ -381,6 +458,28 @@ class DocumentExtractedPopulationTest < Minitest::Test
       ],
       "meta" => { "source" => FHIR_SOURCE }
     }
+  end
+
+  # The extractor's own Provenance: tagged, from the documents source, with
+  # the assembler Device as its only agent.
+  def extraction_lineage_for(target)
+    extracted({
+      "resourceType" => "Provenance",
+      "id" => "prov-extract-#{target.split('/').last}",
+      "target" => [ { "reference" => target } ],
+      "recorded" => "2025-04-01T12:00:00Z",
+      "agent" => [ { "type" => { "coding" => [ { "system" => PARTICIPANT_TYPE, "code" => "assembler" } ] },
+                     "who" => { "reference" => "Device/synthetic-extractor" } } ]
+    })
+  end
+
+  def confirmed_with_lineage
+    screening_patient + [ extracted(screening_observation), extraction_lineage_for("Observation/obs-ext-phq9"),
+                          confirmation("Observation/obs-ext-phq9"), clinician ]
+  end
+
+  def tagged?(resource)
+    Array(resource.dig("meta", "tag")).include?(EXTRACTED_TAG)
   end
 
   def primary(resource)

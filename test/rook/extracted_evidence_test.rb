@@ -12,6 +12,7 @@ class Rook::ExtractedEvidenceTest < Minitest::Test
   PARTICIPANT_TYPE = "http://terminology.hl7.org/CodeSystem/provenance-participant-type"
   DOCS_SOURCE = "urn:lakeraven:source:site-docs"
   FHIR_SOURCE = "urn:lakeraven:source:site-fhir"
+  OTHER_DOCS_SOURCE = "urn:lakeraven:source:site-docs-archive"
   VERIFIER = "Practitioner/example-clinician"
   EXTRACTOR = "Device/synthetic-extractor"
   PATIENT_NAME = "ZZTEST,ALPHA"
@@ -274,10 +275,12 @@ class Rook::ExtractedEvidenceTest < Minitest::Test
     assert_excluded [ extracted(screening("obs-1")), extracted(provenance(target: "Observation/obs-1")) ]
   end
 
-  def test_an_extracted_provenance_is_itself_excluded_and_cannot_confirm
+  def test_an_extracted_provenance_is_lineage_and_cannot_confirm
     result = evidence.partition([ extracted(screening("obs-1")), extracted(provenance(target: "Observation/obs-1")) ])
 
-    assert_equal %w[Observation Provenance].sort, result.excluded.map(&:resource_type).sort
+    assert_equal %w[Observation], result.excluded.map(&:resource_type)
+    assert_equal [ [ "Provenance", "prov-Observation-obs-1", "site-docs" ] ],
+      result.lineage.map { |e| [ e.resource_type, e.id, e.source_id ] }
     assert_empty result.counted
   end
 
@@ -420,14 +423,20 @@ class Rook::ExtractedEvidenceTest < Minitest::Test
     result = evidence.partition([ extracted(screening("obs-1")), confirmation, extraction, practitioner ])
 
     assert_equal [ "obs-1" ], result.confirmed.map(&:id)
-    assert_equal [ "Provenance" ], result.excluded.map(&:resource_type)
+    assert_empty result.excluded
+    assert_equal [ "prov-extraction" ], result.lineage.map(&:id)
   end
 
+  # Out of scope only when it neither targets the resource nor shares its
+  # source, and every target is a well-formed reference to a resource in the
+  # set (rook#202 round 2): then even the verifier as its operator does not block.
   def test_an_extracting_provenance_for_another_resource_does_not_block
-    extraction = extraction_provenance("Observation/obs-2", agent("assembler", { "reference" => VERIFIER }))
+    extraction = other_source_extraction([ { "reference" => "Observation/obs-2" } ],
+      agent("assembler", { "reference" => VERIFIER }))
     confirmation = provenance(target: "Observation/obs-1", id: "prov-confirm")
 
-    result = evidence.partition([ extracted(screening("obs-1")), confirmation, extraction, practitioner ])
+    result = evidence.partition([ extracted(screening("obs-1")), primary(screening("obs-2")), confirmation, extraction,
+                                  practitioner ])
 
     assert_equal [ "obs-1" ], result.confirmed.map(&:id)
   end
@@ -500,6 +509,195 @@ class Rook::ExtractedEvidenceTest < Minitest::Test
     assert_equal resources.size, result.counted.size
     assert_empty result.excluded
     assert_empty result.confirmed
+  end
+
+  # -- round 2, rule 1: the extractor cannot confirm, whatever its lineage shape --
+
+  def test_excluded_when_the_extraction_target_is_a_lone_hash
+    extraction = other_source_extraction({ "reference" => "Observation/obs-1" }, operator)
+
+    assert_excluded [ extracted(screening("obs-1")), confirmation_by_verifier, extraction ]
+  end
+
+  def test_excluded_when_the_extraction_target_is_a_urn_uuid
+    extraction = other_source_extraction([ { "reference" => "urn:uuid:0f3c2a7e-0000-4000-8000-000000000001" } ], operator)
+
+    assert_excluded [ extracted(screening("obs-1")), confirmation_by_verifier, extraction ]
+  end
+
+  def test_excluded_when_the_extraction_target_has_only_an_identifier
+    target = [ { "identifier" => { "system" => "https://example.test/synthetic/obs", "value" => "obs-1" } } ]
+    extraction = other_source_extraction(target, operator)
+
+    assert_excluded [ extracted(screening("obs-1")), confirmation_by_verifier, extraction ]
+  end
+
+  def test_excluded_when_one_extraction_target_is_not_a_literal_reference
+    target = [ { "reference" => "Observation/obs-2" }, { "display" => "a screening" } ]
+    extraction = other_source_extraction(target, operator)
+
+    assert_excluded [ extracted(screening("obs-1")), primary(screening("obs-2")), confirmation_by_verifier, extraction ]
+  end
+
+  def test_excluded_when_the_extraction_target_names_no_resource_in_the_set
+    extraction = other_source_extraction([ { "reference" => "Observation/obs-missing" } ], operator)
+
+    assert_excluded [ extracted(screening("obs-1")), confirmation_by_verifier, extraction ]
+  end
+
+  def test_excluded_when_the_extraction_target_reference_has_a_trailing_space
+    extraction = other_source_extraction([ { "reference" => "Observation/obs-1 " } ], operator)
+
+    assert_excluded [ extracted(screening("obs-1")), confirmation_by_verifier, extraction ]
+  end
+
+  def test_excluded_when_the_extraction_targets_the_source_document_from_the_same_source
+    extraction = extraction_provenance("DocumentReference/d1", operator)
+
+    assert_excluded [ extracted(screening("obs-1")), primary(document_reference("d1")), confirmation_by_verifier,
+                      extraction ]
+  end
+
+  def test_excluded_when_the_operator_is_named_on_behalf_of_a_device_agent
+    device = agent("assembler", { "reference" => EXTRACTOR }).merge("onBehalfOf" => { "reference" => VERIFIER })
+    extraction = extraction_provenance("Observation/obs-1", device)
+
+    assert_excluded [ extracted(screening("obs-1")), confirmation_by_verifier, extraction ]
+  end
+
+  def test_excluded_when_the_operator_is_named_on_behalf_of_by_absolute_reference
+    device = agent("assembler", { "reference" => EXTRACTOR })
+      .merge("onBehalfOf" => { "reference" => "https://example.test/fhir/Practitioner/example-clinician/_history/3" })
+    extraction = other_source_extraction([ { "reference" => "Observation/obs-1" } ], device)
+
+    assert_excluded [ extracted(screening("obs-1")), confirmation_by_verifier, extraction ]
+  end
+
+  def test_excluded_when_an_extraction_agent_has_no_reference_it_could_be_compared_by
+    [ { "identifier" => { "system" => "https://example.test/synthetic/staff", "value" => "op-1" } },
+      { "display" => "EXAMPLE,OPERATOR" }, {}, nil ].each do |who|
+      extraction = extraction_provenance("Observation/obs-1", agent("assembler", who))
+
+      assert_excluded [ extracted(screening("obs-1")), confirmation_by_verifier, extraction ], who.inspect
+    end
+  end
+
+  def test_excluded_when_an_out_of_scope_shaped_extraction_has_an_unnamed_agent_and_shares_the_source
+    extraction = extraction_provenance("Observation/obs-2",
+      agent("assembler", { "identifier" => { "system" => "https://example.test/synthetic/staff", "value" => "op-1" } }))
+
+    assert_excluded [ extracted(screening("obs-1")), primary(screening("obs-2")), confirmation_by_verifier, extraction ]
+  end
+
+  def test_an_extraction_from_another_source_naming_other_resources_does_not_block
+    extraction = other_source_extraction([ { "reference" => "Observation/obs-2" } ],
+      agent("assembler", { "reference" => "Practitioner/example-scribe" }))
+
+    result = evidence.partition([ extracted(screening("obs-1")), primary(screening("obs-2")), confirmation_by_verifier,
+                                  extraction, practitioner ])
+
+    assert_equal [ "obs-1" ], result.confirmed.map(&:id)
+    assert_empty result.excluded
+  end
+
+  # -- round 2, rule 1: the verifier's own onBehalfOf ---------------------------
+
+  def test_excluded_when_the_verifier_acts_on_behalf_of_a_device_or_organization
+    [ "Device/scanner-1", "Organization/example-org", "Patient/zztest-alpha", "Location/example-site" ].each do |reference|
+      assert_excluded [ extracted(screening("obs-1")), confirmation_on_behalf_of({ "reference" => reference }) ], reference
+    end
+  end
+
+  def test_excluded_when_the_verifier_acts_on_behalf_of_the_extractor
+    extraction = extraction_provenance("Observation/obs-1", agent("assembler", { "reference" => "Practitioner/example-scribe" }))
+
+    assert_excluded [ extracted(screening("obs-1")), practitioner("example-scribe"),
+                      confirmation_on_behalf_of({ "reference" => "Practitioner/example-scribe" }), extraction ]
+  end
+
+  def test_excluded_when_the_verifier_acts_on_behalf_of_the_extractor_by_absolute_reference
+    extraction = extraction_provenance("Observation/obs-1", agent("assembler", { "reference" => "Practitioner/example-scribe" }))
+    on_behalf_of = { "reference" => "https://example.test/fhir/Practitioner/example-scribe/_history/1" }
+
+    assert_excluded [ extracted(screening("obs-1")), practitioner("example-scribe"),
+                      confirmation_on_behalf_of(on_behalf_of), extraction ]
+  end
+
+  def test_confirmed_when_the_verifier_acts_on_behalf_of_another_practitioner
+    result = evidence.partition([ extracted(screening("obs-1")), practitioner, practitioner("example-supervisor"),
+                                  confirmation_on_behalf_of({ "reference" => "Practitioner/example-supervisor" }) ])
+
+    assert_empty result.excluded
+    assert_equal [ VERIFIER ], result.confirmed.map(&:verifier)
+  end
+
+  # -- round 2, rule 2: an ambiguous verifier does not confirm ------------------
+
+  def test_excluded_when_a_tagged_and_an_untagged_resource_share_the_verifier_reference
+    result = evidence.partition([ extracted(screening("obs-1")), confirmation_by_verifier, practitioner,
+                                  extracted(practitioner) ])
+
+    assert_includes result.excluded.map(&:resource_type), "Observation"
+    assert_empty result.confirmed.select { |e| e.resource_type == "Observation" }
+  end
+
+  def test_excluded_when_two_untagged_resources_share_the_verifier_reference
+    twin = practitioner.merge("name" => [ { "text" => "EXAMPLE,OTHER" } ])
+
+    assert_excluded [ extracted(screening("obs-1")), confirmation_by_verifier, twin ]
+  end
+
+  # -- round 2, rule 3: extraction Provenance is lineage, not evidence ---------
+
+  def test_lineage_lists_each_tagged_provenance_and_nothing_else
+    extraction = extraction_provenance("Observation/obs-1", agent("assembler", { "reference" => EXTRACTOR }))
+    result = evidence.partition([ extracted(screening("obs-1")), extracted(screening("obs-2")), extraction,
+                                  confirmation_by_verifier, practitioner ])
+
+    assert_equal 1, result.lineage.size
+    entry = result.lineage.first
+    assert_equal [ "Provenance", "prov-extraction", "site-docs" ], [ entry.resource_type, entry.id, entry.source_id ]
+    refute(result.counted.any? { |r| r.equal?(extraction) }, "an extraction Provenance was counted")
+    refute_includes result.excluded.map(&:resource_type), "Provenance"
+    assert_equal [ "obs-2" ], result.excluded.map(&:id)
+  end
+
+  def test_lineage_entries_carry_only_type_id_and_source
+    entry = evidence.partition([ extraction_provenance("Observation/obs-1", agent("assembler", { "reference" => EXTRACTOR })) ])
+      .lineage.first
+
+    assert_equal %i[resource_type id source_id], entry.members
+    assert_predicate entry, :frozen?
+  end
+
+  def test_an_unconfirmed_tagged_provenance_alone_is_lineage_only
+    result = evidence.partition([ patient, extraction_provenance("Observation/obs-9", agent("assembler", { "reference" => EXTRACTOR })) ])
+
+    assert_equal [ patient ], result.counted
+    assert_empty result.excluded
+    assert_empty result.confirmed
+    assert_equal [ "prov-extraction" ], result.lineage.map(&:id)
+  end
+
+  def test_a_confirmed_tagged_provenance_is_still_lineage_not_counted
+    extraction = extraction_provenance("Observation/obs-1", agent("assembler", { "reference" => EXTRACTOR }))
+    confirm_lineage = provenance(target: "Provenance/prov-extraction", id: "prov-confirm-lineage")
+
+    result = evidence.partition([ extraction, confirm_lineage, practitioner ])
+
+    refute(result.counted.any? { |r| r.equal?(extraction) })
+    assert_empty result.excluded
+    assert_equal [ "prov-extraction" ], result.lineage.map(&:id)
+  end
+
+  def test_lineage_is_a_frozen_array_and_empty_without_tags
+    [ [], [ patient, primary(screening("obs-1")) ], [ extracted(screening("obs-1")) ] ].each do |resources|
+      lineage = evidence.partition(resources).lineage
+
+      assert_kind_of Array, lineage
+      assert_predicate lineage, :frozen?
+      assert_empty lineage
+    end
   end
 
   # -- partition: never raises -------------------------------------------------
@@ -603,6 +801,34 @@ class Rook::ExtractedEvidenceTest < Minitest::Test
   # The document_extracted-tagged Provenance an extractor writes for +target+.
   def extraction_provenance(target, *agents)
     extracted(provenance(target: target, id: "prov-extraction").merge("agent" => agents))
+  end
+
+  # The Practitioner who both ran the extractor and signs the confirmation.
+  def operator
+    agent("assembler", { "reference" => VERIFIER })
+  end
+
+  def confirmation_by_verifier
+    provenance(target: "Observation/obs-1", id: "prov-confirm")
+  end
+
+  def confirmation_on_behalf_of(on_behalf_of)
+    confirmation = confirmation_by_verifier
+    confirmation["agent"].first["onBehalfOf"] = on_behalf_of
+    confirmation
+  end
+
+  # A tagged extraction Provenance from a documents source other than the
+  # extracted resource's own, with +target+ as given (any shape).
+  def other_source_extraction(target, *agents)
+    extraction_provenance("Observation/obs-1", *agents).merge(
+      "target" => target, "meta" => { "source" => OTHER_DOCS_SOURCE, "tag" => [ EXTRACTED_TAG.dup ] }
+    )
+  end
+
+  def document_reference(id)
+    { "resourceType" => "DocumentReference", "id" => id, "status" => "current",
+      "subject" => { "reference" => "Patient/zztest-alpha" } }
   end
 
   def malformed_provenances

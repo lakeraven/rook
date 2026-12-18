@@ -132,6 +132,37 @@ class Rook::Ingest::DocumentExtractedFeedTest < Minitest::Test
     assert_equal "site-docs", Rook::Ingest.source_id(loaded.last)
   end
 
+  # A feed that only duck-types the contract (+source+ and +each_resource+)
+  # and stamps nothing: Ingest.load tags it from its source all the same.
+  def test_ingest_load_tags_a_duck_typed_document_extracted_feed_that_does_not_stamp
+    feed = duck_feed(extracted_source, [ observation("obs-1"), observation("obs-2", meta: { "tag" => [ OTHER_TAG.dup ] }) ])
+
+    loaded = Rook::Ingest.load(feed)
+
+    assert_equal %w[obs-1 obs-2], loaded.map { |r| r["id"] }
+    loaded.each do |resource|
+      assert_equal 1, Array(resource.dig("meta", "tag")).count(EXTRACTED_TAG), "#{resource['id']} was not tagged"
+      assert Rook::ExtractedEvidence.document_extracted?(resource)
+    end
+    assert_includes loaded.last.dig("meta", "tag"), OTHER_TAG
+  end
+
+  def test_ingest_load_does_not_double_tag_a_feed_that_already_stamps
+    loaded = Rook::Ingest.load(resource_feed(extracted_source, [ observation("obs-1") ]))
+
+    assert_equal [ EXTRACTED_TAG ], loaded.first.dig("meta", "tag")
+  end
+
+  def test_ingest_load_adds_no_tag_to_duck_typed_feeds_on_other_channels
+    extracted_source
+    feeds = OTHER_CHANNELS.map { |channel| duck_feed(source_on(channel), [ observation("obs-#{channel}") ]) }
+
+    loaded = Rook::Ingest.load(*feeds)
+
+    assert_equal OTHER_CHANNELS.size, loaded.size
+    loaded.each { |resource| assert_nil resource.dig("meta", "tag"), "#{resource['id']} was tagged" }
+  end
+
   def test_requiring_rook_ingest_loads_extracted_evidence
     lib = File.expand_path("../../lib", __dir__)
     script = 'require "rook/ingest"; exit(defined?(Rook::ExtractedEvidence) ? 0 : 1)'
@@ -171,6 +202,17 @@ class Rook::Ingest::DocumentExtractedFeedTest < Minitest::Test
 
   def resource_feed(source, resources)
     Rook::Ingest::ResourceFeed.new(resources: resources, source: source)
+  end
+
+  # Satisfies the feed contract and nothing else: no meta.source, no tag.
+  def duck_feed(source, resources)
+    Struct.new(:source, :resources) do
+      def each_resource(&block)
+        return enum_for(:each_resource) unless block
+
+        resources.each(&block)
+      end
+    end.new(source, resources)
   end
 
   def observation(id, meta: nil)
