@@ -18,13 +18,22 @@ module Rook
     #
     # 1. the zip opens;
     # 2. no macro part (+vbaProject.bin+ in any directory, an
-    #    +xl/macrosheets/+ part) and no macro-enabled content type;
+    #    +xl/macrosheets/+ part) and no macro-enabled content type, judged on
+    #    the parsed (entity-decoded) +[Content_Types].xml+ values;
     # 3. the bytes the entries ACTUALLY inflate to stay within +max_bytes+.
     #    Declared sizes are never trusted; inflating stops as soon as the
     #    budget is exceeded and nothing is written to disk;
-    # 4. +xl/workbook.xml+ (+date1904+, the sheet list, the chosen sheet);
+    # 4. +xl/workbook.xml+ (+date1904+, the sheet list, the chosen sheet,
+    #    which must not be hidden);
     # 5. the sheet's row count stays within +max_rows+ data rows;
     # 6. (the caller) a formula anywhere in the sheet read.
+    #
+    # Only SpreadsheetML main-namespace elements in their proper place are
+    # read: a +row+ directly under +sheetData+, a +c+ directly under such a
+    # row. A +row+ or +c+ in another namespace inside +sheetData+, or a nested
+    # row, is unreadable; rows outside +sheetData+ are ignored. A row never
+    # stores more than +columns+ + 1 cells: the extra slot only marks a
+    # non-empty cell beyond the mapping's width.
     #
     # Rejections raise Rejection and structural failures raise Unreadable;
     # the caller maps them onto ExtractRejectedError and
@@ -50,9 +59,14 @@ module Rook
 
       CHUNK = 64 * 1024
       MAX_COLUMNS = 16_384
-      BUILTIN_DATE_FORMATS = (14..22).to_a.freeze
+      MAX_COLUMN_LETTERS = 3
+      MAIN_NS = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
+      BUILTIN_DATE_FORMATS = [ 14, 15, 16, 17, 22 ].freeze
       MACRO_PART = %r{(\A|/)vbaproject\.bin\z|\Axl/macrosheets/}
       MACRO_CONTENT_TYPE = /macroenabled|vbaproject|macrosheet/i
+      NUMBER_TEXT = /\A-?\d+(\.\d+)?([eE][+-]?\d+)?\z/
+      INDEX_TEXT = /\A\d{1,9}\z/
+      HIDDEN_STATES = %w[hidden veryHidden].freeze
 
       TYPE_ELEMENT = 1
       TYPE_TEXT = 3
@@ -66,18 +80,18 @@ module Rook
 
       module_function
 
-      def read(path, max_bytes:, max_rows:, sheet: nil)
+      def read(path, max_bytes:, max_rows:, columns:, sheet: nil)
         Zip::File.open(path) do |zip|
           entries = zip.entries.reject(&:directory?).to_h { |entry| [ entry.name, entry ] }
           reject_macro_parts(entries)
-          reject_macro_content_type(entries, max_bytes)
+          reject_macro_content_type(entries["[Content_Types].xml"], max_bytes)
           enforce_expanded_bound(entries.values, max_bytes)
 
           package = Package.new(entries)
           sheet_part = package.sheet_part(sheet)
           styles = package.date_styles
           strings = package.shared_strings
-          rows, formula = SheetReader.new(strings, styles, max_rows).read(package.stream(sheet_part))
+          rows, formula = SheetReader.new(strings, styles, max_rows, columns).read(package.stream(sheet_part))
           Table.new(rows: rows, date1904: package.date1904, formula: formula)
         end
       end
@@ -88,20 +102,18 @@ module Rook
         raise Rejection, "the workbook holds macros, which are never read"
       end
 
-      def reject_macro_content_type(entries, max_bytes)
-        entry = entries["[Content_Types].xml"]
+      def reject_macro_content_type(entry, max_bytes)
         raise Unreadable, "no content types" unless entry
 
-        text = +""
+        macro = false
         entry.get_input_stream do |io|
-          while (chunk = io.read(CHUNK))
-            text << chunk
-            raise_over_bound(max_bytes) if text.bytesize > max_bytes
+          walk(BoundedIO.new(io, max_bytes)) do |type, node|
+            next unless type == :start && %w[Override Default].include?(node.local_name)
+
+            macro ||= %w[ContentType PartName Extension].any? { |name| node.attribute(name).to_s.match?(MACRO_CONTENT_TYPE) }
           end
         end
-        return unless text.match?(MACRO_CONTENT_TYPE)
-
-        raise Rejection, "the workbook is macro-enabled, which is never read"
+        raise Rejection, "the workbook is macro-enabled, which is never read" if macro
       end
 
       # Counts the bytes each entry really inflates to, across all entries.
@@ -140,6 +152,25 @@ module Rook
         raise Unreadable, "malformed XML" if reader.errors.any?
       end
 
+      # Like +walk+, and also yields the open-element path: an Array holding
+      # the local name of each ancestor-or-self element in the SpreadsheetML
+      # main namespace, or "?" plus the local name for any other namespace.
+      # The path is the live stack, so a caller must not keep it.
+      def walk_scoped(io)
+        path = []
+        walk(io) do |type, node|
+          case type
+          when :start
+            path.push(node.namespace_uri == MAIN_NS ? node.local_name : "?#{node.local_name}")
+            yield type, node, path
+          when :end
+            yield type, node, path
+            path.pop
+          else yield type, node, path
+          end
+        end
+      end
+
       # Excel serial (a String of the raw cell text) to a Date, or nil when it
       # is not a whole serial the system can name. The 1900 system treats
       # serial 60 (the fictitious 1900-02-29) as invalid.
@@ -170,12 +201,30 @@ module Rook
         nil
       end
 
-      # Whether a number format code shows a calendar date: a d, m or y token
-      # outside quoted text, [...] sections, escapes and AM/PM.
+      # Whether a number format code shows a calendar date: a d or y token
+      # outside quoted text, [...] sections and escapes. Elapsed-time and
+      # clock formats ([h]:mm, h:mm:ss, mm:ss) are not dates.
       def date_format?(code)
         stripped = code.gsub(/"[^"]*"/, "").gsub(/\[[^\]]*\]/, "").gsub(/[\\_*]./, "")
-        stripped = stripped.gsub(%r{AM/PM|A/P}i, "")
-        stripped.match?(/[dmy]/i)
+        stripped.match?(/[dy]/i)
+      end
+
+      # Reads at most +limit+ bytes of +io+, then refuses the workbook.
+      class BoundedIO
+        def initialize(io, limit)
+          @io = io
+          @left = limit
+        end
+
+        def read(length = nil, buffer = nil)
+          chunk = @io.read(length, buffer)
+          @left -= chunk.bytesize if chunk
+          if @left.negative?
+            raise Rejection, "the workbook expands to more than the allowed size"
+          end
+
+          chunk
+        end
       end
 
       # The parts of the package this reader needs, found through the
@@ -195,14 +244,15 @@ module Rook
         end
 
         def sheet_part(wanted)
-          chosen = wanted ? @sheets.find { |name, _| name == wanted } : @sheets.first
+          chosen = wanted ? @sheets.find { |sheet| sheet.first == wanted } : @sheets.first
           unless chosen
             raise Unreadable, "no sheets" if @sheets.empty?
 
             raise Rejection, "sheet #{wanted} is not in the workbook"
           end
+          raise Rejection, "the sheet to read is hidden, which is never read" if HIDDEN_STATES.include?(chosen[2])
 
-          target = @relationships.dig(chosen.last, :target) or raise Unreadable, "sheet has no part"
+          target = @relationships.dig(chosen[1], :target) or raise Unreadable, "sheet has no part"
           raise Unreadable, "missing sheet part" unless @entries.key?(target)
 
           target
@@ -215,17 +265,13 @@ module Rook
 
           formats = {}
           styles = []
-          in_cell_xfs = false
-          XlsxTable.walk(stream(part)) do |type, node|
-            case type
-            when :start
-              case node.local_name
-              when "numFmt" then formats[node.attribute("numFmtId")] = node.attribute("formatCode").to_s
-              when "cellXfs" then in_cell_xfs = true
-              when "xf" then styles << node.attribute("numFmtId") if in_cell_xfs
-              end
-            when :end
-              in_cell_xfs = false if node.local_name == "cellXfs"
+          XlsxTable.walk_scoped(stream(part)) do |type, node, path|
+            next unless type == :start && path.first == "styleSheet"
+
+            case path
+            when %w[styleSheet numFmts numFmt]
+              formats[node.attribute("numFmtId")] = node.attribute("formatCode").to_s
+            when %w[styleSheet cellXfs xf] then styles << node.attribute("numFmtId")
             end
           end
           styles.map { |id| date_number_format?(id, formats) }
@@ -270,12 +316,13 @@ module Rook
         def read_workbook
           @sheets = []
           @date1904 = false
-          XlsxTable.walk(stream("xl/workbook.xml")) do |type, node|
+          XlsxTable.walk_scoped(stream("xl/workbook.xml")) do |type, node, path|
             next unless type == :start
 
-            case node.local_name
-            when "workbookPr" then @date1904 = %w[1 true].include?(node.attribute("date1904").to_s.downcase)
-            when "sheet" then @sheets << [ node.attribute("name").to_s, relationship_id(node) ]
+            case path
+            when %w[workbook workbookPr] then @date1904 = %w[1 true].include?(node.attribute("date1904").to_s.downcase)
+            when %w[workbook sheets sheet]
+              @sheets << [ node.attribute("name").to_s, relationship_id(node), node.attribute("state").to_s ]
             end
           end
         end
@@ -338,18 +385,29 @@ module Rook
         end
       end
 
-      # Pull-parses one worksheet into rows of Cells.
+
+      # Pull-parses one worksheet into rows of Cells. A row is data only as a
+      # direct child of +sheetData+ in the main namespace; a +c+ only directly
+      # under such a row; +v+, +f+ and +is+ only inside such a +c+. A row is
+      # never stored wider than +columns+ + 1 cells.
       class SheetReader
         Pending = Struct.new(:column, :type, :style, :value, :inline, :formula)
 
-        def initialize(strings, date_styles, max_rows)
+        SHEET_DATA = %w[worksheet sheetData].freeze
+        ROW = %w[worksheet sheetData row].freeze
+        CELL = %w[worksheet sheetData row c].freeze
+        CELL_PART_DEPTH = CELL.size + 1
+
+        def initialize(strings, date_styles, max_rows, columns)
           @strings = strings
           @date_styles = date_styles
           @max_rows = max_rows
+          @width = columns
           @rows = []
           @formula = nil
           @row_number = 0
           @cells = nil
+          @seen = nil
           @pending = nil
           @collect_v = false
           @inline = TextCollector.new
@@ -357,66 +415,88 @@ module Rook
         end
 
         def read(io)
-          XlsxTable.walk(io) { |type, node| handle(type, node) }
+          XlsxTable.walk_scoped(io) { |type, node, path| handle(type, node, path) }
           [ @rows, @formula ]
         end
 
         private
 
-        def handle(type, node)
-          if @in_inline && !(type == :end && node.local_name == "is")
-            @inline.feed(type, node)
-          elsif type == :text
-            @pending.value << node.value.to_s if @collect_v && @pending
-          elsif type == :start
-            start(node)
-          else
-            finish(node.local_name)
+        def handle(type, node, path)
+          case type
+          when :start then start(node, path)
+          when :text then text(node, path)
+          else finish(path)
           end
         end
 
-        def start(node)
-          case node.local_name
-          when "row" then start_row(node.attribute("r"))
-          when "c" then start_cell(node)
-          when "f" then @pending&.formula = true
+        def text(node, path)
+          if @in_inline
+            @inline.feed(:text, node)
+          elsif @collect_v && path == CELL + [ "v" ]
+            @pending.value << node.value.to_s
+          end
+        end
+
+        def start(node, path)
+          return @inline.feed(:start, node) if @in_inline
+
+          reject_misplaced(path)
+          if path == ROW then start_row(node.attribute("r"))
+          elsif path == CELL then start_cell(node)
+          elsif path.size == CELL_PART_DEPTH && path[0, CELL.size] == CELL then start_part(path.last)
+          end
+        end
+
+        # A row or cell in another namespace inside sheetData, a nested row
+        # and a cell outside a row are not read around: the sheet is refused.
+        def reject_misplaced(path)
+          return unless path[0, SHEET_DATA.size] == SHEET_DATA && path.size > SHEET_DATA.size
+
+          name = path.last.delete_prefix("?")
+          return unless %w[row c].include?(name)
+          return if path == ROW || path == CELL
+          return if path.size > CELL.size
+
+          raise Unreadable, "misplaced #{name} element"
+        end
+
+        def start_part(name)
+          case name
+          when "f" then @pending.formula = true
           when "v" then start_value
           when "is" then start_inline
           end
         end
 
         def start_value
-          return unless @pending
-
           @pending.value = +""
           @collect_v = true
         end
 
         def start_inline
-          return unless @pending
-
           @inline.reset
           @in_inline = true
         end
 
-        def finish(name)
-          case name
-          when "v" then @collect_v = false
-          when "is" then finish_inline
-          when "c" then finish_cell
-          when "row" then finish_row
+        def finish(path)
+          if @in_inline
+            return @inline.feed(:end, nil_node(path)) unless path == CELL + [ "is" ]
+
+            @in_inline = false
+            @pending.inline = @inline.text
+          elsif path == CELL + [ "v" ] then @collect_v = false
+          elsif path == CELL then finish_cell
+          elsif path == ROW then finish_row
           end
         end
 
-        def finish_inline
-          return unless @in_inline
-
-          @in_inline = false
-          @pending.inline = @inline.text
+        # The collector only needs the local name of the element that closes.
+        def nil_node(path)
+          Struct.new(:local_name).new(path.last.delete_prefix("?"))
         end
 
         def start_row(reference)
-          number = reference.nil? ? @row_number + 1 : Integer(reference, 10)
+          number = reference.nil? ? @row_number + 1 : row_number(reference)
           raise Unreadable, "rows out of order" if number <= @row_number
 
           if number - 1 > @max_rows
@@ -426,46 +506,81 @@ module Rook
           @rows.concat(Array.new(number - @row_number - 1)) if number - @row_number > 1
           @row_number = number
           @cells = []
+          @seen = {}
           @next_column = 0
         end
 
-        def start_cell(node)
-          return unless @cells
+        def row_number(reference)
+          raise Unreadable, "bad row reference" unless reference.match?(INDEX_TEXT)
 
-          column = column_index(node.attribute("r")) || @next_column
-          raise Unreadable, "too many columns" if column >= MAX_COLUMNS
-
-          @next_column = column + 1
-          @pending = Pending.new(column, node.attribute("t"), node.attribute("s"), nil, nil, false)
+          Integer(reference, 10)
         end
 
-        def column_index(reference)
-          letters = reference.to_s[/\A[A-Za-z]+/]
-          return nil unless letters
+        def start_cell(node)
+          column = column_index(node.attribute("r")) || @next_column
+          raise Unreadable, "too many columns" if column >= MAX_COLUMNS
+          raise Unreadable, "repeated cell reference" if @seen.key?(column)
 
-          letters.upcase.each_char.reduce(0) { |sum, char| (sum * 26) + char.ord - 64 } - 1
+          @seen[column] = true
+          @next_column = column + 1
+          @pending = Pending.new(column, node.attribute("t"), style_index(node.attribute("s")), nil, nil, false)
+        end
+
+        # Zero-based column of a reference such as "B7", or nil when the cell
+        # has none. Only 1-3 ASCII letters up to XFD are read; the letters are
+        # never folded into a number before that check.
+        def column_index(reference)
+          return nil if reference.nil?
+
+          letters = reference[/\A[A-Za-z]+/]
+          return nil unless letters
+          raise Unreadable, "bad column letters" if letters.size > MAX_COLUMN_LETTERS
+
+          index = letters.upcase.each_char.reduce(0) { |sum, char| (sum * 26) + char.ord - 64 } - 1
+          raise Unreadable, "column beyond XFD" if index >= MAX_COLUMNS
+
+          index
+        end
+
+        def style_index(text)
+          return nil if text.nil?
+
+          index = non_negative_index(text, "bad style index")
+          raise Unreadable, "bad style index" if index >= @date_styles.size
+
+          index
+        end
+
+        def non_negative_index(text, message)
+          raise Unreadable, message unless text.match?(INDEX_TEXT)
+
+          Integer(text, 10)
         end
 
         def finish_cell
           pending = @pending
           @pending = nil
-          return unless pending
-
+          @collect_v = false
           if pending.formula
             @formula ||= [ @row_number, pending.column ]
             return
           end
 
           cell = build_cell(pending)
-          @cells[pending.column] = cell if cell
+          store(pending.column, cell) if cell
+        end
+
+        # Slot +width+ stands for every column from there on: it only marks
+        # that a non-empty cell lies beyond the mapping's columns.
+        def store(column, cell)
+          @cells[[ column, @width ].min] = cell
         end
 
         def finish_row
-          return unless @cells
-
           @cells.pop while !@cells.empty? && @cells.last.nil?
           @rows << (@cells.empty? ? nil : @cells)
           @cells = nil
+          @seen = nil
         end
 
         def build_cell(pending)
@@ -484,7 +599,8 @@ module Rook
         def shared_cell(value)
           return nil if value.nil?
 
-          text = @strings.fetch(Integer(value.strip, 10)) { raise Unreadable, "bad shared string index" }
+          index = non_negative_index(value.strip, "bad shared string index")
+          text = @strings.fetch(index) { raise Unreadable, "bad shared string index" }
           Cell.new(kind: :string, text: text, date_style: false)
         end
 
@@ -494,17 +610,18 @@ module Rook
           Cell.new(kind: kind, text: pending.value, date_style: false)
         end
 
+        # Text that is not a plain decimal or exponent number becomes an
+        # :other cell, which no column type accepts.
         def number_cell(pending)
           value = pending.value&.strip
           return nil if value.nil? || value.empty?
+          return Cell.new(kind: :other, text: value, date_style: false) unless value.match?(NUMBER_TEXT)
 
           Cell.new(kind: :number, text: value, date_style: date_style?(pending.style))
         end
 
         def date_style?(style)
-          return false if style.nil?
-
-          @date_styles[Integer(style, 10)] || false
+          !style.nil? && @date_styles[style]
         end
       end
     end

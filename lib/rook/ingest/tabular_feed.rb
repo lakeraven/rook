@@ -396,7 +396,8 @@ module Rook
 
       def read_xlsx
         table = XlsxTable.read(
-          @path, max_bytes: XLSX_MAX_EXPANDED_BYTES, max_rows: XLSX_MAX_ROWS, sheet: @mapping.sheet
+          @path, max_bytes: XLSX_MAX_EXPANDED_BYTES, max_rows: XLSX_MAX_ROWS,
+          columns: @mapping.columns.size, sheet: @mapping.sheet
         )
         @xlsx_date1904 = table.date1904
         reject_xlsx_formula(table)
