@@ -23,6 +23,8 @@ module Rook
       CLAUSE_ID_SYSTEM = "https://rook.lakeraven.com/fhir/CodeSystem/definition-clause-id"
       NON_TOPIC_KINDS = %w[populations index].freeze
       SHA256_PATTERN = /\A[0-9a-f]{64}\z/
+      CONTROL_CHARACTER = /[\u0000-\u001F\u007F]/
+      SOURCE_URL_PATTERN = %r{\Ahttps?://\S+\z}
       PAGE_CLAUSES = %w[denominators numerators definitions patient_lists notes].freeze
 
       # files: { "fhir/<slug>.json" => String } sorted by key; skipped: ["<slug>: <why>", ...].
@@ -95,7 +97,7 @@ module Rook
       def project_topic(program, release, status, source, entry, skipped)
         slug = entry[:slug]
         topic = entry[:topic]
-        problem = topic_problem(program, release, topic)
+        problem = topic_problem(program, release, topic, source)
         if problem.nil? && entry[:name] != "#{slug}.yaml"
           problem = "slug differs from its file name #{entry[:name]}"
         end
@@ -109,13 +111,13 @@ module Rook
         nil
       end
 
-      def topic_problem(program, release, topic)
+      def topic_problem(program, release, topic, source)
         return "program #{topic['program'].inspect} is not #{program}" unless topic["program"] == program
         return "release #{topic['release'].inspect} is not #{release}" unless topic["release"] == release
         return "has no numerators" unless topic["numerators"].is_a?(Array) && !topic["numerators"].empty?
         return "has no denominators" unless topic["denominators"].is_a?(Array) && !topic["denominators"].empty?
 
-        clause_problem(topic) || text_problem(topic)
+        clause_problem(topic, source["page_count"]) || text_problem(topic)
       end
 
       def list(topic, key) = topic[key].is_a?(Array) ? topic[key] : nil
@@ -128,7 +130,7 @@ module Rook
         clauses
       end
 
-      def clause_problem(topic)
+      def clause_problem(topic, page_count)
         clauses = all_clauses(topic)
         return "a clause is not a mapping" unless clauses.all?(Hash) && PAGE_CLAUSES.all? { |key| list(topic, key) }
         return "no clause has a page" if clauses.none? { |clause| clause.key?("page") }
@@ -136,16 +138,26 @@ module Rook
         unpaged = clauses.reject { |clause| clause["page"].is_a?(Integer) && clause["page"] >= 1 }
         return "clause #{unpaged.first['id'].inspect} has no page or a page that is not an Integer >= 1" unless unpaged.empty?
 
+        past = clauses.find { |clause| clause["page"] > page_count }
+        return "clause #{past['id'].inspect} cites page #{past['page']}, past the PDF's #{page_count} pages" if past
+
+        population_problem(topic) || duplicate_id_problem(clauses)
+      end
+
+      def population_problem(topic)
         slug = topic["slug"]
-        %w[denominators numerators].each do |key|
+        { "denominators" => "denominator", "numerators" => "numerator" }.each do |key, kind|
+          pattern = /\A#{Regexp.escape(slug.to_s)}##{kind}-[1-9][0-9]*\z/
           topic[key].each do |clause|
             id = clause["id"]
-            unless id.is_a?(String) && id.start_with?("#{slug}#")
-              return "#{key} clause id #{id.inspect} does not start with #{slug}#"
-            end
-            return "#{key} clause #{id} has no text" unless non_empty_string?(clause["text"])
+            return "#{key} clause id #{id.inspect} is not #{slug}##{kind}-N" unless id.is_a?(String) && id.match?(pattern)
+            return "#{key} clause #{id} has no usable text" unless clean_string?(clause["text"])
           end
         end
+        nil
+      end
+
+      def duplicate_id_problem(clauses)
         ids = clauses.map { |clause| clause["id"] }
         duplicate = ids.find { |id| ids.count(id) > 1 }
         "clauses share the id #{duplicate.inspect}" if duplicate
@@ -153,13 +165,15 @@ module Rook
 
       def text_problem(topic)
         %w[title section].each do |key|
-          return "#{key} is not a non-empty String" unless non_empty_string?(topic[key])
+          return "#{key} is not a non-blank String without control characters" unless clean_string?(topic[key])
         end
         slug = topic["slug"]
         "slug #{slug.inspect} does not match #{SLUG_PATTERN.source}" unless slug.is_a?(String) && slug.match?(SLUG_PATTERN)
       end
 
-      def non_empty_string?(value) = value.is_a?(String) && !value.empty?
+      def clean_string?(value)
+        value.is_a?(String) && !value.strip.empty? && !value.match?(CONTROL_CHARACTER)
+      end
 
       def parse(text)
         YAML.safe_load(text.to_s)
@@ -179,9 +193,14 @@ module Rook
         sha = source["pdf_sha256"]
         return "source.yaml pdf_sha256 is not 64 lowercase hex characters" unless sha.is_a?(String) && sha.match?(SHA256_PATTERN)
 
-        %w[title url].each do |key|
-          return "source.yaml has no #{key}" unless source[key].is_a?(String) && !source[key].empty?
-        end
+        return "source.yaml has no title" unless source["title"].is_a?(String) && !source["title"].empty?
+
+        url = source["url"]
+        return "source.yaml url is not an http(s) URL without whitespace" unless url.is_a?(String) && url.match?(SOURCE_URL_PATTERN)
+
+        page_count = source["page_count"]
+        return "source.yaml page_count is not an Integer >= 1" unless page_count.is_a?(Integer) && page_count >= 1
+
         source
       end
 
