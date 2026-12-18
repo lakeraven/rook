@@ -121,7 +121,8 @@ module Rook
     # name, +row+ nil for a formula in the header). Inflated size is capped at
     # +XLSX_MAX_EXPANDED_BYTES+ across all entries, counted on the bytes
     # actually produced and not on declared sizes, and the sheet at
-    # +XLSX_MAX_ROWS+ data rows; the row cap is checked before any header or
+    # +XLSX_MAX_ROWS+ data rows, and XML parse work at
+    # +XLSX_MAX_XML_ELEMENTS+ elements across every part read; the row cap is checked before any header or
     # cell. Cell types must fit the column. A date column takes a text cell
     # (validated like CSV against the mapping +format+) or a whole number cell
     # whose style is a date format, read as an Excel serial (1900 system with
@@ -170,6 +171,7 @@ module Rook
       # may hold (#194).
       XLSX_MAX_EXPANDED_BYTES = 64 * 1024 * 1024
       XLSX_MAX_ROWS = 100_000
+      XLSX_MAX_XML_ELEMENTS = 4_000_000
       XLSX_EXTENSION = ".xlsx"
       XLSX_MACRO_EXTENSIONS = %w[.xlsm .xltm .xlam].freeze
       XLSX_OTHER_EXTENSIONS = %w[.xlsb .xls].freeze
@@ -397,7 +399,7 @@ module Rook
       def read_xlsx
         table = XlsxTable.read(
           @path, max_bytes: XLSX_MAX_EXPANDED_BYTES, max_rows: XLSX_MAX_ROWS,
-          columns: @mapping.columns.size, sheet: @mapping.sheet
+          max_elements: XLSX_MAX_XML_ELEMENTS, columns: @mapping.columns.size, sheet: @mapping.sheet
         )
         @xlsx_date1904 = table.date1904
         reject_xlsx_formula(table)

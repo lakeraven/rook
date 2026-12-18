@@ -16,10 +16,13 @@ module Rook
     # reader, never as a DOM, so a very large sheet is not held as a tree.
     # The checks run in this order, and the first failure wins:
     #
-    # 1. the zip opens;
+    # 1. the zip opens, and its central directory lists each entry name once
+    #    (the end-of-central-directory entry count must equal the entries
+    #    read);
     # 2. no macro part (+vbaProject.bin+ in any directory, an
-    #    +xl/macrosheets/+ part) and no macro-enabled content type, judged on
-    #    the parsed (entity-decoded) +[Content_Types].xml+ values;
+    #    +xl/macrosheets/+ part), no macro-enabled content type and no
+    #    vbaProject relationship type, judged on the parsed (entity-decoded)
+    #    +[Content_Types].xml+ and +xl/_rels/workbook.xml.rels+ values;
     # 3. the bytes the entries ACTUALLY inflate to stay within +max_bytes+.
     #    Declared sizes are never trusted; inflating stops as soon as the
     #    budget is exceeded and nothing is written to disk;
@@ -28,12 +31,18 @@ module Rook
     # 5. the sheet's row count stays within +max_rows+ data rows;
     # 6. (the caller) a formula anywhere in the sheet read.
     #
-    # Only SpreadsheetML main-namespace elements in their proper place are
-    # read: a +row+ directly under +sheetData+, a +c+ directly under such a
-    # row. A +row+ or +c+ in another namespace inside +sheetData+, or a nested
-    # row, is unreadable; rows outside +sheetData+ are ignored. A row never
-    # stores more than +columns+ + 1 cells: the extra slot only marks a
-    # non-empty cell beyond the mapping's width.
+    # Inside +sheetData+ only an allowlist of main-namespace elements in their
+    # proper place is accepted: a +row+ directly under +sheetData+, a +c+
+    # directly under a row, and +f+, +v+ or +is+ directly under a +c+ (an
+    # +is+ holding only +t+, +r+, +rPr+, +rPh+ and +phoneticPr+ text
+    # structure). Any other element there, in any namespace (markup
+    # compatibility included), is unreadable; elements outside +sheetData+ are
+    # ignored. A sheet is found only through the relationships-namespace +id+
+    # of its +sheet+ element. A cell reference must be letters then the row
+    # number of its row. The XML elements of every part read share one budget
+    # (+max_elements+), checked as the parts are read. A row never stores more
+    # than +columns+ + 1 cells: the extra slot only marks a non-empty cell
+    # beyond the mapping's width.
     #
     # Rejections raise Rejection and structural failures raise Unreadable;
     # the caller maps them onto ExtractRejectedError and
@@ -61,6 +70,14 @@ module Rook
       MAX_COLUMNS = 16_384
       MAX_COLUMN_LETTERS = 3
       MAIN_NS = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
+      REL_NS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+      MACRO_RELATIONSHIP = /vbaproject/i
+      CELL_REFERENCE = /\A([A-Za-z]+)(\d+)\z/
+      EOCD_SIGNATURE = [ 0x06054b50 ].pack("V")
+      ZIP64_LOCATOR_SIGNATURE = [ 0x07064b50 ].pack("V")
+      ZIP64_EOCD_SIGNATURE = [ 0x06064b50 ].pack("V")
+      EOCD_SIZE = 22
+      EOCD_SEARCH = EOCD_SIZE + 65_535
       BUILTIN_DATE_FORMATS = [ 14, 15, 16, 17, 22 ].freeze
       MACRO_PART = %r{(\A|/)vbaproject\.bin\z|\Axl/macrosheets/}
       MACRO_CONTENT_TYPE = /macroenabled|vbaproject|macrosheet/i
@@ -80,20 +97,60 @@ module Rook
 
       module_function
 
-      def read(path, max_bytes:, max_rows:, columns:, sheet: nil)
+      def read(path, max_bytes:, max_rows:, columns:, sheet: nil, max_elements: 4_000_000)
         Zip::File.open(path) do |zip|
+          reject_duplicate_entries(path, zip.entries.size)
           entries = zip.entries.reject(&:directory?).to_h { |entry| [ entry.name, entry ] }
+          budget = ElementBudget.new(max_elements)
           reject_macro_parts(entries)
-          reject_macro_content_type(entries["[Content_Types].xml"], max_bytes)
+          reject_macro_content_type(entries["[Content_Types].xml"], max_bytes, budget)
           enforce_expanded_bound(entries.values, max_bytes)
 
-          package = Package.new(entries)
+          package = Package.new(entries, budget)
           sheet_part = package.sheet_part(sheet)
           styles = package.date_styles
           strings = package.shared_strings
-          rows, formula = SheetReader.new(strings, styles, max_rows, columns).read(package.stream(sheet_part))
+          rows, formula = SheetReader.new(strings, styles, max_rows, columns).read(package.stream(sheet_part), budget)
           Table.new(rows: rows, date1904: package.date1904, formula: formula)
         end
+      end
+
+      # The end-of-central-directory record's entry total must equal the
+      # entries the zip library returned: a repeated entry name collapses in
+      # the library and would hide one of the parts. Any problem reading the
+      # record is unreadable.
+      def reject_duplicate_entries(path, seen)
+        total = central_directory_total(path)
+        raise Unreadable, "duplicate or missing zip entries" unless total == seen
+      end
+
+      def central_directory_total(path)
+        File.open(path, "rb") do |file|
+          size = file.size
+          tail_start = [ size - EOCD_SEARCH, 0 ].max
+          file.seek(tail_start)
+          tail = file.read
+          at = tail.rindex(EOCD_SIGNATURE) or raise Unreadable, "no end of central directory"
+          record = tail.byteslice(at, EOCD_SIZE)
+          raise Unreadable, "short end of central directory" unless record && record.bytesize == EOCD_SIZE
+
+          total = record.byteslice(10, 2).unpack1("v")
+          total == 0xFFFF ? zip64_total(file, tail_start + at) : total
+        end
+      end
+
+      def zip64_total(file, eocd_offset)
+        raise Unreadable, "no zip64 locator" if eocd_offset < 20
+
+        file.seek(eocd_offset - 20)
+        locator = file.read(20)
+        raise Unreadable, "no zip64 locator" unless locator&.bytesize == 20 && locator.start_with?(ZIP64_LOCATOR_SIGNATURE)
+
+        file.seek(locator.byteslice(8, 8).unpack1("Q<"))
+        record = file.read(56)
+        raise Unreadable, "no zip64 record" unless record&.bytesize == 56 && record.start_with?(ZIP64_EOCD_SIGNATURE)
+
+        record.byteslice(32, 8).unpack1("Q<")
       end
 
       def reject_macro_parts(entries)
@@ -102,12 +159,12 @@ module Rook
         raise Rejection, "the workbook holds macros, which are never read"
       end
 
-      def reject_macro_content_type(entry, max_bytes)
+      def reject_macro_content_type(entry, max_bytes, budget)
         raise Unreadable, "no content types" unless entry
 
         macro = false
         entry.get_input_stream do |io|
-          walk(BoundedIO.new(io, max_bytes)) do |type, node|
+          walk(BoundedIO.new(io, max_bytes), budget) do |type, node|
             next unless type == :start && %w[Override Default].include?(node.local_name)
 
             macro ||= %w[ContentType PartName Extension].any? { |name| node.attribute(name).to_s.match?(MACRO_CONTENT_TYPE) }
@@ -135,12 +192,14 @@ module Rook
 
       # Yields [type, reader] for each XML event. An empty element yields its
       # start then its end. A DOCTYPE or entity reference is refused, so no
-      # entity is ever expanded.
-      def walk(io)
+      # entity is ever expanded. Each element start is counted against the
+      # shared +budget+ as it is read.
+      def walk(io, budget)
         reader = Nokogiri::XML::Reader.from_io(io, nil, nil, Nokogiri::XML::ParseOptions::NONET)
         reader.each do |node|
           case node.node_type
           when TYPE_ELEMENT
+            budget.count
             empty = node.empty_element?
             yield :start, node
             yield :end, node if empty
@@ -156,9 +215,9 @@ module Rook
       # the local name of each ancestor-or-self element in the SpreadsheetML
       # main namespace, or "?" plus the local name for any other namespace.
       # The path is the live stack, so a caller must not keep it.
-      def walk_scoped(io)
+      def walk_scoped(io, budget)
         path = []
-        walk(io) do |type, node|
+        walk(io, budget) do |type, node|
           case type
           when :start
             path.push(node.namespace_uri == MAIN_NS ? node.local_name : "?#{node.local_name}")
@@ -209,6 +268,22 @@ module Rook
         stripped.match?(/[dy]/i)
       end
 
+      # One count of XML element starts, shared by every part the reader
+      # parses. Going over the limit refuses the workbook.
+      class ElementBudget
+        def initialize(limit)
+          @limit = limit
+          @used = 0
+        end
+
+        def count
+          @used += 1
+          return if @used <= @limit
+
+          raise Rejection, "the workbook holds more than #{@limit} XML elements"
+        end
+      end
+
       # Reads at most +limit+ bytes of +io+, then refuses the workbook.
       class BoundedIO
         def initialize(io, limit)
@@ -230,10 +305,11 @@ module Rook
       # The parts of the package this reader needs, found through the
       # workbook's relationships.
       class Package
-        def initialize(entries)
+        def initialize(entries, budget)
           @entries = entries
-          read_workbook
+          @budget = budget
           @relationships = read_relationships
+          read_workbook
         end
 
         attr_reader :date1904
@@ -252,7 +328,7 @@ module Rook
           end
           raise Rejection, "the sheet to read is hidden, which is never read" if HIDDEN_STATES.include?(chosen[2])
 
-          target = @relationships.dig(chosen[1], :target) or raise Unreadable, "sheet has no part"
+          target = chosen[1] && @relationships.dig(chosen[1], :target) or raise Unreadable, "sheet has no part"
           raise Unreadable, "missing sheet part" unless @entries.key?(target)
 
           target
@@ -265,7 +341,7 @@ module Rook
 
           formats = {}
           styles = []
-          XlsxTable.walk_scoped(stream(part)) do |type, node, path|
+          XlsxTable.walk_scoped(stream(part), @budget) do |type, node, path|
             next unless type == :start && path.first == "styleSheet"
 
             case path
@@ -283,7 +359,7 @@ module Rook
 
           strings = []
           builder = TextCollector.new
-          XlsxTable.walk(stream(part)) do |type, node|
+          XlsxTable.walk(stream(part), @budget) do |type, node|
             if type == :start && node.local_name == "si"
               builder.reset
             elsif type == :end && node.local_name == "si"
@@ -299,10 +375,10 @@ module Rook
 
         def date_number_format?(id, formats)
           number = Integer(id.to_s, 10)
-          return true if BUILTIN_DATE_FORMATS.include?(number)
-
           code = formats[number.to_s]
-          !code.nil? && XlsxTable.date_format?(code)
+          return XlsxTable.date_format?(code) if code
+
+          BUILTIN_DATE_FORMATS.include?(number)
         rescue ArgumentError
           false
         end
@@ -316,21 +392,29 @@ module Rook
         def read_workbook
           @sheets = []
           @date1904 = false
-          XlsxTable.walk_scoped(stream("xl/workbook.xml")) do |type, node, path|
+          scopes = [ {} ]
+          XlsxTable.walk_scoped(stream("xl/workbook.xml"), @budget) do |type, node, path|
+            if type == :end
+              scopes.pop
+              next
+            end
             next unless type == :start
 
+            scopes.push(scopes.last.merge(node.namespaces))
             case path
             when %w[workbook workbookPr] then @date1904 = %w[1 true].include?(node.attribute("date1904").to_s.downcase)
             when %w[workbook sheets sheet]
-              @sheets << [ node.attribute("name").to_s, relationship_id(node), node.attribute("state").to_s ]
+              @sheets << [ node.attribute("name").to_s, relationship_id(node, scopes.last), node.attribute("state").to_s ]
             end
           end
         end
 
-        # The reader keys a namespaced attribute by its local name, whatever
-        # prefix the writer chose for the relationships namespace.
-        def relationship_id(node)
-          node.attributes["id"]
+        # Only an +id+ attribute in the relationships namespace counts,
+        # whatever prefix the writer chose; a plain or foreign +id+ is ignored.
+        # +scope+ holds the namespace declarations in force on the element.
+        def relationship_id(node, scope)
+          prefixes = scope.filter_map { |name, uri| name.delete_prefix("xmlns:") if uri == REL_NS && name.start_with?("xmlns:") }
+          prefixes.filter_map { |prefix| node.attribute("#{prefix}:id") }.first
         end
 
         def read_relationships
@@ -338,12 +422,15 @@ module Rook
           raise Unreadable, "no relationships" unless @entries.key?(part)
 
           relationships = {}
-          XlsxTable.walk(stream(part)) do |type, node|
+          XlsxTable.walk(stream(part), @budget) do |type, node|
             next unless type == :start && node.local_name == "Relationship"
             next if node.attribute("TargetMode").to_s.casecmp?("External")
 
             target = File.expand_path(node.attribute("Target").to_s, "/xl")[1..]
-            relationships[node.attribute("Id")] = { type: node.attribute("Type").to_s, target: target }
+            type = node.attribute("Type").to_s
+            raise Rejection, "the workbook holds a macro relationship, which is never read" if type.match?(MACRO_RELATIONSHIP)
+
+            relationships[node.attribute("Id")] = { type: type, target: target }
           end
           relationships
         end
@@ -388,8 +475,9 @@ module Rook
 
       # Pull-parses one worksheet into rows of Cells. A row is data only as a
       # direct child of +sheetData+ in the main namespace; a +c+ only directly
-      # under such a row; +v+, +f+ and +is+ only inside such a +c+. A row is
-      # never stored wider than +columns+ + 1 cells.
+      # under such a row; +v+, +f+ and +is+ only inside such a +c+. Any other
+      # element inside +sheetData+ makes the sheet unreadable. A row is never
+      # stored wider than +columns+ + 1 cells.
       class SheetReader
         Pending = Struct.new(:column, :type, :style, :value, :inline, :formula)
 
@@ -397,6 +485,12 @@ module Rook
         ROW = %w[worksheet sheetData row].freeze
         CELL = %w[worksheet sheetData row c].freeze
         CELL_PART_DEPTH = CELL.size + 1
+        CELL_PARTS = %w[f v is].freeze
+        # Allowed children of each element inside an inline string +is+; +rPr+
+        # takes any main-namespace property element.
+        INLINE_CHILDREN = {
+          "is" => %w[t r rPh phoneticPr], "r" => %w[rPr t], "rPh" => %w[t]
+        }.freeze
 
         def initialize(strings, date_styles, max_rows, columns)
           @strings = strings
@@ -414,8 +508,8 @@ module Rook
           @in_inline = false
         end
 
-        def read(io)
-          XlsxTable.walk_scoped(io) { |type, node, path| handle(type, node, path) }
+        def read(io, budget)
+          XlsxTable.walk_scoped(io, budget) { |type, node, path| handle(type, node, path) }
           [ @rows, @formula ]
         end
 
@@ -438,26 +532,41 @@ module Rook
         end
 
         def start(node, path)
+          reject_misplaced(path)
           return @inline.feed(:start, node) if @in_inline
 
-          reject_misplaced(path)
           if path == ROW then start_row(node.attribute("r"))
           elsif path == CELL then start_cell(node)
           elsif path.size == CELL_PART_DEPTH && path[0, CELL.size] == CELL then start_part(path.last)
           end
         end
 
-        # A row or cell in another namespace inside sheetData, a nested row
-        # and a cell outside a row are not read around: the sheet is refused.
+        # Inside sheetData only the expected structure is allowed; anything
+        # else, in any namespace, is not read around: the sheet is refused.
         def reject_misplaced(path)
           return unless path[0, SHEET_DATA.size] == SHEET_DATA && path.size > SHEET_DATA.size
+          return if expected_element?(path)
 
-          name = path.last.delete_prefix("?")
-          return unless %w[row c].include?(name)
-          return if path == ROW || path == CELL
-          return if path.size > CELL.size
+          raise Unreadable, "unexpected #{path.last.delete_prefix('?')} element in sheetData"
+        end
 
-          raise Unreadable, "misplaced #{name} element"
+        def expected_element?(path)
+          case path.size
+          when ROW.size then path == ROW
+          when CELL.size then path == CELL
+          when CELL_PART_DEPTH then path[0, CELL.size] == CELL && CELL_PARTS.include?(path.last)
+          else path[0, CELL_PART_DEPTH] == CELL + [ "is" ] && inline_child?(path[-2], path.last)
+          end
+        end
+
+        def inline_child?(parent, name)
+          return !name.start_with?("?") if parent == "rPr" && path_main?(parent)
+
+          INLINE_CHILDREN.fetch(parent, []).include?(name)
+        end
+
+        def path_main?(name)
+          !name.start_with?("?")
         end
 
         def start_part(name)
@@ -527,14 +636,16 @@ module Rook
         end
 
         # Zero-based column of a reference such as "B7", or nil when the cell
-        # has none. Only 1-3 ASCII letters up to XFD are read; the letters are
-        # never folded into a number before that check.
+        # has none. A reference is 1-3 ASCII letters up to XFD then the digits
+        # of its row's number; the letters are never folded into a number
+        # before that check.
         def column_index(reference)
           return nil if reference.nil?
 
-          letters = reference[/\A[A-Za-z]+/]
-          return nil unless letters
+          match = CELL_REFERENCE.match(reference) or raise Unreadable, "bad cell reference"
+          letters = match[1]
           raise Unreadable, "bad column letters" if letters.size > MAX_COLUMN_LETTERS
+          raise Unreadable, "cell reference names another row" unless match[2].match?(INDEX_TEXT) && Integer(match[2], 10) == @row_number
 
           index = letters.upcase.each_char.reduce(0) { |sum, char| (sum * 26) + char.ord - 64 } - 1
           raise Unreadable, "column beyond XFD" if index >= MAX_COLUMNS
