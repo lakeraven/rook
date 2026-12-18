@@ -41,22 +41,33 @@ release, is pinned by `<program>/<release>.lock.json`.
   same for every release of a topic. There is no `id`: some slugs are longer than FHIR's 64
   characters.
 - `version` is the release. `status` is `active` for the newest committed release of the
-  program, `retired` for an older one and `draft` for one not committed or newer.
+  program, `retired` for an older one and `draft` for one not committed or newer. Status
+  therefore depends on the newest committed release: committing a newer release retires the
+  older one's Measures, so the older release is regenerated and re-locked at the same time.
 - `scoring` is `proportion`.
 - `relatedArtifact` has one `citation` entry: the label (`<program> <release> §<section>`),
   the source document's title and URL from `source.yaml`, and a citation text that gives the
   section, the page (`page N`, or `pages A-B` over every clause of the topic) and
   `PDF sha256 <hash>` from `source.yaml`.
-- There is one `group` per numerator. Its `population` list is every denominator of the topic
-  followed by that numerator. Each population's `description` is the clause `text` verbatim and
-  its `extension` (`https://rook.lakeraven.com/fhir/StructureDefinition/definition-clause-id`)
-  carries the clause id. The YAML records no pairing of denominators with numerators, so none
-  is invented.
+- There is one `group` per numerator. Its `code` is a coding in
+  `https://rook.lakeraven.com/fhir/CodeSystem/definition-clause-id` whose code is that
+  numerator's clause id; a MeasureReport group for the same clause carries the same coding.
+  Its `population` list is every denominator of the topic followed by that numerator. Each
+  population's `description` is the clause `text` verbatim and its `extension`
+  (`https://rook.lakeraven.com/fhir/StructureDefinition/definition-clause-id`) carries the
+  clause id. The YAML records no pairing of denominators with numerators, so none is invented:
+  every denominator is listed with each numerator, so the groups are R4-structural and not a
+  computable proportion until the pairing is recorded.
 - There is no CQL: no `criteria.expression` is written and the Measure has no `library`, because
   no CQL Library exists. `criteria` has `language` `text/plain` and a `reference`
   (`urn:rook:definitions:<program>:<release>:<clause id>`) back to the clause.
-- No Measure is written for a release whose `source.yaml` is missing or has no valid
-  `pdf_sha256`; `extract` then prints `not generated: <topic>: <why>` to stderr.
+- The generator fails closed on its inputs and names every topic it leaves out. No Measure is
+  written for any topic when `source.yaml` is missing, unparsable, of another program or release,
+  or has no valid `pdf_sha256`. A single topic is left out when its file does not parse, its
+  `kind` is unknown, its `program` or `release` differs, it has no numerators or no
+  denominators, none of its clauses has a page, or another file has the same slug (both files
+  are named, neither is projected). `extract` writes the rest, prints `not generated: <entry>`
+  to stderr for each and exits 1; `check` prints the same lines and exits non-zero.
 
 A MeasureReport Rook emits for a measure that cites these clauses carries
 `measure` = `<url>|<version>`.

@@ -23,6 +23,14 @@
   ],
   "group": [
     {
+      "code": {
+        "coding": [
+          {
+            "system": "https://rook.lakeraven.com/fhir/CodeSystem/definition-clause-id",
+            "code": "childhood-immunizations#numerator-1"
+          }
+        ]
+      },
       "population": [
         {
           "extension": [
@@ -111,6 +119,14 @@
       ]
     },
     {
+      "code": {
+        "coding": [
+          {
+            "system": "https://rook.lakeraven.com/fhir/CodeSystem/definition-clause-id",
+            "code": "childhood-immunizations#numerator-2"
+          }
+        ]
+      },
       "population": [
         {
           "extension": [
@@ -199,6 +215,14 @@
       ]
     },
     {
+      "code": {
+        "coding": [
+          {
+            "system": "https://rook.lakeraven.com/fhir/CodeSystem/definition-clause-id",
+            "code": "childhood-immunizations#numerator-3"
+          }
+        ]
+      },
       "population": [
         {
           "extension": [
@@ -287,6 +311,14 @@
       ]
     },
     {
+      "code": {
+        "coding": [
+          {
+            "system": "https://rook.lakeraven.com/fhir/CodeSystem/definition-clause-id",
+            "code": "childhood-immunizations#numerator-4"
+          }
+        ]
+      },
       "population": [
         {
           "extension": [
@@ -375,6 +407,14 @@
       ]
     },
     {
+      "code": {
+        "coding": [
+          {
+            "system": "https://rook.lakeraven.com/fhir/CodeSystem/definition-clause-id",
+            "code": "childhood-immunizations#numerator-5"
+          }
+        ]
+      },
       "population": [
         {
           "extension": [
@@ -463,6 +503,14 @@
       ]
     },
     {
+      "code": {
+        "coding": [
+          {
+            "system": "https://rook.lakeraven.com/fhir/CodeSystem/definition-clause-id",
+            "code": "childhood-immunizations#numerator-6"
+          }
+        ]
+      },
       "population": [
         {
           "extension": [
@@ -551,6 +599,14 @@
       ]
     },
     {
+      "code": {
+        "coding": [
+          {
+            "system": "https://rook.lakeraven.com/fhir/CodeSystem/definition-clause-id",
+            "code": "childhood-immunizations#numerator-7"
+          }
+        ]
+      },
       "population": [
         {
           "extension": [
@@ -639,6 +695,14 @@
       ]
     },
     {
+      "code": {
+        "coding": [
+          {
+            "system": "https://rook.lakeraven.com/fhir/CodeSystem/definition-clause-id",
+            "code": "childhood-immunizations#numerator-8"
+          }
+        ]
+      },
       "population": [
         {
           "extension": [

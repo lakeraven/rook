@@ -23,6 +23,14 @@
   ],
   "group": [
     {
+      "code": {
+        "coding": [
+          {
+            "system": "https://rook.lakeraven.com/fhir/CodeSystem/definition-clause-id",
+            "code": "statin-therapy-for-the-prevention-and-treatment-of-cardiovascular-disease#numerator-1"
+          }
+        ]
+      },
       "population": [
         {
           "extension": [
@@ -174,6 +182,14 @@
       ]
     },
     {
+      "code": {
+        "coding": [
+          {
+            "system": "https://rook.lakeraven.com/fhir/CodeSystem/definition-clause-id",
+            "code": "statin-therapy-for-the-prevention-and-treatment-of-cardiovascular-disease#numerator-2"
+          }
+        ]
+      },
       "population": [
         {
           "extension": [

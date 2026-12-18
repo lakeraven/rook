@@ -23,6 +23,14 @@
   ],
   "group": [
     {
+      "code": {
+        "coding": [
+          {
+            "system": "https://rook.lakeraven.com/fhir/CodeSystem/definition-clause-id",
+            "code": "tobacco-cessation#numerator-1"
+          }
+        ]
+      },
       "population": [
         {
           "extension": [
@@ -90,6 +98,14 @@
       ]
     },
     {
+      "code": {
+        "coding": [
+          {
+            "system": "https://rook.lakeraven.com/fhir/CodeSystem/definition-clause-id",
+            "code": "tobacco-cessation#numerator-2"
+          }
+        ]
+      },
       "population": [
         {
           "extension": [
@@ -157,6 +173,14 @@
       ]
     },
     {
+      "code": {
+        "coding": [
+          {
+            "system": "https://rook.lakeraven.com/fhir/CodeSystem/definition-clause-id",
+            "code": "tobacco-cessation#numerator-3"
+          }
+        ]
+      },
       "population": [
         {
           "extension": [

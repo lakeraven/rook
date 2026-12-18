@@ -23,6 +23,14 @@
   ],
   "group": [
     {
+      "code": {
+        "coding": [
+          {
+            "system": "https://rook.lakeraven.com/fhir/CodeSystem/definition-clause-id",
+            "code": "diabetes-nephropathy-assessment#numerator-1"
+          }
+        ]
+      },
       "population": [
         {
           "extension": [

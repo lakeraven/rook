@@ -2,6 +2,7 @@
 
 require "fhir_models"
 require "rook/reporting_period"
+require "rook/definitions/fhir_measure"
 
 module Rook
   # Engine-neutral measure result, backed by a FHIR R4 MeasureReport.
@@ -57,6 +58,7 @@ module Rook
       end
 
       period = ReportingPeriod.wrap(period)
+      reference, numerator_clause = measure_reference(measure)
       group = {
         population: [
           population_entry("denominator", denominator),
@@ -65,12 +67,13 @@ module Rook
       }
       # A zero denominator has no meaningful proportion: omit measureScore
       # entirely (the #rate reader projects an absent score as 0.0).
+      group[:code] = { coding: [ { system: Definitions::FhirMeasure::CLAUSE_ID_SYSTEM, code: numerator_clause } ] } if numerator_clause
       group[:measureScore] = { value: (numerator.to_f / denominator).round(4) } if denominator.positive?
 
       attributes = {
         status: "complete",
         type: "summary",
-        measure: measure_reference(measure),
+        measure: reference,
         period: period.to_fhir_period,
         improvementNotation: {
           coding: [ { system: IMPROVEMENT_NOTATION_SYSTEM, code: improvement_notation.to_s } ]
@@ -83,12 +86,19 @@ module Rook
       new(measure: measure, period: period, measure_report: report, care_gaps: care_gaps)
     end
 
-    # The MeasureReport's `measure`: the generated FHIR Measure's canonical and version
-    # ("<canonical>|<release>", rook#236) for a measure that cites definition clauses, else the
-    # id-based canonical. Fails closed when the citations do not name one topic in one release.
+    # [the MeasureReport's `measure`, the group's numerator clause id]: for a measure that cites
+    # definition clauses, the generated FHIR Measure's canonical and version
+    # ("<canonical>|<release>", rook#236) and the one numerator clause it counts; for one without
+    # citations, the id-based canonical and no clause. Fails closed when the citations do not name
+    # one topic in one release and one numerator, and for a class that inherits its citations.
     def self.measure_reference(measure)
       all = measure.class.respond_to?(:citations) ? measure.class.citations : []
-      return "#{MEASURE_CANONICAL_BASE}/#{measure.id}" if all.empty?
+      if all.empty?
+        inherited = measure.class.ancestors.drop(1).find { |a| a.respond_to?(:citations) && a.citations.any? }
+        raise ArgumentError, "#{measure.class} cites no clauses of its own but #{inherited} does" if inherited
+
+        return [ "#{MEASURE_CANONICAL_BASE}/#{measure.id}", nil ]
+      end
 
       citations = all.reject { |citation| citation.clause_id.start_with?("populations#") }
 
@@ -104,8 +114,10 @@ module Rook
               "and releases #{releases.inspect}"
       end
 
-      require "rook/definitions"
-      "#{Definitions::FhirMeasure.canonical(measure.definition_program, slugs.first)}|#{releases.first}"
+      numerators = citations.map(&:clause_id).select { |id| id.split("#", 2).last.start_with?("numerator-") }
+      raise ArgumentError, "#{measure.class} must cite exactly one numerator clause, got #{numerators.inspect}" unless numerators.size == 1
+
+      [ "#{Definitions::FhirMeasure.canonical(measure.definition_program, slugs.first)}|#{releases.first}", numerators.first ]
     end
     private_class_method :measure_reference
 

@@ -23,6 +23,14 @@
   ],
   "group": [
     {
+      "code": {
+        "coding": [
+          {
+            "system": "https://rook.lakeraven.com/fhir/CodeSystem/definition-clause-id",
+            "code": "diabetes-glycemic-control#numerator-1"
+          }
+        ]
+      },
       "population": [
         {
           "extension": [
@@ -69,6 +77,14 @@
       ]
     },
     {
+      "code": {
+        "coding": [
+          {
+            "system": "https://rook.lakeraven.com/fhir/CodeSystem/definition-clause-id",
+            "code": "diabetes-glycemic-control#numerator-2"
+          }
+        ]
+      },
       "population": [
         {
           "extension": [
@@ -115,6 +131,14 @@
       ]
     },
     {
+      "code": {
+        "coding": [
+          {
+            "system": "https://rook.lakeraven.com/fhir/CodeSystem/definition-clause-id",
+            "code": "diabetes-glycemic-control#numerator-3"
+          }
+        ]
+      },
       "population": [
         {
           "extension": [
@@ -161,6 +185,14 @@
       ]
     },
     {
+      "code": {
+        "coding": [
+          {
+            "system": "https://rook.lakeraven.com/fhir/CodeSystem/definition-clause-id",
+            "code": "diabetes-glycemic-control#numerator-4"
+          }
+        ]
+      },
       "population": [
         {
           "extension": [

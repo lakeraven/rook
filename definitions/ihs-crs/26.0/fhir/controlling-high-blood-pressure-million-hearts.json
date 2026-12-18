@@ -23,6 +23,14 @@
   ],
   "group": [
     {
+      "code": {
+        "coding": [
+          {
+            "system": "https://rook.lakeraven.com/fhir/CodeSystem/definition-clause-id",
+            "code": "controlling-high-blood-pressure-million-hearts#numerator-1"
+          }
+        ]
+      },
       "population": [
         {
           "extension": [
@@ -111,6 +119,14 @@
       ]
     },
     {
+      "code": {
+        "coding": [
+          {
+            "system": "https://rook.lakeraven.com/fhir/CodeSystem/definition-clause-id",
+            "code": "controlling-high-blood-pressure-million-hearts#numerator-2"
+          }
+        ]
+      },
       "population": [
         {
           "extension": [
@@ -199,6 +215,14 @@
       ]
     },
     {
+      "code": {
+        "coding": [
+          {
+            "system": "https://rook.lakeraven.com/fhir/CodeSystem/definition-clause-id",
+            "code": "controlling-high-blood-pressure-million-hearts#numerator-3"
+          }
+        ]
+      },
       "population": [
         {
           "extension": [

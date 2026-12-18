@@ -23,6 +23,14 @@
   ],
   "group": [
     {
+      "code": {
+        "coding": [
+          {
+            "system": "https://rook.lakeraven.com/fhir/CodeSystem/definition-clause-id",
+            "code": "colorectal-cancer-screening#numerator-1"
+          }
+        ]
+      },
       "population": [
         {
           "extension": [
@@ -90,6 +98,14 @@
       ]
     },
     {
+      "code": {
+        "coding": [
+          {
+            "system": "https://rook.lakeraven.com/fhir/CodeSystem/definition-clause-id",
+            "code": "colorectal-cancer-screening#numerator-2"
+          }
+        ]
+      },
       "population": [
         {
           "extension": [

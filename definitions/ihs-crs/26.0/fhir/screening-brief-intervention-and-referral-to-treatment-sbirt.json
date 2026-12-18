@@ -23,6 +23,14 @@
   ],
   "group": [
     {
+      "code": {
+        "coding": [
+          {
+            "system": "https://rook.lakeraven.com/fhir/CodeSystem/definition-clause-id",
+            "code": "screening-brief-intervention-and-referral-to-treatment-sbirt#numerator-1"
+          }
+        ]
+      },
       "population": [
         {
           "extension": [
@@ -111,6 +119,14 @@
       ]
     },
     {
+      "code": {
+        "coding": [
+          {
+            "system": "https://rook.lakeraven.com/fhir/CodeSystem/definition-clause-id",
+            "code": "screening-brief-intervention-and-referral-to-treatment-sbirt#numerator-2"
+          }
+        ]
+      },
       "population": [
         {
           "extension": [
