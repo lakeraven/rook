@@ -652,6 +652,7 @@ module Rook
       # stored wider than +columns+ + 1 cells.
       class SheetReader
         Pending = Struct.new(:column, :type, :style, :value, :inline, :formula)
+        ClosingNode = Struct.new(:local_name)
 
         SHEET_DATA = %w[worksheet sheetData].freeze
         ROW = %w[worksheet sheetData row].freeze
@@ -775,7 +776,7 @@ module Rook
 
         # The collector only needs the local name of the element that closes.
         def nil_node(path)
-          Struct.new(:local_name).new(path.last.delete_prefix("?"))
+          ClosingNode.new(path.last.delete_prefix("?"))
         end
 
         def start_row(reference)
