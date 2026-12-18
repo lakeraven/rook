@@ -17,6 +17,8 @@ class DefinitionsFhirMeasureTest < Minitest::Test
   SCORING_SYSTEM = "http://terminology.hl7.org/CodeSystem/measure-scoring"
   POPULATION_SYSTEM = "http://terminology.hl7.org/CodeSystem/measure-population"
   CLAUSE_ID_EXTENSION = "https://rook.lakeraven.com/fhir/StructureDefinition/definition-clause-id"
+  CLAUSE_ID_SYSTEM = "https://rook.lakeraven.com/fhir/CodeSystem/definition-clause-id"
+  GROUP_KEYS = %w[code population].freeze
   CANONICAL_BASE = "https://rook.lakeraven.com/fhir/Measure"
   GLYCEMIC = "diabetes-glycemic-control"
   PREVALENCE = "diabetes-prevalence"
@@ -198,6 +200,9 @@ class DefinitionsFhirMeasureTest < Minitest::Test
       groups = measure.fetch("group")
       assert_equal numerators.size, groups.size, "#{slug}: one group per numerator"
       numerators.each_with_index do |numerator, i|
+        assert_equal GROUP_KEYS, groups[i].keys, "#{slug} group #{i + 1} keys in order (code first)"
+        assert_equal({ "coding" => [ { "system" => CLAUSE_ID_SYSTEM, "code" => numerator.fetch("id") } ] },
+                     groups[i]["code"], "#{slug} group #{i + 1} code is its numerator clause id")
         populations = groups[i].fetch("population")
         expected = denominators + [ numerator ]
         assert_equal expected.map { |c| c.fetch("id") }, populations.map { |p| clause_id(p) }, "#{slug} group #{i + 1} clause ids"
@@ -326,6 +331,17 @@ class DefinitionsFhirMeasureTest < Minitest::Test
     require "rook/measure_result"
     assert_equal "#{Rook::MeasureResult::MEASURE_CANONICAL_BASE}/hrsa-uds-x", fhir_measure.canonical("hrsa-uds", "x")
     assert_equal CLAUSE_ID_EXTENSION, fhir_measure::CLAUSE_ID_EXTENSION
+  end
+
+  def test_clause_id_system
+    assert fhir_measure.const_defined?(:CLAUSE_ID_SYSTEM, false), "FhirMeasure::CLAUSE_ID_SYSTEM is not defined"
+    assert_equal CLAUSE_ID_SYSTEM, fhir_measure::CLAUSE_ID_SYSTEM
+  end
+
+  def test_glycemic_control_group_codes_name_its_numerators
+    codes = committed_measure(GLYCEMIC).fetch("group").map { |group| group.dig("code", "coding", 0, "code") }
+    assert_includes codes, "#{GLYCEMIC}#numerator-2"
+    assert_includes codes, "#{GLYCEMIC}#numerator-4"
   end
 
   # --- wired into extract, the lock and check ------------------------------
