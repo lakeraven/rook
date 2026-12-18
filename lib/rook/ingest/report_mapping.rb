@@ -38,6 +38,9 @@ module Rook
     # rescues +SystemCallError+ (the +Errno+ family), +Psych::Exception+,
     # +EncodingError+, and +InvalidMappingError+ raised while building into
     # +InvalidMappingError+ naming the file basename.
+    # An optional top-level +sheet+ names the workbook sheet an .xlsx extract
+    # is read from (default: the first sheet); it follows the +name+ rules and
+    # is at most 31 characters. A CSV load ignores it.
     # +name+ and +version+ are non-empty strings with no leading or trailing
     # whitespace, and they are frozen. +name+, +version+, column names, and
     # codes keys also reject +\p{C}+. A bare YAML integer version is rejected.
@@ -46,7 +49,9 @@ module Rook
     class ReportMapping
       KINDS = %w[encounter encounter_diagnosis lab procedure blood_pressure].freeze
       COLUMN_TYPES = %w[text date decimal].freeze
-      TOP_LEVEL_KEYS = %w[name version columns resources].freeze
+      TOP_LEVEL_KEYS = %w[name version columns resources sheet].freeze
+      # Excel caps a sheet name at 31 characters.
+      SHEET_NAME_MAX = 31
       COLUMN_KEYS = %w[name type format codes].freeze
       ENCOUNTER_KEYS = %w[kind patient date key status class].freeze
       DIAGNOSIS_KEYS = %w[kind patient date code system].freeze
@@ -83,7 +88,7 @@ module Rook
         :systolic, :diastolic
       )
 
-      attr_reader :name, :version, :resources
+      attr_reader :name, :version, :resources, :sheet
 
       def self.load(path)
         basename = File.basename(path.to_s)
@@ -107,6 +112,7 @@ module Rook
         require_known_keys(data, TOP_LEVEL_KEYS, "mapping")
         @name = require_string(data, "name")
         @version = require_string(data, "version")
+        @sheet = parse_sheet(data)
         @columns = parse_columns(data["columns"]).freeze
         @by_name = @columns.to_h { |column| [ column.name, column ] }
         @names = @columns.map(&:name).freeze
@@ -149,6 +155,17 @@ module Rook
         return if unknown.empty?
 
         raise InvalidMappingError, "unknown #{what} key #{unknown.first.inspect}"
+      end
+
+      # Optional. The workbook sheet an .xlsx extract is read from; a present
+      # key must be valid, so a null is rejected.
+      def parse_sheet(data)
+        return nil unless data.key?("sheet")
+
+        name = freeze_token(data["sheet"], "sheet", invisible: true)
+        raise InvalidMappingError, "sheet must be at most #{SHEET_NAME_MAX} characters" if name.length > SHEET_NAME_MAX
+
+        name
       end
 
       def require_string(data, key)

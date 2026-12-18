@@ -15,6 +15,8 @@ PATH
       csv (~> 3.3)
       fhir_models (~> 4.3)
       json (>= 2.13)
+      nokogiri (>= 1.18, < 2)
+      rubyzip (~> 3.0)
 
 GEM
   remote: https://rubygems.org/
@@ -158,6 +160,7 @@ GEM
       rubocop-performance (>= 1.24)
       rubocop-rails (>= 2.30)
     ruby-progressbar (1.13.0)
+    rubyzip (3.7.1)
     securerandom (0.4.1)
     simpleidn (0.3.0)
     sys-uname (1.5.1)
