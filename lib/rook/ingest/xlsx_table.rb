@@ -3,6 +3,8 @@
 require "bigdecimal"
 require "date"
 require "nokogiri"
+require "set"
+require "zlib"
 require "zip"
 
 module Rook
@@ -23,11 +25,14 @@ module Rook
     #    +xl/macrosheets/+ part), no macro-enabled content type and no
     #    vbaProject relationship type, judged on the parsed (entity-decoded)
     #    +[Content_Types].xml+ and +xl/_rels/workbook.xml.rels+ values;
-    # 3. the bytes the entries ACTUALLY inflate to stay within +max_bytes+.
+    # 3. the bytes the entries ACTUALLY inflate to stay within +max_bytes+,
+    #    and each entry's CRC-32 matches its central directory record.
     #    Declared sizes are never trusted; inflating stops as soon as the
     #    budget is exceeded and nothing is written to disk;
-    # 4. +xl/workbook.xml+ (+date1904+, the sheet list, the chosen sheet,
-    #    which must not be hidden);
+    # 4. the main workbook part, found as the one officeDocument relationship
+    #    of +_rels/.rels+ (+date1904+, the sheet list, the chosen sheet, which
+    #    must not be hidden), with its relationships read from its own
+    #    +_rels+ part;
     # 5. the sheet's row count stays within +max_rows+ data rows;
     # 6. (the caller) a formula anywhere in the sheet read.
     #
@@ -43,6 +48,12 @@ module Rook
     # (+max_elements+), checked as the parts are read. A row never stores more
     # than +columns+ + 1 cells: the extra slot only marks a non-empty cell
     # beyond the mapping's width.
+    #
+    # Structure that two readers could resolve differently is unreadable: zip
+    # entry names equal ignoring case, a repeated relationship Id, sheet names
+    # equal ignoring case, and +si+ or +t+ outside the main namespace in the
+    # shared strings. Excel +_xHHHH_+ escapes in string text are decoded before
+    # the text is validated, and shared strings are interned.
     #
     # Rejections raise Rejection and structural failures raise Unreadable;
     # the caller maps them onto ExtractRejectedError and
@@ -82,6 +93,7 @@ module Rook
       MACRO_PART = %r{(\A|/)vbaproject\.bin\z|\Axl/macrosheets/}
       MACRO_CONTENT_TYPE = /macroenabled|vbaproject|macrosheet/i
       NUMBER_TEXT = /\A-?\d+(\.\d+)?([eE][+-]?\d+)?\z/
+      ESCAPE = /_x([0-9A-Fa-f]{4})_/
       INDEX_TEXT = /\A\d{1,9}\z/
       HIDDEN_STATES = %w[hidden veryHidden].freeze
 
@@ -101,12 +113,13 @@ module Rook
         Zip::File.open(path) do |zip|
           reject_duplicate_entries(path, zip.entries.size)
           entries = zip.entries.reject(&:directory?).to_h { |entry| [ entry.name, entry ] }
+          reject_folded_duplicates(entries.keys)
           budget = ElementBudget.new(max_elements)
           reject_macro_parts(entries)
           reject_macro_content_type(entries["[Content_Types].xml"], max_bytes, budget)
           enforce_expanded_bound(entries.values, max_bytes)
 
-          package = Package.new(entries, budget)
+          package = Package.new(entries, budget, sheet)
           sheet_part = package.sheet_part(sheet)
           styles = package.date_styles
           strings = package.shared_strings
@@ -153,6 +166,14 @@ module Rook
         record.byteslice(32, 8).unpack1("Q<")
       end
 
+      # Two entry names that differ only in case would read as one part on a
+      # case-insensitive file system and as two on another.
+      def reject_folded_duplicates(names)
+        return if names.uniq { |name| name.downcase(:fold) }.size == names.size
+
+        raise Unreadable, "zip entry names that differ only in case"
+      end
+
       def reject_macro_parts(entries)
         return unless entries.keys.any? { |name| name.downcase.match?(MACRO_PART) }
 
@@ -173,16 +194,21 @@ module Rook
         raise Rejection, "the workbook is macro-enabled, which is never read" if macro
       end
 
-      # Counts the bytes each entry really inflates to, across all entries.
+      # Counts the bytes each entry really inflates to, across all entries,
+      # and checks each entry's CRC-32 over those bytes against the one the
+      # central directory records.
       def enforce_expanded_bound(entries, max_bytes)
         total = 0
         entries.each do |entry|
+          crc = 0
           entry.get_input_stream do |io|
             while (chunk = io.read(CHUNK))
               total += chunk.bytesize
               raise_over_bound(max_bytes) if total > max_bytes
+              crc = Zlib.crc32(chunk, crc)
             end
           end
+          raise Unreadable, "an entry does not match its checksum" unless crc == entry.crc
         end
       end
 
@@ -228,6 +254,26 @@ module Rook
           else yield type, node, path
           end
         end
+      end
+
+      # Decodes Excel's +_xHHHH_+ escapes (four hex digits, either case) in one
+      # left-to-right pass, so +_x005F_+ yields a literal underscore and the
+      # output is never decoded again. A surrogate code unit alone has no
+      # character and is unreadable.
+      def decode_escapes(text)
+        return text unless text.include?("_x")
+
+        text.gsub(ESCAPE) do
+          code = Regexp.last_match(1).to_i(16)
+          raise Unreadable, "bad character escape" if (0xD800..0xDFFF).cover?(code)
+
+          [ code ].pack("U")
+        end
+      end
+
+      # An xsd:boolean attribute value: 1 or true, surrounding whitespace ignored.
+      def xml_true?(value)
+        %w[1 true].include?(value.to_s.strip)
       end
 
       # Excel serial (a String of the raw cell text) to a Date, or nil when it
@@ -302,13 +348,21 @@ module Rook
         end
       end
 
-      # The parts of the package this reader needs, found through the
-      # workbook's relationships.
+      # The parts of the package this reader needs. The main workbook part is
+      # the target of the one officeDocument relationship in +_rels/.rels+; its
+      # relationships live in +<dir>/_rels/<name>.rels+ and the sheet, styles
+      # and shared-strings targets are resolved against its directory.
       class Package
-        def initialize(entries, budget)
+        OFFICE_DOCUMENT = %r{/officeDocument\z}
+        ROOT_RELATIONSHIPS = "_rels/.rels"
+
+        def initialize(entries, budget, wanted)
           @entries = entries
           @budget = budget
-          @relationships = read_relationships
+          @wanted = wanted
+          @main = main_part
+          @directory = File.dirname(@main)
+          @relationships = read_relationships(rels_part(@main), @directory)
           read_workbook
         end
 
@@ -360,10 +414,11 @@ module Rook
           strings = []
           builder = TextCollector.new
           XlsxTable.walk(stream(part), @budget) do |type, node|
+            reject_foreign_text(type, node)
             if type == :start && node.local_name == "si"
               builder.reset
             elsif type == :end && node.local_name == "si"
-              strings << builder.text
+              strings << -builder.text
             else
               builder.feed(type, node)
             end
@@ -372,6 +427,29 @@ module Rook
         end
 
         private
+
+        # +si+ and +t+ count only in the main namespace, so a foreign element
+        # of that name must not be read as text by one reader and skipped by
+        # another.
+        def reject_foreign_text(type, node)
+          return unless type == :start && %w[si t].include?(node.local_name) && node.namespace_uri != MAIN_NS
+
+          raise Unreadable, "foreign-namespace #{node.local_name} in shared strings"
+        end
+
+        def main_part
+          raise Unreadable, "no package relationships" unless @entries.key?(ROOT_RELATIONSHIPS)
+
+          found = read_relationships(ROOT_RELATIONSHIPS, ".").values.select { |rel| rel[:type].match?(OFFICE_DOCUMENT) }
+          raise Unreadable, "not exactly one main part" unless found.size == 1
+
+          found.first[:target]
+        end
+
+        def rels_part(part)
+          directory = File.dirname(part)
+          [ (directory == "." ? nil : directory), "_rels", "#{File.basename(part)}.rels" ].compact.join("/")
+        end
 
         def date_number_format?(id, formats)
           number = Integer(id.to_s, 10)
@@ -392,47 +470,108 @@ module Rook
         def read_workbook
           @sheets = []
           @date1904 = false
-          scopes = [ {} ]
-          XlsxTable.walk_scoped(stream("xl/workbook.xml"), @budget) do |type, node, path|
+          scope = RelationshipPrefixes.new
+          names = Set.new
+          XlsxTable.walk_scoped(stream(@main), @budget) do |type, node, path|
             if type == :end
-              scopes.pop
+              scope.leave
               next
             end
             next unless type == :start
 
-            scopes.push(scopes.last.merge(node.namespaces))
+            scope.enter(node)
             case path
-            when %w[workbook workbookPr] then @date1904 = %w[1 true].include?(node.attribute("date1904").to_s.downcase)
-            when %w[workbook sheets sheet]
-              @sheets << [ node.attribute("name").to_s, relationship_id(node, scopes.last), node.attribute("state").to_s ]
+            when %w[workbook workbookPr] then @date1904 = XlsxTable.xml_true?(node.attribute("date1904"))
+            when %w[workbook sheets sheet] then add_sheet(node, scope, names)
             end
           end
         end
 
-        # Only an +id+ attribute in the relationships namespace counts,
-        # whatever prefix the writer chose; a plain or foreign +id+ is ignored.
-        # +scope+ holds the namespace declarations in force on the element.
-        def relationship_id(node, scope)
-          prefixes = scope.filter_map { |name, uri| name.delete_prefix("xmlns:") if uri == REL_NS && name.start_with?("xmlns:") }
-          prefixes.filter_map { |prefix| node.attribute("#{prefix}:id") }.first
+        # The relationship id is resolved only for the sheet that will be
+        # read (the one asked for, else the first), so its cost does not grow
+        # with the number of sheets.
+        def add_sheet(node, scope, names)
+          name = node.attribute("name").to_s
+          raise Unreadable, "two sheets with one name" unless names.add?(name.downcase(:fold))
+
+          chosen = @wanted ? name == @wanted : @sheets.empty?
+          @sheets << [ name, chosen ? scope.relationship_id(node) : nil, node.attribute("state").to_s ]
         end
 
-        def read_relationships
-          part = "xl/_rels/workbook.xml.rels"
+        # Relationships of +part+ by Id, targets resolved against +base+. A
+        # repeated Id is unreadable: two readers could pick different ones.
+        def read_relationships(part, base)
           raise Unreadable, "no relationships" unless @entries.key?(part)
 
           relationships = {}
           XlsxTable.walk(stream(part), @budget) do |type, node|
             next unless type == :start && node.local_name == "Relationship"
-            next if node.attribute("TargetMode").to_s.casecmp?("External")
 
-            target = File.expand_path(node.attribute("Target").to_s, "/xl")[1..]
-            type = node.attribute("Type").to_s
-            raise Rejection, "the workbook holds a macro relationship, which is never read" if type.match?(MACRO_RELATIONSHIP)
+            id = node.attribute("Id")
+            raise Unreadable, "repeated relationship Id" if relationships.key?(id)
 
-            relationships[node.attribute("Id")] = { type: type, target: target }
+            relationships[id] = relationship(node, base)
           end
-          relationships
+          relationships.reject { |_id, rel| rel[:external] }
+        end
+
+        def relationship(node, base)
+          type = node.attribute("Type").to_s
+          raise Rejection, "the workbook holds a macro relationship, which is never read" if type.match?(MACRO_RELATIONSHIP)
+
+          target = File.expand_path(node.attribute("Target").to_s, "/#{base == '.' ? '' : base}")[1..]
+          { type: type, target: target, external: node.attribute("TargetMode").to_s.casecmp?("External") }
+        end
+      end
+
+      # The prefixes bound to the relationships namespace at the current
+      # element. Each element pushes only the declarations it makes and its
+      # end pops them, so the work per element is its own declarations, not
+      # the scope it inherits.
+      class RelationshipPrefixes
+        def initialize
+          @bindings = Hash.new { |hash, prefix| hash[prefix] = [] }
+          @declared = []
+          @active = {}
+        end
+
+        def enter(node)
+          @declared.push(node.attribute_count.positive? ? declare(node) : [])
+        end
+
+        def leave
+          @declared.pop.each do |prefix|
+            @bindings[prefix].pop
+            refresh(prefix)
+          end
+        end
+
+        # Only an +id+ attribute in the relationships namespace counts,
+        # whatever prefix the writer chose; a plain or foreign +id+ is ignored.
+        def relationship_id(node)
+          @active.each_key { |prefix| (id = node.attribute("#{prefix}:id")) && (return id) }
+          nil
+        end
+
+        private
+
+        def declare(node)
+          node.attributes.filter_map do |name, uri|
+            next unless name.start_with?("xmlns:")
+
+            prefix = name.delete_prefix("xmlns:")
+            @bindings[prefix].push(uri)
+            refresh(prefix)
+            prefix
+          end
+        end
+
+        def refresh(prefix)
+          if @bindings[prefix].last == REL_NS
+            @active[prefix] = true
+          else
+            @active.delete(prefix)
+          end
         end
       end
 
@@ -449,7 +588,10 @@ module Rook
           @phonetic = 0
         end
 
-        attr_reader :text
+        # The collected text with its +_xHHHH_+ escapes decoded.
+        def text
+          XlsxTable.decode_escapes(@text)
+        end
 
         def feed(type, node)
           case type
