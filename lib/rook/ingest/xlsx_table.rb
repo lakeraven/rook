@@ -55,6 +55,14 @@ module Rook
     # shared strings. Excel +_xHHHH_+ escapes in string text are decoded before
     # the text is validated, and shared strings are interned.
     #
+    # No string may hold more than +max_cell_chars+ characters (after escape
+    # decoding), whether a shared string, referenced or not, or an inline
+    # string; collecting stops as soon as a string cannot fit. The text of
+    # every stored cell (header, numbers and cells beyond the mapped width
+    # included, a shared string once per cell that references it) adds up to
+    # at most +max_text_chars+ characters, checked while the sheet is read,
+    # so the work after reading is linear in the decompressed size.
+    #
     # Rejections raise Rejection and structural failures raise Unreadable;
     # the caller maps them onto ExtractRejectedError and
     # ExtractUnreadableError. Neither carries cell text.
@@ -94,6 +102,7 @@ module Rook
       MACRO_CONTENT_TYPE = /macroenabled|vbaproject|macrosheet/i
       NUMBER_TEXT = /\A-?\d+(\.\d+)?([eE][+-]?\d+)?\z/
       ESCAPE = /_x([0-9A-Fa-f]{4})_/
+      ESCAPE_WIDTH = 7
       INDEX_TEXT = /\A\d{1,9}\z/
       HIDDEN_STATES = %w[hidden veryHidden].freeze
 
@@ -109,7 +118,8 @@ module Rook
 
       module_function
 
-      def read(path, max_bytes:, max_rows:, columns:, sheet: nil, max_elements: 4_000_000)
+      def read(path, max_bytes:, max_rows:, columns:, sheet: nil, max_elements: 4_000_000,
+                 max_cell_chars: 32_767, max_text_chars: 64 * 1024 * 1024)
         Zip::File.open(path) do |zip|
           reject_duplicate_entries(path, zip.entries.size)
           entries = zip.entries.reject(&:directory?).to_h { |entry| [ entry.name, entry ] }
@@ -119,11 +129,13 @@ module Rook
           reject_macro_content_type(entries["[Content_Types].xml"], max_bytes, budget)
           enforce_expanded_bound(entries.values, max_bytes)
 
-          package = Package.new(entries, budget, sheet)
+          package = Package.new(entries, budget, sheet, max_cell_chars)
           sheet_part = package.sheet_part(sheet)
           styles = package.date_styles
           strings = package.shared_strings
-          rows, formula = SheetReader.new(strings, styles, max_rows, columns).read(package.stream(sheet_part), budget)
+          reader = SheetReader.new(strings, styles, max_rows, columns,
+                                   max_cell_chars: max_cell_chars, max_text_chars: max_text_chars)
+          rows, formula = reader.read(package.stream(sheet_part), budget)
           Table.new(rows: rows, date1904: package.date1904, formula: formula)
         end
       end
@@ -356,8 +368,9 @@ module Rook
         OFFICE_DOCUMENT = %r{/officeDocument\z}
         ROOT_RELATIONSHIPS = "_rels/.rels"
 
-        def initialize(entries, budget, wanted)
+        def initialize(entries, budget, wanted, max_cell_chars)
           @entries = entries
+          @max_cell_chars = max_cell_chars
           @budget = budget
           @wanted = wanted
           @main = main_part
@@ -412,7 +425,7 @@ module Rook
           return [] unless part
 
           strings = []
-          builder = TextCollector.new
+          builder = TextCollector.new(@max_cell_chars)
           XlsxTable.walk(stream(part), @budget) do |type, node|
             reject_foreign_text(type, node)
             if type == :start && node.local_name == "si"
@@ -578,30 +591,47 @@ module Rook
       # Collects the text of a shared string or inline string: every +t+
       # element, rich-text runs included, and not phonetic (+rPh+) runs.
       class TextCollector
-        def initialize
+        # +limit+ is the most characters a string may hold. Decoding turns each
+        # seven-character escape into one character at best, so raw text past
+        # seven times the limit is over it whatever it decodes to.
+        def initialize(limit)
+          @limit = limit
           reset
         end
 
         def reset
           @text = +""
+          @raw_chars = 0
           @in_t = false
           @phonetic = 0
         end
 
         # The collected text with its +_xHHHH_+ escapes decoded.
         def text
-          XlsxTable.decode_escapes(@text)
+          decoded = XlsxTable.decode_escapes(@text)
+          raise_over_limit if decoded.length > @limit
+          decoded
         end
 
         def feed(type, node)
           case type
           when :start then start(node.local_name)
           when :end then finish(node.local_name)
-          when :text then @text << node.value.to_s if @in_t && @phonetic.zero?
+          when :text then add(node.value.to_s) if @in_t && @phonetic.zero?
           end
         end
 
         private
+
+        def add(value)
+          @text << value
+          @raw_chars += value.length
+          raise_over_limit if @raw_chars > @limit * ESCAPE_WIDTH
+        end
+
+        def raise_over_limit
+          raise Rejection, "a cell holds more than #{@limit} characters"
+        end
 
         def start(name)
           @phonetic += 1 if name == "rPh"
@@ -634,7 +664,9 @@ module Rook
           "is" => %w[t r rPh phoneticPr], "r" => %w[rPr t], "rPh" => %w[t]
         }.freeze
 
-        def initialize(strings, date_styles, max_rows, columns)
+        def initialize(strings, date_styles, max_rows, columns, max_cell_chars:, max_text_chars:)
+          @max_text_chars = max_text_chars
+          @text_chars = 0
           @strings = strings
           @date_styles = date_styles
           @max_rows = max_rows
@@ -646,7 +678,7 @@ module Rook
           @seen = nil
           @pending = nil
           @collect_v = false
-          @inline = TextCollector.new
+          @inline = TextCollector.new(max_cell_chars)
           @in_inline = false
         end
 
@@ -820,7 +852,17 @@ module Rook
           end
 
           cell = build_cell(pending)
-          store(pending.column, cell) if cell
+          return unless cell
+
+          count_text(cell.text)
+          store(pending.column, cell)
+        end
+
+        def count_text(text)
+          @text_chars += text.length
+          return if @text_chars <= @max_text_chars
+
+          raise Rejection, "the sheet holds more than #{@max_text_chars} characters of cell text"
         end
 
         # Slot +width+ stands for every column from there on: it only marks

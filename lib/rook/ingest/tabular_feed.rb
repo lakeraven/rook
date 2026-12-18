@@ -122,8 +122,12 @@ module Rook
     # +XLSX_MAX_EXPANDED_BYTES+ across all entries, counted on the bytes
     # actually produced and not on declared sizes, and the sheet at
     # +XLSX_MAX_ROWS+ data rows, and XML parse work at
-    # +XLSX_MAX_XML_ELEMENTS+ elements across every part read; the row cap is checked before any header or
-    # cell. Cell types must fit the column. A date column takes a text cell
+    # +XLSX_MAX_XML_ELEMENTS+ elements across every part read, no string
+    # (shared, referenced or not, or inline) at more than +XLSX_MAX_CELL_CHARS+
+    # characters, and the cell text of the sheet at +XLSX_MAX_TEXT_CHARS+
+    # characters in all, a shared string counted once per cell that references
+    # it. The row and text caps are checked while the sheet is read, before
+    # any header or cell is validated. Cell types must fit the column. A date column takes a text cell
     # (validated like CSV against the mapping +format+) or a whole number cell
     # whose style is a date format, read as an Excel serial (1900 system with
     # serial 60 rejected, or 1904 when the workbook declares it) and stored as
@@ -172,6 +176,10 @@ module Rook
       XLSX_MAX_EXPANDED_BYTES = 64 * 1024 * 1024
       XLSX_MAX_ROWS = 100_000
       XLSX_MAX_XML_ELEMENTS = 4_000_000
+      # Excel's own cell limit, and the characters of cell text a sheet may
+      # carry in all (a shared string counted once per referencing cell).
+      XLSX_MAX_CELL_CHARS = 32_767
+      XLSX_MAX_TEXT_CHARS = 64 * 1024 * 1024
       XLSX_EXTENSION = ".xlsx"
       XLSX_MACRO_EXTENSIONS = %w[.xlsm .xltm .xlam].freeze
       XLSX_OTHER_EXTENSIONS = %w[.xlsb .xls].freeze
@@ -399,7 +407,8 @@ module Rook
       def read_xlsx
         table = XlsxTable.read(
           @path, max_bytes: XLSX_MAX_EXPANDED_BYTES, max_rows: XLSX_MAX_ROWS,
-          max_elements: XLSX_MAX_XML_ELEMENTS, columns: @mapping.columns.size, sheet: @mapping.sheet
+          max_elements: XLSX_MAX_XML_ELEMENTS, columns: @mapping.columns.size, sheet: @mapping.sheet,
+          max_cell_chars: XLSX_MAX_CELL_CHARS, max_text_chars: XLSX_MAX_TEXT_CHARS
         )
         @xlsx_date1904 = table.date1904
         reject_xlsx_formula(table)
