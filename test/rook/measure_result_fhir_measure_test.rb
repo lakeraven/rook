@@ -58,7 +58,9 @@ class Rook::MeasureResultFhirMeasureTest < Minitest::Test
     implements "topic-a#numerator-1", release: "26.0"
   end
 
+  # Cites its one denominator too: a report names its denominator clause (round 2).
   class SyntheticWithPopulationCriterion < SyntheticCitedMeasure
+    implements "topic-a#denominator-1", release: "26.0"
     implements "topic-a#numerator-1", release: "26.0"
     implements "populations#criterion-1.2.3.1-1", release: "26.0"
   end

@@ -118,6 +118,140 @@ class DefinitionsFhirMeasureInputsTest < Minitest::Test
     assert_left_out(project(documents), PREVALENCE, why: "no page")
   end
 
+  # --- round 2: clause checks ----------------------------------------------
+
+  PAGE_KEYS = (PAGE_LISTS + %w[national_reporting target]).freeze
+
+  # The first clause under `key` of a parsed topic (a list or a single clause), or nil.
+  def first_clause(topic, key)
+    value = topic[key]
+    value.is_a?(Array) ? value.first : value
+  end
+
+  # A committed topic slug that has a clause under `key`.
+  def slug_with_clause(key)
+    slug = D.topic_slugs.find { |s| first_clause(YAML.safe_load(committed_documents.fetch("#{s}.yaml")), key) }
+    refute_nil slug, "no committed topic has a #{key} clause"
+    slug
+  end
+
+  def all_clauses(topic)
+    PAGE_LISTS.flat_map { |key| topic.fetch(key) } + [ topic.fetch("national_reporting"), topic["target"] ].compact
+  end
+
+  # Renames a topic's slug and every clause id prefix with it, so only the slug itself changes.
+  def rename_slug(topic, slug)
+    old = topic.fetch("slug")
+    topic["slug"] = slug
+    all_clauses(topic).each { |clause| clause["id"] = clause.fetch("id").sub(/\A#{Regexp.escape(old)}#/, "#{slug}#") }
+  end
+
+  def test_a_topic_with_one_clause_missing_its_page_is_left_out
+    PAGE_KEYS.each do |key|
+      slug = slug_with_clause(key)
+      documents = with_topic_edit(slug) do |topic|
+        assert all_clauses(topic).size > 1, "#{slug} has more than one clause"
+        first_clause(topic, key).delete("page")
+      end
+      assert_left_out(project(documents), slug, why: "#{key} clause without a page")
+    end
+  end
+
+  def test_a_topic_with_a_string_page_is_left_out
+    documents = with_topic_edit(PREVALENCE) { |topic| topic["numerators"].first["page"] = "11" }
+    assert_left_out(project(documents), PREVALENCE, why: "String page \"11\"")
+  end
+
+  def test_a_topic_with_a_page_below_one_is_left_out
+    { "page 0" => 0, "page -1" => -1, "page 9.0" => 9.0 }.each do |why, page|
+      documents = with_topic_edit(PREVALENCE) { |topic| topic["patient_lists"].first["page"] = page }
+      assert_left_out(project(documents), PREVALENCE, why: why)
+    end
+  end
+
+  def test_a_population_clause_id_outside_the_topic_is_left_out
+    %w[denominators numerators].each do |key|
+      { "another topic's id" => "diabetes-glycemic-control##{key.chomp('s')}-1",
+        "an id without the slug" => "#{key.chomp('s')}-1",
+        "an Integer id" => 7 }.each do |why, id|
+        documents = with_topic_edit(PREVALENCE) { |topic| topic[key].first["id"] = id }
+        assert_left_out(project(documents), PREVALENCE, why: "#{key}: #{why}")
+      end
+    end
+  end
+
+  def test_a_population_clause_without_text_is_left_out
+    %w[denominators numerators].each do |key|
+      { "empty text" => "", "nil text" => nil, "Integer text" => 3 }.each do |why, text|
+        documents = with_topic_edit(PREVALENCE) { |topic| topic[key].first["text"] = text }
+        assert_left_out(project(documents), PREVALENCE, why: "#{key}: #{why}")
+      end
+    end
+  end
+
+  def test_two_clauses_sharing_an_id_are_left_out
+    numerator_twice = with_topic_edit(PREVALENCE) do |topic|
+      topic["numerators"][1]["id"] = topic["numerators"][0]["id"]
+    end
+    assert_left_out(project(numerator_twice), PREVALENCE, why: "two numerators share an id")
+    across_lists = with_topic_edit(PREVALENCE) do |topic|
+      topic["definitions"].first["id"] = topic["denominators"].first["id"]
+    end
+    assert_left_out(project(across_lists), PREVALENCE, why: "a definition shares the denominator's id")
+  end
+
+  def test_a_topic_without_a_title_or_section_is_left_out
+    %w[title section].each do |key|
+      { "empty" => "", "nil" => nil, "a number" => 2.1 }.each do |why, value|
+        documents = with_topic_edit(PREVALENCE) { |topic| topic[key] = value }
+        assert_left_out(project(documents), PREVALENCE, why: "#{key} #{why}")
+      end
+    end
+  end
+
+  def test_a_slug_outside_the_slug_pattern_is_left_out
+    [ "Diabetes-Prevalence", "diabetes--prevalence", "diabetes_prevalence", "-diabetes-prevalence" ].each do |bad|
+      documents = committed_documents
+      topic = YAML.safe_load(documents.delete("#{PREVALENCE}.yaml"))
+      rename_slug(topic, bad)
+      result = project(documents.merge("#{bad}.yaml" => YAML.dump(topic)))
+      refute result.files.key?("fhir/#{bad}.json"), "slug #{bad.inspect} must not be projected"
+      refute_empty skipped_naming(result, "#{bad}: "), "skipped must name #{bad.inspect}: #{result.skipped.inspect}"
+      assert_equal 25, result.files.size, "slug #{bad.inspect}: every other topic is still projected"
+    end
+  end
+
+  def test_a_slug_that_differs_from_its_file_name_is_left_out
+    other = "#{PREVALENCE}-synthetic"
+    documents = with_topic_edit(PREVALENCE) { |topic| rename_slug(topic, other) }
+    result = project(documents)
+    refute result.files.key?("fhir/#{other}.json"), "a slug that differs from its file name is not projected"
+    refute result.files.key?("fhir/#{PREVALENCE}.json"), "nor under its file name"
+    named = skipped_naming(result, "#{other}: ") + skipped_naming(result, "#{PREVALENCE}: ")
+    refute_empty named, "skipped must name the topic: #{result.skipped.inspect}"
+    assert_equal 25, result.files.size
+  end
+
+  # --- round 2: status ----------------------------------------------------------
+
+  def test_a_status_outside_active_retired_draft_raises
+    documents = committed_documents
+    [ "final", "Active", "unknown", "", nil, :active ].each do |status|
+      assert_raises(ArgumentError, "status #{status.inspect}") do
+        fhir_measure.project(program: D::PROGRAM, release: D::RELEASE, status: status, documents: documents)
+      end
+    end
+  end
+
+  def test_each_allowed_status_projects
+    documents = committed_documents
+    %w[active retired draft].each do |status|
+      result = fhir_measure.project(program: D::PROGRAM, release: D::RELEASE, status: status, documents: documents)
+      assert_equal 26, result.files.size, status
+      result.files.each_value { |json| assert_equal status, JSON.parse(json)["status"] }
+    end
+  end
+
   def test_two_documents_with_one_slug_are_both_named_and_neither_projected
     documents = committed_documents
     copy = "#{PREVALENCE}-synthetic-copy.yaml"
