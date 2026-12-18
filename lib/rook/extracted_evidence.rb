@@ -66,6 +66,11 @@ module Rook
     def self.tag(resource, source)
       return resource unless source.respond_to?(:document_extracted?) && source.document_extracted?
 
+      # A feed that hands over something that is not a resource is malformed,
+      # not a TypeError: the same error the feeds raise for other bad shapes.
+      raise Rook::Ingest::MalformedResourceError, "document feed resource is not an object" unless resource.is_a?(Hash)
+      raise Rook::Ingest::MalformedResourceError, "document feed resource meta is not an object" unless resource["meta"].nil? || resource["meta"].is_a?(Hash)
+
       meta = (resource["meta"] ||= {})
       tags = meta["tag"]
       tags = tags.is_a?(Hash) ? [ tags ] : Array(tags)
@@ -167,12 +172,18 @@ module Rook
           agents.each do |agent|
             return nil unless agent.is_a?(Hash)
 
-            who = ExtractedEvidence.send(:lineage_reference, agent["who"])
+            # An extractor identity that cannot be compared (identifier-only,
+            # urn:uuid, contained, malformed) cannot be ruled out.
+            who = ExtractedEvidence.send(:comparable_reference, agent["who"])
             return nil unless who
 
             blocked << who
-            on_behalf_of = ExtractedEvidence.send(:lineage_reference, agent["onBehalfOf"])
-            blocked << on_behalf_of if on_behalf_of
+            next if agent["onBehalfOf"].nil?
+
+            on_behalf_of = ExtractedEvidence.send(:comparable_reference, agent["onBehalfOf"])
+            return nil unless on_behalf_of
+
+            blocked << on_behalf_of
           end
         end
         blocked
@@ -182,7 +193,7 @@ module Rook
         return true if source.is_a?(String) && provenance.dig("meta", "source") == source
 
         targets = provenance["target"]
-        return true unless targets.is_a?(Array)
+        return true unless targets.is_a?(Array) && !targets.empty?
 
         targets.any? do |target|
           reference = ExtractedEvidence.send(:lineage_reference, target)
@@ -197,30 +208,55 @@ module Rook
         agents = agents.select { |a| a.is_a?(Hash) }
         agents.each_with_index do |agent, index|
           next unless ExtractedEvidence.send(:agent_code?, agent, "verifier")
+          next if ExtractedEvidence.send(:other_participant_code?, agent)
 
           reference = ExtractedEvidence.send(:who_reference, agent)
           next unless ExtractedEvidence.send(:person?, agent["who"], reference) && @people[reference] && @counts[reference] == 1
           next unless on_behalf_of_ok?(agent, blocked)
 
-          others = agents.each_with_index.filter_map do |other, i|
-            ExtractedEvidence.send(:normalize, ExtractedEvidence.send(:who_reference, other)) unless i == index
-          end
+          others = other_references(agents, index)
+          next if others.nil?
+
           return reference unless (others + blocked).include?(reference)
         end
         nil
       end
 
-      # A verifier's own onBehalfOf, when present, must name a Practitioner or
-      # RelatedPerson that is not the extractor.
+      # The who and onBehalfOf of every agent but the one at +index+, or nil
+      # when any of them cannot be compared with the verifier.
+      def other_references(agents, index)
+        references = []
+        agents.each_with_index do |other, i|
+          next if i == index
+
+          who = ExtractedEvidence.send(:comparable_reference, other["who"])
+          return nil unless who
+
+          references << who
+          next if other["onBehalfOf"].nil?
+
+          on_behalf_of = ExtractedEvidence.send(:comparable_reference, other["onBehalfOf"])
+          return nil unless on_behalf_of
+
+          references << on_behalf_of
+        end
+        references
+      end
+
+      # A verifier's own onBehalfOf, when present, must resolve to exactly one
+      # untagged Practitioner or RelatedPerson in the set that is not the
+      # extractor.
       def on_behalf_of_ok?(agent, blocked)
         return true if agent["onBehalfOf"].nil?
 
-        reference = ExtractedEvidence.send(:lineage_reference, agent["onBehalfOf"])
-        !reference.nil? && PERSON_REFERENCE.match?(reference) && !blocked.include?(reference)
+        reference = ExtractedEvidence.send(:comparable_reference, agent["onBehalfOf"])
+        !reference.nil? && PERSON_REFERENCE.match?(reference) && @people[reference] == true &&
+          @counts[reference] == 1 && !blocked.include?(reference)
       end
     end
 
     PEOPLE = %w[Practitioner RelatedPerson].freeze
+    COMPARABLE_REFERENCE = %r{\A(?:[A-Za-z][A-Za-z0-9+.\-]*://[^?#\s]*/)?([A-Z][A-Za-z]+)/([A-Za-z0-9\-.]{1,64})(?:/_history/[A-Za-z0-9\-.]{1,64})?\z}
     NORMAL_REFERENCE = %r{(?:\A|/)([A-Za-z]+/[A-Za-z0-9\-.]{1,64})(?:/_history/[^/]+)?\z}
 
     # Trailing "Type/id" of a reference (base URL and /_history/<v> stripped).
@@ -247,6 +283,26 @@ module Rook
       return nil unless reference.is_a?(String) && !reference.strip.empty?
 
       normalize(reference.strip)
+    end
+
+    # Strict comparable form of a Reference: relative or absolute Type/id,
+    # optional /_history/<v>, nothing else. Returns the trailing "Type/id", or
+    # nil for an identifier-only, display-only, urn:, contained, trailing-slash
+    # or query-string reference.
+    def self.comparable_reference(ref)
+      reference = ref.is_a?(Hash) ? ref["reference"] : nil
+      return nil unless reference.is_a?(String)
+
+      match = COMPARABLE_REFERENCE.match(reference.strip)
+      match ? "#{match[1]}/#{match[2]}" : nil
+    end
+
+    # True when the agent carries a participant-type code other than verifier
+    # (one agent cannot be both verifier and author or assembler).
+    def self.other_participant_code?(agent)
+      agent["type"]["coding"].any? do |coding|
+        coding.is_a?(Hash) && coding["system"] == PARTICIPANT_TYPE_SYSTEM && coding["code"] != "verifier"
+      end
     end
 
     def self.who_reference(agent)
@@ -277,7 +333,7 @@ module Rook
     end
 
     private_class_method :channel_coding, :channel_tag?, :build, :normalize,
-      :agent_code?, :lineage_reference, :who_reference, :person?, :target_key,
+      :agent_code?, :lineage_reference, :comparable_reference, :other_participant_code?, :who_reference, :person?, :target_key,
       :type_of, :id_of, :source_id_of
   end
 end
