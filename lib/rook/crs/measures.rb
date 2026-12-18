@@ -196,6 +196,14 @@ module Rook
 
         attr_reader :stratum_label
 
+        # The cited User Population denominator of this age range (12 through 17, 18 and older);
+        # nil for any other range, which a MeasureReport refuses.
+        def denominator_clause
+          if @age_range == (12..17) then "depression-screening#denominator-3"
+          elsif @age_range == (18..) then "depression-screening#denominator-4"
+          end
+        end
+
         def id = "crs-v26-depression-screening-#{@stratum_label.downcase.tr(' +', '-')}"
         def title = "Depression Screening (#{@stratum_label})"
         def interpretation = "Higher is better. Numerator = screened for depression or diagnosed with a mood disorder."
@@ -368,9 +376,9 @@ module Rook
         implements AGE_AT_PERIOD_START, release: "26.0"
 
         STRATA = {
-          pediatric: { id: "crs-v26-influenza-6mo-17", label: "6 months-17" },
-          adult: { id: "crs-v26-influenza-18-plus", label: "18+" },
-          elderly: { id: "crs-v26-influenza-65-plus", label: "65+" }
+          pediatric: { id: "crs-v26-influenza-6mo-17", label: "6 months-17", denominator: "influenza#denominator-3" },
+          adult: { id: "crs-v26-influenza-18-plus", label: "18+", denominator: "influenza#denominator-4" },
+          elderly: { id: "crs-v26-influenza-65-plus", label: "65+", denominator: "influenza#denominator-5" }
         }.freeze
 
         def initialize(stratum:, **options)
@@ -383,6 +391,10 @@ module Rook
         attr_reader :stratum
 
         def id = STRATA.fetch(@stratum).fetch(:id)
+
+        # The cited User Population denominator of this stratum (ages 6 months to 17 years, 18 years
+        # and older, 65 years and older).
+        def denominator_clause = STRATA.fetch(@stratum).fetch(:denominator)
         def title = "Influenza Immunization (#{STRATA.fetch(@stratum).fetch(:label)})"
         def interpretation = "Higher is better. Numerator = influenza vaccine, Anaphylaxis contraindication or NMI refusal documented."
 

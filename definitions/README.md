@@ -65,12 +65,20 @@ release, is pinned by `<program>/<release>.lock.json`.
   written for any topic when `source.yaml` is missing, unparsable, of another program or release,
   or has no valid `pdf_sha256`. A single topic is left out when its file does not parse, its
   `kind` is unknown, its `program` or `release` differs, it has no numerators or no
-  denominators, none of its clauses has a page, or another file has the same slug (both files
+  denominators, a clause lacks a `page` or has one that is not an Integer >= 1 (every
+  denominator, numerator, definition, patient list, note, `national_reporting` and non-null
+  `target` clause), a denominator or numerator `id` does not start with `<slug>#` or its `text`
+  is not a non-empty String, two clauses share an `id`, `title` or `section` is not a non-empty
+  String, its `slug` is not lowercase letters and digits joined by single hyphens or differs from
+  its file name without `.yaml`, or another file has the same slug (both files
   are named, neither is projected). `extract` writes the rest, prints `not generated: <entry>`
   to stderr for each and exits 1; `check` prints the same lines and exits non-zero.
 
 A MeasureReport Rook emits for a measure that cites these clauses carries
-`measure` = `<url>|<version>`.
+`measure` = `<url>|<version>`, and its denominator and numerator populations carry the clause id
+of the denominator and numerator they count in the same `definition-clause-id` extension, so
+strata (for example the influenza age groups) stay distinguishable. `FhirMeasure.project` raises
+ArgumentError for a `status` other than active, retired or draft.
 
 ## The schema
 

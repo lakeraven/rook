@@ -14,6 +14,10 @@ module Rook
     # clause, and no `expression` is ever written (no CQL Library exists). Without a valid
     # source.yaml (the provenance of the PDF) no Measure is produced at all.
     module FhirMeasure
+      CANONICAL_BASE = "https://rook.lakeraven.com/fhir/Measure"
+      MEASURE_POPULATION_SYSTEM = "http://terminology.hl7.org/CodeSystem/measure-population"
+      STATUSES = %w[active retired draft].freeze
+      SLUG_PATTERN = /\A[a-z0-9]+(-[a-z0-9]+)*\z/
       CLAUSE_ID_EXTENSION = "https://rook.lakeraven.com/fhir/StructureDefinition/definition-clause-id"
       SCORING_SYSTEM = "http://terminology.hl7.org/CodeSystem/measure-scoring"
       CLAUSE_ID_SYSTEM = "https://rook.lakeraven.com/fhir/CodeSystem/definition-clause-id"
@@ -26,7 +30,7 @@ module Rook
 
       module_function
 
-      def canonical(program, slug) = "#{MeasureResult::MEASURE_CANONICAL_BASE}/#{program}-#{slug}"
+      def canonical(program, slug) = "#{CANONICAL_BASE}/#{program}-#{slug}"
 
       # "active" for the newest pinned release, "retired" for an older one, "draft" otherwise.
       def status_for(release, committed_releases)
@@ -41,6 +45,8 @@ module Rook
       end
 
       def project(program:, release:, status:, documents:)
+        raise ArgumentError, "status must be one of #{STATUSES.join(', ')}, got #{status.inspect}" unless STATUSES.include?(status)
+
         entries, skipped = read_documents(documents)
         source = valid_source(documents["source.yaml"], program, release)
         if source.is_a?(String)
@@ -54,9 +60,10 @@ module Rook
             skipped << "#{slug}: slug shared by #{group.map { |e| e[:name] }.join(', ')}; none projected"
             next
           end
-          files["fhir/#{slug}.json"] = project_topic(program, release, status, source, group.first, skipped)
+          json = project_topic(program, release, status, source, group.first, skipped)
+          files["fhir/#{slug}.json"] = json if json
         end
-        Projection.new(files: files.compact.sort.to_h, skipped: skipped.sort)
+        Projection.new(files: files.sort.to_h, skipped: skipped.sort)
       end
 
       # Every YAML document except source.yaml: [{ name:, slug:, topic: }] for the topics, and the
@@ -71,7 +78,7 @@ module Rook
           if !data.is_a?(Hash)
             skipped << "#{name}: is not a readable YAML mapping"
           elsif data["kind"] == "topic"
-            entries << { name: name, slug: data.fetch("slug", name.delete_suffix(".yaml")), topic: data }
+            entries << { name: name, slug: slug_text(data, name), topic: data }
           elsif !NON_TOPIC_KINDS.include?(data["kind"])
             skipped << "#{name}: unknown kind #{data['kind'].inspect}"
           end
@@ -79,11 +86,19 @@ module Rook
         [ entries, skipped ]
       end
 
+      def slug_text(data, name)
+        slug = data.fetch("slug", name.delete_suffix(".yaml"))
+        slug.is_a?(String) ? slug : name.delete_suffix(".yaml")
+      end
+
       # The Measure JSON of one topic, or nil after naming why it is left out in `skipped`.
       def project_topic(program, release, status, source, entry, skipped)
         slug = entry[:slug]
         topic = entry[:topic]
         problem = topic_problem(program, release, topic)
+        if problem.nil? && entry[:name] != "#{slug}.yaml"
+          problem = "slug differs from its file name #{entry[:name]}"
+        end
         if problem
           skipped << "#{slug}: #{problem}"
           return nil
@@ -100,8 +115,51 @@ module Rook
         return "has no numerators" unless topic["numerators"].is_a?(Array) && !topic["numerators"].empty?
         return "has no denominators" unless topic["denominators"].is_a?(Array) && !topic["denominators"].empty?
 
-        "no clause has a page" if clause_pages(topic).empty?
+        clause_problem(topic) || text_problem(topic)
       end
+
+      def list(topic, key) = topic[key].is_a?(Array) ? topic[key] : nil
+
+      # Every clause the Measure reads: the page lists, national_reporting and a non-null target.
+      def all_clauses(topic)
+        clauses = PAGE_CLAUSES.flat_map { |key| list(topic, key) || [] }
+        clauses << topic["national_reporting"] unless topic["national_reporting"].nil?
+        clauses << topic["target"] unless topic["target"].nil?
+        clauses
+      end
+
+      def clause_problem(topic)
+        clauses = all_clauses(topic)
+        return "a clause is not a mapping" unless clauses.all?(Hash) && PAGE_CLAUSES.all? { |key| list(topic, key) }
+        return "no clause has a page" if clauses.none? { |clause| clause.key?("page") }
+
+        unpaged = clauses.reject { |clause| clause["page"].is_a?(Integer) && clause["page"] >= 1 }
+        return "clause #{unpaged.first['id'].inspect} has no page or a page that is not an Integer >= 1" unless unpaged.empty?
+
+        slug = topic["slug"]
+        %w[denominators numerators].each do |key|
+          topic[key].each do |clause|
+            id = clause["id"]
+            unless id.is_a?(String) && id.start_with?("#{slug}#")
+              return "#{key} clause id #{id.inspect} does not start with #{slug}#"
+            end
+            return "#{key} clause #{id} has no text" unless non_empty_string?(clause["text"])
+          end
+        end
+        ids = clauses.map { |clause| clause["id"] }
+        duplicate = ids.find { |id| ids.count(id) > 1 }
+        "clauses share the id #{duplicate.inspect}" if duplicate
+      end
+
+      def text_problem(topic)
+        %w[title section].each do |key|
+          return "#{key} is not a non-empty String" unless non_empty_string?(topic[key])
+        end
+        slug = topic["slug"]
+        "slug #{slug.inspect} does not match #{SLUG_PATTERN.source}" unless slug.is_a?(String) && slug.match?(SLUG_PATTERN)
+      end
+
+      def non_empty_string?(value) = value.is_a?(String) && !value.empty?
 
       def parse(text)
         YAML.safe_load(text.to_s)
@@ -159,9 +217,7 @@ module Rook
       end
 
       def clause_pages(topic)
-        clauses = PAGE_CLAUSES.flat_map { |key| topic.fetch(key) } +
-                  [ topic.fetch("national_reporting"), topic["target"] ].compact
-        clauses.filter_map { |clause| clause["page"] }
+        all_clauses(topic).filter_map { |clause| clause["page"] }
       end
 
       def page_text(topic)
@@ -172,7 +228,7 @@ module Rook
       def population(program, release, code, clause)
         {
           "extension" => [ { "url" => CLAUSE_ID_EXTENSION, "valueString" => clause.fetch("id") } ],
-          "code" => { "coding" => [ { "system" => MeasureResult::MEASURE_POPULATION_SYSTEM, "code" => code } ] },
+          "code" => { "coding" => [ { "system" => MEASURE_POPULATION_SYSTEM, "code" => code } ] },
           "description" => clause.fetch("text"),
           "criteria" => { "language" => "text/plain",
                           "reference" => "urn:rook:definitions:#{program}:#{release}:#{clause.fetch('id')}" }

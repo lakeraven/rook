@@ -15,7 +15,9 @@ module Rook
     # and each file the locks (the release lock and the shared definitions.lock.json) do not
     # match or that no lock pins; lock writes definitions.lock.json, which pins the fixed set of
     # shared files (LICENSE, README.md, the schema, each program's program.yaml).
-    # All print errors to stderr and exit non-zero; a failed extract writes nothing.
+    # All print errors to stderr and exit non-zero; a failed extract writes nothing. When a topic
+    # is left out of the FHIR Measures, extract still writes the rest, prints `not generated: ...`
+    # for each topic and exits 1.
     class Cli
       USAGE = <<~TEXT
         usage: measure-definitions extract <program> <release> [--out DIR] [--rendering PATH] [--provenance PATH]
