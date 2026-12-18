@@ -199,16 +199,30 @@ class DefinitionsFhirMeasureStrictInputsTest < Minitest::Test
 
   def test_a_clause_page_past_the_page_count_is_left_out
     page_count = YAML.safe_load(committed_documents.fetch("source.yaml")).fetch("page_count")
-    (PAGE_LISTS + %w[national_reporting]).each do |key|
+    (PAGE_LISTS + %w[national_reporting target]).each do |key|
+      slug = slug_with_clause(key)
       [ page_count + 1, 9999 ].each do |page|
-        documents = with_topic_edit(PREVALENCE) do |data|
-          clause = data.fetch(key).is_a?(Array) ? data.fetch(key).first : data.fetch(key)
-          refute_nil clause, "#{PREVALENCE} has a #{key} clause"
+        documents = with_topic_edit(slug) do |data|
+          clause = first_clause(data, key)
+          refute_nil clause, "#{slug} has a #{key} clause"
           clause["page"] = page
         end
-        assert_left_out(project(documents), PREVALENCE, why: "#{key} page #{page} > page_count #{page_count}")
+        assert_left_out(project(documents), slug, why: "#{slug} #{key} page #{page} > page_count #{page_count}")
       end
     end
+  end
+
+  # The first clause under `key` of a parsed topic (a list or a single clause), or nil.
+  def first_clause(data, key)
+    value = data[key]
+    value.is_a?(Array) ? value.first : value
+  end
+
+  # A committed topic slug that has a clause under `key`; fails loudly when none has one.
+  def slug_with_clause(key)
+    slug = D.topic_slugs.find { |s| first_clause(topic(s), key) }
+    refute_nil slug, "no committed topic has a #{key} clause"
+    slug
   end
 
   def test_a_clause_page_equal_to_the_page_count_still_projects
