@@ -20,6 +20,7 @@ module Rook
     #   default_rendering, default_provenance  paths of the committed inputs
     #   rendering_name                         the rendering's file name, recorded in every file
     #   recorded_sha256(provenance_text)       the rendering sha256 the provenance note records
+    #   project_fhir_measures?                 optional; true when the release also projects FHIR Measures
     #   hand_written                           names (under <release>/) of files kept by hand but locked
     #   parse(text, program:, release:, source:)
     #                                          {"populations" => Hash, "topics" => [Hash, ...]}
@@ -54,25 +55,29 @@ module Rook
         end
 
         # Writes the release under `out` and returns the sorted paths written, relative to `out`.
+        # `skipped` (an Array) receives one entry per topic left out of the FHIR projection.
         # `hand_written_root` is the definitions/ directory that holds the hand-written files the
         # lock pins (source.yaml); it defaults to the repository's own.
-        def call(program:, release:, out:, rendering: nil, provenance: nil, hand_written_root: DEFINITIONS_ROOT)
-          new(program, release, rendering, provenance, hand_written_root).write(out)
+        def call(program:, release:, out:, rendering: nil, provenance: nil, hand_written_root: DEFINITIONS_ROOT,
+                 skipped: [])
+          new(program, release, rendering, provenance, hand_written_root, skipped).write(out)
         end
 
         # The files of the release as { path relative to definitions/ => bytes }, without writing any.
-        def build(program:, release:, rendering: nil, provenance: nil, hand_written_root: DEFINITIONS_ROOT)
-          new(program, release, rendering, provenance, hand_written_root).build
+        def build(program:, release:, rendering: nil, provenance: nil, hand_written_root: DEFINITIONS_ROOT,
+                  skipped: [])
+          new(program, release, rendering, provenance, hand_written_root, skipped).build
         end
       end
 
-      def initialize(program, release, rendering, provenance, hand_written_root)
+      def initialize(program, release, rendering, provenance, hand_written_root, skipped = [])
         @program = program
         @release = release
         @layout = self.class.layout_for(program, release)
         @rendering = rendering || @layout.default_rendering
         @provenance = provenance || @layout.default_provenance
         @hand_written_root = hand_written_root
+        @skipped = skipped
       end
 
       def write(out)
@@ -95,6 +100,7 @@ module Rook
         topics.each { |topic| files["#{release_dir}/#{topic.fetch('slug')}.yaml"] = YamlWriter.dump(topic) }
         files["#{release_dir}/populations.yaml"] = YamlWriter.dump(populations)
         files["#{release_dir}/index.yaml"] = YamlWriter.dump(index)
+        add_fhir_measures(files)
         files["#{release_dir}.json"] = "#{JSON.pretty_generate(release_document(populations, index, topics))}\n"
         files["#{release_dir}.lock.json"] = Lock.build(release: @release, files: lock_inputs(files))
         files.sort.to_h
@@ -103,6 +109,27 @@ module Rook
       private
 
       def release_dir = "#{@program}/#{@release}"
+
+      # FHIR Measures (rook#236) for a layout that projects them, from the in-memory YAML and the
+      # hand-written source.yaml. Topics left out are appended to the caller's `skipped` list, never silently lost.
+      def add_fhir_measures(files)
+        return unless @layout.respond_to?(:project_fhir_measures?) && @layout.project_fhir_measures?
+
+        documents = files.to_h { |rel, bytes| [ rel.delete_prefix("#{release_dir}/"), bytes ] }
+                         .select { |name, _| name.end_with?(".yaml") && !name.include?("/") }
+        documents["source.yaml"] = read_hand_written("source.yaml") if @layout.hand_written.include?("source.yaml")
+        committed = self.class.committed.select { |program, _| program == @program }.map(&:last)
+        projection = FhirMeasure.project(program: @program, release: @release,
+                                         status: FhirMeasure.status_for(@release, committed),
+                                         documents: documents)
+        @skipped.concat(projection.skipped)
+        projection.files.each { |name, bytes| files["#{release_dir}/#{name}"] = bytes }
+      end
+
+      def read_hand_written(name)
+        path = File.join(@hand_written_root, release_dir, name)
+        File.file?(path) ? File.read(path, encoding: Encoding::UTF_8) : nil
+      end
 
       def sha256
         @sha256 ||= @layout.recorded_sha256(read(@provenance, "provenance note"))

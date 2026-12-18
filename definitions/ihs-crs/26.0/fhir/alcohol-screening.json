@@ -1,0 +1,546 @@
+{
+  "resourceType": "Measure",
+  "url": "https://rook.lakeraven.com/fhir/Measure/ihs-crs-alcohol-screening",
+  "version": "26.0",
+  "title": "Alcohol Screening",
+  "status": "active",
+  "scoring": {
+    "coding": [
+      {
+        "system": "http://terminology.hl7.org/CodeSystem/measure-scoring",
+        "code": "proportion"
+      }
+    ]
+  },
+  "relatedArtifact": [
+    {
+      "type": "citation",
+      "label": "ihs-crs 26.0 §2.5.1",
+      "display": "IHS Clinical Reporting System (BGP), National GPRA/GPRAMA Report, Performance Measure List and Definitions, Version 26.0, March 2026",
+      "citation": "IHS Clinical Reporting System (BGP), National GPRA/GPRAMA Report, Performance Measure List and Definitions, Version 26.0, March 2026, section 2.5.1, pages 66-68. PDF sha256 3f30ad4409e88c352be53e79082e77cc225f5462a09eaf5aa4441ca84586a4a4",
+      "url": "https://www.ihs.gov/sites/crs/themes/responsive2017/display_objects/documents/crsv26/GPRAMeasuresV260.pdf"
+    }
+  ],
+  "group": [
+    {
+      "population": [
+        {
+          "extension": [
+            {
+              "url": "https://rook.lakeraven.com/fhir/StructureDefinition/definition-clause-id",
+              "valueString": "alcohol-screening#denominator-1"
+            }
+          ],
+          "code": {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/measure-population",
+                "code": "denominator"
+              }
+            ]
+          },
+          "description": "Active Clinical Plus BH patients ages 9 through 75 years.",
+          "criteria": {
+            "language": "text/plain",
+            "reference": "urn:rook:definitions:ihs-crs:26.0:alcohol-screening#denominator-1"
+          }
+        },
+        {
+          "extension": [
+            {
+              "url": "https://rook.lakeraven.com/fhir/StructureDefinition/definition-clause-id",
+              "valueString": "alcohol-screening#denominator-2"
+            }
+          ],
+          "code": {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/measure-population",
+                "code": "denominator"
+              }
+            ]
+          },
+          "description": "Female Active Clinical patients ages 14 through 46 (child-bearing age).",
+          "criteria": {
+            "language": "text/plain",
+            "reference": "urn:rook:definitions:ihs-crs:26.0:alcohol-screening#denominator-2"
+          }
+        },
+        {
+          "extension": [
+            {
+              "url": "https://rook.lakeraven.com/fhir/StructureDefinition/definition-clause-id",
+              "valueString": "alcohol-screening#denominator-3"
+            }
+          ],
+          "code": {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/measure-population",
+                "code": "denominator"
+              }
+            ]
+          },
+          "description": "Female Active Clinical patients ages 14 to 46 screened for alcohol use during the Report Period, not including refusals. Note: This denominator does not include patients with a screening refusal or an alcohol-related diagnosis or patient education.",
+          "criteria": {
+            "language": "text/plain",
+            "reference": "urn:rook:definitions:ihs-crs:26.0:alcohol-screening#denominator-3"
+          }
+        },
+        {
+          "extension": [
+            {
+              "url": "https://rook.lakeraven.com/fhir/StructureDefinition/definition-clause-id",
+              "valueString": "alcohol-screening#denominator-4"
+            }
+          ],
+          "code": {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/measure-population",
+                "code": "denominator"
+              }
+            ]
+          },
+          "description": "User Population patients ages 9 through 75.",
+          "criteria": {
+            "language": "text/plain",
+            "reference": "urn:rook:definitions:ihs-crs:26.0:alcohol-screening#denominator-4"
+          }
+        },
+        {
+          "extension": [
+            {
+              "url": "https://rook.lakeraven.com/fhir/StructureDefinition/definition-clause-id",
+              "valueString": "alcohol-screening#denominator-5"
+            }
+          ],
+          "code": {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/measure-population",
+                "code": "denominator"
+              }
+            ]
+          },
+          "description": "User Population patients ages 9 through 75 screened for alcohol use during the Report Period, not including refusals or patient education. Note: This denominator does not include patients with a screening refusal or an alcohol-related diagnosis or patient education.",
+          "criteria": {
+            "language": "text/plain",
+            "reference": "urn:rook:definitions:ihs-crs:26.0:alcohol-screening#denominator-5"
+          }
+        },
+        {
+          "extension": [
+            {
+              "url": "https://rook.lakeraven.com/fhir/StructureDefinition/definition-clause-id",
+              "valueString": "alcohol-screening#numerator-1"
+            }
+          ],
+          "code": {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/measure-population",
+                "code": "numerator"
+              }
+            ]
+          },
+          "description": "Patients screened for alcohol use or who had an alcohol-related diagnosis during the Report Period (with Denominators 1, 4). Note: This numerator does not include refusals or alcohol-related patient education.",
+          "criteria": {
+            "language": "text/plain",
+            "reference": "urn:rook:definitions:ihs-crs:26.0:alcohol-screening#numerator-1"
+          }
+        }
+      ]
+    },
+    {
+      "population": [
+        {
+          "extension": [
+            {
+              "url": "https://rook.lakeraven.com/fhir/StructureDefinition/definition-clause-id",
+              "valueString": "alcohol-screening#denominator-1"
+            }
+          ],
+          "code": {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/measure-population",
+                "code": "denominator"
+              }
+            ]
+          },
+          "description": "Active Clinical Plus BH patients ages 9 through 75 years.",
+          "criteria": {
+            "language": "text/plain",
+            "reference": "urn:rook:definitions:ihs-crs:26.0:alcohol-screening#denominator-1"
+          }
+        },
+        {
+          "extension": [
+            {
+              "url": "https://rook.lakeraven.com/fhir/StructureDefinition/definition-clause-id",
+              "valueString": "alcohol-screening#denominator-2"
+            }
+          ],
+          "code": {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/measure-population",
+                "code": "denominator"
+              }
+            ]
+          },
+          "description": "Female Active Clinical patients ages 14 through 46 (child-bearing age).",
+          "criteria": {
+            "language": "text/plain",
+            "reference": "urn:rook:definitions:ihs-crs:26.0:alcohol-screening#denominator-2"
+          }
+        },
+        {
+          "extension": [
+            {
+              "url": "https://rook.lakeraven.com/fhir/StructureDefinition/definition-clause-id",
+              "valueString": "alcohol-screening#denominator-3"
+            }
+          ],
+          "code": {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/measure-population",
+                "code": "denominator"
+              }
+            ]
+          },
+          "description": "Female Active Clinical patients ages 14 to 46 screened for alcohol use during the Report Period, not including refusals. Note: This denominator does not include patients with a screening refusal or an alcohol-related diagnosis or patient education.",
+          "criteria": {
+            "language": "text/plain",
+            "reference": "urn:rook:definitions:ihs-crs:26.0:alcohol-screening#denominator-3"
+          }
+        },
+        {
+          "extension": [
+            {
+              "url": "https://rook.lakeraven.com/fhir/StructureDefinition/definition-clause-id",
+              "valueString": "alcohol-screening#denominator-4"
+            }
+          ],
+          "code": {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/measure-population",
+                "code": "denominator"
+              }
+            ]
+          },
+          "description": "User Population patients ages 9 through 75.",
+          "criteria": {
+            "language": "text/plain",
+            "reference": "urn:rook:definitions:ihs-crs:26.0:alcohol-screening#denominator-4"
+          }
+        },
+        {
+          "extension": [
+            {
+              "url": "https://rook.lakeraven.com/fhir/StructureDefinition/definition-clause-id",
+              "valueString": "alcohol-screening#denominator-5"
+            }
+          ],
+          "code": {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/measure-population",
+                "code": "denominator"
+              }
+            ]
+          },
+          "description": "User Population patients ages 9 through 75 screened for alcohol use during the Report Period, not including refusals or patient education. Note: This denominator does not include patients with a screening refusal or an alcohol-related diagnosis or patient education.",
+          "criteria": {
+            "language": "text/plain",
+            "reference": "urn:rook:definitions:ihs-crs:26.0:alcohol-screening#denominator-5"
+          }
+        },
+        {
+          "extension": [
+            {
+              "url": "https://rook.lakeraven.com/fhir/StructureDefinition/definition-clause-id",
+              "valueString": "alcohol-screening#numerator-2"
+            }
+          ],
+          "code": {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/measure-population",
+                "code": "numerator"
+              }
+            ]
+          },
+          "description": "Patients with alcohol-related patient education during the Report Period (with Denominator 4).",
+          "criteria": {
+            "language": "text/plain",
+            "reference": "urn:rook:definitions:ihs-crs:26.0:alcohol-screening#numerator-2"
+          }
+        }
+      ]
+    },
+    {
+      "population": [
+        {
+          "extension": [
+            {
+              "url": "https://rook.lakeraven.com/fhir/StructureDefinition/definition-clause-id",
+              "valueString": "alcohol-screening#denominator-1"
+            }
+          ],
+          "code": {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/measure-population",
+                "code": "denominator"
+              }
+            ]
+          },
+          "description": "Active Clinical Plus BH patients ages 9 through 75 years.",
+          "criteria": {
+            "language": "text/plain",
+            "reference": "urn:rook:definitions:ihs-crs:26.0:alcohol-screening#denominator-1"
+          }
+        },
+        {
+          "extension": [
+            {
+              "url": "https://rook.lakeraven.com/fhir/StructureDefinition/definition-clause-id",
+              "valueString": "alcohol-screening#denominator-2"
+            }
+          ],
+          "code": {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/measure-population",
+                "code": "denominator"
+              }
+            ]
+          },
+          "description": "Female Active Clinical patients ages 14 through 46 (child-bearing age).",
+          "criteria": {
+            "language": "text/plain",
+            "reference": "urn:rook:definitions:ihs-crs:26.0:alcohol-screening#denominator-2"
+          }
+        },
+        {
+          "extension": [
+            {
+              "url": "https://rook.lakeraven.com/fhir/StructureDefinition/definition-clause-id",
+              "valueString": "alcohol-screening#denominator-3"
+            }
+          ],
+          "code": {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/measure-population",
+                "code": "denominator"
+              }
+            ]
+          },
+          "description": "Female Active Clinical patients ages 14 to 46 screened for alcohol use during the Report Period, not including refusals. Note: This denominator does not include patients with a screening refusal or an alcohol-related diagnosis or patient education.",
+          "criteria": {
+            "language": "text/plain",
+            "reference": "urn:rook:definitions:ihs-crs:26.0:alcohol-screening#denominator-3"
+          }
+        },
+        {
+          "extension": [
+            {
+              "url": "https://rook.lakeraven.com/fhir/StructureDefinition/definition-clause-id",
+              "valueString": "alcohol-screening#denominator-4"
+            }
+          ],
+          "code": {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/measure-population",
+                "code": "denominator"
+              }
+            ]
+          },
+          "description": "User Population patients ages 9 through 75.",
+          "criteria": {
+            "language": "text/plain",
+            "reference": "urn:rook:definitions:ihs-crs:26.0:alcohol-screening#denominator-4"
+          }
+        },
+        {
+          "extension": [
+            {
+              "url": "https://rook.lakeraven.com/fhir/StructureDefinition/definition-clause-id",
+              "valueString": "alcohol-screening#denominator-5"
+            }
+          ],
+          "code": {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/measure-population",
+                "code": "denominator"
+              }
+            ]
+          },
+          "description": "User Population patients ages 9 through 75 screened for alcohol use during the Report Period, not including refusals or patient education. Note: This denominator does not include patients with a screening refusal or an alcohol-related diagnosis or patient education.",
+          "criteria": {
+            "language": "text/plain",
+            "reference": "urn:rook:definitions:ihs-crs:26.0:alcohol-screening#denominator-5"
+          }
+        },
+        {
+          "extension": [
+            {
+              "url": "https://rook.lakeraven.com/fhir/StructureDefinition/definition-clause-id",
+              "valueString": "alcohol-screening#numerator-3"
+            }
+          ],
+          "code": {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/measure-population",
+                "code": "numerator"
+              }
+            ]
+          },
+          "description": "Patients who screened positive for alcohol use (with Denominators 3 and 5).",
+          "criteria": {
+            "language": "text/plain",
+            "reference": "urn:rook:definitions:ihs-crs:26.0:alcohol-screening#numerator-3"
+          }
+        }
+      ]
+    },
+    {
+      "population": [
+        {
+          "extension": [
+            {
+              "url": "https://rook.lakeraven.com/fhir/StructureDefinition/definition-clause-id",
+              "valueString": "alcohol-screening#denominator-1"
+            }
+          ],
+          "code": {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/measure-population",
+                "code": "denominator"
+              }
+            ]
+          },
+          "description": "Active Clinical Plus BH patients ages 9 through 75 years.",
+          "criteria": {
+            "language": "text/plain",
+            "reference": "urn:rook:definitions:ihs-crs:26.0:alcohol-screening#denominator-1"
+          }
+        },
+        {
+          "extension": [
+            {
+              "url": "https://rook.lakeraven.com/fhir/StructureDefinition/definition-clause-id",
+              "valueString": "alcohol-screening#denominator-2"
+            }
+          ],
+          "code": {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/measure-population",
+                "code": "denominator"
+              }
+            ]
+          },
+          "description": "Female Active Clinical patients ages 14 through 46 (child-bearing age).",
+          "criteria": {
+            "language": "text/plain",
+            "reference": "urn:rook:definitions:ihs-crs:26.0:alcohol-screening#denominator-2"
+          }
+        },
+        {
+          "extension": [
+            {
+              "url": "https://rook.lakeraven.com/fhir/StructureDefinition/definition-clause-id",
+              "valueString": "alcohol-screening#denominator-3"
+            }
+          ],
+          "code": {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/measure-population",
+                "code": "denominator"
+              }
+            ]
+          },
+          "description": "Female Active Clinical patients ages 14 to 46 screened for alcohol use during the Report Period, not including refusals. Note: This denominator does not include patients with a screening refusal or an alcohol-related diagnosis or patient education.",
+          "criteria": {
+            "language": "text/plain",
+            "reference": "urn:rook:definitions:ihs-crs:26.0:alcohol-screening#denominator-3"
+          }
+        },
+        {
+          "extension": [
+            {
+              "url": "https://rook.lakeraven.com/fhir/StructureDefinition/definition-clause-id",
+              "valueString": "alcohol-screening#denominator-4"
+            }
+          ],
+          "code": {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/measure-population",
+                "code": "denominator"
+              }
+            ]
+          },
+          "description": "User Population patients ages 9 through 75.",
+          "criteria": {
+            "language": "text/plain",
+            "reference": "urn:rook:definitions:ihs-crs:26.0:alcohol-screening#denominator-4"
+          }
+        },
+        {
+          "extension": [
+            {
+              "url": "https://rook.lakeraven.com/fhir/StructureDefinition/definition-clause-id",
+              "valueString": "alcohol-screening#denominator-5"
+            }
+          ],
+          "code": {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/measure-population",
+                "code": "denominator"
+              }
+            ]
+          },
+          "description": "User Population patients ages 9 through 75 screened for alcohol use during the Report Period, not including refusals or patient education. Note: This denominator does not include patients with a screening refusal or an alcohol-related diagnosis or patient education.",
+          "criteria": {
+            "language": "text/plain",
+            "reference": "urn:rook:definitions:ihs-crs:26.0:alcohol-screening#denominator-5"
+          }
+        },
+        {
+          "extension": [
+            {
+              "url": "https://rook.lakeraven.com/fhir/StructureDefinition/definition-clause-id",
+              "valueString": "alcohol-screening#numerator-4"
+            }
+          ],
+          "code": {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/measure-population",
+                "code": "numerator"
+              }
+            ]
+          },
+          "description": "Patients screened for alcohol use, had an alcohol-related diagnosis, or received alcohol-related patient education during the Report Period (with Denominator 2). Note: This numerator does not include refusals.",
+          "criteria": {
+            "language": "text/plain",
+            "reference": "urn:rook:definitions:ihs-crs:26.0:alcohol-screening#numerator-4"
+          }
+        }
+      ]
+    }
+  ]
+}

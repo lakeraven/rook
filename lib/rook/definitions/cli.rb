@@ -67,8 +67,10 @@ module Rook
 
       def extract(program, release, options)
         root = options[:root] || Extract::DEFINITIONS_ROOT
-        written = Extract.call(program: program, release: release, out: root,
+        skipped = []
+        written = Extract.call(program: program, release: release, out: root, skipped: skipped,
                                rendering: options[:rendering], provenance: options[:provenance])
+        skipped.each { |entry| @stderr.puts("not generated: #{entry}") }
         @stdout.puts("wrote #{written.size} files under #{root}")
         0
       end

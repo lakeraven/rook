@@ -1,0 +1,328 @@
+{
+  "resourceType": "Measure",
+  "url": "https://rook.lakeraven.com/fhir/Measure/ihs-crs-statin-therapy-to-reduce-cardiovascular-disease-risk-in-patients-with-diabetes",
+  "version": "26.0",
+  "title": "Statin Therapy to Reduce Cardiovascular Disease Risk in Patients with Diabetes",
+  "status": "active",
+  "scoring": {
+    "coding": [
+      {
+        "system": "http://terminology.hl7.org/CodeSystem/measure-scoring",
+        "code": "proportion"
+      }
+    ]
+  },
+  "relatedArtifact": [
+    {
+      "type": "citation",
+      "label": "ihs-crs 26.0 §2.1.4",
+      "display": "IHS Clinical Reporting System (BGP), National GPRA/GPRAMA Report, Performance Measure List and Definitions, Version 26.0, March 2026",
+      "citation": "IHS Clinical Reporting System (BGP), National GPRA/GPRAMA Report, Performance Measure List and Definitions, Version 26.0, March 2026, section 2.1.4, pages 14-21. PDF sha256 3f30ad4409e88c352be53e79082e77cc225f5462a09eaf5aa4441ca84586a4a4",
+      "url": "https://www.ihs.gov/sites/crs/themes/responsive2017/display_objects/documents/crsv26/GPRAMeasuresV260.pdf"
+    }
+  ],
+  "group": [
+    {
+      "population": [
+        {
+          "extension": [
+            {
+              "url": "https://rook.lakeraven.com/fhir/StructureDefinition/definition-clause-id",
+              "valueString": "statin-therapy-to-reduce-cardiovascular-disease-risk-in-patients-with-diabetes#denominator-1"
+            }
+          ],
+          "code": {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/measure-population",
+                "code": "denominator"
+              }
+            ]
+          },
+          "description": "User Pop Diabetic patients, defined as User Population patients diagnosed with diabetes prior to the Report Period, and at least two visits during the Report Period, and two DM-related visits ever or DM entry on the Problem List, ages 40 through 75; and User Pop Diabetic patients with documented atherosclerotic cardiovascular disease (ASCVD) or age 20 through 75 with a low-density lipoprotein (LDL) greater than or equal to (≥) 190 or an active diagnosis of familial hypercholesterolemia or age 40 through 75 with a 10-year ASCVD risk score of greater than or equal to (≥) 20%. Broken down by age groups.",
+          "criteria": {
+            "language": "text/plain",
+            "reference": "urn:rook:definitions:ihs-crs:26.0:statin-therapy-to-reduce-cardiovascular-disease-risk-in-patients-with-diabetes#denominator-1"
+          }
+        },
+        {
+          "extension": [
+            {
+              "url": "https://rook.lakeraven.com/fhir/StructureDefinition/definition-clause-id",
+              "valueString": "statin-therapy-to-reduce-cardiovascular-disease-risk-in-patients-with-diabetes#denominator-2"
+            }
+          ],
+          "code": {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/measure-population",
+                "code": "denominator"
+              }
+            ]
+          },
+          "description": "User Pop Diabetic patients, defined as User Population patients diagnosed with diabetes prior to the Report Period, and at least two visits during the Report Period, and two DM-related visits ever or DM entry on the Problem List, ages 39 and under with documented ASCVD or an LDL greater than or equal to (≥) 190 or an active diagnosis of familial hypercholesterolemia.",
+          "criteria": {
+            "language": "text/plain",
+            "reference": "urn:rook:definitions:ihs-crs:26.0:statin-therapy-to-reduce-cardiovascular-disease-risk-in-patients-with-diabetes#denominator-2"
+          }
+        },
+        {
+          "extension": [
+            {
+              "url": "https://rook.lakeraven.com/fhir/StructureDefinition/definition-clause-id",
+              "valueString": "statin-therapy-to-reduce-cardiovascular-disease-risk-in-patients-with-diabetes#denominator-3"
+            }
+          ],
+          "code": {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/measure-population",
+                "code": "denominator"
+              }
+            ]
+          },
+          "description": "User Pop Diabetic patients, defined as User Population patients diagnosed with diabetes prior to the Report Period, and at least two visits during the Report Period, and two DM-related visits ever or DM entry on the Problem List, ages 40 through 75 with documented ASCVD or an LDL greater than or equal to (≥) 190 or an active diagnosis of familial hypercholesterolemia or a 10-year ASCVD risk score of greater than or equal to (≥) 20%.",
+          "criteria": {
+            "language": "text/plain",
+            "reference": "urn:rook:definitions:ihs-crs:26.0:statin-therapy-to-reduce-cardiovascular-disease-risk-in-patients-with-diabetes#denominator-3"
+          }
+        },
+        {
+          "extension": [
+            {
+              "url": "https://rook.lakeraven.com/fhir/StructureDefinition/definition-clause-id",
+              "valueString": "statin-therapy-to-reduce-cardiovascular-disease-risk-in-patients-with-diabetes#denominator-4"
+            }
+          ],
+          "code": {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/measure-population",
+                "code": "denominator"
+              }
+            ]
+          },
+          "description": "User Pop Diabetic patients, defined as User Population patients diagnosed with diabetes prior to the Report Period, and at least two visits during the Report Period, and two DM-related visits ever or DM entry on the Problem List, age 76 and older with documented ASCVD.",
+          "criteria": {
+            "language": "text/plain",
+            "reference": "urn:rook:definitions:ihs-crs:26.0:statin-therapy-to-reduce-cardiovascular-disease-risk-in-patients-with-diabetes#denominator-4"
+          }
+        },
+        {
+          "extension": [
+            {
+              "url": "https://rook.lakeraven.com/fhir/StructureDefinition/definition-clause-id",
+              "valueString": "statin-therapy-to-reduce-cardiovascular-disease-risk-in-patients-with-diabetes#denominator-5"
+            }
+          ],
+          "code": {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/measure-population",
+                "code": "denominator"
+              }
+            ]
+          },
+          "description": "User Pop Diabetic patients, defined as User Population patients diagnosed with diabetes prior to the Report Period, and at least two visits during the Report Period, and two DM-related visits ever or DM entry on the Problem List, ages 40 through 75 with LDL less than (<) 190, no ASCVD or active diagnosis of familial hypercholesterolemia, and no 10-year ASCVD risk score of greater than or equal to (≥) 20%.",
+          "criteria": {
+            "language": "text/plain",
+            "reference": "urn:rook:definitions:ihs-crs:26.0:statin-therapy-to-reduce-cardiovascular-disease-risk-in-patients-with-diabetes#denominator-5"
+          }
+        },
+        {
+          "extension": [
+            {
+              "url": "https://rook.lakeraven.com/fhir/StructureDefinition/definition-clause-id",
+              "valueString": "statin-therapy-to-reduce-cardiovascular-disease-risk-in-patients-with-diabetes#denominator-6"
+            }
+          ],
+          "code": {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/measure-population",
+                "code": "denominator"
+              }
+            ]
+          },
+          "description": "User Pop Diabetic patients, defined as User Population patients diagnosed with diabetes prior to the Report Period, and at least two visits during the Report Period, and two DM-related visits ever or DM entry on the Problem List, ages 40 through 75; and User Pop Diabetic patients with documented ASCVD or age 20 through 75 with an LDL greater than or equal to (≥) 190 or an active diagnosis of familial hypercholesterolemia, or age 40 through 75 with a 10-year ASCVD risk score of greater than or equal to (≥) 20%, including denominator exclusions and exceptions.",
+          "criteria": {
+            "language": "text/plain",
+            "reference": "urn:rook:definitions:ihs-crs:26.0:statin-therapy-to-reduce-cardiovascular-disease-risk-in-patients-with-diabetes#denominator-6"
+          }
+        },
+        {
+          "extension": [
+            {
+              "url": "https://rook.lakeraven.com/fhir/StructureDefinition/definition-clause-id",
+              "valueString": "statin-therapy-to-reduce-cardiovascular-disease-risk-in-patients-with-diabetes#numerator-1"
+            }
+          ],
+          "code": {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/measure-population",
+                "code": "numerator"
+              }
+            ]
+          },
+          "description": "Patients who are statin therapy users during the Report Period or who receive an order (prescription) to receive statin therapy at any point during the Report Period.",
+          "criteria": {
+            "language": "text/plain",
+            "reference": "urn:rook:definitions:ihs-crs:26.0:statin-therapy-to-reduce-cardiovascular-disease-risk-in-patients-with-diabetes#numerator-1"
+          }
+        }
+      ]
+    },
+    {
+      "population": [
+        {
+          "extension": [
+            {
+              "url": "https://rook.lakeraven.com/fhir/StructureDefinition/definition-clause-id",
+              "valueString": "statin-therapy-to-reduce-cardiovascular-disease-risk-in-patients-with-diabetes#denominator-1"
+            }
+          ],
+          "code": {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/measure-population",
+                "code": "denominator"
+              }
+            ]
+          },
+          "description": "User Pop Diabetic patients, defined as User Population patients diagnosed with diabetes prior to the Report Period, and at least two visits during the Report Period, and two DM-related visits ever or DM entry on the Problem List, ages 40 through 75; and User Pop Diabetic patients with documented atherosclerotic cardiovascular disease (ASCVD) or age 20 through 75 with a low-density lipoprotein (LDL) greater than or equal to (≥) 190 or an active diagnosis of familial hypercholesterolemia or age 40 through 75 with a 10-year ASCVD risk score of greater than or equal to (≥) 20%. Broken down by age groups.",
+          "criteria": {
+            "language": "text/plain",
+            "reference": "urn:rook:definitions:ihs-crs:26.0:statin-therapy-to-reduce-cardiovascular-disease-risk-in-patients-with-diabetes#denominator-1"
+          }
+        },
+        {
+          "extension": [
+            {
+              "url": "https://rook.lakeraven.com/fhir/StructureDefinition/definition-clause-id",
+              "valueString": "statin-therapy-to-reduce-cardiovascular-disease-risk-in-patients-with-diabetes#denominator-2"
+            }
+          ],
+          "code": {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/measure-population",
+                "code": "denominator"
+              }
+            ]
+          },
+          "description": "User Pop Diabetic patients, defined as User Population patients diagnosed with diabetes prior to the Report Period, and at least two visits during the Report Period, and two DM-related visits ever or DM entry on the Problem List, ages 39 and under with documented ASCVD or an LDL greater than or equal to (≥) 190 or an active diagnosis of familial hypercholesterolemia.",
+          "criteria": {
+            "language": "text/plain",
+            "reference": "urn:rook:definitions:ihs-crs:26.0:statin-therapy-to-reduce-cardiovascular-disease-risk-in-patients-with-diabetes#denominator-2"
+          }
+        },
+        {
+          "extension": [
+            {
+              "url": "https://rook.lakeraven.com/fhir/StructureDefinition/definition-clause-id",
+              "valueString": "statin-therapy-to-reduce-cardiovascular-disease-risk-in-patients-with-diabetes#denominator-3"
+            }
+          ],
+          "code": {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/measure-population",
+                "code": "denominator"
+              }
+            ]
+          },
+          "description": "User Pop Diabetic patients, defined as User Population patients diagnosed with diabetes prior to the Report Period, and at least two visits during the Report Period, and two DM-related visits ever or DM entry on the Problem List, ages 40 through 75 with documented ASCVD or an LDL greater than or equal to (≥) 190 or an active diagnosis of familial hypercholesterolemia or a 10-year ASCVD risk score of greater than or equal to (≥) 20%.",
+          "criteria": {
+            "language": "text/plain",
+            "reference": "urn:rook:definitions:ihs-crs:26.0:statin-therapy-to-reduce-cardiovascular-disease-risk-in-patients-with-diabetes#denominator-3"
+          }
+        },
+        {
+          "extension": [
+            {
+              "url": "https://rook.lakeraven.com/fhir/StructureDefinition/definition-clause-id",
+              "valueString": "statin-therapy-to-reduce-cardiovascular-disease-risk-in-patients-with-diabetes#denominator-4"
+            }
+          ],
+          "code": {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/measure-population",
+                "code": "denominator"
+              }
+            ]
+          },
+          "description": "User Pop Diabetic patients, defined as User Population patients diagnosed with diabetes prior to the Report Period, and at least two visits during the Report Period, and two DM-related visits ever or DM entry on the Problem List, age 76 and older with documented ASCVD.",
+          "criteria": {
+            "language": "text/plain",
+            "reference": "urn:rook:definitions:ihs-crs:26.0:statin-therapy-to-reduce-cardiovascular-disease-risk-in-patients-with-diabetes#denominator-4"
+          }
+        },
+        {
+          "extension": [
+            {
+              "url": "https://rook.lakeraven.com/fhir/StructureDefinition/definition-clause-id",
+              "valueString": "statin-therapy-to-reduce-cardiovascular-disease-risk-in-patients-with-diabetes#denominator-5"
+            }
+          ],
+          "code": {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/measure-population",
+                "code": "denominator"
+              }
+            ]
+          },
+          "description": "User Pop Diabetic patients, defined as User Population patients diagnosed with diabetes prior to the Report Period, and at least two visits during the Report Period, and two DM-related visits ever or DM entry on the Problem List, ages 40 through 75 with LDL less than (<) 190, no ASCVD or active diagnosis of familial hypercholesterolemia, and no 10-year ASCVD risk score of greater than or equal to (≥) 20%.",
+          "criteria": {
+            "language": "text/plain",
+            "reference": "urn:rook:definitions:ihs-crs:26.0:statin-therapy-to-reduce-cardiovascular-disease-risk-in-patients-with-diabetes#denominator-5"
+          }
+        },
+        {
+          "extension": [
+            {
+              "url": "https://rook.lakeraven.com/fhir/StructureDefinition/definition-clause-id",
+              "valueString": "statin-therapy-to-reduce-cardiovascular-disease-risk-in-patients-with-diabetes#denominator-6"
+            }
+          ],
+          "code": {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/measure-population",
+                "code": "denominator"
+              }
+            ]
+          },
+          "description": "User Pop Diabetic patients, defined as User Population patients diagnosed with diabetes prior to the Report Period, and at least two visits during the Report Period, and two DM-related visits ever or DM entry on the Problem List, ages 40 through 75; and User Pop Diabetic patients with documented ASCVD or age 20 through 75 with an LDL greater than or equal to (≥) 190 or an active diagnosis of familial hypercholesterolemia, or age 40 through 75 with a 10-year ASCVD risk score of greater than or equal to (≥) 20%, including denominator exclusions and exceptions.",
+          "criteria": {
+            "language": "text/plain",
+            "reference": "urn:rook:definitions:ihs-crs:26.0:statin-therapy-to-reduce-cardiovascular-disease-risk-in-patients-with-diabetes#denominator-6"
+          }
+        },
+        {
+          "extension": [
+            {
+              "url": "https://rook.lakeraven.com/fhir/StructureDefinition/definition-clause-id",
+              "valueString": "statin-therapy-to-reduce-cardiovascular-disease-risk-in-patients-with-diabetes#numerator-2"
+            }
+          ],
+          "code": {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/measure-population",
+                "code": "numerator"
+              }
+            ]
+          },
+          "description": "Patients with any of the listed denominator exclusions or exceptions (with Denominator 6). A. Patients with statin-associated muscle symptoms or an allergy to statin medication.",
+          "criteria": {
+            "language": "text/plain",
+            "reference": "urn:rook:definitions:ihs-crs:26.0:statin-therapy-to-reduce-cardiovascular-disease-risk-in-patients-with-diabetes#numerator-2"
+          }
+        }
+      ]
+    }
+  ]
+}

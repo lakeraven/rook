@@ -34,6 +34,9 @@ module Rook
 
         def hand_written = [ "source.yaml" ]
 
+        # The CRS releases also project one FHIR Measure per topic (rook#236).
+        def project_fhir_measures? = true
+
         def parse(text, program:, release:, source:)
           Parser.new(text, program: program, release: release, source: source).parse
         end

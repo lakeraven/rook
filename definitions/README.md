@@ -18,6 +18,7 @@ schema/definition-1.json      the JSON Schema (draft 2020-12) every data file sa
 <program>/<release>/<topic-slug>.yaml  one file per measure topic
 <program>/<release>/populations.yaml   the denominator populations the topics refer to (headings and criteria)
 <program>/<release>/index.yaml         every topic with its section, title, group and markers
+<program>/<release>/fhir/<slug>.json   one FHIR R4 Measure per topic, projected from the YAML (programs that publish them: ihs-crs)
 <program>/<release>.json               the whole release in one file (same content as the YAML files)
 <program>/<release>.lock.json          the sha256 of every file of the release
 definitions.lock.json                  the sha256 of the shared files above (LICENSE, README.md, the schema, each program's program.yaml)
@@ -27,6 +28,38 @@ Today there are two programs. `ihs-crs` is the Indian Health Service Clinical Re
 System National GPRA/GPRAMA Report (release `26.0` committed, `25.0` pending). `hrsa-uds` is the
 Health Resources and Services Administration Uniform Data System (release `2025` pending: its
 rendering is not committed yet, so it has no release directory or lock).
+
+## FHIR Measures
+
+For `ihs-crs`, `<program>/<release>/fhir/<slug>.json` holds one FHIR R4 Measure per topic, so
+a FHIR MeasureReport can name its measure by a canonical URL that is real, versioned and
+traceable to the pinned PDF. It is generated from the YAML files of the release only (never the
+rendering or the PDF), is not a `definition-1` data file, and, like every other file of the
+release, is pinned by `<program>/<release>.lock.json`.
+
+- `url` is the Rook canonical `https://rook.lakeraven.com/fhir/Measure/<program>-<slug>`, the
+  same for every release of a topic. There is no `id`: some slugs are longer than FHIR's 64
+  characters.
+- `version` is the release. `status` is `active` for the newest committed release of the
+  program, `retired` for an older one and `draft` for one not committed or newer.
+- `scoring` is `proportion`.
+- `relatedArtifact` has one `citation` entry: the label (`<program> <release> §<section>`),
+  the source document's title and URL from `source.yaml`, and a citation text that gives the
+  section, the page (`page N`, or `pages A-B` over every clause of the topic) and
+  `PDF sha256 <hash>` from `source.yaml`.
+- There is one `group` per numerator. Its `population` list is every denominator of the topic
+  followed by that numerator. Each population's `description` is the clause `text` verbatim and
+  its `extension` (`https://rook.lakeraven.com/fhir/StructureDefinition/definition-clause-id`)
+  carries the clause id. The YAML records no pairing of denominators with numerators, so none
+  is invented.
+- There is no CQL: no `criteria.expression` is written and the Measure has no `library`, because
+  no CQL Library exists. `criteria` has `language` `text/plain` and a `reference`
+  (`urn:rook:definitions:<program>:<release>:<clause id>`) back to the clause.
+- No Measure is written for a release whose `source.yaml` is missing or has no valid
+  `pdf_sha256`; `extract` then prints `not generated: <topic>: <why>` to stderr.
+
+A MeasureReport Rook emits for a measure that cites these clauses carries
+`measure` = `<url>|<version>`.
 
 ## The schema
 
@@ -174,7 +207,7 @@ the citation can be checked against the published PDF.
 
 ## Regenerating
 
-The topic files, `populations.yaml`, `index.yaml`, `<release>.json` and the lock are
+The topic files, `populations.yaml`, `index.yaml`, `fhir/<slug>.json`, `<release>.json` and the lock are
 written by the extractor from the pinned text rendering of the document, and never edited by
 hand:
 

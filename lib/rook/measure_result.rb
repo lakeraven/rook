@@ -70,7 +70,7 @@ module Rook
       attributes = {
         status: "complete",
         type: "summary",
-        measure: "#{MEASURE_CANONICAL_BASE}/#{measure.id}",
+        measure: measure_reference(measure),
         period: period.to_fhir_period,
         improvementNotation: {
           coding: [ { system: IMPROVEMENT_NOTATION_SYSTEM, code: improvement_notation.to_s } ]
@@ -82,6 +82,32 @@ module Rook
 
       new(measure: measure, period: period, measure_report: report, care_gaps: care_gaps)
     end
+
+    # The MeasureReport's `measure`: the generated FHIR Measure's canonical and version
+    # ("<canonical>|<release>", rook#236) for a measure that cites definition clauses, else the
+    # id-based canonical. Fails closed when the citations do not name one topic in one release.
+    def self.measure_reference(measure)
+      all = measure.class.respond_to?(:citations) ? measure.class.citations : []
+      return "#{MEASURE_CANONICAL_BASE}/#{measure.id}" if all.empty?
+
+      citations = all.reject { |citation| citation.clause_id.start_with?("populations#") }
+
+      unless measure.respond_to?(:definition_program)
+        raise ArgumentError, "#{measure.class} cites definition clauses but has no definition_program"
+      end
+
+      slugs = citations.map { |citation| citation.clause_id.split("#", 2).first }.uniq
+      releases = citations.map(&:release).uniq
+      unless slugs.size == 1 && releases.size == 1
+        raise ArgumentError,
+              "#{measure.class} must cite one topic in one release, got topics #{slugs.inspect} " \
+              "and releases #{releases.inspect}"
+      end
+
+      require "rook/definitions"
+      "#{Definitions::FhirMeasure.canonical(measure.definition_program, slugs.first)}|#{releases.first}"
+    end
+    private_class_method :measure_reference
 
     def self.default_improvement_notation(measure)
       measure.respond_to?(:improvement_notation) ? measure.improvement_notation : :increase
