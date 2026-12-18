@@ -700,6 +700,154 @@ class Rook::ExtractedEvidenceTest < Minitest::Test
     end
   end
 
+  # -- round 3, rule 1: an uncomparable extractor identity blocks confirmation ---
+
+  def test_excluded_when_an_extraction_agent_acts_on_behalf_of_an_identifier_only
+    device = agent("assembler", { "reference" => EXTRACTOR })
+      .merge("onBehalfOf" => { "identifier" => { "system" => "https://example.test/synthetic/staff", "value" => "op-1" } })
+
+    assert_excluded [ extracted(screening("obs-1")), confirmation_by_verifier, extraction_provenance("Observation/obs-1", device) ]
+  end
+
+  def test_excluded_when_an_extraction_agent_acts_on_behalf_of_a_urn_uuid
+    device = agent("assembler", { "reference" => EXTRACTOR })
+      .merge("onBehalfOf" => { "reference" => "urn:uuid:0f3c2a7e-0000-4000-8000-000000000002" })
+
+    assert_excluded [ extracted(screening("obs-1")), confirmation_by_verifier, extraction_provenance("Observation/obs-1", device) ]
+  end
+
+  def test_excluded_when_an_extraction_agent_who_is_a_urn_uuid
+    extraction = extraction_provenance("Observation/obs-1",
+      agent("assembler", { "reference" => "urn:uuid:0f3c2a7e-0000-4000-8000-000000000003" }))
+
+    assert_excluded [ extracted(screening("obs-1")), confirmation_by_verifier, extraction ]
+  end
+
+  def test_excluded_when_an_extraction_agent_who_is_a_contained_reference
+    extraction = extraction_provenance("Observation/obs-1", agent("assembler", { "reference" => "#op" }))
+
+    assert_excluded [ extracted(screening("obs-1")), confirmation_by_verifier, extraction ]
+  end
+
+  def test_excluded_when_an_extraction_agent_who_has_a_trailing_slash
+    extraction = extraction_provenance("Observation/obs-1",
+      agent("assembler", { "reference" => "https://example.test/fhir/Practitioner/a/" }))
+
+    assert_excluded [ extracted(screening("obs-1")), confirmation_by_verifier, extraction ]
+  end
+
+  def test_excluded_when_an_extraction_agent_who_carries_a_query_string
+    extraction = extraction_provenance("Observation/obs-1", agent("assembler", { "reference" => "Practitioner/a?_format=json" }))
+
+    assert_excluded [ extracted(screening("obs-1")), confirmation_by_verifier, extraction ]
+  end
+
+  def test_excluded_when_an_extraction_agent_who_is_not_a_fhir_type_and_id
+    [ "practitioner/example-scribe", "Practitioner/bad id", "Practitioner/#{'a' * 65}", "Practitioner/",
+      "https://example.test/fhir/Practitioner/example-scribe/_history/" ].each do |reference|
+      extraction = extraction_provenance("Observation/obs-1", agent("assembler", { "reference" => reference }))
+
+      assert_excluded [ extracted(screening("obs-1")), confirmation_by_verifier, extraction ], reference
+    end
+  end
+
+  def test_an_extraction_by_another_practitioner_named_absolutely_does_not_block
+    [ "https://example.test/fhir/Practitioner/example-scribe",
+      "https://example.test/fhir/Practitioner/example-scribe/_history/4" ].each do |reference|
+      extraction = extraction_provenance("Observation/obs-1", agent("assembler", { "reference" => reference }))
+
+      result = evidence.partition([ extracted(screening("obs-1")), confirmation_by_verifier, extraction, practitioner ])
+
+      assert_equal [ "obs-1" ], result.confirmed.map(&:id), reference
+      assert_empty result.excluded, reference
+    end
+  end
+
+  # -- round 3, rule 2: the confirming Provenance's own agents ------------------
+
+  def test_excluded_when_another_agent_of_the_confirmation_acts_on_behalf_of_the_verifier
+    [ VERIFIER, "https://example.test/fhir/Practitioner/example-clinician/_history/2" ].each do |reference|
+      confirmation = confirmation_by_verifier
+      confirmation["agent"] << agent("author", { "reference" => EXTRACTOR }).merge("onBehalfOf" => { "reference" => reference })
+
+      assert_excluded [ extracted(screening("obs-1")), confirmation ], reference
+    end
+  end
+
+  def test_excluded_when_another_agent_of_the_confirmation_has_an_uncomparable_who
+    [ { "identifier" => { "system" => "https://example.test/synthetic/staff", "value" => "op-1" } },
+      { "display" => "EXAMPLE,OPERATOR" }, { "reference" => "urn:uuid:0f3c2a7e-0000-4000-8000-000000000004" },
+      { "reference" => "#op" }, { "reference" => "https://example.test/fhir/Practitioner/a/" },
+      { "reference" => "Practitioner/a?_format=json" } ].each do |who|
+      confirmation = confirmation_by_verifier
+      confirmation["agent"] << agent("author", who)
+
+      assert_excluded [ extracted(screening("obs-1")), confirmation ], who.inspect
+    end
+  end
+
+  def test_excluded_when_another_agent_of_the_confirmation_has_an_uncomparable_on_behalf_of
+    [ { "identifier" => { "system" => "https://example.test/synthetic/staff", "value" => "op-1" } },
+      { "display" => "EXAMPLE,OPERATOR" }, { "reference" => "urn:uuid:0f3c2a7e-0000-4000-8000-000000000005" },
+      { "reference" => "#op" } ].each do |on_behalf_of|
+      confirmation = confirmation_by_verifier
+      confirmation["agent"].last["onBehalfOf"] = on_behalf_of
+
+      assert_excluded [ extracted(screening("obs-1")), confirmation ], on_behalf_of.inspect
+    end
+  end
+
+  def test_excluded_when_the_verifier_agent_is_also_coded_as_another_participant
+    [ "author", "assembler" ].each do |code|
+      confirmation = confirmation_by_verifier
+      confirmation["agent"].first["type"]["coding"] << { "system" => PARTICIPANT_TYPE, "code" => code }
+
+      assert_excluded [ extracted(screening("obs-1")), confirmation ], code
+    end
+  end
+
+  def test_excluded_when_an_extraction_with_an_empty_target_list_names_the_verifier
+    extraction = other_source_extraction([], operator)
+
+    assert_excluded [ extracted(screening("obs-1")), confirmation_by_verifier, extraction ]
+  end
+
+  def test_an_empty_target_extraction_with_an_uncomparable_agent_blocks
+    extraction = other_source_extraction([], agent("assembler", { "display" => "EXAMPLE,OPERATOR" }))
+
+    assert_excluded [ extracted(screening("obs-1")), confirmation_by_verifier, extraction ]
+  end
+
+  # -- round 3, rule 3: the verifier's onBehalfOf names a person on record -------
+
+  def test_excluded_when_the_verifier_acts_on_behalf_of_a_practitioner_not_in_the_set
+    assert_excluded [ extracted(screening("obs-1")), confirmation_on_behalf_of({ "reference" => "Practitioner/ghost" }) ]
+  end
+
+  def test_excluded_when_the_verifier_acts_on_behalf_of_a_related_person_not_in_the_set
+    assert_excluded [ extracted(screening("obs-1")), confirmation_on_behalf_of({ "reference" => "RelatedPerson/ghost" }) ]
+  end
+
+  def test_excluded_when_the_verifier_acts_on_behalf_of_a_tagged_practitioner
+    assert_excluded [ extracted(screening("obs-1")), extracted(practitioner("example-supervisor")),
+                      confirmation_on_behalf_of({ "reference" => "Practitioner/example-supervisor" }) ]
+  end
+
+  def test_excluded_when_the_verifier_acts_on_behalf_of_an_ambiguous_practitioner
+    twin = practitioner("example-supervisor").merge("name" => [ { "text" => "EXAMPLE,OTHER" } ])
+
+    assert_excluded [ extracted(screening("obs-1")), practitioner("example-supervisor"), twin,
+                      confirmation_on_behalf_of({ "reference" => "Practitioner/example-supervisor" }) ]
+  end
+
+  def test_confirmed_when_the_verifier_acts_on_behalf_of_a_related_person_on_record
+    result = evidence.partition([ extracted(screening("obs-1")), practitioner, related_person,
+                                  confirmation_on_behalf_of({ "reference" => "RelatedPerson/example-caregiver" }) ])
+
+    assert_empty result.excluded
+    assert_equal [ VERIFIER ], result.confirmed.map(&:verifier)
+  end
+
   # -- partition: never raises -------------------------------------------------
 
   def test_malformed_provenance_shapes_do_not_confirm_and_do_not_raise

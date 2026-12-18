@@ -358,7 +358,48 @@ class DocumentExtractedPopulationTest < Minitest::Test
       report.extraction_lineage.map { |e| [ e.resource_type, e.id, e.source_id ] }
   end
 
+  # -- Round 3: an extractor named by a urn:uuid cannot be ruled out ------------------
+
+  def test_an_extraction_named_by_urn_uuid_loaded_through_ingest_blocks_the_confirmation
+    resources = urn_uuid_extraction_through_ingest
+
+    report = report_for(resources)
+
+    refute report.in_numerator?("P-EXT-NUM", DEPRESSION),
+      "a confirmation counted although the extractor could not be compared with the verifier"
+    assert_equal [ [ "Observation", "obs-ext-phq9", "site-docs" ] ],
+      report.excluded_unconfirmed.map { |e| [ e.resource_type, e.id, e.source_id ] }
+    assert_empty report.confirmed_extracted
+    refute report.complete?, "the run must be incomplete"
+    assert_equal [ "prov-extract-obs-ext-phq9" ], report.extraction_lineage.map(&:id)
+  end
+
+  def test_population_over_a_urn_uuid_extraction_loaded_through_ingest_holds_the_screening_out
+    population = Rook::Crs::Population.new(urn_uuid_extraction_through_ingest)
+
+    refute_includes population.record("P-EXT-NUM").observations.map { |o| o["id"] }, "obs-ext-phq9"
+    assert_equal [ "obs-ext-phq9" ], population.excluded_unconfirmed.map(&:id)
+    assert_empty population.confirmed_extracted
+  end
+
   private
+
+  # A documents feed carrying the screening and its extraction Provenance,
+  # whose only agent is named by a urn:uuid; a primary feed carrying the
+  # patient, the verifier and a confirmation that would otherwise count.
+  def urn_uuid_extraction_through_ingest
+    lineage = untagged_one(extraction_lineage_for("Observation/obs-ext-phq9"))
+    lineage["agent"].first["who"] = { "reference" => "urn:uuid:0f3c2a7e-0000-4000-8000-000000000010" }
+    primary_source = Rook::SourceDescriptor.new(id: "site-fhir", platform: :rpms, channel: :primary_fhir)
+    docs_source = Rook::SourceDescriptor.new(id: "site-docs", platform: :rpms, channel: :document_extracted)
+    Rook::Ingest.load(
+      Rook::Ingest::ResourceFeed.new(
+        resources: untagged(screening_patient) + [ untagged_one(clinician), untagged_one(confirmation("Observation/obs-ext-phq9")) ],
+        source: primary_source
+      ),
+      Rook::Ingest::ResourceFeed.new(resources: [ screening_observation, lineage ], source: docs_source)
+    )
+  end
 
   def report_for(resources)
     REPORT.new(resources: resources, period: PERIOD)
