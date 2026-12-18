@@ -26,6 +26,7 @@ module Rook
               "not a FHIR resource: expected a hash with a non-empty resourceType, got #{resource.inspect}"
           end
           (resource["meta"] ||= {})["source"] = source.uri
+          Rook::ExtractedEvidence.tag(resource, source)
           yield resource
         end
       end
