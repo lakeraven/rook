@@ -65,7 +65,7 @@ class DocumentExtractedPopulationTest < Minitest::Test
   end
 
   def test_confirmed_extracted_screening_counts_in_the_numerator
-    report = report_for(screening_patient + [ extracted(screening_observation), confirmation("Observation/obs-ext-phq9") ])
+    report = report_for(screening_patient + [ extracted(screening_observation), confirmation("Observation/obs-ext-phq9"), clinician ])
 
     assert report.in_numerator?("P-EXT-NUM", DEPRESSION)
     assert_empty report.excluded_unconfirmed
@@ -73,7 +73,7 @@ class DocumentExtractedPopulationTest < Minitest::Test
   end
 
   def test_confirmed_extracted_screening_names_channel_and_verifier
-    report = report_for(screening_patient + [ extracted(screening_observation), confirmation("Observation/obs-ext-phq9") ])
+    report = report_for(screening_patient + [ extracted(screening_observation), confirmation("Observation/obs-ext-phq9"), clinician ])
 
     entry = only(report.confirmed_extracted)
     assert_equal [ "Observation", "obs-ext-phq9", "site-docs", "document_extracted", VERIFIER ],
@@ -110,7 +110,7 @@ class DocumentExtractedPopulationTest < Minitest::Test
   end
 
   def test_confirmed_extracted_diabetes_diagnosis_counts_in_the_denominator
-    report = report_for(diabetes_patient + [ extracted(diabetes_problem), confirmation("Condition/cond-ext-dm") ])
+    report = report_for(diabetes_patient + [ extracted(diabetes_problem), confirmation("Condition/cond-ext-dm"), clinician ])
 
     assert report.in_denominator?("P-EXT-DEN", GLYCEMIC)
     assert_equal [ "cond-ext-dm" ], report.confirmed_extracted.map(&:id)
@@ -143,7 +143,7 @@ class DocumentExtractedPopulationTest < Minitest::Test
   end
 
   def test_confirmed_extracted_esrd_applies_the_exclusion
-    report = report_for(bp_patient + [ extracted(esrd_diagnosis), confirmation("Condition/cond-ext-esrd") ])
+    report = report_for(bp_patient + [ extracted(esrd_diagnosis), confirmation("Condition/cond-ext-esrd"), clinician ])
 
     refute report.in_denominator?("P-EXT-EXC", BP)
     assert_equal [ "cond-ext-esrd" ], report.confirmed_extracted.map(&:id)
@@ -172,7 +172,7 @@ class DocumentExtractedPopulationTest < Minitest::Test
 
   def test_population_keeps_confirmed_resources
     population = Rook::Crs::Population.new(
-      screening_patient + [ extracted(screening_observation), confirmation("Observation/obs-ext-phq9") ]
+      screening_patient + [ extracted(screening_observation), confirmation("Observation/obs-ext-phq9"), clinician ]
     )
 
     assert_includes population.record("P-EXT-NUM").observations.map { |o| o["id"] }, "obs-ext-phq9"
@@ -185,6 +185,68 @@ class DocumentExtractedPopulationTest < Minitest::Test
 
     assert_empty population.excluded_unconfirmed
     assert_empty population.confirmed_extracted
+  end
+
+  # -- A confirmation needs the verifier on record --------------------------------
+
+  def test_a_confirmation_whose_verifier_is_not_on_record_does_not_count
+    report = report_for(screening_patient + [ extracted(screening_observation), confirmation("Observation/obs-ext-phq9") ])
+
+    refute report.in_numerator?("P-EXT-NUM", DEPRESSION),
+      "a verifier with no Practitioner resource confirmed the screening"
+    assert_equal [ "obs-ext-phq9" ], report.excluded_unconfirmed.map(&:id)
+    refute report.complete?, "the run must be incomplete"
+  end
+
+  # -- An excluded Patient holds out the resources that belong to it --------------
+
+  def test_an_unconfirmed_extracted_patient_holds_out_its_resources
+    resources = extracted_patient_set
+    held_out = belonging_to(resources, "P-EXT-NUM")
+    report = report_for(resources)
+
+    assert_operator held_out, :>, 1, "fixture bug: the patient has too few resources to tell the counts apart"
+    assert_equal [ "Patient" ], report.excluded_unconfirmed.map(&:resource_type)
+    assert_equal held_out, report.held_out_with_unconfirmed_patients
+    assert_kind_of Integer, report.held_out_with_unconfirmed_patients
+    refute report.in_denominator?("P-EXT-NUM", DEPRESSION)
+    refute report.complete?, "the run must be incomplete"
+  end
+
+  def test_the_reason_states_the_excluded_and_held_out_counts
+    resources = extracted_patient_set
+    held_out = belonging_to(resources, "P-EXT-NUM")
+    report = report_for(resources)
+
+    reasons = report.incomplete_reasons.select { |r| r.include?("could not determine") }
+    assert_equal 1, reasons.size, "expected one could-not-determine reason: #{report.incomplete_reasons.inspect}"
+    assert_match(/(?<![\d.])1(?!\.?\d)/, reasons.first, "the reason does not state the excluded count")
+    assert_match(/(?<![\d.])#{held_out}(?!\.?\d)/, reasons.first, "the reason does not state the held-out count")
+    report.incomplete_reasons.each { |reason| refute_includes reason, "ZZTEST" }
+  end
+
+  def test_the_held_out_count_reads_subject_beneficiary_and_patient_references
+    resources = extracted_patient_set + [
+      primary({ "resourceType" => "Coverage", "id" => "cov-ext", "beneficiary" => { "reference" => "Patient/P-EXT-NUM" } }),
+      primary({ "resourceType" => "AllergyIntolerance", "id" => "allergy-ext",
+                "patient" => { "reference" => "Patient/P-EXT-NUM" } })
+    ]
+
+    report = report_for(resources)
+
+    assert_equal belonging_to(extracted_patient_set, "P-EXT-NUM") + 2, report.held_out_with_unconfirmed_patients
+  end
+
+  def test_resources_of_other_patients_are_not_held_out
+    report = report_for(extracted_patient_set + bp_patient)
+
+    assert_equal belonging_to(extracted_patient_set, "P-EXT-NUM"), report.held_out_with_unconfirmed_patients
+    assert report.in_denominator?("P-EXT-EXC", BP)
+  end
+
+  def test_nothing_is_held_out_without_an_excluded_patient
+    assert_equal 0, report_for(screening_patient + [ extracted(screening_observation) ]).held_out_with_unconfirmed_patients
+    assert_equal 0, report_for(screening_patient).held_out_with_unconfirmed_patients
   end
 
   # -- Through the ingest seam ------------------------------------------------------
@@ -207,7 +269,8 @@ class DocumentExtractedPopulationTest < Minitest::Test
     primary_source = Rook::SourceDescriptor.new(id: "site-fhir", platform: :rpms, channel: :primary_fhir)
     docs_source = Rook::SourceDescriptor.new(id: "site-docs", platform: :rpms, channel: :document_extracted)
     resources = Rook::Ingest.load(
-      Rook::Ingest::ResourceFeed.new(resources: untagged(screening_patient) + [ untagged_one(confirmation("Observation/obs-ext-phq9")) ],
+      Rook::Ingest::ResourceFeed.new(resources: untagged(screening_patient) + [ untagged_one(confirmation("Observation/obs-ext-phq9")),
+                                                                 untagged_one(clinician) ],
         source: primary_source),
       Rook::Ingest::ResourceFeed.new(resources: [ screening_observation ], source: docs_source)
     )
@@ -284,6 +347,24 @@ class DocumentExtractedPopulationTest < Minitest::Test
       "subject" => { "reference" => "Patient/P-EXT-EXC" },
       "recordedDate" => "2024-02-01"
     }
+  end
+
+  # The verifier on record: a Practitioner from the primary feed.
+  def clinician
+    primary({ "resourceType" => "Practitioner", "id" => "example-clinician", "name" => [ { "text" => "EXAMPLE,CLINICIAN" } ] })
+  end
+
+  # The screening patient with its Patient resource extracted from a document
+  # and unconfirmed; everything else from the primary feed.
+  def extracted_patient_set
+    screening_patient.map { |r| r["resourceType"] == "Patient" ? extracted(r) : r }
+  end
+
+  def belonging_to(resources, patient_id)
+    reference = "Patient/#{patient_id}"
+    resources.count do |resource|
+      %w[subject beneficiary patient].any? { |key| resource[key].is_a?(Hash) && resource[key]["reference"] == reference }
+    end
   end
 
   def confirmation(target)

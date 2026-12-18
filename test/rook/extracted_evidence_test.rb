@@ -124,17 +124,18 @@ class Rook::ExtractedEvidenceTest < Minitest::Test
     person = patient
     tagged = extracted(screening("obs-1"))
     confirmation = provenance(target: "Observation/obs-1")
+    clinician = practitioner
 
-    result = evidence.partition([ person, tagged, confirmation ])
+    result = evidence.partition([ person, tagged, confirmation, clinician ])
 
-    assert_equal [ person, tagged, confirmation ], result.counted
+    assert_equal [ person, tagged, confirmation, clinician ], result.counted
     assert_same tagged, result.counted[1]
     assert_empty result.excluded
     assert_equal 1, result.confirmed.size
   end
 
   def test_confirmed_entry_fields
-    result = evidence.partition([ extracted(screening("obs-1")), provenance(target: "Observation/obs-1") ])
+    result = evidence.partition([ extracted(screening("obs-1")), provenance(target: "Observation/obs-1"), practitioner ])
     entry = result.confirmed.first
 
     assert_equal "Observation", entry.resource_type
@@ -147,7 +148,8 @@ class Rook::ExtractedEvidenceTest < Minitest::Test
   def test_confirmed_by_a_related_person_verifier
     result = evidence.partition([
       extracted(screening("obs-1")),
-      provenance(target: "Observation/obs-1", verifier: { "reference" => "RelatedPerson/example-caregiver" })
+      provenance(target: "Observation/obs-1", verifier: { "reference" => "RelatedPerson/example-caregiver" }),
+      related_person
     ])
 
     assert_empty result.excluded
@@ -157,7 +159,8 @@ class Rook::ExtractedEvidenceTest < Minitest::Test
   def test_confirmed_when_who_type_matches_the_reference
     result = evidence.partition([
       extracted(screening("obs-1")),
-      provenance(target: "Observation/obs-1", verifier: { "reference" => VERIFIER, "type" => "Practitioner" })
+      provenance(target: "Observation/obs-1", verifier: { "reference" => VERIFIER, "type" => "Practitioner" }),
+      practitioner
     ])
 
     assert_empty result.excluded
@@ -165,7 +168,8 @@ class Rook::ExtractedEvidenceTest < Minitest::Test
   end
 
   def test_confirmed_without_an_assembler_agent
-    result = evidence.partition([ extracted(screening("obs-1")), provenance(target: "Observation/obs-1", assembler: nil) ])
+    result = evidence.partition([ extracted(screening("obs-1")), provenance(target: "Observation/obs-1", assembler: nil),
+                                  practitioner ])
 
     assert_empty result.excluded
     assert_equal 1, result.confirmed.size
@@ -175,7 +179,7 @@ class Rook::ExtractedEvidenceTest < Minitest::Test
     confirmation = provenance(target: "Observation/obs-1")
     confirmation["target"].unshift({ "reference" => "Observation/obs-other" })
 
-    result = evidence.partition([ extracted(screening("obs-1")), confirmation ])
+    result = evidence.partition([ extracted(screening("obs-1")), confirmation, practitioner ])
 
     assert_empty result.excluded
   end
@@ -184,7 +188,7 @@ class Rook::ExtractedEvidenceTest < Minitest::Test
     bad = provenance(target: "Observation/obs-1", verifier: { "reference" => "Device/scanner-1" }, id: "prov-bad")
     good = provenance(target: "Observation/obs-1", id: "prov-good")
 
-    result = evidence.partition([ extracted(screening("obs-1")), bad, good ])
+    result = evidence.partition([ extracted(screening("obs-1")), bad, good, practitioner ])
 
     assert_empty result.excluded
     assert_equal VERIFIER, result.confirmed.first.verifier
@@ -193,12 +197,12 @@ class Rook::ExtractedEvidenceTest < Minitest::Test
   def test_each_tagged_resource_is_judged_on_its_own
     result = evidence.partition([
       extracted(screening("obs-1")), extracted(screening("obs-2")),
-      provenance(target: "Observation/obs-1", id: "prov-1")
+      provenance(target: "Observation/obs-1", id: "prov-1"), practitioner
     ])
 
     assert_equal [ "obs-1" ], result.confirmed.map(&:id)
     assert_equal [ "obs-2" ], result.excluded.map(&:id)
-    assert_equal %w[obs-1 prov-1], result.counted.map { |r| r["id"] }
+    assert_equal %w[obs-1 prov-1 example-clinician], result.counted.map { |r| r["id"] }
   end
 
   def test_untagged_resources_never_appear_in_confirmed
@@ -247,7 +251,8 @@ class Rook::ExtractedEvidenceTest < Minitest::Test
   def test_a_sixty_four_character_id_is_still_a_fhir_id
     reference = "Practitioner/#{'a' * 64}"
     result = evidence.partition([ extracted(screening("obs-1")),
-                                  provenance(target: "Observation/obs-1", verifier: { "reference" => reference }) ])
+                                  provenance(target: "Observation/obs-1", verifier: { "reference" => reference }),
+                                  practitioner("a" * 64) ])
 
     assert_empty result.excluded
   end
@@ -290,11 +295,218 @@ class Rook::ExtractedEvidenceTest < Minitest::Test
     assert_excluded [ extracted(screening("obs-1")), confirmation ]
   end
 
+  # -- tightened rule (a): absence of data never verifies -------------------
+
+  def test_excluded_when_the_verifier_names_a_practitioner_not_in_the_set
+    assert_excluded [ extracted(screening("obs-1")),
+                      provenance(target: "Observation/obs-1", verifier: { "reference" => "Practitioner/nobody" }) ]
+  end
+
+  def test_excluded_when_no_practitioner_resource_is_present_at_all
+    assert_excluded [ extracted(screening("obs-1")), provenance(target: "Observation/obs-1") ], people: false
+  end
+
+  def test_excluded_when_the_related_person_is_not_in_the_set
+    assert_excluded [ extracted(screening("obs-1")),
+                      provenance(target: "Observation/obs-1", verifier: { "reference" => "RelatedPerson/nobody" }) ]
+  end
+
+  def test_excluded_when_the_verifier_resource_is_itself_extracted
+    tagged_clinician = extracted(practitioner)
+    result = evidence.partition([ extracted(screening("obs-1")), provenance(target: "Observation/obs-1"), tagged_clinician ])
+
+    assert_equal %w[Observation Practitioner].sort, result.excluded.map(&:resource_type).sort
+    assert_empty result.confirmed
+    refute(result.counted.any? { |r| r["resourceType"] == "Observation" })
+  end
+
+  def test_excluded_when_the_resource_with_that_id_has_another_type
+    caregiver_as_clinician = related_person("example-clinician")
+    clinician_as_caregiver = practitioner("example-caregiver")
+
+    assert_excluded [ extracted(screening("obs-1")), provenance(target: "Observation/obs-1"),
+                      caregiver_as_clinician ], people: false
+    assert_excluded [ extracted(screening("obs-1")),
+                      provenance(target: "Observation/obs-1", verifier: { "reference" => "RelatedPerson/example-caregiver" }),
+                      clinician_as_caregiver ], people: false
+  end
+
+  def test_excluded_when_only_a_patient_carries_the_verifier_id
+    assert_excluded [ extracted(screening("obs-1")), provenance(target: "Observation/obs-1"),
+                      patient.merge("id" => "example-clinician") ], people: false
+  end
+
+  def test_confirmed_when_the_verifier_resource_is_present_and_untagged
+    result = evidence.partition([ extracted(screening("obs-1")), provenance(target: "Observation/obs-1"), primary(practitioner) ])
+
+    assert_empty result.excluded
+    assert_equal [ VERIFIER ], result.confirmed.map(&:verifier)
+  end
+
+  # -- tightened rule (b): the verifier is not the extractor -----------------
+
+  def test_excluded_when_the_verifier_is_also_the_author
+    confirmation = provenance(target: "Observation/obs-1")
+    confirmation["agent"] << agent("author", { "reference" => VERIFIER })
+
+    assert_excluded [ extracted(screening("obs-1")), confirmation ]
+  end
+
+  def test_excluded_when_the_verifier_is_any_other_agent_of_the_provenance
+    [ "informant", "performer", "custodian", "enterer" ].each do |code|
+      confirmation = provenance(target: "Observation/obs-1")
+      confirmation["agent"] << agent(code, { "reference" => VERIFIER })
+
+      assert_excluded [ extracted(screening("obs-1")), confirmation ], code
+    end
+  end
+
+  def test_excluded_when_the_verifier_is_an_untyped_other_agent
+    confirmation = provenance(target: "Observation/obs-1")
+    confirmation["agent"] << { "who" => { "reference" => VERIFIER } }
+
+    assert_excluded [ extracted(screening("obs-1")), confirmation ]
+  end
+
+  def test_excluded_when_the_assembler_reference_is_absolute_or_versioned
+    [ "https://example.test/fhir/Practitioner/example-clinician",
+      "Practitioner/example-clinician/_history/2",
+      "https://example.test/fhir/Practitioner/example-clinician/_history/2" ].each do |reference|
+      assert_excluded [ extracted(screening("obs-1")),
+                        provenance(target: "Observation/obs-1", assembler: { "reference" => reference }) ], reference
+    end
+  end
+
+  def test_excluded_when_the_author_reference_is_absolute_or_versioned
+    [ "https://example.test/fhir/Practitioner/example-clinician",
+      "Practitioner/example-clinician/_history/2" ].each do |reference|
+      confirmation = provenance(target: "Observation/obs-1")
+      confirmation["agent"] << agent("author", { "reference" => reference })
+
+      assert_excluded [ extracted(screening("obs-1")), confirmation ], reference
+    end
+  end
+
+  def test_an_absolute_reference_to_another_practitioner_does_not_block
+    result = evidence.partition([
+      extracted(screening("obs-1")), practitioner,
+      provenance(target: "Observation/obs-1",
+        assembler: { "reference" => "https://example.test/fhir/Practitioner/example-scribe/_history/2" })
+    ])
+
+    assert_empty result.excluded
+    assert_equal 1, result.confirmed.size
+  end
+
+  def test_excluded_when_the_verifier_authored_the_extracting_provenance
+    extraction = extraction_provenance("Observation/obs-1", agent("assembler", { "reference" => VERIFIER }))
+    confirmation = provenance(target: "Observation/obs-1", id: "prov-confirm")
+
+    assert_excluded [ extracted(screening("obs-1")), confirmation, extraction ]
+  end
+
+  def test_excluded_when_the_extracting_provenance_names_the_verifier_as_author_by_absolute_reference
+    extraction = extraction_provenance("Observation/obs-1",
+      agent("author", { "reference" => "https://example.test/fhir/Practitioner/example-clinician" }))
+    confirmation = provenance(target: "Observation/obs-1", id: "prov-confirm")
+
+    assert_excluded [ extracted(screening("obs-1")), confirmation, extraction ]
+  end
+
+  def test_an_extracting_provenance_by_another_agent_does_not_block
+    extraction = extraction_provenance("Observation/obs-1", agent("assembler", { "reference" => EXTRACTOR }))
+    confirmation = provenance(target: "Observation/obs-1", id: "prov-confirm")
+
+    result = evidence.partition([ extracted(screening("obs-1")), confirmation, extraction, practitioner ])
+
+    assert_equal [ "obs-1" ], result.confirmed.map(&:id)
+    assert_equal [ "Provenance" ], result.excluded.map(&:resource_type)
+  end
+
+  def test_an_extracting_provenance_for_another_resource_does_not_block
+    extraction = extraction_provenance("Observation/obs-2", agent("assembler", { "reference" => VERIFIER }))
+    confirmation = provenance(target: "Observation/obs-1", id: "prov-confirm")
+
+    result = evidence.partition([ extracted(screening("obs-1")), confirmation, extraction, practitioner ])
+
+    assert_equal [ "obs-1" ], result.confirmed.map(&:id)
+  end
+
+  # -- tightened rule (c): ambiguity -------------------------------------------
+
+  def test_excluded_when_an_untagged_resource_shares_the_type_and_id
+    tagged = extracted(screening("obs-1"))
+    twin = primary(screening("obs-1"))
+
+    result = evidence.partition([ tagged, twin, provenance(target: "Observation/obs-1"), practitioner ])
+
+    assert_equal [ "obs-1" ], result.excluded.map(&:id)
+    assert_empty result.confirmed
+    refute(result.counted.any? { |r| r.equal?(tagged) }, "the ambiguous tagged resource is still counted")
+    assert(result.counted.any? { |r| r.equal?(twin) }, "the untagged resource must still count")
+  end
+
+  def test_excluded_when_two_tagged_resources_share_the_type_and_id
+    first = extracted(screening("obs-1"))
+    second = extracted(screening("obs-1").merge("valueQuantity" => { "value" => 9 }))
+
+    result = evidence.partition([ first, second, provenance(target: "Observation/obs-1"), practitioner ])
+
+    assert_equal %w[obs-1 obs-1], result.excluded.map(&:id)
+    assert_empty result.confirmed
+    refute(result.counted.any? { |r| r.equal?(first) || r.equal?(second) })
+  end
+
+  def test_the_same_id_on_another_type_is_not_ambiguous
+    result = evidence.partition([
+      extracted(screening("obs-1")), primary(screening("obs-1").merge("resourceType" => "Condition")),
+      provenance(target: "Observation/obs-1"), practitioner
+    ])
+
+    assert_empty result.excluded
+    assert_equal [ "obs-1" ], result.confirmed.map(&:id)
+  end
+
+  # -- tightened rule (d): the document source cannot vouch for itself -------
+
+  def test_excluded_when_the_provenance_shares_the_documents_source
+    confirmation = provenance(target: "Observation/obs-1")
+    confirmation["meta"] = { "source" => DOCS_SOURCE }
+
+    assert_excluded [ extracted(screening("obs-1")), confirmation ]
+  end
+
+  def test_a_same_source_provenance_beside_a_good_one_still_confirms
+    same_source = provenance(target: "Observation/obs-1", id: "prov-same")
+    same_source["meta"] = { "source" => DOCS_SOURCE }
+
+    result = evidence.partition([ extracted(screening("obs-1")), same_source,
+                                  provenance(target: "Observation/obs-1", id: "prov-good"), practitioner ])
+
+    assert_equal [ "obs-1" ], result.confirmed.map(&:id)
+  end
+
+  # -- the identity holds whatever untagged data looks like -----------------
+
+  def test_partition_with_no_tagged_resource_is_the_identity_even_with_twins_and_shared_sources
+    same_source = provenance(target: "Observation/obs-1", assembler: { "reference" => VERIFIER })
+    same_source["meta"] = { "source" => DOCS_SOURCE }
+    resources = [ primary(screening("obs-1")), primary(screening("obs-1")), same_source,
+                  provenance(target: "Observation/obs-1", verifier: { "reference" => "Practitioner/nobody" }) ]
+
+    result = evidence.partition(resources)
+
+    resources.zip(result.counted).each { |given, counted| assert_same given, counted }
+    assert_equal resources.size, result.counted.size
+    assert_empty result.excluded
+    assert_empty result.confirmed
+  end
+
   # -- partition: never raises -------------------------------------------------
 
   def test_malformed_provenance_shapes_do_not_confirm_and_do_not_raise
     malformed_provenances.each_with_index do |confirmation, index|
-      result = evidence.partition([ extracted(screening("obs-1")), confirmation ])
+      result = evidence.partition([ extracted(screening("obs-1")), confirmation, practitioner ])
 
       assert_equal [ "obs-1" ], result.excluded.map(&:id), "malformed shape #{index} confirmed: #{confirmation.inspect}"
       assert_empty result.confirmed
@@ -317,7 +529,9 @@ class Rook::ExtractedEvidenceTest < Minitest::Test
     Rook::ExtractedEvidence
   end
 
-  def assert_excluded(resources, label = nil)
+  # The verifying people are present, so only the shape under test excludes.
+  def assert_excluded(resources, label = nil, people: true)
+    resources += [ practitioner, related_person ] if people
     result = evidence.partition(resources)
     tagged = resources.first
 
@@ -325,6 +539,16 @@ class Rook::ExtractedEvidenceTest < Minitest::Test
       "expected the extracted resource to be excluded#{" (#{label})" if label}"
     refute(result.counted.any? { |r| r.equal?(tagged) }, "the excluded resource is still counted#{" (#{label})" if label}")
     assert_empty result.confirmed.select { |e| e.resource_type == "Observation" }
+  end
+
+  def practitioner(id = "example-clinician")
+    { "resourceType" => "Practitioner", "id" => id, "name" => [ { "text" => "EXAMPLE,CLINICIAN" } ],
+      "meta" => { "source" => FHIR_SOURCE } }
+  end
+
+  def related_person(id = "example-caregiver")
+    { "resourceType" => "RelatedPerson", "id" => id, "patient" => { "reference" => "Patient/zztest-alpha" },
+      "meta" => { "source" => FHIR_SOURCE } }
   end
 
   def patient
@@ -374,6 +598,11 @@ class Rook::ExtractedEvidenceTest < Minitest::Test
       "agent" => agents,
       "meta" => { "source" => FHIR_SOURCE }
     }
+  end
+
+  # The document_extracted-tagged Provenance an extractor writes for +target+.
+  def extraction_provenance(target, *agents)
+    extracted(provenance(target: target, id: "prov-extraction").merge("agent" => agents))
   end
 
   def malformed_provenances

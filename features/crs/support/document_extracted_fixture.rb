@@ -18,7 +18,13 @@ module DocumentExtractedFixture
     "a Device" => { verifier: { "reference" => "Device/synthetic-scanner" } },
     "an Organization" => { verifier: { "reference" => "Organization/example-org" } },
     "blank" => { verifier: { "reference" => "" } },
-    "the assembler itself" => { verifier: :practitioner, assembler: :practitioner }
+    "the assembler itself" => { verifier: :practitioner, assembler: :practitioner },
+    "the author itself" => { verifier: :practitioner, author: :practitioner },
+    "a Practitioner with no record" => { verifier: { "reference" => "Practitioner/example-nobody" } },
+    "the assembler by absolute reference" => {
+      verifier: :practitioner,
+      assembler: { "reference" => "https://example.test/fhir/Practitioner/example-clinician/_history/2" }
+    }
   }.freeze
 
   module_function
@@ -47,13 +53,15 @@ module DocumentExtractedFixture
     { "type" => { "coding" => [ { "system" => PARTICIPANT_TYPE, "code" => code } ] }, "who" => who }
   end
 
-  def provenance(target:, verifier:, assembler: { "reference" => EXTRACTOR })
+  def provenance(target:, verifier:, assembler: { "reference" => EXTRACTOR }, author: nil)
+    agents = [ agent("verifier", verifier), agent("assembler", assembler) ]
+    agents << agent("author", author) if author
     {
       "resourceType" => "Provenance",
       "id" => "prov-#{target.tr('/', '-')}",
       "target" => [ { "reference" => target } ],
       "recorded" => "2025-04-02T10:00:00Z",
-      "agent" => [ agent("verifier", verifier), agent("assembler", assembler) ]
+      "agent" => agents
     }
   end
 end

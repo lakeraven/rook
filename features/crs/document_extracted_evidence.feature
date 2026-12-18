@@ -35,8 +35,11 @@ Feature: Evidence extracted from a document counts only once a person confirms i
     And the report lists the extracted screening as "could not determine", not as absent
 
     Examples:
-      | verifier             |
-      | a Device             |
-      | an Organization      |
-      | blank                |
-      | the assembler itself |
+      | verifier                             |
+      | a Device                             |
+      | an Organization                      |
+      | blank                                |
+      | the assembler itself                 |
+      | the author itself                    |
+      | a Practitioner with no record        |
+      | the assembler by absolute reference  |

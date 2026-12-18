@@ -43,9 +43,17 @@ module DocumentExtractedWorld
     "Practitioner/#{@dx_practitioner.fetch('id')}"
   end
 
-  def dx_add_provenance(verifier:, assembler: { "reference" => FIXTURE::EXTRACTOR })
+  def dx_add_provenance(verifier:, assembler: { "reference" => FIXTURE::EXTRACTOR }, author: nil)
     @dx_primary << FIXTURE.provenance(target: "Observation/#{FIXTURE::SCREENING_ID}",
-      verifier: verifier, assembler: assembler)
+      verifier: verifier, assembler: assembler, author: author)
+  end
+
+  # A shape value: :practitioner names the Background Practitioner; a Hash is
+  # used as given; nil leaves the agent at its default.
+  def dx_who(shape, default)
+    return default if shape.nil?
+
+    shape == :practitioner ? { "reference" => dx_verifier_reference } : shape
   end
 
   def dx_clone(resources)
@@ -67,6 +75,8 @@ Given("a synthetic patient {string} who meets the Depression Screening 18+ denom
     "fixture bug: the patient is in the numerator with no screening")
 end
 
+# The verifier's own Practitioner resource rides on the primary feed: a
+# confirmation counts only when its verifier is on record and not extracted.
 Given("a Practitioner named {string} who verifies extracted evidence") do |name|
   @dx_practitioner = DocumentExtractedFixture.practitioner("example-clinician", name)
   @dx_primary << @dx_practitioner
@@ -89,10 +99,9 @@ end
 
 Given("the extracted screening has a Provenance whose verifier is {string}") do |label|
   shape = DocumentExtractedFixture::NON_CONFIRMING_VERIFIERS.fetch(label) { raise "unknown verifier shape #{label.inspect}" }
-  person = { "reference" => dx_verifier_reference }
-  verifier = shape[:verifier] == :practitioner ? person : shape[:verifier]
-  assembler = shape[:assembler] == :practitioner ? person : { "reference" => DocumentExtractedFixture::EXTRACTOR }
-  dx_add_provenance(verifier: verifier, assembler: assembler)
+  dx_add_provenance(verifier: dx_who(shape[:verifier], nil),
+    assembler: dx_who(shape[:assembler], { "reference" => DocumentExtractedFixture::EXTRACTOR }),
+    author: dx_who(shape[:author], nil))
 end
 
 When("Rook runs the CRS National GPRA report over the feeds") do

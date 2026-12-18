@@ -55,7 +55,7 @@ class Rook::Demo::DocumentExtractedPopulationTest < Minitest::Test
 
   def test_confirmed_extracted_screening_counts
     population = Rook::Demo::SyntheticPopulation.new(
-      resources: [ patient, extracted(screening), confirmation("Observation/obs-phq9") ]
+      resources: [ patient, extracted(screening), confirmation("Observation/obs-phq9"), clinician ]
     )
 
     assert_equal [ PATIENT_ID ], numerator_ids(population)
@@ -63,6 +63,15 @@ class Rook::Demo::DocumentExtractedPopulationTest < Minitest::Test
     entry = population.confirmed_extracted.first
     assert_equal [ "Observation", "obs-phq9", "document_extracted", VERIFIER ],
       [ entry.resource_type, entry.id, entry.channel, entry.verifier ]
+  end
+
+  def test_a_confirmation_whose_verifier_is_not_on_record_does_not_count
+    population = Rook::Demo::SyntheticPopulation.new(
+      resources: [ patient, extracted(screening), confirmation("Observation/obs-phq9") ]
+    )
+
+    assert_empty numerator_ids(population), "a verifier with no Practitioner resource confirmed the screening"
+    assert_equal [ "obs-phq9" ], population.excluded_unconfirmed.map(&:id)
   end
 
   def test_ingest_builds_only_from_counted_resources
@@ -84,7 +93,8 @@ class Rook::Demo::DocumentExtractedPopulationTest < Minitest::Test
 
     population = Rook::Demo::SyntheticPopulation.ingest(
       Rook::Ingest::ResourceFeed.new(
-        resources: [ patient.except("meta"), confirmation("Observation/obs-phq9").except("meta") ], source: primary_source
+        resources: [ patient.except("meta"), confirmation("Observation/obs-phq9").except("meta"), clinician.except("meta") ],
+        source: primary_source
       ),
       Rook::Ingest::ResourceFeed.new(resources: [ screening.except("meta") ], source: docs_source)
     )
@@ -133,6 +143,12 @@ class Rook::Demo::DocumentExtractedPopulationTest < Minitest::Test
 
   def extracted(resource)
     resource.merge("meta" => { "source" => DOCS_SOURCE, "tag" => [ EXTRACTED_TAG.dup ] })
+  end
+
+  # The verifier on record: a Practitioner on the primary feed.
+  def clinician
+    { "resourceType" => "Practitioner", "id" => "example-clinician", "name" => [ { "text" => "EXAMPLE,CLINICIAN" } ],
+      "meta" => { "source" => FHIR_SOURCE } }
   end
 
   def confirmation(target)
