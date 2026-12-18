@@ -152,6 +152,43 @@ module Rook
       end
 
       def incomplete_reasons
+        demo_status_reasons + unconfirmed_extracted_reasons
+      end
+
+      # Extracted evidence nobody confirmed: excluded from every measure and
+      # listed as "could not determine" (rook#202).
+      def excluded_unconfirmed
+        @population.excluded_unconfirmed
+      end
+
+      # Extracted evidence a person confirmed, counted like primary evidence.
+      def confirmed_extracted
+        @population.confirmed_extracted
+      end
+
+      # The extractor's own Provenance: lineage, not evidence.
+      def extraction_lineage
+        @population.extraction_lineage
+      end
+
+      # Resources held out because they belong to an unconfirmed extracted Patient.
+      def held_out_with_unconfirmed_patients
+        @population.held_out_with_unconfirmed_patients
+      end
+
+      def unconfirmed_extracted_reasons
+        count = excluded_unconfirmed.size
+        return [] if count.zero?
+
+        noun = count == 1 ? "resource" : "resources"
+        held = held_out_with_unconfirmed_patients
+        held_text = held.zero? ? "" : "; #{held} further #{held == 1 ? 'resource belongs' : 'resources belong'} " \
+                                       "to an unconfirmed patient and #{held == 1 ? 'is' : 'are'} held out"
+        [ "could not determine #{count} #{noun} extracted from a document: " \
+          "excluded from every measure until a person confirms #{count == 1 ? 'it' : 'them'}#{held_text}" ]
+      end
+
+      def demo_status_reasons
         count = demo_status_unreadable_count
         return [] if count.zero?
 
