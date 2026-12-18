@@ -166,6 +166,11 @@ module Rook
         @population.confirmed_extracted
       end
 
+      # The extractor's own Provenance: lineage, not evidence.
+      def extraction_lineage
+        @population.extraction_lineage
+      end
+
       # Resources held out because they belong to an unconfirmed extracted Patient.
       def held_out_with_unconfirmed_patients
         @population.held_out_with_unconfirmed_patients

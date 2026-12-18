@@ -62,12 +62,16 @@ module Rook
       # the counted resources only.
       attr_reader :excluded_unconfirmed, :confirmed_extracted
 
+      # Tagged extraction Provenance entries: lineage, neither counted nor excluded.
+      attr_reader :extraction_lineage
+
       def initialize(resources)
         @unattributed_undetermined_encounters = 0
         evidence = Rook::ExtractedEvidence.partition(resources)
         @excluded_unconfirmed = evidence.excluded
         @confirmed_extracted = evidence.confirmed
-        @held_out_with_unconfirmed_patients = count_held_out(resources, evidence.excluded)
+        @extraction_lineage = evidence.lineage
+        @held_out_with_unconfirmed_patients = count_held_out(evidence.counted, evidence.excluded)
         @records = build_records(evidence.counted)
       end
 

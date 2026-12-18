@@ -19,7 +19,14 @@ module Rook
   # (references compared as trailing +Type/id+, base URL and +/_history/v+
   # stripped). A tagged resource whose +Type/id+ another resource shares is
   # excluded, and a Provenance with the resource's own +meta.source+ does not
-  # confirm it. Anything else fails closed. Malformed shapes never raise.
+  # confirm it. The extractor cannot confirm: the who and onBehalfOf of every
+  # agent of each tagged Provenance that targets the resource, shares its
+  # +meta.source+ or has an unresolvable target are blocked, an in-scope agent
+  # with no usable who blocks confirmation outright, and a verifier's own
+  # onBehalfOf must be a non-blocked Practitioner/RelatedPerson. A verifier
+  # +Type/id+ shared by two resources does not confirm. Tagged Provenance is
+  # extractor lineage: listed in +lineage+, never counted nor excluded.
+  # Anything else fails closed. Malformed shapes never raise.
   #
   # With no tagged resource, +counted+ holds the same objects in the same
   # order, so existing results do not move. Entries carry no demographics.
@@ -33,9 +40,14 @@ module Rook
     Excluded = Struct.new(:resource_type, :id, :source_id, :status, :reason)
     Confirmed = Struct.new(:resource_type, :id, :source_id, :channel, :verifier)
 
+    # A document_extracted-tagged Provenance: the extractor's own lineage.
+    Lineage = Struct.new(:resource_type, :id, :source_id)
+
     # +counted+: resources that count (input order). +excluded+: Excluded
-    # entries. +confirmed+: Confirmed entries. All frozen.
-    Partition = Struct.new(:counted, :excluded, :confirmed)
+    # entries. +confirmed+: Confirmed entries. +lineage+: Lineage entries for
+    # tagged Provenance resources, which are neither counted nor excluded.
+    # All frozen.
+    Partition = Struct.new(:counted, :excluded, :confirmed, :lineage)
 
     # True when +resource+ carries the document_extracted channel tag.
     def self.document_extracted?(resource)
@@ -64,15 +76,18 @@ module Rook
 
     def self.partition(resources)
       resources = resources.to_a
-      return build([], resources, [], []) unless resources.any? { |r| document_extracted?(r) }
+      return build([], resources, [], [], []) unless resources.any? { |r| document_extracted?(r) }
 
       context = Context.new(resources)
       counted = []
       excluded = []
       confirmed = []
+      lineage = []
       resources.each do |resource|
         if !document_extracted?(resource)
           counted << resource
+        elsif resource["resourceType"] == "Provenance"
+          lineage << Lineage.new(type_of(resource), id_of(resource), source_id_of(resource)).freeze
         elsif (verifier = context.confirmation_for(resource))
           counted << resource
           confirmed << Confirmed.new(type_of(resource), id_of(resource), source_id_of(resource), CHANNEL, verifier).freeze
@@ -80,7 +95,7 @@ module Rook
           excluded << Excluded.new(type_of(resource), id_of(resource), source_id_of(resource), UNDETERMINED, REASON).freeze
         end
       end
-      build(counted, nil, excluded, confirmed)
+      build(counted, nil, excluded, confirmed, lineage)
     end
 
     def self.channel_coding
@@ -91,12 +106,13 @@ module Rook
       tag.is_a?(Hash) && tag["system"] == SourceDescriptor::CHANNEL_TAG_SYSTEM && tag["code"] == CHANNEL
     end
 
-    def self.build(counted, all, excluded, confirmed)
-      Partition.new((all || counted).dup.freeze, excluded.freeze, confirmed.freeze).freeze
+    def self.build(counted, all, excluded, confirmed, lineage)
+      Partition.new((all || counted).dup.freeze, excluded.freeze, confirmed.freeze, lineage.freeze).freeze
     end
 
-    # Per-partition lookups: the people on record, the untagged and tagged
-    # Provenance resources by target, and how often each "Type/id" occurs.
+    # Per-partition lookups: how often each "Type/id" occurs, the untagged
+    # people on record, the untagged Provenance resources by target, and the
+    # tagged (extractor lineage) Provenance resources.
     class Context
       def initialize(resources)
         hashes = resources.select { |r| r.is_a?(Hash) }
@@ -104,8 +120,10 @@ module Rook
         @people = hashes.reject { |r| ExtractedEvidence.document_extracted?(r) }
           .select { |r| PEOPLE.include?(r["resourceType"]) }
           .filter_map { |r| ExtractedEvidence.send(:target_key, r) }.to_h { |key| [ key, true ] }
-        provenances = hashes.select { |r| r["resourceType"] == "Provenance" && r["target"].is_a?(Array) }
-        @confirming, @extracting = provenances.partition { |r| !ExtractedEvidence.document_extracted?(r) }
+        provenances = hashes.select { |r| r["resourceType"] == "Provenance" }
+        tagged, untagged = provenances.partition { |r| ExtractedEvidence.document_extracted?(r) }
+        @extracting = tagged
+        @confirming = untagged.select { |r| r["target"].is_a?(Array) }
       end
 
       # The verifier reference confirming +resource+, or nil (fail closed).
@@ -113,8 +131,10 @@ module Rook
         key = ExtractedEvidence.send(:target_key, resource)
         return nil if key.nil? || @counts[key] > 1
 
-        blocked = blocked_references(key)
         source = resource["meta"]["source"]
+        blocked = blocked_references(key, source)
+        return nil if blocked.nil?
+
         @confirming.each do |provenance|
           next if source.is_a?(String) && provenance.dig("meta", "source") == source
           next unless targets?(provenance, key)
@@ -131,11 +151,43 @@ module Rook
         provenance["target"].any? { |t| t.is_a?(Hash) && t["reference"] == key }
       end
 
-      # Normalized agents of every tagged Provenance for the same resource.
-      def blocked_references(key)
-        @extracting.select { |p| p["target"].any? { |t| t.is_a?(Hash) && ExtractedEvidence.send(:normalize, t["reference"]) == key } }
-          .flat_map { |p| Array(p["agent"]) }
-          .filter_map { |a| a.is_a?(Hash) ? ExtractedEvidence.send(:normalize, ExtractedEvidence.send(:who_reference, a)) : nil }
+      # Every who and onBehalfOf reference (trailing Type/id) of every agent of
+      # each in-scope tagged Provenance: one that targets +key+, shares the
+      # resource's meta.source, or whose targets cannot all be resolved to
+      # resources in the set. nil when an in-scope agent names no usable who
+      # (the extractor cannot be ruled out).
+      def blocked_references(key, source)
+        blocked = []
+        @extracting.each do |provenance|
+          next unless in_scope?(provenance, key, source)
+
+          agents = provenance["agent"]
+          return nil unless agents.is_a?(Array)
+
+          agents.each do |agent|
+            return nil unless agent.is_a?(Hash)
+
+            who = ExtractedEvidence.send(:lineage_reference, agent["who"])
+            return nil unless who
+
+            blocked << who
+            on_behalf_of = ExtractedEvidence.send(:lineage_reference, agent["onBehalfOf"])
+            blocked << on_behalf_of if on_behalf_of
+          end
+        end
+        blocked
+      end
+
+      def in_scope?(provenance, key, source)
+        return true if source.is_a?(String) && provenance.dig("meta", "source") == source
+
+        targets = provenance["target"]
+        return true unless targets.is_a?(Array)
+
+        targets.any? do |target|
+          reference = ExtractedEvidence.send(:lineage_reference, target)
+          reference.nil? || reference == key || !@counts.key?(reference)
+        end
       end
 
       def verifier_of(provenance, blocked)
@@ -147,7 +199,8 @@ module Rook
           next unless ExtractedEvidence.send(:agent_code?, agent, "verifier")
 
           reference = ExtractedEvidence.send(:who_reference, agent)
-          next unless ExtractedEvidence.send(:person?, agent["who"], reference) && @people[reference]
+          next unless ExtractedEvidence.send(:person?, agent["who"], reference) && @people[reference] && @counts[reference] == 1
+          next unless on_behalf_of_ok?(agent, blocked)
 
           others = agents.each_with_index.filter_map do |other, i|
             ExtractedEvidence.send(:normalize, ExtractedEvidence.send(:who_reference, other)) unless i == index
@@ -155,6 +208,15 @@ module Rook
           return reference unless (others + blocked).include?(reference)
         end
         nil
+      end
+
+      # A verifier's own onBehalfOf, when present, must name a Practitioner or
+      # RelatedPerson that is not the extractor.
+      def on_behalf_of_ok?(agent, blocked)
+        return true if agent["onBehalfOf"].nil?
+
+        reference = ExtractedEvidence.send(:lineage_reference, agent["onBehalfOf"])
+        !reference.nil? && PERSON_REFERENCE.match?(reference) && !blocked.include?(reference)
       end
     end
 
@@ -176,6 +238,15 @@ module Rook
       type["coding"].any? do |coding|
         coding.is_a?(Hash) && coding["system"] == PARTICIPANT_TYPE_SYSTEM && coding["code"] == code
       end
+    end
+
+    # Trailing "Type/id" of a Reference-shaped Hash's literal reference (white
+    # space stripped), or nil when it has none.
+    def self.lineage_reference(ref)
+      reference = ref.is_a?(Hash) ? ref["reference"] : nil
+      return nil unless reference.is_a?(String) && !reference.strip.empty?
+
+      normalize(reference.strip)
     end
 
     def self.who_reference(agent)
@@ -206,7 +277,7 @@ module Rook
     end
 
     private_class_method :channel_coding, :channel_tag?, :build, :normalize,
-      :agent_code?, :who_reference, :person?, :target_key,
+      :agent_code?, :lineage_reference, :who_reference, :person?, :target_key,
       :type_of, :id_of, :source_id_of
   end
 end
