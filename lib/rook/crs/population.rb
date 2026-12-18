@@ -67,8 +67,14 @@ module Rook
         evidence = Rook::ExtractedEvidence.partition(resources)
         @excluded_unconfirmed = evidence.excluded
         @confirmed_extracted = evidence.confirmed
+        @held_out_with_unconfirmed_patients = count_held_out(resources, evidence.excluded)
         @records = build_records(evidence.counted)
       end
+
+      # Resources (any type) whose subject, beneficiary or patient reference
+      # resolves to the id of an excluded, unconfirmed Patient: they cannot be
+      # attributed to anyone until a person confirms the Patient.
+      attr_reader :held_out_with_unconfirmed_patients
 
       def patients
         @records.values
@@ -110,6 +116,19 @@ module Rook
 
       # The patient id a resource refers to (see .reference_id), or nil when
       # nothing resolves.
+      def count_held_out(resources, excluded)
+        ids = excluded.select { |entry| entry.resource_type == "Patient" }.map(&:id).compact
+        return 0 if ids.empty?
+
+        resources.count do |resource|
+          resource.is_a?(Hash) && %w[subject beneficiary patient].any? do |key|
+            ref = resource[key]
+            ref = ref["reference"] if ref.is_a?(Hash)
+            ref.is_a?(String) && self.class.patient_reference?(ref) && ids.include?(self.class.reference_id(ref))
+          end
+        end
+      end
+
       def subject_id(resource)
         if PATIENT_REFERENCE_TYPES.include?(resource["resourceType"])
           return self.class.patient_reference_id(resource["patient"])

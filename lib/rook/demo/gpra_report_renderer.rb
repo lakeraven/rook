@@ -26,6 +26,7 @@ module Rook
         lines << "Facility: #{@report.clinic_label}"
         lines << "Report period: #{@report.period.first} to #{@report.period.last}"
         lines << "User population: #{@report.patient_count} synthetic patients"
+        @report.incomplete_reasons.each { |reason| lines << "Incomplete: #{reason}" }
         lines << ""
         lines << "Measure summary"
         lines << format("  %-42s %6s %6s %8s", "Measure", "Denom", "Num", "Rate")

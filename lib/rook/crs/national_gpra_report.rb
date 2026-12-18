@@ -166,13 +166,21 @@ module Rook
         @population.confirmed_extracted
       end
 
+      # Resources held out because they belong to an unconfirmed extracted Patient.
+      def held_out_with_unconfirmed_patients
+        @population.held_out_with_unconfirmed_patients
+      end
+
       def unconfirmed_extracted_reasons
         count = excluded_unconfirmed.size
         return [] if count.zero?
 
         noun = count == 1 ? "resource" : "resources"
+        held = held_out_with_unconfirmed_patients
+        held_text = held.zero? ? "" : "; #{held} further #{held == 1 ? 'resource belongs' : 'resources belong'} " \
+                                       "to an unconfirmed patient and #{held == 1 ? 'is' : 'are'} held out"
         [ "could not determine #{count} #{noun} extracted from a document: " \
-          "excluded from every measure until a person confirms #{count == 1 ? 'it' : 'them'}" ]
+          "excluded from every measure until a person confirms #{count == 1 ? 'it' : 'them'}#{held_text}" ]
       end
 
       def demo_status_reasons

@@ -13,9 +13,13 @@ module Rook
   # whose +target+ names it exactly (+Type/id+) and which has a +verifier+
   # agent (provenance-participant-type) whose +who.reference+ is a relative
   # +Practitioner/<id>+ or +RelatedPerson/<id>+, whose +who.type+ (when
-  # present) equals that type, and which differs from every +assembler+
-  # agent's +who.reference+. Anything else fails closed: the resource is
-  # excluded. Malformed shapes never raise.
+  # present) equals that type, and which resolves to an untagged such
+  # resource in the same set. The verifier must differ from every other agent
+  # of that Provenance and of any tagged Provenance for the same resource
+  # (references compared as trailing +Type/id+, base URL and +/_history/v+
+  # stripped). A tagged resource whose +Type/id+ another resource shares is
+  # excluded, and a Provenance with the resource's own +meta.source+ does not
+  # confirm it. Anything else fails closed. Malformed shapes never raise.
   #
   # With no tagged resource, +counted+ holds the same objects in the same
   # order, so existing results do not move. Entries carry no demographics.
@@ -62,14 +66,14 @@ module Rook
       resources = resources.to_a
       return build([], resources, [], []) unless resources.any? { |r| document_extracted?(r) }
 
-      confirmations = confirmations_by_target(resources)
+      context = Context.new(resources)
       counted = []
       excluded = []
       confirmed = []
       resources.each do |resource|
         if !document_extracted?(resource)
           counted << resource
-        elsif (verifier = confirmations[target_key(resource)])
+        elsif (verifier = context.confirmation_for(resource))
           counted << resource
           confirmed << Confirmed.new(type_of(resource), id_of(resource), source_id_of(resource), CHANNEL, verifier).freeze
         else
@@ -91,33 +95,78 @@ module Rook
       Partition.new((all || counted).dup.freeze, excluded.freeze, confirmed.freeze).freeze
     end
 
-    # "Type/id" => verifier reference, first valid confirmation winning.
-    def self.confirmations_by_target(resources)
-      resources.each_with_object({}) do |resource, map|
-        next unless resource.is_a?(Hash) && resource["resourceType"] == "Provenance"
-        next if document_extracted?(resource)
-        next unless resource["target"].is_a?(Array) && resource["agent"].is_a?(Array)
+    # Per-partition lookups: the people on record, the untagged and tagged
+    # Provenance resources by target, and how often each "Type/id" occurs.
+    class Context
+      def initialize(resources)
+        hashes = resources.select { |r| r.is_a?(Hash) }
+        @counts = hashes.each_with_object(Hash.new(0)) { |r, map| (key = ExtractedEvidence.send(:target_key, r)) && map[key] += 1 }
+        @people = hashes.reject { |r| ExtractedEvidence.document_extracted?(r) }
+          .select { |r| PEOPLE.include?(r["resourceType"]) }
+          .filter_map { |r| ExtractedEvidence.send(:target_key, r) }.to_h { |key| [ key, true ] }
+        provenances = hashes.select { |r| r["resourceType"] == "Provenance" && r["target"].is_a?(Array) }
+        @confirming, @extracting = provenances.partition { |r| !ExtractedEvidence.document_extracted?(r) }
+      end
 
-        verifier = confirming_verifier(resource["agent"])
-        next unless verifier
+      # The verifier reference confirming +resource+, or nil (fail closed).
+      def confirmation_for(resource)
+        key = ExtractedEvidence.send(:target_key, resource)
+        return nil if key.nil? || @counts[key] > 1
 
-        resource["target"].each do |target|
-          reference = target.is_a?(Hash) ? target["reference"] : nil
-          map[reference] ||= verifier if reference.is_a?(String)
+        blocked = blocked_references(key)
+        source = resource["meta"]["source"]
+        @confirming.each do |provenance|
+          next if source.is_a?(String) && provenance.dig("meta", "source") == source
+          next unless targets?(provenance, key)
+
+          verifier = verifier_of(provenance, blocked)
+          return verifier if verifier
         end
+        nil
+      end
+
+      private
+
+      def targets?(provenance, key)
+        provenance["target"].any? { |t| t.is_a?(Hash) && t["reference"] == key }
+      end
+
+      # Normalized agents of every tagged Provenance for the same resource.
+      def blocked_references(key)
+        @extracting.select { |p| p["target"].any? { |t| t.is_a?(Hash) && ExtractedEvidence.send(:normalize, t["reference"]) == key } }
+          .flat_map { |p| Array(p["agent"]) }
+          .filter_map { |a| a.is_a?(Hash) ? ExtractedEvidence.send(:normalize, ExtractedEvidence.send(:who_reference, a)) : nil }
+      end
+
+      def verifier_of(provenance, blocked)
+        agents = provenance["agent"]
+        return nil unless agents.is_a?(Array)
+
+        agents = agents.select { |a| a.is_a?(Hash) }
+        agents.each_with_index do |agent, index|
+          next unless ExtractedEvidence.send(:agent_code?, agent, "verifier")
+
+          reference = ExtractedEvidence.send(:who_reference, agent)
+          next unless ExtractedEvidence.send(:person?, agent["who"], reference) && @people[reference]
+
+          others = agents.each_with_index.filter_map do |other, i|
+            ExtractedEvidence.send(:normalize, ExtractedEvidence.send(:who_reference, other)) unless i == index
+          end
+          return reference unless (others + blocked).include?(reference)
+        end
+        nil
       end
     end
 
-    def self.confirming_verifier(agents)
-      agents = agents.select { |agent| agent.is_a?(Hash) }
-      assemblers = agents.select { |agent| agent_code?(agent, "assembler") }.map { |agent| who_reference(agent) }
-      agents.each do |agent|
-        next unless agent_code?(agent, "verifier")
+    PEOPLE = %w[Practitioner RelatedPerson].freeze
+    NORMAL_REFERENCE = %r{(?:\A|/)([A-Za-z]+/[A-Za-z0-9\-.]{1,64})(?:/_history/[^/]+)?\z}
 
-        reference = who_reference(agent)
-        return reference if person?(agent["who"], reference) && !assemblers.include?(reference)
-      end
-      nil
+    # Trailing "Type/id" of a reference (base URL and /_history/<v> stripped).
+    def self.normalize(reference)
+      return nil unless reference.is_a?(String)
+
+      match = NORMAL_REFERENCE.match(reference)
+      match ? match[1] : reference
     end
 
     def self.agent_code?(agent, code)
@@ -156,8 +205,8 @@ module Rook
       source.is_a?(String) ? SourceDescriptor.id_from_uri(source) : nil
     end
 
-    private_class_method :channel_coding, :channel_tag?, :build, :confirmations_by_target,
-      :confirming_verifier, :agent_code?, :who_reference, :person?, :target_key,
+    private_class_method :channel_coding, :channel_tag?, :build, :normalize,
+      :agent_code?, :who_reference, :person?, :target_key,
       :type_of, :id_of, :source_id_of
   end
 end

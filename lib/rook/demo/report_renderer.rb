@@ -23,6 +23,7 @@ module Rook
         lines << "Clinic: #{@report.clinic_label}"
         lines << "Measurement period: #{@report.period.first} to #{@report.period.last}"
         lines << "Population: #{@report.patient_count} synthetic patients"
+        @report.incomplete_reasons.each { |reason| lines << "Incomplete: #{reason}" }
         lines << ""
         @report.results.each do |result|
           lines << "== #{result.measure.title} =="
