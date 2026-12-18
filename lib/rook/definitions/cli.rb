@@ -15,7 +15,9 @@ module Rook
     # and each file the locks (the release lock and the shared definitions.lock.json) do not
     # match or that no lock pins; lock writes definitions.lock.json, which pins the fixed set of
     # shared files (LICENSE, README.md, the schema, each program's program.yaml).
-    # All print errors to stderr and exit non-zero; a failed extract writes nothing.
+    # All print errors to stderr and exit non-zero; a failed extract writes nothing. When a topic
+    # is left out of the FHIR Measures, extract still writes the rest, prints `not generated: ...`
+    # for each topic and exits 1.
     class Cli
       USAGE = <<~TEXT
         usage: measure-definitions extract <program> <release> [--out DIR] [--rendering PATH] [--provenance PATH]
@@ -67,16 +69,26 @@ module Rook
 
       def extract(program, release, options)
         root = options[:root] || Extract::DEFINITIONS_ROOT
-        written = Extract.call(program: program, release: release, out: root,
+        skipped = []
+        written = Extract.call(program: program, release: release, out: root, skipped: skipped,
+                               hand_written_root: hand_written_root(root, program, release),
                                rendering: options[:rendering], provenance: options[:provenance])
+        skipped.each { |entry| @stderr.puts("not generated: #{entry}") }
         @stdout.puts("wrote #{written.size} files under #{root}")
-        0
+        skipped.empty? ? 0 : 1
+      end
+
+      # The hand-written files (source.yaml) are read from DIR when it holds them, as `check` does;
+      # an empty output directory falls back to the repository's own.
+      def hand_written_root(root, program, release)
+        File.file?(File.join(root, program, release, "source.yaml")) ? root : Extract::DEFINITIONS_ROOT
       end
 
       def check(program, release, options)
         root = options[:root] || Extract::DEFINITIONS_ROOT
+        skipped = []
         files = Extract.build(program: program, release: release, rendering: options[:rendering],
-                              provenance: options[:provenance], hand_written_root: root)
+                              provenance: options[:provenance], hand_written_root: root, skipped: skipped)
         differing = files.filter_map do |rel, bytes|
           path = File.join(root, rel)
           if !File.file?(path) then "#{rel}: is not committed"
@@ -84,6 +96,7 @@ module Rook
           end
         end
         differing.concat(Lock.offenses(root))
+        differing.concat(skipped.map { |entry| "not generated: #{entry}" })
         if differing.empty?
           @stdout.puts("#{program} #{release}: #{files.size} files match a fresh extraction; the locks hold")
           return 0

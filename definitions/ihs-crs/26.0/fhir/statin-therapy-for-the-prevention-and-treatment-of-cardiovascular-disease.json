@@ -1,0 +1,344 @@
+{
+  "resourceType": "Measure",
+  "url": "https://rook.lakeraven.com/fhir/Measure/ihs-crs-statin-therapy-for-the-prevention-and-treatment-of-cardiovascular-disease",
+  "version": "26.0",
+  "title": "Statin Therapy for the Prevention and Treatment of Cardiovascular Disease",
+  "status": "active",
+  "scoring": {
+    "coding": [
+      {
+        "system": "http://terminology.hl7.org/CodeSystem/measure-scoring",
+        "code": "proportion"
+      }
+    ]
+  },
+  "relatedArtifact": [
+    {
+      "type": "citation",
+      "label": "ihs-crs 26.0 §2.6.3",
+      "display": "IHS Clinical Reporting System (BGP), National GPRA/GPRAMA Report, Performance Measure List and Definitions, Version 26.0, March 2026",
+      "citation": "IHS Clinical Reporting System (BGP), National GPRA/GPRAMA Report, Performance Measure List and Definitions, Version 26.0, March 2026, section 2.6.3, pages 80-87. PDF sha256 3f30ad4409e88c352be53e79082e77cc225f5462a09eaf5aa4441ca84586a4a4",
+      "url": "https://www.ihs.gov/sites/crs/themes/responsive2017/display_objects/documents/crsv26/GPRAMeasuresV260.pdf"
+    }
+  ],
+  "group": [
+    {
+      "code": {
+        "coding": [
+          {
+            "system": "https://rook.lakeraven.com/fhir/CodeSystem/definition-clause-id",
+            "code": "statin-therapy-for-the-prevention-and-treatment-of-cardiovascular-disease#numerator-1"
+          }
+        ]
+      },
+      "population": [
+        {
+          "extension": [
+            {
+              "url": "https://rook.lakeraven.com/fhir/StructureDefinition/definition-clause-id",
+              "valueString": "statin-therapy-for-the-prevention-and-treatment-of-cardiovascular-disease#denominator-1"
+            }
+          ],
+          "code": {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/measure-population",
+                "code": "denominator"
+              }
+            ]
+          },
+          "description": "User Population patients ages 40 through 75 years with diabetes or a 10- year ASCVD risk score of greater than or equal to (≥) 20% or patients any age with documented ASCVD or patients age 20 through 75 with an LDL greater than or equal to (≥) 190 or an active diagnosis of familial hypercholesterolemia.",
+          "criteria": {
+            "language": "text/plain",
+            "reference": "urn:rook:definitions:ihs-crs:26.0:statin-therapy-for-the-prevention-and-treatment-of-cardiovascular-disease#denominator-1"
+          }
+        },
+        {
+          "extension": [
+            {
+              "url": "https://rook.lakeraven.com/fhir/StructureDefinition/definition-clause-id",
+              "valueString": "statin-therapy-for-the-prevention-and-treatment-of-cardiovascular-disease#denominator-2"
+            }
+          ],
+          "code": {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/measure-population",
+                "code": "denominator"
+              }
+            ]
+          },
+          "description": "User Population patients ages 39 years and under with documented ASCVD or ages 20 through 39 with an LDL greater than or equal to (≥) 190 or an active diagnosis of familial hypercholesterolemia.",
+          "criteria": {
+            "language": "text/plain",
+            "reference": "urn:rook:definitions:ihs-crs:26.0:statin-therapy-for-the-prevention-and-treatment-of-cardiovascular-disease#denominator-2"
+          }
+        },
+        {
+          "extension": [
+            {
+              "url": "https://rook.lakeraven.com/fhir/StructureDefinition/definition-clause-id",
+              "valueString": "statin-therapy-for-the-prevention-and-treatment-of-cardiovascular-disease#denominator-3"
+            }
+          ],
+          "code": {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/measure-population",
+                "code": "denominator"
+              }
+            ]
+          },
+          "description": "User Population patients ages 40 through 75 years with a 10-year ASCVD risk score of greater than or equal to (≥) 20% or documented ASCVD or an LDL greater than or equal to (≥) 190 or an active diagnosis of familial hypercholesterolemia.",
+          "criteria": {
+            "language": "text/plain",
+            "reference": "urn:rook:definitions:ihs-crs:26.0:statin-therapy-for-the-prevention-and-treatment-of-cardiovascular-disease#denominator-3"
+          }
+        },
+        {
+          "extension": [
+            {
+              "url": "https://rook.lakeraven.com/fhir/StructureDefinition/definition-clause-id",
+              "valueString": "statin-therapy-for-the-prevention-and-treatment-of-cardiovascular-disease#denominator-4"
+            }
+          ],
+          "code": {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/measure-population",
+                "code": "denominator"
+              }
+            ]
+          },
+          "description": "User Population patients age 76 years and older with documented ASCVD.",
+          "criteria": {
+            "language": "text/plain",
+            "reference": "urn:rook:definitions:ihs-crs:26.0:statin-therapy-for-the-prevention-and-treatment-of-cardiovascular-disease#denominator-4"
+          }
+        },
+        {
+          "extension": [
+            {
+              "url": "https://rook.lakeraven.com/fhir/StructureDefinition/definition-clause-id",
+              "valueString": "statin-therapy-for-the-prevention-and-treatment-of-cardiovascular-disease#denominator-5"
+            }
+          ],
+          "code": {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/measure-population",
+                "code": "denominator"
+              }
+            ]
+          },
+          "description": "User Population patients ages 40 through 75 years with diabetes with LDL less than (<) 190, no ASCVD or active diagnosis of familial hypercholesterolemia, and no 10-year ASCVD risk score of greater than or equal to (≥) 20%.",
+          "criteria": {
+            "language": "text/plain",
+            "reference": "urn:rook:definitions:ihs-crs:26.0:statin-therapy-for-the-prevention-and-treatment-of-cardiovascular-disease#denominator-5"
+          }
+        },
+        {
+          "extension": [
+            {
+              "url": "https://rook.lakeraven.com/fhir/StructureDefinition/definition-clause-id",
+              "valueString": "statin-therapy-for-the-prevention-and-treatment-of-cardiovascular-disease#denominator-6"
+            }
+          ],
+          "code": {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/measure-population",
+                "code": "denominator"
+              }
+            ]
+          },
+          "description": "User Population patients ages 40 through 75 years with diabetes or a 10-year ASCVD risk score of greater than or equal to (≥) 20% or patients any age with documented ASCVD or patients age 20 through 75 with an LDL greater than or equal to (≥) 190 or an active diagnosis of familial hypercholesterolemia, including denominator exclusions and exceptions.",
+          "criteria": {
+            "language": "text/plain",
+            "reference": "urn:rook:definitions:ihs-crs:26.0:statin-therapy-for-the-prevention-and-treatment-of-cardiovascular-disease#denominator-6"
+          }
+        },
+        {
+          "extension": [
+            {
+              "url": "https://rook.lakeraven.com/fhir/StructureDefinition/definition-clause-id",
+              "valueString": "statin-therapy-for-the-prevention-and-treatment-of-cardiovascular-disease#numerator-1"
+            }
+          ],
+          "code": {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/measure-population",
+                "code": "numerator"
+              }
+            ]
+          },
+          "description": "Patients who are statin therapy users during the Report Period or who receive an order (prescription) to receive statin therapy at any point during the Report Period.",
+          "criteria": {
+            "language": "text/plain",
+            "reference": "urn:rook:definitions:ihs-crs:26.0:statin-therapy-for-the-prevention-and-treatment-of-cardiovascular-disease#numerator-1"
+          }
+        }
+      ]
+    },
+    {
+      "code": {
+        "coding": [
+          {
+            "system": "https://rook.lakeraven.com/fhir/CodeSystem/definition-clause-id",
+            "code": "statin-therapy-for-the-prevention-and-treatment-of-cardiovascular-disease#numerator-2"
+          }
+        ]
+      },
+      "population": [
+        {
+          "extension": [
+            {
+              "url": "https://rook.lakeraven.com/fhir/StructureDefinition/definition-clause-id",
+              "valueString": "statin-therapy-for-the-prevention-and-treatment-of-cardiovascular-disease#denominator-1"
+            }
+          ],
+          "code": {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/measure-population",
+                "code": "denominator"
+              }
+            ]
+          },
+          "description": "User Population patients ages 40 through 75 years with diabetes or a 10- year ASCVD risk score of greater than or equal to (≥) 20% or patients any age with documented ASCVD or patients age 20 through 75 with an LDL greater than or equal to (≥) 190 or an active diagnosis of familial hypercholesterolemia.",
+          "criteria": {
+            "language": "text/plain",
+            "reference": "urn:rook:definitions:ihs-crs:26.0:statin-therapy-for-the-prevention-and-treatment-of-cardiovascular-disease#denominator-1"
+          }
+        },
+        {
+          "extension": [
+            {
+              "url": "https://rook.lakeraven.com/fhir/StructureDefinition/definition-clause-id",
+              "valueString": "statin-therapy-for-the-prevention-and-treatment-of-cardiovascular-disease#denominator-2"
+            }
+          ],
+          "code": {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/measure-population",
+                "code": "denominator"
+              }
+            ]
+          },
+          "description": "User Population patients ages 39 years and under with documented ASCVD or ages 20 through 39 with an LDL greater than or equal to (≥) 190 or an active diagnosis of familial hypercholesterolemia.",
+          "criteria": {
+            "language": "text/plain",
+            "reference": "urn:rook:definitions:ihs-crs:26.0:statin-therapy-for-the-prevention-and-treatment-of-cardiovascular-disease#denominator-2"
+          }
+        },
+        {
+          "extension": [
+            {
+              "url": "https://rook.lakeraven.com/fhir/StructureDefinition/definition-clause-id",
+              "valueString": "statin-therapy-for-the-prevention-and-treatment-of-cardiovascular-disease#denominator-3"
+            }
+          ],
+          "code": {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/measure-population",
+                "code": "denominator"
+              }
+            ]
+          },
+          "description": "User Population patients ages 40 through 75 years with a 10-year ASCVD risk score of greater than or equal to (≥) 20% or documented ASCVD or an LDL greater than or equal to (≥) 190 or an active diagnosis of familial hypercholesterolemia.",
+          "criteria": {
+            "language": "text/plain",
+            "reference": "urn:rook:definitions:ihs-crs:26.0:statin-therapy-for-the-prevention-and-treatment-of-cardiovascular-disease#denominator-3"
+          }
+        },
+        {
+          "extension": [
+            {
+              "url": "https://rook.lakeraven.com/fhir/StructureDefinition/definition-clause-id",
+              "valueString": "statin-therapy-for-the-prevention-and-treatment-of-cardiovascular-disease#denominator-4"
+            }
+          ],
+          "code": {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/measure-population",
+                "code": "denominator"
+              }
+            ]
+          },
+          "description": "User Population patients age 76 years and older with documented ASCVD.",
+          "criteria": {
+            "language": "text/plain",
+            "reference": "urn:rook:definitions:ihs-crs:26.0:statin-therapy-for-the-prevention-and-treatment-of-cardiovascular-disease#denominator-4"
+          }
+        },
+        {
+          "extension": [
+            {
+              "url": "https://rook.lakeraven.com/fhir/StructureDefinition/definition-clause-id",
+              "valueString": "statin-therapy-for-the-prevention-and-treatment-of-cardiovascular-disease#denominator-5"
+            }
+          ],
+          "code": {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/measure-population",
+                "code": "denominator"
+              }
+            ]
+          },
+          "description": "User Population patients ages 40 through 75 years with diabetes with LDL less than (<) 190, no ASCVD or active diagnosis of familial hypercholesterolemia, and no 10-year ASCVD risk score of greater than or equal to (≥) 20%.",
+          "criteria": {
+            "language": "text/plain",
+            "reference": "urn:rook:definitions:ihs-crs:26.0:statin-therapy-for-the-prevention-and-treatment-of-cardiovascular-disease#denominator-5"
+          }
+        },
+        {
+          "extension": [
+            {
+              "url": "https://rook.lakeraven.com/fhir/StructureDefinition/definition-clause-id",
+              "valueString": "statin-therapy-for-the-prevention-and-treatment-of-cardiovascular-disease#denominator-6"
+            }
+          ],
+          "code": {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/measure-population",
+                "code": "denominator"
+              }
+            ]
+          },
+          "description": "User Population patients ages 40 through 75 years with diabetes or a 10-year ASCVD risk score of greater than or equal to (≥) 20% or patients any age with documented ASCVD or patients age 20 through 75 with an LDL greater than or equal to (≥) 190 or an active diagnosis of familial hypercholesterolemia, including denominator exclusions and exceptions.",
+          "criteria": {
+            "language": "text/plain",
+            "reference": "urn:rook:definitions:ihs-crs:26.0:statin-therapy-for-the-prevention-and-treatment-of-cardiovascular-disease#denominator-6"
+          }
+        },
+        {
+          "extension": [
+            {
+              "url": "https://rook.lakeraven.com/fhir/StructureDefinition/definition-clause-id",
+              "valueString": "statin-therapy-for-the-prevention-and-treatment-of-cardiovascular-disease#numerator-2"
+            }
+          ],
+          "code": {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/measure-population",
+                "code": "numerator"
+              }
+            ]
+          },
+          "description": "Patients with any of the listed denominator exclusions or exceptions (with Denominator 6). A. Patients with statin-associated muscle symptoms or an allergy to statin medication.",
+          "criteria": {
+            "language": "text/plain",
+            "reference": "urn:rook:definitions:ihs-crs:26.0:statin-therapy-for-the-prevention-and-treatment-of-cardiovascular-disease#numerator-2"
+          }
+        }
+      ]
+    }
+  ]
+}
