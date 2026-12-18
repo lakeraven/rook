@@ -4,6 +4,7 @@ require "date"
 
 require "rook/crs/terminology"
 require "rook/site_profile"
+require "rook/extracted_evidence"
 
 module Rook
   module Crs
@@ -56,9 +57,17 @@ module Rook
       # patient could be affected.
       attr_reader :unattributed_undetermined_encounters
 
+      # Extracted evidence nobody confirmed (excluded, "could not determine")
+      # and evidence a person confirmed (rook#202). Records are built from
+      # the counted resources only.
+      attr_reader :excluded_unconfirmed, :confirmed_extracted
+
       def initialize(resources)
         @unattributed_undetermined_encounters = 0
-        @records = build_records(resources)
+        evidence = Rook::ExtractedEvidence.partition(resources)
+        @excluded_unconfirmed = evidence.excluded
+        @confirmed_extracted = evidence.confirmed
+        @records = build_records(evidence.counted)
       end
 
       def patients

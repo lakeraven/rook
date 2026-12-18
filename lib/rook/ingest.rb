@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "rook/source_descriptor"
+require "rook/extracted_evidence"
 require "rook/ingest/ndjson_feed"
 require "rook/ingest/resource_feed"
 require "rook/ingest/report_mapping"

@@ -206,11 +206,17 @@ module Rook
       # Accepts either a FHIR collection Bundle hash (+bundle+) or a flat
       # +resources+ array (the ingest-seam shape).
       def initialize(bundle = nil, resources: nil)
-        @resources = resources || bundle.fetch("entry").map { |e| e.fetch("resource") }
+        all = resources || bundle.fetch("entry").map { |e| e.fetch("resource") }
+        evidence = Rook::ExtractedEvidence.partition(all)
+        @excluded_unconfirmed = evidence.excluded
+        @confirmed_extracted = evidence.confirmed
+        @resources = evidence.counted
         @patients = build_patients
       end
 
-      attr_reader :patients
+      # Extracted evidence nobody confirmed (not counted) and evidence a
+      # person confirmed (counted), rook#202.
+      attr_reader :patients, :excluded_unconfirmed, :confirmed_extracted
 
       private
 
