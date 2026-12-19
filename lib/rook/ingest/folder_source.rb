@@ -43,27 +43,40 @@ module Rook
     # ExtractFailure, and SystemCallError or IOError while reading, become
     # per-file failures; anything else propagates.
     #
-    # A run has two phases. First every ledger file of every mapping is
-    # verified (mappings in name order, files in period order) and its
-    # visits and ids registered; only then is any new file of any mapping
-    # judged. One visit is counted once: a file whose Encounters share a
-    # visit (Rook::Ingest.visit_key) or whose resources share a
-    # (resourceType, id) with a file accepted earlier in the run, in any
-    # mapping, fails as restating it, yields nothing and is not added to the
-    # ledger, so a new file never displaces a verified ledger file.
+    # A file whose basename is in the ledger under a mapping name other than
+    # the one now matching it (a renamed mapping, or one left out of the
+    # run) fails ("already loaded under mapping <name>"), yields nothing and
+    # is not added to the ledger.
+    #
+    # A run has three phases, mappings in name order and files in period
+    # order within each: (1) every append mapping's ledger files are
+    # verified and their visits and ids registered; (2) each replace mapping
+    # decides whether a newer new snapshot supersedes its ledger snapshot,
+    # which is never registered while one does, and a ledger snapshot that
+    # stays is registered; (3) new append files and chosen new replace
+    # snapshots are judged together in mapping name order, so a snapshot
+    # the run supersedes is never registered when anything else is judged,
+    # and new files of different mappings meet in name order. One visit
+    # is counted once: a file whose Encounters share a visit
+    # (Rook::Ingest.visit_key) or whose resources share a (resourceType, id)
+    # with a file registered earlier in the run, in any mapping, fails as
+    # restating it, yields nothing and is not added to the ledger, so a new
+    # file never displaces a verified ledger file.
     #
     # +append+: every loaded period stays active, and every period lies on
     # the PERIOD_DAYS grid of the mapping's earliest period among its ledger
     # entries (missing, changed or unreadable ones included) and the files
     # accepted this run. A period off that grid, or on a week already taken,
     # fails ("overlaps or is off the weekly grid"); a ledger entry doing so
-    # yields nothing. Every grid week with no active file between the first
-    # and last active period is reported missing.
+    # yields nothing. Every grid week with no active file between the
+    # earliest and latest of the grid-placed ledger weeks (missing, changed
+    # or unreadable ones included) and the new weeks accepted is reported
+    # missing.
     # +replace+: the newest file that loads (or verifies) is the only active
     # one; a new snapshot newer than the newest ledger period that loads
-    # supersedes the verified ledger snapshot (restating its visits is
-    # allowed), and anything else is skipped as superseded without being
-    # validated. The newest ledger period is taken over all the mapping's
+    # supersedes the ledger snapshot (it may restate that snapshot's visits
+    # and no others), and anything else is skipped as superseded without
+    # being validated. The newest ledger period is taken over all the mapping's
     # ledger entries (missing, mismatched or no longer matching ones
     # included), each at the later of its ledger period and the period its
     # name carries when the pattern still matches it. Nothing at or before
@@ -101,11 +114,15 @@ module Rook
       # and +newest+ (replace only) the ledger entry at +bound+, the newest
       # ledger period.
       Plan = Data.define(:mapping, :ledgered, :fresh, :newest, :bound)
-      # The ledger side of a Plan after the first phase: the ledger entries
-      # placed on the grid (append) or the newest one (replace), and those
-      # that verified.
+      # The ledger side of an append Plan after the first phase: the ledger
+      # entries placed on the grid, and those that verified.
       Verified = Data.define(:placed, :accepted)
-      private_constant :Candidate, :Accepted, :Plan, :Verified
+      # A replace Plan after the second phase: +held+ the resources of its
+      # newest ledger snapshot when that read and validated (never
+      # registered), +chosen+ the newest new snapshot that may supersede it,
+      # still unregistered, and +rest+ the newer snapshots not yet tried.
+      Choice = Data.define(:plan, :newest, :held, :chosen, :rest, :older)
+      private_constant :Candidate, :Accepted, :Plan, :Verified, :Choice
 
       attr_reader :source
 
@@ -134,11 +151,22 @@ module Rook
         by_mapping = match(names)
 
         plans = @mappings.map { |mapping| plan(mapping, by_mapping.fetch(mapping.name, []), names) }
-        verified = plans.map { |plan| verify_ledger(plan, names) }
-        plans.zip(verified).each do |plan, ledger_side|
-          accepted = judge_new(plan, ledger_side)
-          @active[plan.mapping.name] = accepted.map { |item| item.entry.file }
-          accepted.each { |item| resources.concat(item.resources) }
+        replace, append = plans.partition { |plan| plan.mapping.load_mode == "replace" }
+        verified = append.to_h { |plan| [ plan.mapping.name, verify_append_ledger(plan, names) ] }
+        accepted = {}
+        pending = {}
+        replace.each do |plan|
+          choice = choose_replace(plan, names)
+          choice.chosen ? pending[plan.mapping.name] = choice : accepted[plan.mapping.name] = settle_replace(choice)
+        end
+        plans.each do |plan|
+          name = plan.mapping.name
+          accepted[name] ||= pending.key?(name) ? settle_replace(pending[name]) : judge_append(plan, verified[name])
+        end
+        @mappings.each do |mapping|
+          kept = accepted.fetch(mapping.name)
+          @active[mapping.name] = kept.map { |item| item.entry.file }
+          kept.each { |item| resources.concat(item.resources) }
         end
 
         log = RunLog.new(
@@ -163,9 +191,9 @@ module Rook
         mappings.sort_by(&:name).freeze
       end
 
-      # Candidates per mapping name; unmatched and ambiguous entries, and
-      # ledger files their mapping's pattern no longer matches, are logged
-      # here.
+      # Candidates per mapping name; unmatched and ambiguous entries, ledger
+      # files their mapping's pattern no longer matches, and files in the
+      # ledger under another mapping name are logged here.
       def match(names)
         by_mapping = Hash.new { |hash, key| hash[key] = [] }
         names.each do |name|
@@ -180,6 +208,12 @@ module Rook
           when 0 then log(name, nil, :skipped, "matches no mapping")
           when 1
             mapping, period = matches.first
+            other = @ledger.entries.find { |entry| entry.file == name && entry.mapping != mapping.name }
+            if other
+              log(name, mapping.name, :failed, "already loaded under mapping #{other.mapping}", period)
+              next
+            end
+
             by_mapping[mapping.name] << Candidate.new(file: name, mapping: mapping, period: period)
           else
             log(name, nil, :failed, "matches more than one mapping (#{matches.map { |item| item.first.name }.join(', ')})")
@@ -229,37 +263,23 @@ module Rook
         [ entry.period, mapping.period_for(entry.file) ].compact.max
       end
 
-      # First phase, before any new file is judged: append places the ledger
-      # weeks on the grid (the earliest anchors it, and a later one off it or
-      # on a week already placed fails) and verifies them in period order;
-      # replace verifies only its newest ledger snapshot, and only when that
-      # entry's period is the one its name carries.
-      def verify_ledger(plan, names)
+      # First phase: places an append mapping's ledger weeks on the grid
+      # (the earliest anchors it, and a later one off it or on a week
+      # already placed fails) and verifies them in period order.
+      def verify_append_ledger(plan, names)
         mapping = plan.mapping
         placed = []
-        if mapping.load_mode == "replace"
-          placed << plan.newest if plan.ledgered.include?(plan.newest)
-        else
-          plan.ledgered.sort_by { |entry| [ entry.period, entry.file ] }.each do |entry|
-            clash = grid_clash(placed.first, placed, entry.period)
-            clash ? log_off_grid(mapping, entry.file, entry.period, clash) : placed << entry
-          end
+        plan.ledgered.sort_by { |entry| [ entry.period, entry.file ] }.each do |entry|
+          clash = grid_clash(placed.first, placed, entry.period)
+          clash ? log_off_grid(mapping, entry.file, entry.period, clash) : placed << entry
         end
         accepted = placed.filter_map { |entry| names.include?(entry.file) ? verify(mapping, entry) : log_missing(entry) }
         Verified.new(placed: placed, accepted: accepted)
       end
 
-      def judge_new(plan, verified)
-        if plan.mapping.load_mode == "replace"
-          judge_replace(plan, verified)
-        else
-          judge_append(plan, verified)
-        end
-      end
-
-      # New weeks run in period order; each must sit on the grid of the
-      # earliest placed ledger week, or with none placed of the earliest new
-      # week accepted, on a week not yet taken.
+      # Third phase: new weeks run in period order; each must sit on the grid
+      # of the earliest placed ledger week, or with none placed of the
+      # earliest new week accepted, on a week not yet taken.
       def judge_append(plan, verified)
         mapping = plan.mapping
         verified.accepted.each { |item| log_already_loaded(mapping, item.entry) }
@@ -271,7 +291,8 @@ module Rook
           loaded << kept if kept
         end
         accepted = (verified.accepted + loaded).sort_by { |item| [ item.entry.period, item.entry.file ] }
-        record_gaps(mapping, accepted.map { |item| item.entry.period })
+        spanned = verified.placed.map(&:period) + loaded.map { |item| item.entry.period }
+        record_gaps(mapping, spanned, accepted.map { |item| item.entry.period })
         accepted
       end
 
@@ -288,35 +309,56 @@ module Rook
         log(file, mapping.name, :failed, "period #{period.iso8601} overlaps or is off the weekly grid of #{clash.file}", period)
       end
 
-      # New snapshots newer than the newest ledger period run newest first;
-      # the first that loads wins and supersedes the verified ledger
-      # snapshot, whose visits it may restate. Otherwise that snapshot stays
-      # active. Nothing else at or before the newest ledger period loads, so
-      # a failed newest snapshot never brings back an older one.
-      def judge_replace(plan, verified)
+      # Second phase: the newest ledger snapshot (only when its period is
+      # the one its name carries) is read and validated but not registered.
+      # New snapshots newer than the newest ledger period are then admitted
+      # newest first, against what is registered so far; the first admitted
+      # is chosen. Restating the ledger snapshot is allowed because it is
+      # never registered while a newer snapshot is chosen.
+      def choose_replace(plan, names)
         mapping = plan.mapping
-        kept = verified.accepted.first
+        newest = plan.newest if plan.ledgered.include?(plan.newest)
+        held = newest && (names.include?(newest.file) ? check(mapping, newest) : log_missing(newest))
         newer, older = plan.fresh.sort_by { |candidate| [ candidate.period, candidate.file ] }.reverse
           .partition { |candidate| plan.bound.nil? || candidate.period > plan.bound }
-        winner = nil
-        newer.each do |candidate|
+        chosen = nil
+        chosen = admit(mapping, newer.shift) until chosen || newer.empty?
+        Choice.new(plan: plan, newest: newest, held: held, chosen: chosen, rest: newer, older: older)
+      end
+
+      # With nothing chosen this runs in the second phase, so a kept ledger
+      # snapshot is registered before any new file is judged. A chosen
+      # snapshot is committed in the third phase in mapping name order, so it
+      # meets new append files of earlier mappings as any new file does; if
+      # it now restates one, the rest of the newer snapshots are tried. The
+      # winner supersedes the ledger snapshot; with no winner that snapshot
+      # stays active if it restates nothing registered. Nothing else at or
+      # before the newest ledger period loads, so a failed newest snapshot
+      # never brings back an older one.
+      def settle_replace(choice)
+        plan = choice.plan
+        mapping = plan.mapping
+        newest = choice.newest
+        chosen = choice.chosen
+        if chosen && !restated?(mapping, chosen.entry.file, chosen.entry.period, chosen.resources)
+          winner = commit(mapping, chosen)
+        end
+        choice.rest.each do |candidate|
           if winner
             log(candidate.file, mapping.name, :skipped, "superseded by #{winner.entry.file}", candidate.period)
           else
-            winner = load_new(mapping, candidate, superseding: kept&.entry)
+            winner = load_new(mapping, candidate)
           end
         end
-        if winner && kept
-          release(kept.entry)
-          register(winner.entry, winner.resources)
-          log(kept.entry.file, mapping.name, :skipped, "superseded by #{winner.entry.file}", kept.entry.period)
-        elsif kept
-          log_already_loaded(mapping, kept.entry)
-          winner = kept
+        if winner && choice.held
+          log(newest.file, mapping.name, :skipped, "superseded by #{winner.entry.file}", newest.period)
+        elsif choice.held && !restated?(mapping, newest.file, newest.period, choice.held)
+          log_already_loaded(mapping, newest)
+          winner = accept(newest, choice.held)
         end
 
         by = winner ? winner.entry.file : plan.newest&.file
-        (older + (plan.ledgered - [ plan.newest ])).each do |item|
+        (choice.older + (plan.ledgered - [ plan.newest ])).each do |item|
           log(item.file, mapping.name, :skipped, "superseded by #{by}", item.period)
         end
         winner ? [ winner ] : []
@@ -326,9 +368,18 @@ module Rook
         log(entry.file, entry.mapping, :failed, "no longer in the folder", entry.period)
       end
 
-      # A ledger file that is still in the folder. Its "already loaded" line
-      # is written once the second phase knows it stays active.
+      # An append ledger file that is still in the folder. Its "already
+      # loaded" line is written once the third phase knows it stays active.
       def verify(mapping, entry)
+        resources = check(mapping, entry)
+        return nil unless resources && !restated?(mapping, entry.file, entry.period, resources)
+
+        accept(entry, resources)
+      end
+
+      # A present ledger file's resources when its size and digest match the
+      # ledger and it validates, or nil (logged). Nothing is registered.
+      def check(mapping, entry)
         bytes = read(entry.file, mapping, entry.period)
         return nil unless bytes
 
@@ -336,19 +387,22 @@ module Rook
           return log(entry.file, mapping.name, :failed, "changed after it loaded", entry.period)
         end
 
-        resources = validate(mapping, entry.file, entry.size, entry.sha256, entry.period)
-        return nil unless resources && !restated?(mapping, entry.file, entry.period, resources)
-
-        accept(entry, resources)
+        validate(mapping, entry.file, entry.size, entry.sha256, entry.period)
       end
 
       def log_already_loaded(mapping, entry)
         log(entry.file, mapping.name, :skipped, "already loaded", entry.period)
       end
 
-      # +superseding+ is the ledger snapshot a new replace snapshot would
-      # supersede; restating its visits is not a restatement.
-      def load_new(mapping, candidate, superseding: nil)
+      def load_new(mapping, candidate)
+        admitted = admit(mapping, candidate)
+        admitted && commit(mapping, admitted)
+      end
+
+      # A new file read, checked against same-content files, validated and
+      # checked for restatement, as an unregistered Accepted not yet in the
+      # ledger or the log; or nil (logged).
+      def admit(mapping, candidate)
         bytes = read(candidate.file, mapping, candidate.period)
         return nil unless bytes
 
@@ -362,23 +416,28 @@ module Rook
         end
 
         resources = validate(mapping, candidate.file, size, sha256, candidate.period)
-        return nil unless resources && !restated?(mapping, candidate.file, candidate.period, resources, superseding)
+        return nil unless resources && !restated?(mapping, candidate.file, candidate.period, resources)
 
         entry = LoadLedger::Entry.new(
           mapping: mapping.name, file: candidate.file, size: size, sha256: sha256, period: candidate.period
         )
+        Accepted.new(entry: entry, resources: resources)
+      end
+
+      def commit(mapping, admitted)
+        entry = admitted.entry
         @added << entry
-        log(candidate.file, mapping.name, :loaded, "new file for period #{candidate.period.iso8601}", candidate.period)
-        accept(entry, resources)
+        log(entry.file, mapping.name, :loaded, "new file for period #{entry.period.iso8601}", entry.period)
+        accept(entry, admitted.resources)
       end
 
       # True (logged) when a resource of +file+ shares a visit or a
-      # (resourceType, id) with a file accepted earlier in the run, other
-      # than +except+. The reason names only that file, never the patient.
-      def restated?(mapping, file, period, resources, except = nil)
+      # (resourceType, id) with a file accepted earlier in the run. The
+      # reason names only that file, never the patient.
+      def restated?(mapping, file, period, resources)
         earlier = resources.lazy
           .flat_map { |resource| [ @ids[resource_key(resource)], @visits[Ingest.visit_key(resource)] ] }
-          .find { |owner| owner && owner != except }
+          .find(&:itself)
         return false unless earlier
 
         log(file, mapping.name, :failed, "restates a visit already loaded from #{earlier.file}", period)
@@ -398,12 +457,6 @@ module Rook
           visit = Ingest.visit_key(resource)
           @visits[visit] ||= entry if visit
         end
-      end
-
-      # Drops the visits and ids of a superseded snapshot.
-      def release(entry)
-        @ids.delete_if { |_, owner| owner == entry }
-        @visits.delete_if { |_, owner| owner == entry }
       end
 
       def resource_key(resource)
@@ -437,15 +490,14 @@ module Rook
         log(file, mapping.name, :failed, error.message, period)
       end
 
-      # Whole weeks with no active file between the first and last active
-      # period.
-      def record_gaps(mapping, periods)
-        periods.each_cons(2) do |earlier, later|
-          week = earlier + PERIOD_DAYS
-          while week + PERIOD_DAYS <= later
-            @gaps << { mapping: mapping.name, period: week }
-            week += PERIOD_DAYS
-          end
+      # Grid weeks with no active file between the earliest and latest of
+      # +spanned+ (the placed ledger weeks and the new weeks accepted), all
+      # on one grid.
+      def record_gaps(mapping, spanned, active)
+        return if spanned.empty?
+
+        (spanned.min..spanned.max).step(PERIOD_DAYS) do |week|
+          @gaps << { mapping: mapping.name, period: week } unless active.include?(week)
         end
       end
 

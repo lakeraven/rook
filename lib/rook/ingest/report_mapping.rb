@@ -44,7 +44,8 @@ module Rook
     # is at most 31 characters. A CSV load ignores it.
     # +name+ and +version+ are non-empty strings with no leading or trailing
     # whitespace, and they are frozen. +name+, +version+, column names, and
-    # codes keys also reject +\p{C}+. A bare YAML integer version is rejected.
+    # codes keys also reject +\p{C}+, and +name+ also rejects U+2028 and
+    # U+2029. A bare YAML integer version is rejected.
     # Resource-entry strings and arrays are dup'd and frozen. The caller's
     # objects are not frozen and are not aliased.
     #
@@ -54,10 +55,12 @@ module Rook
     # come together or not at all. A pattern holds exactly one +{period}+ and
     # no other brace, ends in +.csv+ or +.xlsx+ (any case), and has no path
     # separator, no +..+, no leading dot, no glob character (+*?[]+), no edge
-    # whitespace and no +\p{C}+. +period_for+ matches a basename against it
-    # exactly and case-sensitively by literal prefix and suffix, with
-    # +{period}+ standing for a valid ISO +YYYY-MM-DD+ date, and returns that
-    # Date or nil (always nil without a pattern). +preamble_rows+ (an Integer
+    # whitespace, no +\p{C}+ and no U+2028 or U+2029. +period_for+ matches a
+    # basename against it exactly and case-sensitively by literal prefix and
+    # suffix, with +{period}+ standing for a valid ISO +YYYY-MM-DD+ date, and
+    # returns that Date or nil (always nil without a pattern, and for a
+    # basename that is invalid or in an encoding incompatible with the
+    # pattern's; it never raises). +preamble_rows+ (an Integer
     # 0..100, default 0) is how many raw rows before the header row an
     # extract's reader skips; it needs no other key.
     class ReportMapping
@@ -102,6 +105,7 @@ module Rook
       EDGE_WHITESPACE = /\A[[:space:]]|[[:space:]]\z/
       # Unicode Other: control, format, surrogate, private use, unassigned.
       OTHER_CHAR = /\p{C}/
+      LINE_SEPARATOR = /[\u2028\u2029]/
 
       Column = Data.define(:name, :type, :format, :codes)
       Resource = Data.define(
@@ -131,7 +135,7 @@ module Rook
         raise InvalidMappingError, "mapping must be a hash" unless data.is_a?(Hash)
 
         require_known_keys(data, TOP_LEVEL_KEYS, "mapping")
-        @name = require_string(data, "name")
+        @name = reject_separators(require_string(data, "name"), "name")
         @version = require_string(data, "version")
         @sheet = parse_sheet(data)
         @load_mode, @file_pattern = parse_folder_keys(data)
@@ -172,9 +176,12 @@ module Rook
       end
 
       # The period date +basename+ carries under +file_pattern+, or nil when
-      # there is no pattern or the basename does not match it exactly.
+      # there is no pattern or the basename does not match it exactly. A
+      # basename in an encoding incompatible with the pattern's matches
+      # nothing.
       def period_for(basename)
         return nil unless @file_pattern && basename.is_a?(String) && basename.valid_encoding?
+        return nil unless Encoding.compatible?(basename, @file_pattern)
 
         prefix, suffix = @file_pattern.split(PERIOD_PLACEHOLDER, -1)
         return nil unless basename.length == prefix.length + 10 + suffix.length
@@ -215,7 +222,7 @@ module Rook
       end
 
       def parse_file_pattern(pattern)
-        pattern = freeze_token(pattern, "file_pattern", invisible: true)
+        pattern = reject_separators(freeze_token(pattern, "file_pattern", invisible: true), "file_pattern")
         unless pattern.scan(PERIOD_PLACEHOLDER).size == 1
           raise InvalidMappingError, "file_pattern must contain #{PERIOD_PLACEHOLDER} exactly once"
         end
@@ -281,6 +288,16 @@ module Rook
         end
 
         value.dup.freeze
+      end
+
+      # U+2028 and U+2029 are not +\p{C}+ but still break a line; the mapping
+      # name and file_pattern reject them.
+      def reject_separators(value, what)
+        if value.match?(LINE_SEPARATOR)
+          raise InvalidMappingError, "#{what} must not contain a line or paragraph separator"
+        end
+
+        value
       end
 
       def parse_columns(raw)
