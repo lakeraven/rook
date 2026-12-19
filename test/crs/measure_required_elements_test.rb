@@ -11,15 +11,18 @@ end
 # data elements it reads. The User Population reads registration and visits,
 # so every measure needs those. Controlling High Blood Pressure excludes a
 # current pregnancy read from the pregnancy-status Observation; influenza
-# reads anaphylaxis contraindications from AllergyIntolerance.
+# reads anaphylaxis contraindications from AllergyIntolerance. The diabetes
+# denominator (first DM evidence date, DM problem-list entry) and the
+# hypertension diagnosis arm read the Condition problem list
+# (PatientRecord#problem_list); no other measure does.
 class Rook::Crs::MeasureRequiredElementsTest < Minitest::Test
   REPORT = Rook::Crs::NationalGpraReport
   USER_POPULATION = %w[patient-demographics ihs-beneficiary-class gpra-community encounters].freeze
   EXTRA = {
-    "Diabetes: Glycemic Control" => %w[diagnoses lab-results],
-    "Poor Glycemic Control" => %w[diagnoses lab-results],
-    "Good Glycemic Control" => %w[diagnoses lab-results],
-    "Controlling High Blood Pressure" => %w[diagnoses vital-signs pregnancy-status],
+    "Diabetes: Glycemic Control" => %w[diagnoses problem-list lab-results],
+    "Poor Glycemic Control" => %w[diagnoses problem-list lab-results],
+    "Good Glycemic Control" => %w[diagnoses problem-list lab-results],
+    "Controlling High Blood Pressure" => %w[diagnoses problem-list vital-signs pregnancy-status],
     "Depression Screening 12-17" => %w[screenings],
     "Depression Screening 18+" => %w[screenings],
     "Dental Access" => %w[procedures],
@@ -61,6 +64,24 @@ class Rook::Crs::MeasureRequiredElementsTest < Minitest::Test
       required = build.call.required_elements
       missing = EXTRA.fetch(label) - required
       assert_empty missing, "#{label} is missing #{missing.inspect}"
+    end
+  end
+
+  # Exactly the measures reaching PatientRecord#problem_list require it.
+  PROBLEM_LIST_READERS = [
+    "Diabetes: Glycemic Control", "Poor Glycemic Control", "Good Glycemic Control",
+    "Controlling High Blood Pressure"
+  ].freeze
+
+  def test_exactly_the_problem_list_readers_require_the_problem_list
+    all_measures.each do |label, build|
+      required = build.call.required_elements
+      if PROBLEM_LIST_READERS.include?(label)
+        assert_includes required, "problem-list", label
+        assert_includes required, "diagnoses", label
+      else
+        refute_includes required, "problem-list", label
+      end
     end
   end
 

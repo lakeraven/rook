@@ -14,7 +14,7 @@ end
 # notation.
 class Rook::MeasureResultCouldNotDetermineTest < Minitest::Test
   FakeMeasure = Struct.new(:id, :title)
-  MISSING_ELEMENT_EXTENSION = "https://terminology.lakeraven.com/StructureDefinition/could-not-determine-element"
+  MISSING_ELEMENT_EXTENSION = "https://rook.lakeraven.com/fhir/StructureDefinition/could-not-determine-element"
 
   def setup
     @measure = FakeMeasure.new("cov-measure", "Coverage Measure")
@@ -35,8 +35,26 @@ class Rook::MeasureResultCouldNotDetermineTest < Minitest::Test
     refute_predicate result, :determined?
     assert_predicate result, :could_not_determine?
     assert_equal %w[ihs-beneficiary-class lab-results], result.missing_elements
-    assert_equal [], result.care_gaps
     assert_same @measure, result.measure
+  end
+
+  def test_care_gaps_raise_instead_of_reading_an_empty_worklist
+    assert_raises(Rook::MeasureResult::NotDeterminedError) { undetermined.care_gaps }
+  end
+
+  def test_a_counted_result_answers_its_care_gaps
+    gap = Rook::MeasureResult::CareGap.new(patient: Struct.new(:id).new("cov-p1"), reason: "Synthetic gap")
+    counted = Rook::MeasureResult.from_counts(measure: @measure, period: @period, denominator: 2, numerator: 1, care_gaps: [ gap ])
+    empty = Rook::MeasureResult.from_counts(measure: @measure, period: @period, denominator: 2, numerator: 2)
+
+    assert_equal [ gap ], counted.care_gaps
+    assert_equal [], empty.care_gaps
+  end
+
+  def test_the_could_not_determine_extension_is_in_rooks_fhir_namespace
+    assert_equal MISSING_ELEMENT_EXTENSION, Rook::MeasureResult::COULD_NOT_DETERMINE_EXTENSION
+    assert_equal Rook::Definitions::FhirMeasure::CLAUSE_ID_EXTENSION.sub(/[^\/]+\z/, ""),
+      Rook::MeasureResult::COULD_NOT_DETERMINE_EXTENSION.sub(/[^\/]+\z/, "")
   end
 
   def test_counts_and_rates_raise_instead_of_reading_zero

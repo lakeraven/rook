@@ -77,6 +77,15 @@ class Rook::Ingest::ReportMappingSuppliedElementsTest < Minitest::Test
     end
   end
 
+  def test_encounter_diagnosis_supplies_visit_diagnoses_and_no_kind_supplies_the_problem_list
+    assert_includes Rook::SourceCoverage::ELEMENTS.keys, "problem-list"
+    assert_equal [ "diagnoses" ], MAPPING::SUPPLIED_ELEMENTS.fetch("encounter_diagnosis")
+    refute_includes MAPPING::SUPPLIED_ELEMENTS.values.flatten, "problem-list"
+    %w[encounters labs procedures vitals].each do |name|
+      refute_includes shipped(name).supplied_elements, "problem-list", name
+    end
+  end
+
   def test_supplied_elements_are_in_elements_order_without_duplicates
     order = Rook::SourceCoverage::ELEMENTS.keys
     %w[encounters labs procedures vitals].each do |name|

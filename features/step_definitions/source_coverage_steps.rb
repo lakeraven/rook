@@ -55,6 +55,9 @@ module SourceCoverageWorld
       },
       {
         "resourceType" => "Condition", "id" => "cov-cond-1", "subject" => subject,
+        "category" => [ { "coding" => [
+          { "system" => "http://terminology.hl7.org/CodeSystem/condition-category", "code" => "encounter-diagnosis" }
+        ] } ],
         "code" => { "coding" => [ { "system" => Rook::Crs::Terminology::ICD10, "code" => "E11.9" } ] },
         "recordedDate" => "2027-01-04"
       },
