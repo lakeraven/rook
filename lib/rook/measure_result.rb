@@ -2,6 +2,7 @@
 
 require "fhir_models"
 require "rook/reporting_period"
+require "rook/source_coverage"
 require "rook/definitions/fhir_measure"
 
 module Rook
@@ -20,11 +21,26 @@ module Rook
   # human-readable reason) on the Ruby object only. The summary MeasureReport
   # stays clean of subject-level data (mrt-2); patient-level evidence will
   # land later as a proper subject-list MeasureReport (rook#92).
+  #
+  # A measure whose inputs no loaded source supplies is "could not
+  # determine" (rook#158): built by .could_not_determine, it names its
+  # +missing_elements+ (Rook::SourceCoverage::ELEMENTS ids) and its
+  # MeasureReport has status "error", no population count or measureScore,
+  # one COULD_NOT_DETERMINE_EXTENSION per missing element, and the
+  # improvementNotation a counted result would carry. Its #denominator, #numerator, #rate, #rate_percent and
+  # #care_gaps raise NotDeterminedError, never 0, 0.0, nil or an empty worklist.
   class MeasureResult
+    # Raised when a count, rate or care-gap worklist is read from a
+    # could-not-determine result.
+    class NotDeterminedError < StandardError; end
+
     MEASURE_POPULATION_SYSTEM = Definitions::FhirMeasure::MEASURE_POPULATION_SYSTEM
     IMPROVEMENT_NOTATION_SYSTEM = "http://terminology.hl7.org/CodeSystem/measure-improvement-notation"
     IMPROVEMENT_NOTATIONS = %i[increase decrease].freeze
     MEASURE_CANONICAL_BASE = Definitions::FhirMeasure::CANONICAL_BASE
+    # A could-not-determine MeasureReport names each missing element in one
+    # of these (valueString: the Rook::SourceCoverage::ELEMENTS id).
+    COULD_NOT_DETERMINE_EXTENSION = "https://rook.lakeraven.com/fhir/StructureDefinition/could-not-determine-element"
 
     # One care-gap worklist entry. +patient+ is any object with an #id (and
     # ideally a #name); +reason+ is the human-readable outreach reason.
@@ -52,11 +68,7 @@ module Rook
     def self.from_counts(measure:, period:, denominator:, numerator:, care_gaps: [],
       improvement_notation: nil, reporter_display: nil)
       validate_counts!(denominator, numerator)
-      improvement_notation ||= default_improvement_notation(measure)
-      unless IMPROVEMENT_NOTATIONS.include?(improvement_notation)
-        raise ArgumentError, "improvement_notation must be :increase or :decrease, got #{improvement_notation.inspect}"
-      end
-
+      improvement_notation = resolve_improvement_notation(measure, improvement_notation)
       period = ReportingPeriod.wrap(period)
       reference, numerator_clause, denominator_clause = measure_reference(measure)
       group = {
@@ -75,15 +87,55 @@ module Rook
         type: "summary",
         measure: reference,
         period: period.to_fhir_period,
-        improvementNotation: {
-          coding: [ { system: IMPROVEMENT_NOTATION_SYSTEM, code: improvement_notation.to_s } ]
-        },
+        improvementNotation: improvement_notation_concept(improvement_notation),
         group: [ group ]
       }
       attributes[:reporter] = { display: reporter_display } if reporter_display
       report = FHIR::MeasureReport.new(attributes)
 
       new(measure: measure, period: period, measure_report: report, care_gaps: care_gaps)
+    end
+
+    # The result of a measure that cannot be determined for the whole site
+    # because no loaded source supplies +missing_elements+ (a non-empty Array
+    # of Rook::SourceCoverage::ELEMENTS ids). Its MeasureReport cites the
+    # measure, period and improvementNotation a counted result would (the
+    # measure's default, else :increase), with status "error", no count or
+    # score, and one COULD_NOT_DETERMINE_EXTENSION per missing element, in
+    # ELEMENTS order.
+    def self.could_not_determine(measure:, period:, missing_elements:)
+      missing_elements = validate_missing_elements!(missing_elements)
+      improvement_notation = resolve_improvement_notation(measure, nil)
+      period = ReportingPeriod.wrap(period)
+      reference, numerator_clause, denominator_clause = measure_reference(measure)
+      group = {
+        population: [
+          population_entry("denominator", nil, denominator_clause),
+          population_entry("numerator", nil, numerator_clause)
+        ].map { |entry| entry.except(:count) }
+      }
+      group[:code] = { coding: [ { system: Definitions::FhirMeasure::CLAUSE_ID_SYSTEM, code: numerator_clause } ] } if numerator_clause
+      report = FHIR::MeasureReport.new(
+        extension: missing_elements.map { |element| { url: COULD_NOT_DETERMINE_EXTENSION, valueString: element } },
+        status: "error",
+        type: "summary",
+        measure: reference,
+        period: period.to_fhir_period,
+        improvementNotation: improvement_notation_concept(improvement_notation),
+        group: [ group ]
+      )
+
+      new(measure: measure, period: period, measure_report: report, missing_elements: missing_elements)
+    end
+
+    # +missing_elements+ in Rook::SourceCoverage::ELEMENTS order; raises
+    # ArgumentError unless it is a non-empty Array of element ids.
+    def self.validate_missing_elements!(missing_elements)
+      unless missing_elements.is_a?(Array) && !missing_elements.empty?
+        raise ArgumentError, "missing_elements must be a non-empty Array, got #{missing_elements.inspect}"
+      end
+
+      SourceCoverage.ordered(missing_elements)
     end
 
     # [the MeasureReport's `measure`, the numerator clause id, the denominator clause id]: for a
@@ -140,10 +192,18 @@ module Rook
     end
     private_class_method :denominator_clause
 
-    def self.default_improvement_notation(measure)
-      measure.respond_to?(:improvement_notation) ? measure.improvement_notation : :increase
+    def self.resolve_improvement_notation(measure, improvement_notation)
+      improvement_notation ||= measure.respond_to?(:improvement_notation) ? measure.improvement_notation : :increase
+      return improvement_notation if IMPROVEMENT_NOTATIONS.include?(improvement_notation)
+
+      raise ArgumentError, "improvement_notation must be :increase or :decrease, got #{improvement_notation.inspect}"
     end
-    private_class_method :default_improvement_notation
+    private_class_method :resolve_improvement_notation
+
+    def self.improvement_notation_concept(improvement_notation)
+      { coding: [ { system: IMPROVEMENT_NOTATION_SYSTEM, code: improvement_notation.to_s } ] }
+    end
+    private_class_method :improvement_notation_concept
 
     def self.validate_counts!(denominator, numerator)
       unless denominator.is_a?(Integer) && denominator >= 0
@@ -171,28 +231,51 @@ module Rook
     # the denominator is nonzero (a zero denominator legitimately omits the
     # score). Anything else raises ArgumentError — loudly, instead of the
     # readers silently coercing a wrong-shape report to 0 / 0.0.
-    def initialize(measure:, period:, measure_report:, care_gaps: [])
+    #
+    # With non-empty +missing_elements+ the result could not be determined:
+    # the report must instead have status "error", carry no population
+    # count and no measureScore, and name exactly +missing_elements+, in
+    # order, in COULD_NOT_DETERMINE_EXTENSION extensions; +care_gaps+ must be
+    # empty. A counted report carries no such extension.
+    def initialize(measure:, period:, measure_report:, care_gaps: [], missing_elements: [])
       @measure = measure
       @period = period
       @measure_report = measure_report
       @care_gaps = care_gaps.freeze
-      validate_report_shape!
+      if missing_elements.is_a?(Array) && missing_elements.empty?
+        @missing_elements = [].freeze
+        validate_report_shape!
+      else
+        @missing_elements = MeasureResult.validate_missing_elements!(missing_elements).freeze
+        validate_undetermined_shape!
+      end
     end
 
-    attr_reader :measure, :period, :measure_report, :care_gaps
+    attr_reader :measure, :period, :measure_report, :missing_elements
 
     alias_method :to_fhir, :measure_report
 
+    def could_not_determine?
+      !@missing_elements.empty?
+    end
+
+    def determined?
+      !could_not_determine?
+    end
+
     def denominator
+      ensure_determined!
       population_count("denominator")
     end
 
     def numerator
+      ensure_determined!
       population_count("numerator")
     end
 
     # Proportion in 0.0..1.0, projected from the MeasureReport's measureScore.
     def rate
+      ensure_determined!
       group&.measureScore&.value.to_f
     end
 
@@ -200,10 +283,47 @@ module Rook
       (rate * 100).round(1)
     end
 
+    # The care-gap worklist; an undetermined result has no worklist to read.
+    def care_gaps
+      ensure_determined!
+      @care_gaps
+    end
+
     private
+
+    def ensure_determined!
+      return if determined?
+
+      raise NotDeterminedError,
+            "could not determine #{measure_name}: no loaded source supplies " \
+            "#{@missing_elements.map { |element| SourceCoverage::ELEMENTS.fetch(element) }.join(', ')}"
+    end
+
+    def measure_name
+      measure.respond_to?(:title) ? measure.title : measure.to_s
+    end
+
+    def validate_undetermined_shape!
+      raise ArgumentError, "a could-not-determine result carries no care gaps" unless @care_gaps.empty?
+      raise ArgumentError, "a could-not-determine MeasureReport must have status error" unless measure_report.status == "error"
+      unless missing_element_extension_values == @missing_elements
+        raise ArgumentError, "a could-not-determine MeasureReport must name each missing element, in order, " \
+                             "in a #{COULD_NOT_DETERMINE_EXTENSION} extension"
+      end
+
+      Array(measure_report.group).each do |entry|
+        raise ArgumentError, "a could-not-determine MeasureReport carries no measureScore" unless entry.measureScore.nil?
+        next if Array(entry.population).all? { |population| population.count.nil? }
+
+        raise ArgumentError, "a could-not-determine MeasureReport carries no population count"
+      end
+    end
 
     def validate_report_shape!
       raise ArgumentError, "MeasureReport must have a group" if group.nil?
+      unless missing_element_extension_values.empty?
+        raise ArgumentError, "a counted MeasureReport carries no #{COULD_NOT_DETERMINE_EXTENSION} extension"
+      end
 
       %w[denominator numerator].each do |code|
         count = raw_population_count(code)
@@ -215,6 +335,10 @@ module Rook
       return unless group.measureScore&.value.nil?
 
       raise ArgumentError, "MeasureReport with a nonzero denominator must carry a measureScore"
+    end
+
+    def missing_element_extension_values
+      Array(measure_report.extension).select { |ext| ext.url == COULD_NOT_DETERMINE_EXTENSION }.map(&:valueString)
     end
 
     def group

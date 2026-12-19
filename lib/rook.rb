@@ -3,6 +3,7 @@
 require "rook/version"
 require "rook/result"
 require "rook/source_descriptor"
+require "rook/source_coverage" # rook#158: which source supplies each data element
 require "rook/ports"
 require "rook/extracted_evidence"
 require "rook/ingest"
