@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require "date"
 require "yaml"
 require_relative "supplemental_vocabulary"
 
@@ -56,13 +57,36 @@ module Rook
     # is at most 31 characters. A CSV load ignores it.
     # +name+ and +version+ are non-empty strings with no leading or trailing
     # whitespace, and they are frozen. +name+, +version+, column names, and
-    # codes keys also reject +\p{C}+. A bare YAML integer version is rejected.
+    # codes keys also reject +\p{C}+, and +name+ also rejects U+2028 and
+    # U+2029. A bare YAML integer version is rejected.
     # Resource-entry strings and arrays are dup'd and frozen. The caller's
     # objects are not frozen and are not aliased.
+    #
+    # Three optional top-level keys serve a FolderSource (rook#288).
+    # +load_mode+ is +append+ or +replace+ (+reference+ is rejected as not
+    # supported) and +file_pattern+ is the basename its files carry; the two
+    # come together or not at all. A pattern holds exactly one +{period}+ and
+    # no other brace, ends in +.csv+ or +.xlsx+ (any case), and has no path
+    # separator, no +..+, no leading dot, no glob character (+*?[]+), no edge
+    # whitespace, no +\p{C}+ and no U+2028 or U+2029. +period_for+ matches a
+    # basename against it exactly and case-sensitively by literal prefix and
+    # suffix, with +{period}+ standing for a valid ISO +YYYY-MM-DD+ date, and
+    # returns that Date or nil (always nil without a pattern, and for a
+    # basename that is invalid or in an encoding incompatible with the
+    # pattern's; it never raises). +preamble_rows+ (an Integer
+    # 0..100, default 0) is how many raw rows before the header row an
+    # extract's reader skips; it needs no other key.
     class ReportMapping
       KINDS = %w[encounter encounter_diagnosis lab procedure blood_pressure registration].freeze
       COLUMN_TYPES = %w[text date decimal].freeze
-      TOP_LEVEL_KEYS = %w[name version columns resources sheet].freeze
+      TOP_LEVEL_KEYS = %w[name version columns resources sheet load_mode file_pattern preamble_rows].freeze
+      LOAD_MODES = %w[append replace].freeze
+      UNSUPPORTED_LOAD_MODES = %w[reference].freeze
+      PERIOD_PLACEHOLDER = "{period}"
+      FILE_PATTERN_EXTENSIONS = %w[.csv .xlsx].freeze
+      FILE_PATTERN_FORBIDDEN = %w[/ \\ * ? [ ] { }].freeze
+      PREAMBLE_ROWS_MAX = 100
+      ISO_DATE = /\A[0-9]{4}-[0-9]{2}-[0-9]{2}\z/
       # Excel caps a sheet name at 31 characters.
       SHEET_NAME_MAX = 31
       COLUMN_KEYS = %w[name type format codes].freeze
@@ -96,6 +120,7 @@ module Rook
       EDGE_WHITESPACE = /\A[[:space:]]|[[:space:]]\z/
       # Unicode Other: control, format, surrogate, private use, unassigned.
       OTHER_CHAR = /\p{C}/
+      LINE_SEPARATOR = /[\u2028\u2029]/
 
       Column = Data.define(:name, :type, :format, :codes)
       # The registration columns default to nil, so the other kinds need not
@@ -109,7 +134,7 @@ module Rook
         end
       end
 
-      attr_reader :name, :version, :resources, :sheet
+      attr_reader :name, :version, :resources, :sheet, :load_mode, :file_pattern, :preamble_rows
 
       def self.load(path)
         basename = File.basename(path.to_s)
@@ -131,9 +156,11 @@ module Rook
         raise InvalidMappingError, "mapping must be a hash" unless data.is_a?(Hash)
 
         require_known_keys(data, TOP_LEVEL_KEYS, "mapping")
-        @name = require_string(data, "name")
+        @name = reject_separators(require_string(data, "name"), "name")
         @version = require_string(data, "version")
         @sheet = parse_sheet(data)
+        @load_mode, @file_pattern = parse_folder_keys(data)
+        @preamble_rows = parse_preamble_rows(data)
         @columns = parse_columns(data["columns"]).freeze
         @by_name = @columns.to_h { |column| [ column.name, column ] }
         @names = @columns.map(&:name).freeze
@@ -179,7 +206,81 @@ module Rook
         @unit_columns.include?(name)
       end
 
+      # The period date +basename+ carries under +file_pattern+, or nil when
+      # there is no pattern or the basename does not match it exactly. A
+      # basename in an encoding incompatible with the pattern's matches
+      # nothing.
+      def period_for(basename)
+        return nil unless @file_pattern && basename.is_a?(String) && basename.valid_encoding?
+        return nil unless Encoding.compatible?(basename, @file_pattern)
+
+        prefix, suffix = @file_pattern.split(PERIOD_PLACEHOLDER, -1)
+        return nil unless basename.length == prefix.length + 10 + suffix.length
+        return nil unless basename.start_with?(prefix) && basename.end_with?(suffix)
+
+        iso_date(basename[prefix.length, 10])
+      end
+
       private
+
+      def iso_date(text)
+        return nil unless text.match?(ISO_DATE)
+
+        year, month, day = text.split("-").map { |part| Integer(part, 10) }
+        Date.valid_date?(year, month, day) ? Date.new(year, month, day) : nil
+      end
+
+      # Optional, but +load_mode+ and +file_pattern+ come as a pair.
+      def parse_folder_keys(data)
+        has_mode = data.key?("load_mode")
+        has_pattern = data.key?("file_pattern")
+        return [ nil, nil ] unless has_mode || has_pattern
+        raise InvalidMappingError, "load_mode requires file_pattern" unless has_pattern
+        raise InvalidMappingError, "file_pattern requires load_mode" unless has_mode
+
+        [ parse_load_mode(data["load_mode"]), parse_file_pattern(data["file_pattern"]) ]
+      end
+
+      def parse_load_mode(mode)
+        if UNSUPPORTED_LOAD_MODES.include?(mode)
+          raise InvalidMappingError, "load_mode #{mode} is not supported"
+        end
+        unless LOAD_MODES.include?(mode)
+          raise InvalidMappingError, "load_mode must be one of #{LOAD_MODES.join(' ')}"
+        end
+
+        mode.dup.freeze
+      end
+
+      def parse_file_pattern(pattern)
+        pattern = reject_separators(freeze_token(pattern, "file_pattern", invisible: true), "file_pattern")
+        unless pattern.scan(PERIOD_PLACEHOLDER).size == 1
+          raise InvalidMappingError, "file_pattern must contain #{PERIOD_PLACEHOLDER} exactly once"
+        end
+        literal = pattern.sub(PERIOD_PLACEHOLDER, "")
+        if FILE_PATTERN_FORBIDDEN.any? { |char| literal.include?(char) }
+          raise InvalidMappingError, "file_pattern must be a basename with no glob character or other brace"
+        end
+        if pattern.include?("..") || pattern.start_with?(".")
+          raise InvalidMappingError, "file_pattern must not start with a dot or contain .."
+        end
+        unless FILE_PATTERN_EXTENSIONS.any? { |extension| pattern.downcase.end_with?(extension) }
+          raise InvalidMappingError, "file_pattern must end in #{FILE_PATTERN_EXTENSIONS.join(' or ')}"
+        end
+
+        pattern
+      end
+
+      def parse_preamble_rows(data)
+        return 0 unless data.key?("preamble_rows")
+
+        count = data["preamble_rows"]
+        unless count.is_a?(Integer) && count.between?(0, PREAMBLE_ROWS_MAX)
+          raise InvalidMappingError, "preamble_rows must be an integer from 0 to #{PREAMBLE_ROWS_MAX}"
+        end
+
+        count
+      end
 
       def require_known_keys(entry, allowed, what)
         unknown = entry.keys - allowed
@@ -218,6 +319,16 @@ module Rook
         end
 
         value.dup.freeze
+      end
+
+      # U+2028 and U+2029 are not +\p{C}+ but still break a line; the mapping
+      # name and file_pattern reject them.
+      def reject_separators(value, what)
+        if value.match?(LINE_SEPARATOR)
+          raise InvalidMappingError, "#{what} must not contain a line or paragraph separator"
+        end
+
+        value
       end
 
       def parse_columns(raw)
