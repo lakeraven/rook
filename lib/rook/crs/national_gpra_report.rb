@@ -61,7 +61,12 @@ module Rook
     # uncovered elements, #memberships maps its label to
     # { could_not_determine: [...] }, its membership queries and patient lists
     # raise MeasureResult::NotDeterminedError, and #incomplete_reasons gives
-    # one line per such measure. Covered measures evaluate as without
+    # one line per such measure. The site-wide readers of an undetermined
+    # measure raise too: #unresolved_bp_readings for Controlling High Blood
+    # Pressure; #influenza_undetermined_age_patients,
+    # #undetermined_influenza_records and #unclassified_immunizations when any
+    # influenza measure is; #undetermined_dental_records when any dental
+    # measure is. Covered measures evaluate as without
     # coverage; with +coverage: nil+ nothing changes.
     class NationalGpraReport
       MEASURES = {
@@ -267,8 +272,10 @@ module Rook
 
       # Dental records, across every patient record in the set (held-out
       # patients included), that a dental measure would read but that carry no
-      # date. They never satisfy a numerator.
+      # date. They never satisfy a numerator. Raises NotDeterminedError while
+      # any dental measure is undetermined.
       def undetermined_dental_records
+        @dental_measures.each_value { |measure| ensure_determined!(measure) }
         @population.patients.sum(&:undetermined_dental_record_count)
       end
 
@@ -279,8 +286,11 @@ module Rook
 
       # Ids (Strings, resource order) of determined User Population patients
       # whose birthDate is missing or not a parseable FHIR date: in no
-      # influenza denominator, "cannot determine age".
+      # influenza denominator, "cannot determine age". This and the next two
+      # readers raise NotDeterminedError while any influenza measure is
+      # undetermined.
       def influenza_undetermined_age_patients
+        ensure_influenza_determined!
         determined_patients.select { |p| p.user_population?(@period) && !p.birth_date_known? }.map { |p| p.id.to_s }
       end
 
@@ -288,6 +298,7 @@ module Rook
       # the set (held-out patients included), with no parseable date. They
       # never satisfy a numerator.
       def undetermined_influenza_records
+        ensure_influenza_determined!
         @population.patients.sum(&:undetermined_influenza_record_count)
       end
 
@@ -295,6 +306,7 @@ module Rook
       # CVX coding carrying a String code: Rook cannot tell whether they are
       # influenza, so they never count.
       def unclassified_immunizations
+        ensure_influenza_determined!
         @population.patients.sum(&:unclassified_immunization_count)
       end
 
@@ -339,9 +351,11 @@ module Rook
       # In-period BP readings with no resolvable encounter (rook#251), summed
       # over the determined patients in the Controlling High Blood Pressure
       # denominator. They never count, and fail the numerator closed when
-      # dated after the last resolved reading.
+      # dated after the last resolved reading. Raises NotDeterminedError while
+      # that measure is undetermined.
       def unresolved_bp_readings
         measure = @measures.fetch("Controlling High Blood Pressure")
+        ensure_determined!(measure)
         measure.denominator(denominator_base, @period).sum { |p| p.unresolved_bp_readings(@period) }
       end
 
@@ -408,6 +422,10 @@ module Rook
         return if missing.empty?
 
         raise Rook::MeasureResult::NotDeterminedError, not_determined_text(measure.title, missing)
+      end
+
+      def ensure_influenza_determined!
+        @influenza_measures.each_value { |measure| ensure_determined!(measure) }
       end
 
       def not_determined_text(name, missing)

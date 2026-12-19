@@ -16,7 +16,9 @@ module Rook
     # closed; it is NOT_VERIFIED for every measure while any patient is held out or any
     # undetermined Encounter row is listed. The section adds "Encounters not
     # attributable to a patient: N" when N is above zero. A line "Blood pressure
-    # readings not placed on a known visit: N" shows when N is above zero.
+    # readings not placed on a known visit: N" shows when N is above zero and
+    # Controlling High Blood Pressure is determined; it is left out while that
+    # measure could not be determined (rook#158).
     # An incomplete report (CRS 26.0 §1.2.1: DEMO status unreadable for a
     # counted patient) also reads NOT_VERIFIED for every measure, whatever the
     # table says, and states each reason on an "Incomplete: " line (one line
@@ -48,6 +50,7 @@ module Rook
       NO_CODE = "(no code)"
       COULD_NOT_DETERMINE = "could not determine"
       COVERAGE_HEADING = "Source coverage"
+      BLOOD_PRESSURE_LABEL = "Controlling High Blood Pressure"
 
       def initialize(report, sources:, parity_table:, provenance: nil)
         @report = report
@@ -279,7 +282,13 @@ module Rook
       end
 
       def unplaced_bp?
-        @report.unresolved_bp_readings.positive?
+        blood_pressure_determined? && @report.unresolved_bp_readings.positive?
+      end
+
+      def blood_pressure_determined?
+        @report.results.none? do |result|
+          result.could_not_determine? && @report.parity_label(result) == BLOOD_PRESSURE_LABEL
+        end
       end
 
       def unplaced_bp_html

@@ -17,8 +17,10 @@ evaluate a measure whose inputs no loaded source supplies (rook#158).
 | `gpra-community` | GPRA community of residence |
 | `encounters` | encounters |
 | `diagnoses` | diagnoses |
+| `allergies` | allergies |
 | `lab-results` | lab results |
 | `vital-signs` | vital signs |
+| `pregnancy-status` | pregnancy status |
 | `screenings` | screenings |
 | `procedures` | procedures |
 | `immunizations` | immunizations |
@@ -30,14 +32,19 @@ an entry supplies nothing.
 
 - `Rook::Ingest::ReportMapping::SUPPLIED_ELEMENTS`, keyed by resource kind.
   `ReportMapping#supplied_elements` is the union over the mapping's kinds.
-  A report extract never supplies the registration elements.
+  A report extract never supplies the registration elements, `allergies` or
+  `pregnancy-status`.
 - `Rook::Ingest::FolderSource::Run#supplied_elements` counts only the
   mappings with an active file in that run. A mapping with no file loaded,
   or whose every file failed, supplies nothing.
 - `Rook::Ingest::BulkExport::SUPPLIED_ELEMENTS`, keyed by FHIR resource type
-  (and Observation by observation-category code).
-  `BulkExport.supplied_elements(resources)` counts only the types and
-  categories present. `BulkExport::Result#supplied_elements` is `[]` unless
+  (`AllergyIntolerance` supplies `allergies`). Observation is keyed further:
+  `:category` by observation-category code, and `:code` by `[system, code]`
+  of its code codings, so a LOINC 82810-3 Observation supplies
+  `pregnancy-status` whatever its category (the engine reads it by code). An
+  Observation supplies the union of both.
+  `BulkExport.supplied_elements(resources)` counts only the types,
+  categories and codes present. `BulkExport::Result#supplied_elements` is `[]` unless
   the export loaded. A Bulk FHIR export is never the declared source of
   `ihs-beneficiary-class` or `gpra-community`, even when a Patient carries
   the extensions.
@@ -51,12 +58,12 @@ patient in or out of its denominator or numerator:
 | measure | adds |
 | --- | --- |
 | Poor and Good Glycemic Control | diagnoses, lab results, procedures (A1c CPT bands) |
-| Controlling High Blood Pressure | diagnoses, vital signs |
+| Controlling High Blood Pressure | diagnoses, vital signs, pregnancy status (current-pregnancy exclusion) |
 | Depression Screening (both strata) | diagnoses (mood disorder and screening POVs), screenings, procedures (screening CPT) |
 | Dental Access | diagnoses (dental POVs), screenings (PCC exam 30), procedures |
 | Dental Sealants | procedures |
 | Topical Fluoride | diagnoses (fluoride POVs), procedures |
-| Influenza (all strata) | diagnoses (POVs and contraindications), procedures (CPT vaccines and refusals), immunizations |
+| Influenza (all strata) | diagnoses (POVs), allergies (Anaphylaxis contraindications), procedures (CPT vaccines and refusals), immunizations |
 
 ## The coverage report
 
@@ -79,10 +86,18 @@ A measure whose required elements include one no loaded source supplies is
   `#missing_elements` names the uncovered elements and whose `#denominator`,
   `#numerator`, `#rate` and `#rate_percent` raise
   `Rook::MeasureResult::NotDeterminedError`. Its MeasureReport has status
-  `error` and no population count or measureScore. It never reads as a rate,
-  zero or "not met";
+  `error`, no population count or measureScore, one
+  `https://terminology.lakeraven.com/StructureDefinition/could-not-determine-element`
+  extension per missing element (`valueString` the element id, in element
+  order), and the improvementNotation a counted result would carry. It never
+  reads as a rate, zero or "not met";
 - its membership queries and patient lists raise `NotDeterminedError`, and
   `#memberships` maps its label to `{ could_not_determine: [...] }`;
+- its site-wide readers raise `NotDeterminedError` too:
+  `#unresolved_bp_readings` for Controlling High Blood Pressure;
+  `#influenza_undetermined_age_patients`, `#undetermined_influenza_records`
+  and `#unclassified_immunizations` when any influenza measure is
+  undetermined; `#undetermined_dental_records` when any dental measure is;
 - the report is not complete, with one
   `could not determine <measure>: no loaded source supplies <elements>`
   reason per such measure.
@@ -91,4 +106,5 @@ Covered measures evaluate exactly as without coverage, and a report built
 without coverage behaves as before. `Rook::Crs::ReportRenderer` prints a
 "Source coverage" section after the measure lines, and shows an undetermined
 measure as `could not determine (no source for <elements>) not verified`,
-with no count or rate.
+with no count or rate. While Controlling High Blood Pressure is undetermined
+it leaves out the "Blood pressure readings not placed on a known visit" line.

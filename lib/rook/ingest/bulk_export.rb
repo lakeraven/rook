@@ -233,25 +233,39 @@ module Rook
       # mutation of the gem list cannot widen or alter this allowlist.
       RESOURCE_TYPES = FHIR::RESOURCES.map { |type| type.dup.freeze }.freeze
 
+      OBSERVATION_CATEGORY_SYSTEM = "http://terminology.hl7.org/CodeSystem/observation-category"
+      # Rook::Crs::Terminology::LOINC and PREGNANCY_STATUS_LOINC, inlined so
+      # ingest does not load the CRS engine; a test keeps them in lockstep.
+      LOINC_SYSTEM = "http://loinc.org"
+      PREGNANCY_STATUS_CODE = "82810-3"
+
       # The canonical data elements (Rook::SourceCoverage::ELEMENTS) each
-      # resource type supplies (rook#158); Observation is keyed further by
-      # its OBSERVATION_CATEGORY_SYSTEM code. A type or category with no entry
-      # supplies nothing. A vendor export is never the declared source of the
-      # IHS registration elements, even when a Patient carries them.
+      # resource type supplies (rook#158). Observation is keyed further:
+      # :category by its OBSERVATION_CATEGORY_SYSTEM code, and :code by
+      # [system, code] of its code codings, because the engine reads the
+      # pregnancy-status Observation by code whatever its category. An
+      # Observation supplies the union of both. A type, category or code with
+      # no entry supplies nothing. A vendor export is never the declared source
+      # of the IHS registration elements, even when a Patient carries them.
       SUPPLIED_ELEMENTS = {
         "Patient" => [ "patient-demographics" ].freeze,
         "Encounter" => [ "encounters" ].freeze,
         "Condition" => [ "diagnoses" ].freeze,
+        "AllergyIntolerance" => [ "allergies" ].freeze,
         "Procedure" => [ "procedures" ].freeze,
         "Immunization" => [ "immunizations" ].freeze,
         "Observation" => {
-          "laboratory" => [ "lab-results" ].freeze,
-          "vital-signs" => [ "vital-signs" ].freeze,
-          "survey" => [ "screenings" ].freeze,
-          "exam" => [ "screenings" ].freeze
+          category: {
+            "laboratory" => [ "lab-results" ].freeze,
+            "vital-signs" => [ "vital-signs" ].freeze,
+            "survey" => [ "screenings" ].freeze,
+            "exam" => [ "screenings" ].freeze
+          }.freeze,
+          code: {
+            [ LOINC_SYSTEM, PREGNANCY_STATUS_CODE ].freeze => [ "pregnancy-status" ].freeze
+          }.freeze
         }.freeze
       }.freeze
-      OBSERVATION_CATEGORY_SYSTEM = "http://terminology.hl7.org/CodeSystem/observation-category"
 
       # The data elements of the resources present (resource Hashes as
       # Rook::Ingest.load returns them), per SUPPLIED_ELEMENTS, in
@@ -265,21 +279,36 @@ module Rook
         declared = SUPPLIED_ELEMENTS.fetch(type, [])
         return declared unless type == "Observation"
 
+        observation_category_elements(resource, declared.fetch(:category)) +
+          observation_code_elements(resource, declared.fetch(:code))
+      end
+      private_class_method :resource_elements
+
+      def self.observation_category_elements(resource, table)
         categories = resource["category"]
         return [] unless categories.is_a?(Array)
 
         categories.flat_map do |category|
-          codings = category.is_a?(Hash) ? category["coding"] : nil
-          next [] unless codings.is_a?(Array)
+          codings(category).flat_map do |coding|
+            next [] unless coding["system"] == OBSERVATION_CATEGORY_SYSTEM
 
-          codings.flat_map do |coding|
-            next [] unless coding.is_a?(Hash) && coding["system"] == OBSERVATION_CATEGORY_SYSTEM
-
-            declared.fetch(coding["code"], [])
+            table.fetch(coding["code"], [])
           end
         end
       end
-      private_class_method :resource_elements
+      private_class_method :observation_category_elements
+
+      def self.observation_code_elements(resource, table)
+        codings(resource["code"]).flat_map { |coding| table.fetch([ coding["system"], coding["code"] ], []) }
+      end
+      private_class_method :observation_code_elements
+
+      # The Hash codings of a CodeableConcept Hash; [] for anything else.
+      def self.codings(concept)
+        codings = concept.is_a?(Hash) ? concept["coding"] : nil
+        codings.is_a?(Array) ? codings.grep(Hash) : []
+      end
+      private_class_method :codings
 
       # Immutable outcome of one +run+. +loaded?+ is true only when +error+
       # is nil. On failure +resources+, +patient_count+, and
