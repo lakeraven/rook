@@ -289,7 +289,10 @@ module Rook
           when "gpra-community" then [ Terminology::GPRA_COMMUNITY_EXT, ->(e) { SupplementalFacts.boolean_value(e["valueBoolean"]) } ]
           else raise ArgumentError, "unknown fact #{name.inspect}"
           end
-        extensions = SupplementalFacts.hashes(@patient["extension"]).select { |e| e["url"] == url }.map do |e|
+        # Only an Array is a list of extensions here; any other shape reads as
+        # none (the reached read, #extension_entry, raises on the bad ones).
+        extensions = @patient["extension"].is_a?(Array) ? @patient["extension"].grep(Hash) : []
+        extensions = extensions.select { |e| e["url"] == url }.map do |e|
           SupplementalFacts::Reading.new(source: SupplementalFacts::EXTENSION_SOURCE, value: reader.call(e))
         end
         SupplementalFacts.determine(extensions + @fact_readings.fetch(name, []))
@@ -448,15 +451,20 @@ module Rook
       # determine (#undetermined_facts, e.g. a clinic-code fact naming no
       # Encounter of theirs) is held out, so never in it.
       def user_population?(period)
-        return false unless undetermined_facts.empty?
+        registration_reads_reached?(period) && undetermined_facts.empty? &&
+          beneficiary_class == "01" && gpra_community?
+      end
 
-        window = (period.end << 36)..period.end
-        qualifying = encounters.any? do |e|
-          klass = e.dig("class", "code")
-          date = encounter_date(e)
-          QUALIFYING_CLASSES.include?(klass) && date && window.cover?(date)
-        end
-        qualifying && alive_on?(period.end) && beneficiary_class == "01" && gpra_community?
+      # True when this patient is held out of every measure for +period+: an
+      # undetermined Encounter (#undetermined?) or a fact its sources could
+      # not determine (#undetermined_facts). The registration reads are
+      # reached here exactly as in #user_population?, so a Patient.extension
+      # shape they cannot walk raises the same way.
+      def held_out?(period)
+        return true if @undetermined == true
+
+        registration_reads_reached?(period)
+        !undetermined_facts.empty?
       end
 
       # -- Visits -------------------------------------------------------------
@@ -1694,6 +1702,31 @@ module Rook
           A1cCandidate.new(date: date, value: nil, cpt: code)
         end
         labs + cpts
+      end
+
+      # True when the registration reads are reached: a qualifying visit in
+      # the three years before period end and alive at period end. Reaching
+      # them walks Patient.extension (#extension_entry) for the beneficiary
+      # class and, only when that class is 01, for GPRA community.
+      def registration_reads_reached?(period)
+        window = (period.end << 36)..period.end
+        qualifying = encounters.any? do |e|
+          klass = e.dig("class", "code")
+          date = encounter_date(e)
+          QUALIFYING_CLASSES.include?(klass) && date && window.cover?(date)
+        end
+        return false unless qualifying && alive_on?(period.end)
+
+        extension_entry(Terminology::IHS_BENEFICIARY_EXT)
+        extension_entry(Terminology::GPRA_COMMUNITY_EXT) if beneficiary_class == "01"
+        true
+      end
+
+      # Must raise, as the read did before rook#255, on a non-empty Hash, a
+      # number or a boolean, or on an entry that is neither a Hash nor a
+      # String met before the first entry with +url+ (populations.md).
+      def extension_entry(url)
+        Array(@patient["extension"]).find { |e| e["url"] == url }
       end
 
       def coded?(condition, predicate)

@@ -401,12 +401,15 @@ module Rook
 
       # Every measure, membership query and patient list runs over this:
       # the determined patients with DEMO patients removed (CRS 26.0 §1.2.1,
-      # docs/measures/populations.md). :unreadable patients stay in.
+      # docs/measures/populations.md). :unreadable patients stay in. DEMO
+      # patients go first so that PatientRecord#held_out? reaches the
+      # registration reads for the same patients the measures would.
       def denominator_base
         @denominator_base ||= begin
           demo = Set.new.compare_by_identity
           demo_statuses.each { |patient, status| demo << patient if status == :demo }
-          determined_patients.reject { |patient| demo.include?(patient) }
+          candidates = unattributed_undetermined_encounters.positive? ? [] : @population.patients
+          candidates.reject { |patient| demo.include?(patient) || patient.held_out?(@period) }
         end
       end
 
