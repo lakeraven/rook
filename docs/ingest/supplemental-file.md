@@ -48,6 +48,10 @@ Patient's identifiers can be used, but use one system consistently.
 The join is not by FHIR resource id and never guesses. A row that matches no
 Patient is reported (see below); it does not attach to anyone.
 
+Only this file supplies these registration facts: anything extracted from a
+document is never read as one. A patient known only from document-extracted
+evidence never joins to a row, so it is held out like a patient with no row.
+
 ## What rejects the whole file
 
 Nothing from the file loads when any of these is true. The error names the

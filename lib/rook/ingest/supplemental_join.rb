@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "rook/source_descriptor"
+require "rook/extracted_evidence"
 require "rook/crs/terminology"
 require_relative "supplemental_vocabulary"
 require_relative "tabular_feed"
@@ -18,6 +19,12 @@ module Rook
     # +meta.source+ must be a Rook source URI, and it must carry the
     # report-extract row lineage. Anything else shaped as a fact raises
     # RejectedError; a fact is never skipped for being malformed.
+    #
+    # Only the supplemental file supplies these facts. A resource carrying the
+    # document_extracted channel tag (Rook::ExtractedEvidence.document_extracted?)
+    # is never a fact, whatever its shape: it is not parsed and passes through
+    # as is. A tagged Patient is never joined to: its identifiers match no row,
+    # and it is always unknown and marked, confirmed or not.
     #
     # A fact resolves to a Patient when that Patient's +identifier+ has an
     # entry with exactly the same +system+ and +value+ strings. The result's
@@ -87,9 +94,12 @@ module Rook
         resolved, values, unmatched = resolve(facts, index)
         reject_conflicting_beneficiary(patients, values)
 
-        unknown = patients.map { |patient| patient_id(patient) }.reject { |id| values.key?(id) }
+        unknown = patients.filter_map do |patient|
+          id = patient_id(patient)
+          id if extracted?(patient) || !values.key?(id)
+        end
         Result.new(
-          resources: output(resolved, unknown),
+          resources: output(resolved, values),
           values: values,
           unknown_patients: unknown,
           unmatched: unmatched.values
@@ -106,10 +116,14 @@ module Rook
         patient["id"].to_s
       end
 
-      # [system, value] => the distinct ids of the Patients carrying it.
+      def extracted?(resource)
+        Rook::ExtractedEvidence.document_extracted?(resource)
+      end
+
+      # [system, value] => the distinct ids of the untagged Patients carrying it.
       def identifier_index(patients)
         index = Hash.new { |hash, key| hash[key] = [] }
-        patients.each do |patient|
+        patients.reject { |patient| extracted?(patient) }.each do |patient|
           id = patient_id(patient)
           list_of(patient["identifier"]).each do |entry|
             next unless entry.is_a?(Hash) && entry["system"].is_a?(String) && entry["value"].is_a?(String)
@@ -123,7 +137,7 @@ module Rook
 
       def fact?(resource)
         resource.is_a?(Hash) && resource["resourceType"] == "Observation" &&
-          fact_codings(resource).any?
+          !extracted?(resource) && fact_codings(resource).any?
       end
 
       def fact_codings(resource)
@@ -259,14 +273,13 @@ module Rook
         end
       end
 
-      def output(resolved, unknown)
-        unknown_ids = unknown.to_h { |id| [ id, true ] }
+      def output(resolved, values)
         @input.each_with_index.filter_map do |resource, i|
           if resolved.key?(i)
             with_reference(resource, resolved.fetch(i))
           elsif fact?(resource)
             nil
-          elsif patient?(resource) && unknown_ids.key?(patient_id(resource))
+          elsif patient?(resource) && (extracted?(resource) || !values.key?(patient_id(resource)))
             with_undetermined_marker(resource)
           else
             resource
