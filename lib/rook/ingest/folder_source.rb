@@ -65,14 +65,15 @@ module Rook
     # shares N visit(s) with <file>; neither file loads", never naming the
     # patient): each fails as a ledger file that changed after it loaded
     # would, and the ledger is left as it was. Their visits and ids stay
-    # blocked for the run: any file of another mapping sharing one fails
-    # ("restates a visit claimed by <file>, refused this run"), yields
-    # nothing and is not added to the ledger.
+    # blocked for the run: any file sharing one, of any mapping, its own
+    # included, fails ("restates a visit claimed by <file>, refused this
+    # run"), yields nothing and is not added to the ledger.
     #
     # A run has three phases, mappings in name order and files in period
     # order within each: (1) every append mapping's ledger files not
-    # refused are verified and their visits and ids registered; (2) every
-    # held snapshot not refused has its visits and ids reserved under it;
+    # refused are verified and their visits and ids registered; (2) each
+    # replace mapping's chosen snapshot, or with none its held snapshot not
+    # refused, has its visits and ids reserved under it;
     # then each replace mapping with a held snapshot settles: its chosen
     # snapshot, which restates nothing registered or reserved by another
     # mapping, supersedes the held one, else the held one stays and is
@@ -202,7 +203,14 @@ module Rook
         claimants.each { |item| reserve(item.entry, item.resources, @blocked) if refused.include?(item.entry) }
         append.each { |plan| verified[plan.mapping.name] = register_append_ledger(plan.mapping, verified[plan.mapping.name], refused) }
         held.transform_values! { |newest, snapshot| [ newest, (snapshot unless refused.include?(newest)) ] }
-        held.each_value { |newest, snapshot| reserve(newest, snapshot) if snapshot }
+        held.each do |name, (newest, snapshot)|
+          chosen = choices[name]&.chosen
+          if chosen
+            reserve(chosen.entry, chosen.resources)
+          elsif snapshot
+            reserve(newest, snapshot)
+          end
+        end
         accepted = {}
         pending = {}
         choices.each do |name, choice|
@@ -540,8 +548,8 @@ module Rook
 
       # True (logged) when a resource of +file+ shares a visit or a
       # (resourceType, id) with a file accepted earlier in the run, a file
-      # another mapping reserves or claims, or a file of another mapping
-      # refused this run. The reason names only that file, never the patient.
+      # another mapping reserves or claims, or a file of any mapping refused
+      # this run. The reason names only that file, never the patient.
       def restated?(mapping, file, period, resources)
         reason = resources.lazy.filter_map do |resource|
           id = resource_key(resource)
@@ -549,7 +557,7 @@ module Rook
           earlier = @ids[id] || @visits[visit] || claim(@reserved, :ids, id, mapping) || claim(@reserved, :visits, visit, mapping)
           next "already loaded from #{earlier.file}" if earlier
 
-          blocked = claim(@blocked, :ids, id, mapping) || claim(@blocked, :visits, visit, mapping)
+          blocked = claim(@blocked, :ids, id) || claim(@blocked, :visits, visit)
           "claimed by #{blocked.file}, refused this run" if blocked
         end.first
         return false unless reason
@@ -558,10 +566,10 @@ module Rook
         true
       end
 
-      # The first entry of another mapping, by period then file, listed
-      # under +key+ in +tables+, or nil.
-      def claim(tables, table, key, mapping)
-        tables[table].fetch(key, []).reject { |entry| entry.mapping == mapping.name }.min_by { |entry| [ entry.period, entry.file ] }
+      # The first entry, by period then file, listed under +key+ in +tables+
+      # (only those of a mapping other than +mapping+ when given), or nil.
+      def claim(tables, table, key, mapping = nil)
+        tables[table].fetch(key, []).reject { |entry| entry.mapping == mapping&.name }.min_by { |entry| [ entry.period, entry.file ] }
       end
 
       def accept(entry, resources)
