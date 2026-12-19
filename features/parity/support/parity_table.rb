@@ -30,7 +30,10 @@ module ParityHarness
       "Good Glycemic Control",
       "Controlling High Blood Pressure",
       "Depression Screening 12-17",
-      "Depression Screening 18+"
+      "Depression Screening 18+",
+      "Dental Access",
+      "Dental Sealants",
+      "Topical Fluoride"
     ].freeze
     PLATFORMS = PopulationRenderer::PLATFORMS
     CAUSES = %w[supplemental-fact rook-bug crs-bug intentional-modernization].freeze
@@ -592,8 +595,13 @@ module ParityHarness
       end
 
       def rook_by_measure(resources, population, platform)
-        mapping = parity_id_by_fhir_id(resources, population, platform)
         report = Rook::Crs::NationalGpraReport.new(resources: resources, period: population.period)
+        held_out = report.undetermined_patients
+        unless held_out.empty?
+          raise ArgumentError, "#{platform} patients could not be determined by the site profile: #{held_out.join(" ")}"
+        end
+
+        mapping = parity_id_by_fhir_id(resources, population, platform)
         MEASURES.to_h { |label| [ label, membership_sets(report, label, mapping) ] }
       end
 
@@ -953,6 +961,7 @@ module ParityHarness
         "## Mismatches",
         "",
         *mismatch_section,
+        *parity_notes_section,
         *incomplete_section
       ]
       "#{lines.join("\n")}\n"
@@ -970,13 +979,27 @@ module ParityHarness
       {
         "measure" => label,
         "crs_parity" => crs_parity(label),
+        **crs_parity_reason_entry(label),
         "golden" => @golden[label],
         "cells" => @cells.fetch(label)
       }
     end
 
+    # A CRS golden master with an empty numerator for a measure verifies
+    # nothing: rook and CRS agreeing on nobody is absence of data.
+    def empty_crs_numerator?(label)
+      @source == CRS_SOURCE && @golden[label] && @golden[label]["numerator"] == 0
+    end
+
+    def crs_parity_reason_entry(label)
+      return {} unless empty_crs_numerator?(label)
+
+      { "crs_parity_reason" => "the CRS numerator is empty, so agreement verifies nothing" }
+    end
+
     def crs_parity(label)
       return NOT_YET_CRS unless @source == CRS_SOURCE && @golden[label]
+      return NOT_YET_CRS if empty_crs_numerator?(label)
 
       rpms = cell(label, "rpms")
       return NOT_YET_CRS unless rpms["status"] == "determined"
@@ -985,7 +1008,14 @@ module ParityHarness
     end
 
     def golden_master_hash
-      { "source" => @source, "description" => @description }
+      base = { "source" => @source, "description" => @description }
+      return base unless @source == CRS_SOURCE
+
+      _label, version = self.class.crs_bgp_label(@bgp_build)
+      base.merge(
+        "crs_version" => version, "bgp_build" => @bgp_build,
+        "twin_image" => @twin_image, "population_hash" => @population_hash
+      )
     end
 
     def provenance_line
@@ -1041,6 +1071,14 @@ module ParityHarness
       other = row["golden"] ? "in" : "out"
       "- #{measure} | #{platform} | #{row["parity_id"]} | #{row["population"]} | " \
         "rook #{rook} | golden #{other} | #{row["cause"]} | #{row["note"]}"
+    end
+
+    def parity_notes_section
+      notes = MEASURES.filter_map do |label|
+        reason = crs_parity_reason_entry(label)["crs_parity_reason"]
+        "- #{label}: #{reason}" if reason
+      end
+      notes.empty? ? [] : [ "", "## CRS parity notes", "", *notes ]
     end
 
     def incomplete_section

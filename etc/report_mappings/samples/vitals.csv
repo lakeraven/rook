@@ -1,0 +1,3 @@
+patient_id,visit_date,department_code,systolic_bp,diastolic_bp,bp_unit
+pt-0001,2025-01-15,SITE-01,128,82,mm[Hg]
+pt-0002,2025-02-01,SITE-01,141,90,mm[Hg]

@@ -13,6 +13,17 @@ class ReadmeClaimsTest < Minitest::Test
   PLATFORMS = ReadmeHarness::ReadmeClaims::PLATFORMS
   ACCEPTED_SOURCES = %w[crs-recorded].freeze
   MATCHES_METADATA = "Synthetic population. See features/parity/report/parity_table.md."
+  # rook#207: a claim names the recording the table was compared against.
+  PROVENANCE = {
+    "crs_version" => "26.0",
+    "bgp_build" => "SYNTHETIC REPORTING 26.0",
+    "twin_image" => "registry.invalid/synthetic-twin:1"
+  }.freeze
+
+  def claim(name)
+    "#{name} (CRS #{PROVENANCE.fetch("crs_version")}, BGP build #{PROVENANCE.fetch("bgp_build")}, " \
+      "twin image #{PROVENANCE.fetch("twin_image")})"
+  end
 
   def valid_readme(matches:, built: [], designed: [ "#99 Synthetic roadmap item" ])
     <<~MD
@@ -49,13 +60,14 @@ class ReadmeClaimsTest < Minitest::Test
                  incomplete_reasons: [], cell_builder: nil)
     builder = cell_builder || ->(_measure) { PLATFORMS.to_h { |platform| [ platform, determined_cell ] } }
     {
-      "golden_master" => { "source" => source, "description" => "Synthetic parity golden master." },
+      "golden_master" => { "source" => source, "description" => "Synthetic parity golden master." }.merge(PROVENANCE),
       "complete" => complete,
       "incomplete_reasons" => incomplete_reasons,
       "platforms" => platforms,
       "measures" => measures.map do |name|
         {
           "measure" => name,
+          "crs_parity" => "matches CRS",
           "golden" => { "numerator" => 0, "denominator" => 0, "exclusion" => nil },
           "cells" => builder.call(name)
         }
@@ -435,7 +447,7 @@ class ReadmeClaimsTest < Minitest::Test
   end
 
   def test_accepts_valid_claim_when_table_supports_it
-    readme = valid_readme(matches: [ MEASURE_A ], built: [ MEASURE_B ])
+    readme = valid_readme(matches: [ claim(MEASURE_A) ], built: [ MEASURE_B ])
     table = table_hash(measures: [ MEASURE_A, MEASURE_B ], source: "crs-recorded", complete: true)
     errors = validate(readme, table, crs_sources: ACCEPTED_SOURCES)
     assert_empty errors, errors.join("\n")
@@ -468,8 +480,8 @@ class ReadmeClaimsTest < Minitest::Test
     assert_empty hits
   end
 
-  def test_crs_sources_constant_starts_empty
-    assert_equal [], ReadmeHarness::ReadmeClaims::CRS_SOURCES
+  def test_crs_sources_constant_accepts_only_the_recorded_crs_source
+    assert_equal %w[crs], ReadmeHarness::ReadmeClaims::CRS_SOURCES
   end
 
   def test_rejects_duplicate_measure_rows_in_table

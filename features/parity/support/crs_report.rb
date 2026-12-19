@@ -19,7 +19,11 @@ module ParityHarness
 
     # One implemented measure. lists: role => { list ien => list name }.
     # Roles are :numerator, :denominator (the lists that together cover the
-    # denominator), and :exclusion.
+    # denominator), and :exclusion. A Measure's name is CRS's indicator
+    # heading, except where one CRS indicator carries a second scored list
+    # with its own parity label (Good Glycemic Control; the 12-17 cohort
+    # with its own denominator). That one is its own Measure with a
+    # distinct name, queued under the same indicator.
     Measure = Data.define(:name, :indicator, :denominator_code, :lists)
 
     GLYCEMIC_CONTROL = Measure.new(
@@ -32,8 +36,16 @@ module ParityHarness
         exclusion: {}.freeze
       }.freeze
     )
-    # Names are CRS's own indicator names. The patient list prints that
-    # same text as the measure heading.
+    GOOD_GLYCEMIC_CONTROL = Measure.new(
+      name: "Good Glycemic Control",
+      indicator: 3,
+      denominator_code: "UPDM",
+      lists: {
+        numerator: { 555 => "Good Glycemic Control" }.freeze,
+        denominator: { 2 => "Documented A1c", 3 => "No Documented A1c" }.freeze,
+        exclusion: {}.freeze
+      }.freeze
+    )
     BP_CONTROL = Measure.new(
       name: "Controlling High Blood Pressure - Million Hearts",
       indicator: 171,
@@ -60,7 +72,74 @@ module ParityHarness
         exclusion: {}.freeze
       }.freeze
     )
-    MEASURES = [ GLYCEMIC_CONTROL, BP_CONTROL, DEPRESSION_SCREENING ].freeze
+    DEPRESSION_SCREENING_12_17 = Measure.new(
+      name: "Depression Screening 12-17",
+      indicator: 26,
+      denominator_code: "UP",
+      lists: {
+        numerator: { 238 => "Documented Depression Screening (12-17 UP) (GPRA)" }.freeze,
+        denominator: {
+          238 => "Documented Depression Screening (12-17 UP) (GPRA)",
+          244 => "No Documented Depression Screening (12-17 UP) (GPRA)"
+        }.freeze,
+        exclusion: {}.freeze
+      }.freeze
+    )
+    # Dental lists on the CRS patient-list file (rook#150). Ien 18/19, 362/363
+    # and 191/192 are the twin's own; every row's denominator column is UP.
+    DENTAL_ACCESS = Measure.new(
+      name: "Access to Dental Service",
+      indicator: 9,
+      denominator_code: "UP",
+      lists: {
+        numerator: { 18 => "Documented Dental Visit (GPRA)" }.freeze,
+        denominator: {
+          18 => "Documented Dental Visit (GPRA)",
+          19 => "No Documented Dental Visit (GPRA)"
+        }.freeze,
+        exclusion: {}.freeze
+      }.freeze
+    )
+    DENTAL_SEALANTS = Measure.new(
+      name: "Dental Sealants",
+      indicator: 10,
+      denominator_code: "UP",
+      lists: {
+        numerator: { 362 => "With intact dental sealants (GPRA)" }.freeze,
+        denominator: {
+          362 => "With intact dental sealants (GPRA)",
+          363 => "No intact dental sealant (GPRA)"
+        }.freeze,
+        exclusion: {}.freeze
+      }.freeze
+    )
+    TOPICAL_FLUORIDE = Measure.new(
+      name: "Topical Fluoride",
+      indicator: 11,
+      denominator_code: "UP",
+      lists: {
+        numerator: { 191 => "With topical fluoride application (GPRA)" }.freeze,
+        denominator: {
+          191 => "With topical fluoride application (GPRA)",
+          192 => "No topical fluoride application (GPRA)"
+        }.freeze,
+        exclusion: {}.freeze
+      }.freeze
+    )
+    MEASURES = [
+      GLYCEMIC_CONTROL, GOOD_GLYCEMIC_CONTROL, BP_CONTROL, DEPRESSION_SCREENING,
+      DEPRESSION_SCREENING_12_17, DENTAL_ACCESS, DENTAL_SEALANTS, TOPICAL_FLUORIDE
+    ].freeze
+
+    # Denominator codes a measure's lists may print beyond the legend's. The
+    # twin prints "UP,DV" (DV, the GPRA Dev "with dental visit"
+    # sub-denominator) on the Sealants and Fluoride lists for a patient with a
+    # dental visit. A code is accepted only on lists of the measure named
+    # here; on any other list it is still an unknown denominator code.
+    EXTRA_DENOMINATOR_CODES = {
+      DENTAL_SEALANTS.name => %w[DV].freeze,
+      TOPICAL_FLUORIDE.name => %w[DV].freeze
+    }.freeze
 
     TAXONOMY_NAME = "ZZROOK PARITY COMMUNITIES"
     TAXONOMY_DESCRIPTION = "synthetic parity community taxonomy"
@@ -303,14 +382,19 @@ module ParityHarness
       %i[numerator denominator exclusion].flat_map { |role| measure.lists.fetch(role).keys }.uniq
     end
 
+    # Measures that share an indicator are one queued list: iens in measure
+    # order, duplicates dropped. The same measure name twice is an error.
     def queue_lists(taxonomy, name, measures, period)
       lists = {}
+      seen_names = {}
       measures.each do |measure|
         iens = list_iens(measure)
         raise ArgumentError, "#{measure.name} names no patient list" if iens.empty?
-        raise ArgumentError, "indicator #{measure.indicator} is given more than once" if lists.key?(measure.indicator)
+        raise ArgumentError, "#{measure.name} is given more than once" if seen_names[measure.name]
 
-        lists[measure.indicator] = iens
+        seen_names[measure.name] = true
+        prior = lists[measure.indicator]
+        lists[measure.indicator] = prior ? (prior + iens).uniq : iens
       end
       RpmsRpc::Crs.queue_patient_lists(
         community_taxonomy: taxonomy.fetch(:ien),
@@ -538,6 +622,7 @@ module ParityHarness
       end
 
       def require_descriptions!(content)
+        refuse_shared_descriptions!
         each_requested do |_ien, list_name, measure, description|
           count = occurrences(content, description)
           if count.zero?
@@ -546,6 +631,25 @@ module ParityHarness
             output_error!("#{measure.name} list #{list_name}: description appears more than once")
           end
         end
+      end
+
+      # A normalized description that belongs to more than one requested list
+      # ien is shared. The same ien under two measures is one ien. Raised
+      # here, before any list is read.
+      def refuse_shared_descriptions!
+        by_description = {}
+        each_requested do |ien, list_name, _measure, description|
+          by_ien = (by_description[description] ||= {})
+          names = (by_ien[ien] ||= [])
+          names << list_name unless names.include?(list_name)
+        end
+        shared = by_description.values.select { |by_ien| by_ien.size > 1 }
+        return if shared.empty?
+
+        detail = shared.map do |by_ien|
+          by_ien.sort.map { |ien, names| "#{ien} (#{names.join(", ")})" }.join(" and ")
+        end
+        output_error!("description is shared by #{detail.sort.join("; ")}")
       end
 
       def each_requested
@@ -1214,7 +1318,8 @@ module ParityHarness
 
       def legend_codes(token)
         codes = token.split(",")
-        unknown = codes.find { |code| !LEGEND_CODES.include?(code) }
+        accepted = LEGEND_CODES + EXTRA_DENOMINATOR_CODES.fetch(list_measure&.name, [])
+        unknown = codes.find { |code| !accepted.include?(code) }
         output_error!("unknown denominator code #{unknown}") if unknown
 
         codes

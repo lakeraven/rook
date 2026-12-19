@@ -2,7 +2,7 @@
   "source": "crs",
   "bgp_build": "IHS CLINICAL REPORTING 26.0",
   "twin_image": "ghcr.io/lakeraven/openrpms:bcer-9.0-20261203-78e84d9-ydb",
-  "population_hash": "sha256:70e1ebe5e21f0f9ec5c75100dae1aa2c3ddc4031e15258d5ea3661ce3fe55804",
+  "population_hash": "sha256:7dc28f6855178cb4dc0c2eb71a237cdf8984756326d6c629da7c14fdccdfe321",
   "period": {
     "start": "2025-01-01",
     "end": "2025-12-31"
@@ -22,6 +22,19 @@
       ],
       "exclusion": []
     },
+    "Good Glycemic Control": {
+      "denominator": [
+        "RP001",
+        "RP008",
+        "RP014",
+        "RP015",
+        "RP018"
+      ],
+      "numerator": [
+        "RP008"
+      ],
+      "exclusion": []
+    },
     "Controlling High Blood Pressure": {
       "denominator": [
         "RP002",
@@ -33,6 +46,20 @@
         "RP002",
         "RP011",
         "RP019"
+      ],
+      "exclusion": []
+    },
+    "Depression Screening 12-17": {
+      "denominator": [
+        "RP003",
+        "RP004",
+        "RP005",
+        "RP024"
+      ],
+      "numerator": [
+        "RP003",
+        "RP004",
+        "RP005"
       ],
       "exclusion": []
     },
@@ -51,11 +78,61 @@
         "RP017",
         "RP018",
         "RP019",
-        "RP021"
+        "RP021",
+        "RP023"
       ],
       "numerator": [
         "RP021"
       ],
+      "exclusion": []
+    },
+    "Dental Access": {
+      "denominator": [
+        "RP001",
+        "RP002",
+        "RP003",
+        "RP004",
+        "RP005",
+        "RP006",
+        "RP008",
+        "RP009",
+        "RP011",
+        "RP013",
+        "RP014",
+        "RP015",
+        "RP016",
+        "RP017",
+        "RP018",
+        "RP019",
+        "RP021",
+        "RP022",
+        "RP023",
+        "RP024",
+        "RP025"
+      ],
+      "numerator": [
+        "RP022",
+        "RP023"
+      ],
+      "exclusion": []
+    },
+    "Dental Sealants": {
+      "denominator": [
+        "RP003",
+        "RP022",
+        "RP024"
+      ],
+      "numerator": [],
+      "exclusion": []
+    },
+    "Topical Fluoride": {
+      "denominator": [
+        "RP003",
+        "RP022",
+        "RP024",
+        "RP025"
+      ],
+      "numerator": [],
       "exclusion": []
     }
   }

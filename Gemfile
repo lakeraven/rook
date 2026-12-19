@@ -9,6 +9,7 @@ group :development, :test do
   gem "rubocop-rails-omakase", require: false
   gem "minitest", "~> 5.0"
   gem "cucumber", "~> 9.0", require: false
+  gem "json_schemer", "~> 2.5", require: false
 end
 
 # The CRS parity harness (features/parity, rook#142) reaches the RPMS twin

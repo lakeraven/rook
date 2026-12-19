@@ -123,9 +123,16 @@ When("the profile is applied") do
   @application = @profile.apply(@resources)
 end
 
+# One step text, two features: a scenario that staged an Excel report
+# extract (excel_report_extract_steps.rb) loads that extract; any other
+# scenario loads the site profile.
 When("it is loaded") do
-  @load_error = nil
-  @profile = Rook::SiteProfile.load(@profile_path)
+  if @excel_extract_path
+    load_excel_extract
+  else
+    @load_error = nil
+    @profile = Rook::SiteProfile.load(@profile_path)
+  end
 rescue Rook::SiteProfile::InvalidProfileError => e
   @load_error = e
   @profile = nil

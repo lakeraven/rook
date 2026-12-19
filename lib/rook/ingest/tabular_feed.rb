@@ -4,6 +4,7 @@ require "csv"
 require "date"
 require "digest"
 require_relative "report_mapping"
+require_relative "xlsx_table"
 
 module Rook
   module Ingest
@@ -33,7 +34,7 @@ module Rook
     # "could not read <basename>".
     class ExtractUnreadableError < ExtractFailure; end
 
-    # One CSV report extract plus the ReportMapping that turns rows into FHIR
+    # One CSV or Excel (.xlsx) report extract plus the ReportMapping that turns rows into FHIR
     # resources, for a SourceDescriptor on the +:report_extract+ channel.
     #
     # The whole file is validated — header, then every data row — before any
@@ -43,7 +44,8 @@ module Rook
     # values become one Encounter (lineage is the first such row); each row
     # still contributes its Conditions, and each Condition references that
     # Encounter. A repeated Condition (same key, system URI, and code) rejects
-    # the extract and names the later row.
+    # the extract and names the later row (except in a mapping with a
+    # +blood_pressure+ entry, see below).
     #
     # A +lab+ row becomes an Observation: status +final+, category
     # +laboratory+, +effectiveDateTime+, and +valueQuantity+ (value and unit
@@ -53,13 +55,33 @@ module Rook
     # and code within that kind) rejects the extract, names the later row, and
     # sets +column+ to the code column. The message contains +duplicate+.
     #
+    # A +blood_pressure+ row becomes a vital-signs Observation (LOINC 85354-9,
+    # systolic and diastolic components in mm[Hg]) that references its
+    # visit's Encounter. Its unit cell must be exactly mm[Hg], both readings
+    # must be positive, and the systolic must be numerically above the
+    # diastolic. Such extracts are denormalised (a visit with two diagnoses and
+    # one reading repeats the reading), so in a mapping with a +blood_pressure+
+    # entry a later row whose blood pressure (same key values, numerically
+    # equal systolic and diastolic), encounter_diagnosis or procedure has the
+    # same identity as an earlier one adds nothing; the first row's resource
+    # and lineage stand. A repeated lab collapses only when its value
+    # (numerically) and unit are equal; otherwise it rejects as +duplicate+
+    # (later row, +column+ the lab code), even if the same row also repeats a
+    # reading. A different reading on one visit is kept. Mappings without
+    # +blood_pressure+ keep every duplicate rejection. The whole file is still
+    # validated before the first yield.
+    #
     # Resource ids are the SHA-256 hex digest of length-prefixed parts: the
     # source id and the mapping name, then the key values for an Encounter,
     # plus the system URI and code for a Condition. A lab id continues with
     # +lab+, patient, date, system URI, and code. A procedure id continues
-    # with +procedure+ and those same four values. Value and unit are not part
-    # of the id. The mapping version is not part of the id. The digest is 64
-    # hex characters, so the id never contains raw cell text.
+    # with +procedure+ and those same four values. A blood pressure id
+    # continues with +blood_pressure+, the key values, and the canonical
+    # systolic and diastolic. Value and unit are not part of a lab id. The
+    # mapping version is not part of any id. The digest is 64 hex characters,
+    # so an id never contains raw cell text. Because the source id is part of
+    # an Encounter id, two extracts describing one visit mint two Encounters;
+    # Rook::Ingest.load refuses that (DuplicateVisitError).
     #
     # A bad column or cell raises ExtractRejectedError naming the extract
     # basename, the column, and "row N" (data rows are 1-based; the header is
@@ -74,7 +96,7 @@ module Rook
     # the code column and the message does not include the cell text. That
     # check also runs before any resource is built. A cell that contains +\p{C}+
     # (control, format, private use, unassigned, surrogate) is rejected. A
-    # column used as a resource code, and a lab unit column, must be visible
+    # column used as a resource code, and a lab or blood pressure unit column, must be visible
     # ASCII (+[\x21-\x7E]+). A cell in an
     # encounter key column may contain U+0020 and no other whitespace, and
     # must be NFC. An extra or
@@ -85,6 +107,49 @@ module Rook
     # unreadable files raise ExtractUnreadableError ("could not read
     # <basename>"), never a silent empty set. Messages never include cell
     # text.
+    #
+    # A path whose basename ends in +.xlsx+ (any case) is read as a workbook
+    # (XlsxTable) through the same mapping, validation and data-row numbering:
+    # sheet row N+1 is data row N, and the sheet is the first one in workbook
+    # order, or the one the mapping's +sheet+ key names (a workbook without it
+    # is rejected; a CSV load ignores the key). Any other path stays on the CSV
+    # path. A +.xlsm+, +.xltm+, +.xlam+, +.xlsb+ or +.xls+ path is rejected
+    # unopened, and so is an +.xlsx+ that holds a macro part or declares a
+    # macro-enabled content type. No formula or macro is evaluated: any cell
+    # with a formula (shared and array formulas included, cached value or not)
+    # rejects the extract, naming the row and, when the header cell above it
+    # is one of the mapping's declared columns, that column (+column+ is the
+    # declared name or nil, +row+ nil for a formula in the header or a
+    # preamble row). Inflated size is capped at
+    # +XLSX_MAX_EXPANDED_BYTES+ across all entries, counted on the bytes
+    # actually produced and not on declared sizes, and the sheet at
+    # +XLSX_MAX_ROWS+ data rows, and XML parse work at
+    # +XLSX_MAX_XML_ELEMENTS+ elements across every part read, no string
+    # (shared, referenced or not, or inline) at more than +XLSX_MAX_CELL_CHARS+
+    # characters, and the cell text of the sheet at +XLSX_MAX_TEXT_CHARS+
+    # characters in all, a shared string counted once per cell that references
+    # it. The row and text caps are checked while the sheet is read, before
+    # any header or cell is validated. Cell types must fit the column. A date column takes a text cell
+    # (validated like CSV against the mapping +format+) or a whole number cell
+    # whose style is a date format, read as an Excel serial (1900 system with
+    # serial 60 rejected, or 1904 when the workbook declares it) and stored as
+    # YYYY-MM-DD whatever the +format+. A decimal column takes a text cell or
+    # a plain number cell (its raw text, exactly, then the decimal rules). A
+    # text column takes string cells only, so a numeric patient id must be
+    # stored as text. A boolean, error, +t="d"+ or mistyped cell rejects.
+    # Styled cells with no value to the right of the header are ignored, a
+    # missing cell inside the header width is blank, and a non-empty cell
+    # beyond it is "wrong number of cells". A file that is not a readable
+    # zip or workbook raises ExtractUnreadableError ("could not read
+    # <basename>").
+    #
+    # The mapping's +preamble_rows+ raw rows (CSV records or sheet rows) are
+    # dropped unvalidated before the header row, after every readability
+    # check above has passed on the whole file. Data-row numbering still
+    # starts at 1 on the first row after the header, and the xlsx data-row
+    # cap counts data rows only. A formula in a preamble row still rejects
+    # the extract. A file with no rows after the preamble is rejected (its
+    # first declared column is missing), never an empty population.
     class TabularFeed
       LINEAGE_URL = "https://terminology.lakeraven.com/StructureDefinition/report-extract-row"
       ACT_CODE_SYSTEM = "http://terminology.hl7.org/CodeSystem/v3-ActCode"
@@ -93,8 +158,13 @@ module Rook
       # LOINC codes the engine reads in a non-lab role. lib/rook/crs/population.rb
       # matches each by code and does not check category: 85354-9 BP panel,
       # 8480-6 systolic, 8462-4 diastolic, 44261-6 PHQ-9 total, 82810-3
-      # pregnancy status.
+      # pregnancy status. The blood_pressure kind builds the BP codes; the
+      # PHQ-9 and pregnancy kinds are follow-ups on #193.
       NON_LAB_LOINC = %w[85354-9 8480-6 8462-4 44261-6 82810-3].freeze
+      LOINC_SYSTEM = "http://loinc.org"
+      UCUM_SYSTEM = "http://unitsofmeasure.org"
+      BP_PANEL_CODE = "85354-9"
+      BP_UNIT = "mm[Hg]"
       PATIENT_ID_PATTERN = /\A[A-Za-z0-9\-.]{1,64}\z/
       # Sign optional, no leading zero, optional fractional digits. Digit
       # count (ignoring the sign and the decimal point) is capped separately.
@@ -111,6 +181,18 @@ module Rook
       YEAR_MIN = 1800
       YEAR_MAX = 2199
       BOM = "\uFEFF"
+      # Total bytes all workbook entries may inflate to, and data rows a sheet
+      # may hold (#194).
+      XLSX_MAX_EXPANDED_BYTES = 64 * 1024 * 1024
+      XLSX_MAX_ROWS = 100_000
+      XLSX_MAX_XML_ELEMENTS = 4_000_000
+      # Excel's own cell limit, and the characters of cell text a sheet may
+      # carry in all (a shared string counted once per referencing cell).
+      XLSX_MAX_CELL_CHARS = 32_767
+      XLSX_MAX_TEXT_CHARS = 64 * 1024 * 1024
+      XLSX_EXTENSION = ".xlsx"
+      XLSX_MACRO_EXTENSIONS = %w[.xlsm .xltm .xlam].freeze
+      XLSX_OTHER_EXTENSIONS = %w[.xlsb .xls].freeze
 
       attr_reader :source
 
@@ -197,6 +279,8 @@ module Rook
           append_coded(resources, seen_coded, spec, row_number, values, "procedure") do
             build_procedure(spec, row_number, values)
           end
+        when "blood_pressure"
+          append_blood_pressure(resources, seen_coded, spec, row_number, values)
         else
           raise InvalidMappingError, "unknown resource kind #{spec.kind.inspect}"
         end
@@ -213,10 +297,17 @@ module Rook
       # One duplicate rule for every coded kind. +noun+ keeps the existing
       # condition message ("duplicate condition") and names lab and procedure
       # the same way. Identity is per kind, so kinds do not collide.
+      #
+      # When the mapping has a blood_pressure entry the rows are denormalised,
+      # so a repeated diagnosis, procedure or lab (equal value and unit) adds
+      # nothing and the first row's resource stands. A repeated lab whose
+      # value or unit differs still rejects.
       def append_coded(resources, seen, spec, row_number, values, noun)
         identity = coded_identity(spec, values)
         bucket = (seen[spec.kind] ||= {})
-        if bucket[identity]
+        if bucket.key?(identity)
+          return if collapsible_repeat?(spec, values, bucket[identity])
+
           raise reject(
             "#{@extract}: row #{row_number} is a duplicate #{noun}",
             column: spec.code,
@@ -224,8 +315,52 @@ module Rook
           )
         end
 
-        bucket[identity] = row_number
+        bucket[identity] = [ row_number, lab_result(spec, values) ]
         resources << yield
+      end
+
+      def collapsible_repeat?(spec, values, first)
+        return false unless blood_pressure_mapping?
+
+        spec.kind != "lab" || first.last == lab_result(spec, values)
+      end
+
+      # Numeric equality, so 7 and 7.0 are one value.
+      def lab_result(spec, values)
+        return nil unless spec.kind == "lab"
+
+        [ values.fetch(spec.value), values.fetch(spec.unit) ]
+      end
+
+      def blood_pressure_mapping?
+        return @blood_pressure_mapping if defined?(@blood_pressure_mapping)
+
+        @blood_pressure_mapping = @mapping.resources.any? { |spec| spec.kind == "blood_pressure" }
+      end
+
+      # A reading repeated on one visit (same key values, numerically equal
+      # systolic and diastolic) adds nothing; the first row's Observation and
+      # lineage stand. Different readings on one visit are all kept.
+      def append_blood_pressure(resources, seen, spec, row_number, values)
+        identity = blood_pressure_identity(spec, values)
+        bucket = (seen[spec.kind] ||= {})
+        return if bucket[identity]
+
+        bucket[identity] = row_number
+        resources << build_blood_pressure(spec, row_number, values)
+      end
+
+      def blood_pressure_identity(spec, values)
+        [
+          *key_values(encounter_spec, values),
+          canonical_number(values.fetch(spec.systolic)),
+          canonical_number(values.fetch(spec.diastolic))
+        ].freeze
+      end
+
+      # 128 and 128.0 are one number.
+      def canonical_number(number)
+        number == number.to_i ? number.to_i.to_s : number.to_s
       end
 
       def coded_identity(spec, values)
@@ -242,9 +377,12 @@ module Rook
       end
 
       def validated_rows
-        table = parse_csv(read_text)
+        reject_unsupported_workbook_extension
+        table = xlsx? ? read_xlsx : parse_csv(read_text)
+        table = table.drop(@mapping.preamble_rows)
         names = validate_header(table.first)
         data = drop_trailing_empty_rows(table.drop(1))
+        data = pad_to_header(data, names.size) if xlsx?
         if data.empty?
           raise reject("#{@extract}: no data rows")
         end
@@ -257,7 +395,74 @@ module Rook
           values = validate_row(names, cells, row_number)
           reject_non_lab_loinc(values, row_number)
           reject_non_positive_lab_values(values, row_number)
+          reject_invalid_blood_pressure(values, row_number)
           [ row_number, values ]
+        end
+      end
+
+      def xlsx?
+        @extract.downcase.end_with?(XLSX_EXTENSION)
+      end
+
+      # Extension first, so a macro-enabled or legacy workbook is never opened.
+      def reject_unsupported_workbook_extension
+        extension = File.extname(@extract).downcase
+        if XLSX_MACRO_EXTENSIONS.include?(extension)
+          raise reject("#{@extract}: macro-enabled workbooks are not read")
+        end
+        return unless XLSX_OTHER_EXTENSIONS.include?(extension)
+
+        raise reject("#{@extract}: not an xlsx workbook")
+      end
+
+      def read_xlsx
+        table = XlsxTable.read(
+          @path, max_bytes: XLSX_MAX_EXPANDED_BYTES, max_rows: XLSX_MAX_ROWS, header_row: @mapping.preamble_rows + 1,
+          max_elements: XLSX_MAX_XML_ELEMENTS, columns: @mapping.columns.size, sheet: @mapping.sheet,
+          max_cell_chars: XLSX_MAX_CELL_CHARS, max_text_chars: XLSX_MAX_TEXT_CHARS
+        )
+        @xlsx_date1904 = table.date1904
+        reject_xlsx_formula(table)
+        table.rows
+      rescue XlsxTable::Rejection => error
+        raise reject("#{@extract}: #{error.message}")
+      rescue XlsxTable::Unreadable, Zip::Error, Nokogiri::XML::SyntaxError, Zlib::Error, SystemCallError,
+             IOError, EncodingError, ArgumentError, RangeError, TypeError
+        raise unreadable
+      end
+
+      def reject_xlsx_formula(table)
+        return unless table.formula
+
+        sheet_row, column_index = table.formula
+        header_row = @mapping.preamble_rows + 1
+        if sheet_row < header_row
+          raise reject("#{@extract}: a preamble row holds a formula")
+        end
+        if sheet_row == header_row
+          raise reject("#{@extract}: the header row holds a formula")
+        end
+
+        row_number = sheet_row - header_row
+        name = header_text(table.rows[header_row - 1]&.at(column_index))
+        name = nil unless @mapping.columns.include?(name)
+        where = name ? "column #{name} row #{row_number}" : "row #{row_number}"
+        raise reject("#{@extract}: #{where} holds a formula", column: name, row: row_number)
+      end
+
+      # A missing cell inside the header width is blank. Cells beyond it stay,
+      # so a non-empty one is "wrong number of cells".
+      def pad_to_header(rows, width)
+        rows.map do |cells|
+          cells.nil? || cells.empty? || cells.size >= width ? cells : cells + Array.new(width - cells.size)
+        end
+      end
+
+      def header_text(cell)
+        case cell
+        when nil then ""
+        when XlsxTable::Cell then %i[string number].include?(cell.kind) ? cell.text : ""
+        else cell.to_s
         end
       end
 
@@ -290,6 +495,38 @@ module Rook
           raise reject(
             "#{@extract}: column #{name} row #{row_number} is not a positive result",
             column: name,
+            row: row_number
+          )
+        end
+      end
+
+      # The unit cell must be exactly mm[Hg], both readings positive, and the
+      # systolic above the diastolic. The message never echoes the cell.
+      def reject_invalid_blood_pressure(values, row_number)
+        @mapping.resources.each do |spec|
+          next unless spec.kind == "blood_pressure"
+
+          unless values.fetch(spec.unit) == BP_UNIT
+            raise reject(
+              "#{@extract}: column #{spec.unit} row #{row_number} is not #{BP_UNIT}",
+              column: spec.unit,
+              row: row_number
+            )
+          end
+          [ spec.systolic, spec.diastolic ].each do |name|
+            next unless values.fetch(name) <= 0
+
+            raise reject(
+              "#{@extract}: column #{name} row #{row_number} is not a positive result",
+              column: name,
+              row: row_number
+            )
+          end
+          next if values.fetch(spec.systolic) > values.fetch(spec.diastolic)
+
+          raise reject(
+            "#{@extract}: column #{spec.systolic} row #{row_number} is not above column #{spec.diastolic}",
+            column: spec.systolic,
             row: row_number
           )
         end
@@ -335,7 +572,7 @@ module Rook
       end
 
       def validate_header(header)
-        names = Array(header).map { |cell| cell.nil? ? "" : cell.to_s }
+        names = Array(header).map { |cell| header_text(cell) }
         missing = @mapping.columns - names
         unless missing.empty?
           raise reject("#{@extract}: column #{missing.first} is missing", column: missing.first)
@@ -377,6 +614,9 @@ module Rook
       end
 
       def validate_cell(name, raw, row_number)
+        raw = typed_cell(@mapping.column(name), raw, row_number) if raw.is_a?(XlsxTable::Cell)
+        return raw.strftime("%Y-%m-%d") if raw.is_a?(Date)
+
         text = raw.nil? ? "" : raw.to_s
         if text.match?(BLANK_CELL)
           raise reject("#{@extract}: column #{name} row #{row_number} is blank", column: name, row: row_number)
@@ -397,6 +637,40 @@ module Rook
         when "text" then normalize_text(column, text, row_number)
         else raise InvalidMappingError, "unknown column type #{column.type.inspect}"
         end
+      end
+
+      # An xlsx cell becomes the text the CSV rules take, or a Date for an
+      # Excel serial. A cell whose type does not fit the column is rejected.
+      def typed_cell(column, cell, row_number)
+        return cell.text if cell.kind == :string
+
+        fits = cell.kind == :number &&
+               ((column.type == "date") == cell.date_style) &&
+               %w[date decimal].include?(column.type)
+        raise reject_cell_type(column.name, row_number) unless fits
+
+        column.type == "date" ? serial_date(column, cell, row_number) : decimal_text(column, cell, row_number)
+      end
+
+      def serial_date(column, cell, row_number)
+        date = XlsxTable.serial_to_date(cell.text, @xlsx_date1904)
+        return date if date && acceptable_year?(date)
+
+        raise reject(
+          "#{@extract}: column #{column.name} row #{row_number} is not a valid Excel date",
+          column: column.name, row: row_number
+        )
+      end
+
+      def decimal_text(column, cell, row_number)
+        XlsxTable.canonical_decimal(cell.text) || raise(reject_not_decimal(column.name, row_number))
+      end
+
+      def reject_cell_type(name, row_number)
+        reject(
+          "#{@extract}: column #{name} row #{row_number} has a cell type that does not fit the column",
+          column: name, row: row_number
+        )
       end
 
       def reject_denormalized_key_cell(name, text, row_number)
@@ -563,6 +837,35 @@ module Rook
           "subject" => { "reference" => "Patient/#{patient}" },
           "performedDateTime" => date,
           "meta" => meta(row_number)
+        }
+      end
+
+      def build_blood_pressure(spec, row_number, values)
+        patient = values.fetch(spec.patient)
+        date = values.fetch(spec.date)
+        {
+          "resourceType" => "Observation",
+          "id" => content_id([ "blood_pressure", *blood_pressure_identity(spec, values) ]),
+          "status" => "final",
+          "category" => [
+            { "coding" => [ { "system" => OBSERVATION_CATEGORY_SYSTEM, "code" => "vital-signs" } ] }
+          ],
+          "code" => { "coding" => [ { "system" => LOINC_SYSTEM, "code" => BP_PANEL_CODE } ] },
+          "subject" => { "reference" => "Patient/#{patient}" },
+          "effectiveDateTime" => date,
+          "encounter" => { "reference" => "Encounter/#{content_id(key_values(encounter_spec, values))}" },
+          "component" => [
+            bp_component("8480-6", values.fetch(spec.systolic)),
+            bp_component("8462-4", values.fetch(spec.diastolic))
+          ],
+          "meta" => meta(row_number)
+        }
+      end
+
+      def bp_component(loinc, value)
+        {
+          "code" => { "coding" => [ { "system" => LOINC_SYSTEM, "code" => loinc } ] },
+          "valueQuantity" => { "value" => value, "unit" => BP_UNIT, "system" => UCUM_SYSTEM, "code" => BP_UNIT }
         }
       end
 

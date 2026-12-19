@@ -1,0 +1,253 @@
+[
+  {
+    "resourceType": "Patient",
+    "id": "epic-a",
+    "identifier": [
+      {
+        "system": "https://example.test/synthetic/patient-key",
+        "value": "pt-001"
+      }
+    ],
+    "gender": "female",
+    "birthDate": "1980-05-05",
+    "extension": [
+      {
+        "url": "https://terminology.lakeraven.com/StructureDefinition/ihs-beneficiary-class",
+        "valueCode": "01"
+      },
+      {
+        "url": "https://terminology.lakeraven.com/StructureDefinition/gpra-community",
+        "valueBoolean": true
+      }
+    ]
+  },
+  {
+    "resourceType": "Encounter",
+    "id": "epic-enc-a",
+    "status": "finished",
+    "class": {
+      "system": "http://terminology.hl7.org/CodeSystem/v3-ActCode",
+      "code": "AMB"
+    },
+    "type": [
+      {
+        "coding": [
+          {
+            "system": "https://terminology.lakeraven.com/CodeSystem/ihs-clinic-code",
+            "code": "28"
+          }
+        ]
+      }
+    ],
+    "subject": {
+      "reference": "Patient/epic-a"
+    },
+    "period": {
+      "start": "2025-06-01"
+    }
+  },
+  {
+    "resourceType": "Patient",
+    "id": "epic-b",
+    "identifier": [
+      {
+        "system": "https://example.test/synthetic/patient-key",
+        "value": "pt-002"
+      }
+    ],
+    "gender": "female",
+    "birthDate": "1980-05-05",
+    "extension": [
+      {
+        "url": "https://terminology.lakeraven.com/StructureDefinition/ihs-beneficiary-class",
+        "valueCode": "01"
+      },
+      {
+        "url": "https://terminology.lakeraven.com/StructureDefinition/gpra-community",
+        "valueBoolean": true
+      }
+    ]
+  },
+  {
+    "resourceType": "Encounter",
+    "id": "epic-enc-b",
+    "status": "finished",
+    "type": [
+      {
+        "coding": [
+          {
+            "system": "https://example.test/synthetic/department",
+            "code": "DEPT-X"
+          }
+        ]
+      }
+    ],
+    "subject": {
+      "reference": "Patient/epic-b"
+    },
+    "period": {
+      "start": "2025-06-01"
+    }
+  },
+  {
+    "resourceType": "Patient",
+    "id": "epic-c",
+    "identifier": [
+      {
+        "system": "https://example.test/synthetic/patient-key",
+        "value": "pt-003"
+      }
+    ],
+    "gender": "female",
+    "birthDate": "1980-05-05",
+    "extension": [
+      {
+        "url": "https://terminology.lakeraven.com/StructureDefinition/ihs-beneficiary-class",
+        "valueCode": "01"
+      },
+      {
+        "url": "https://terminology.lakeraven.com/StructureDefinition/gpra-community",
+        "valueBoolean": true
+      }
+    ]
+  },
+  {
+    "resourceType": "Encounter",
+    "id": "epic-enc-c",
+    "status": "finished",
+    "type": [
+      {
+        "coding": [
+          {
+            "system": "https://example.test/synthetic/department",
+            "code": "DEPT-X"
+          }
+        ]
+      }
+    ],
+    "subject": {
+      "reference": "Patient/epic-c"
+    },
+    "period": {
+      "start": "2025-06-01"
+    }
+  },
+  {
+    "resourceType": "Patient",
+    "id": "epic-d",
+    "identifier": [
+      {
+        "system": "https://example.test/synthetic/patient-key",
+        "value": "pt-004"
+      }
+    ],
+    "gender": "female",
+    "birthDate": "1980-05-05",
+    "extension": [
+      {
+        "url": "https://terminology.lakeraven.com/StructureDefinition/gpra-community",
+        "valueBoolean": true
+      }
+    ]
+  },
+  {
+    "resourceType": "Encounter",
+    "id": "epic-enc-d",
+    "status": "finished",
+    "class": {
+      "system": "http://terminology.hl7.org/CodeSystem/v3-ActCode",
+      "code": "AMB"
+    },
+    "type": [
+      {
+        "coding": [
+          {
+            "system": "https://terminology.lakeraven.com/CodeSystem/ihs-clinic-code",
+            "code": "28"
+          }
+        ]
+      }
+    ],
+    "subject": {
+      "reference": "Patient/epic-d"
+    },
+    "period": {
+      "start": "2025-06-01"
+    }
+  },
+  {
+    "resourceType": "Patient",
+    "id": "epic-f",
+    "identifier": [
+      {
+        "system": "https://example.test/synthetic/patient-key",
+        "value": "pt-006"
+      }
+    ],
+    "gender": "female",
+    "birthDate": "1980-05-05",
+    "extension": [
+      {
+        "url": "https://terminology.lakeraven.com/StructureDefinition/ihs-beneficiary-class",
+        "valueCode": "01"
+      },
+      {
+        "url": "https://terminology.lakeraven.com/StructureDefinition/gpra-community",
+        "valueBoolean": false
+      }
+    ]
+  },
+  {
+    "resourceType": "Encounter",
+    "id": "epic-enc-f",
+    "status": "finished",
+    "class": {
+      "system": "http://terminology.hl7.org/CodeSystem/v3-ActCode",
+      "code": "AMB"
+    },
+    "type": [
+      {
+        "coding": [
+          {
+            "system": "https://terminology.lakeraven.com/CodeSystem/ihs-clinic-code",
+            "code": "28"
+          }
+        ]
+      }
+    ],
+    "subject": {
+      "reference": "Patient/epic-f"
+    },
+    "period": {
+      "start": "2025-06-01"
+    }
+  },
+  {
+    "resourceType": "Observation",
+    "id": "epic-phq-a",
+    "status": "final",
+    "category": [
+      {
+        "coding": [
+          {
+            "system": "http://terminology.hl7.org/CodeSystem/observation-category",
+            "code": "survey"
+          }
+        ]
+      }
+    ],
+    "code": {
+      "coding": [
+        {
+          "system": "http://loinc.org",
+          "code": "44261-6"
+        }
+      ]
+    },
+    "subject": {
+      "reference": "Patient/epic-a"
+    },
+    "effectiveDateTime": "2025-06-01",
+    "valueInteger": 3
+  }
+]

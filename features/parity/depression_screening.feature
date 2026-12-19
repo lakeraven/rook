@@ -1,13 +1,13 @@
 # CRS-faithful executable spec (rook#2 translation, rook#99 parity).
 # Evidence: docs/measures/depression-screening.md
-#   spec: docs/measures/evidence/crs-v25/spec/depression-screening.txt (§2.5.4)
+#   spec: docs/measures/evidence/crs-v26/spec/depression-screening.txt (§2.5.4)
 #   M:    BGP0D25 (CRS 26.0 Build 18) tag IA — BGPAGEB = $$AGE^AUPNPAT(DFN,BGPBDATE),
 #         $$AGE^AUPNPAT3 = whole days / 365.25; BGPXD25.m, BGPXD27.m, BGPXPC11.m @
-#         BGP v25.1 Build 98 (v25 evidence, superseded by CRS 26.0)
-#   populations: docs/measures/evidence/crs-v25/spec/populations.txt (User Population)
+#         BGP v25.1 Build 98 (docs/measures/evidence/crs-v25/evidence.lock.json; v25 evidence, superseded by CRS 26.0)
+#   populations: docs/measures/evidence/crs-v26/spec/populations.txt (User Population)
 #   vocabulary: features/parity/VOCABULARY.md (canonical seed facts)
 @crs-v26
-Feature: Depression Screening (CRS 26.0; §2.5.4 in the v25 documents)
+Feature: Depression Screening (CRS 26.0; §2.5.4)
 
   GPRA denominators are User Population split 12–17 and 18+ (by sex). Age strata
   use CRS age at the beginning of the report period (BGPBDATE), not period end.

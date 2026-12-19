@@ -37,9 +37,7 @@ module CrsGpraReportSteps
     end
   end
 
-  # The committed table awaits a CRS recording, so its cells are not determined.
-  # These scenarios need a complete crs-sourced table whose rpms counts match
-  # the report being rendered.
+  # Complete crs-sourced table whose rpms counts match the report being rendered.
   def verified_table(base)
     table = JSON.parse(JSON.generate(base))
     table["complete"] = true
@@ -266,16 +264,19 @@ Then("the output has a row for each of the 5 CRS measures") do
 end
 
 Then("each row shows the same numerator and denominator as NationalGpraReport#results") do
-  not_verified = renderer_constants::NOT_VERIFIED
+  status = if @fixture_platform == "rpms"
+    renderer_constants::MATCHES
+  else
+    renderer_constants::NOT_VERIFIED
+  end
   @crs_report.results.each do |result|
     title = result.measure.title
     line = text_measure_row(title)
     assert_text_row_counts(line, title, result.numerator, result.denominator)
     assert_text_row_rate(line, title, result)
-    crs_assert(line.include?(not_verified),
-      "row #{line.inspect} missing #{not_verified.inspect}")
+    crs_assert(line.include?(status), "row #{line.inspect} missing #{status.inspect}")
     tr = html_measure_row_html(title)
-    assert_html_row_cells(tr, result, not_verified)
+    assert_html_row_cells(tr, result, status)
   end
 end
 

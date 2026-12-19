@@ -206,6 +206,27 @@ class LiveConfigurationTest < Minitest::Test
     assert_includes output, "ROOK_RPMS_HOST not set: live tests not run"
   end
 
+  def test_golden_master_complete_live_scenario_with_only_host_set_fails_loudly
+    output, status = run_cucumber_scenario(
+      "features/harness/golden_master_complete.feature",
+      "The two remaining measures are recorded",
+      { "ROOK_RPMS_HOST" => "twin.example.test" }
+    )
+    refute_predicate status, :success?, "partial config must not exit successfully:\n#{output}"
+    assert_includes output, "ROOK_RPMS_REGISTRATION_ACCESS not set: live tests not run"
+    assert_match(/Failing Scenarios:/, output)
+  end
+
+  def test_golden_master_complete_live_scenario_with_no_twin_variables_is_skipped
+    output, status = run_cucumber_scenario(
+      "features/harness/golden_master_complete.feature",
+      "The two remaining measures are recorded",
+      {}
+    )
+    assert_predicate status, :success?, "offline scenario should exit successfully:\n#{output}"
+    assert_match(/skipped|skip/i, output)
+  end
+
   def test_community_taxonomy_live_scenario_with_no_twin_variables_is_skipped
     output, status = run_cucumber_scenario(
       "features/harness/community_taxonomy.feature",

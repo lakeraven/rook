@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require "date"
 require "yaml"
 
 module Rook
@@ -14,7 +15,10 @@ module Rook
     # a lab or procedure system whose codes are not all that kind's required
     # URI, a lab value column that is not decimal, a lab unit column that is
     # not plain text or that names the patient, date, code, system, or value
-    # column, or an encounter key column that is not text or date).
+    # column, or an encounter key column that is not text or date; with a
+    # blood_pressure entry, a missing encounter, an encounter class other than
+    # AMB, VR, IMP, SS or OBSENC, or a systolic, diastolic or unit column that
+    # another entry also names).
     class InvalidMappingError < StandardError; end
 
     # A declared, versioned YAML mapping from a tabular report extract to FHIR
@@ -24,9 +28,10 @@ module Rook
     # +date+, and +decimal+. A decimal column has neither a +format+ key nor
     # a +codes+ key; a present key is rejected even when the value is false.
     # An encounter key names only +text+ and +date+ columns. Kinds are
-    # +encounter+, +encounter_diagnosis+, +lab+, and
-    # +procedure+. A lab reads +value+ and +unit+; other kinds leave those
-    # nil. A mapping may mix kinds and still has one entry per kind.
+    # +encounter+, +encounter_diagnosis+, +lab+,
+    # +procedure+, and +blood_pressure+. A lab reads +value+ and +unit+; other kinds leave those
+    # nil. A blood_pressure reads +systolic+, +diastolic+ and +unit+ and
+    # shares the encounter entry's patient and date columns. A mapping may mix kinds and still has one entry per kind.
     #
     # +load+ reads bytes (+File.binread+), forces UTF-8, and rejects invalid
     # UTF-8 regardless of +Encoding.default_external+. Psych loads that text
@@ -34,25 +39,55 @@ module Rook
     # rescues +SystemCallError+ (the +Errno+ family), +Psych::Exception+,
     # +EncodingError+, and +InvalidMappingError+ raised while building into
     # +InvalidMappingError+ naming the file basename.
+    # An optional top-level +sheet+ names the workbook sheet an .xlsx extract
+    # is read from (default: the first sheet); it follows the +name+ rules and
+    # is at most 31 characters. A CSV load ignores it.
     # +name+ and +version+ are non-empty strings with no leading or trailing
     # whitespace, and they are frozen. +name+, +version+, column names, and
-    # codes keys also reject +\p{C}+. A bare YAML integer version is rejected.
+    # codes keys also reject +\p{C}+, and +name+ also rejects U+2028 and
+    # U+2029. A bare YAML integer version is rejected.
     # Resource-entry strings and arrays are dup'd and frozen. The caller's
     # objects are not frozen and are not aliased.
+    #
+    # Three optional top-level keys serve a FolderSource (rook#288).
+    # +load_mode+ is +append+ or +replace+ (+reference+ is rejected as not
+    # supported) and +file_pattern+ is the basename its files carry; the two
+    # come together or not at all. A pattern holds exactly one +{period}+ and
+    # no other brace, ends in +.csv+ or +.xlsx+ (any case), and has no path
+    # separator, no +..+, no leading dot, no glob character (+*?[]+), no edge
+    # whitespace, no +\p{C}+ and no U+2028 or U+2029. +period_for+ matches a
+    # basename against it exactly and case-sensitively by literal prefix and
+    # suffix, with +{period}+ standing for a valid ISO +YYYY-MM-DD+ date, and
+    # returns that Date or nil (always nil without a pattern, and for a
+    # basename that is invalid or in an encoding incompatible with the
+    # pattern's; it never raises). +preamble_rows+ (an Integer
+    # 0..100, default 0) is how many raw rows before the header row an
+    # extract's reader skips; it needs no other key.
     class ReportMapping
-      KINDS = %w[encounter encounter_diagnosis lab procedure].freeze
+      KINDS = %w[encounter encounter_diagnosis lab procedure blood_pressure].freeze
       COLUMN_TYPES = %w[text date decimal].freeze
-      TOP_LEVEL_KEYS = %w[name version columns resources].freeze
+      TOP_LEVEL_KEYS = %w[name version columns resources sheet load_mode file_pattern preamble_rows].freeze
+      LOAD_MODES = %w[append replace].freeze
+      UNSUPPORTED_LOAD_MODES = %w[reference].freeze
+      PERIOD_PLACEHOLDER = "{period}"
+      FILE_PATTERN_EXTENSIONS = %w[.csv .xlsx].freeze
+      FILE_PATTERN_FORBIDDEN = %w[/ \\ * ? [ ] { }].freeze
+      PREAMBLE_ROWS_MAX = 100
+      ISO_DATE = /\A[0-9]{4}-[0-9]{2}-[0-9]{2}\z/
+      # Excel caps a sheet name at 31 characters.
+      SHEET_NAME_MAX = 31
       COLUMN_KEYS = %w[name type format codes].freeze
       ENCOUNTER_KEYS = %w[kind patient date key status class].freeze
       DIAGNOSIS_KEYS = %w[kind patient date code system].freeze
       LAB_KEYS = %w[kind patient date code system value unit].freeze
       PROCEDURE_KEYS = %w[kind patient date code system].freeze
+      BLOOD_PRESSURE_KEYS = %w[kind patient date systolic diastolic unit].freeze
       RESOURCE_KEYS = {
         "encounter" => ENCOUNTER_KEYS,
         "encounter_diagnosis" => DIAGNOSIS_KEYS,
         "lab" => LAB_KEYS,
-        "procedure" => PROCEDURE_KEYS
+        "procedure" => PROCEDURE_KEYS,
+        "blood_pressure" => BLOOD_PRESSURE_KEYS
       }.freeze
       # Every codes value on a lab or procedure system column must be this URI.
       LAB_SYSTEM_URI = "http://loinc.org"
@@ -62,17 +97,23 @@ module Rook
       ENCOUNTER_STATUSES = %w[finished in-progress].freeze
       # v3-ActCode encounter class values. Case-sensitive.
       ENCOUNTER_CLASSES = %w[AMB EMER FLD HH IMP ACUTE NONAC OBSENC PRENC SS VR].freeze
+      # Encounter classes a blood_pressure mapping may carry: the engine judges
+      # a reading by its visit's class for IMP, SS and OBSENC, and the
+      # ambulatory classes are the visits it counts.
+      BLOOD_PRESSURE_ENCOUNTER_CLASSES = %w[AMB VR IMP SS OBSENC].freeze
       CODE_URI_PREFIXES = %w[http:// https:// urn:].freeze
       EDGE_WHITESPACE = /\A[[:space:]]|[[:space:]]\z/
       # Unicode Other: control, format, surrogate, private use, unassigned.
       OTHER_CHAR = /\p{C}/
+      LINE_SEPARATOR = /[\u2028\u2029]/
 
       Column = Data.define(:name, :type, :format, :codes)
       Resource = Data.define(
-        :kind, :patient, :date, :key, :status, :class_code, :code, :system, :value, :unit
+        :kind, :patient, :date, :key, :status, :class_code, :code, :system, :value, :unit,
+        :systolic, :diastolic
       )
 
-      attr_reader :name, :version, :resources
+      attr_reader :name, :version, :resources, :sheet, :load_mode, :file_pattern, :preamble_rows
 
       def self.load(path)
         basename = File.basename(path.to_s)
@@ -94,8 +135,11 @@ module Rook
         raise InvalidMappingError, "mapping must be a hash" unless data.is_a?(Hash)
 
         require_known_keys(data, TOP_LEVEL_KEYS, "mapping")
-        @name = require_string(data, "name")
+        @name = reject_separators(require_string(data, "name"), "name")
         @version = require_string(data, "version")
+        @sheet = parse_sheet(data)
+        @load_mode, @file_pattern = parse_folder_keys(data)
+        @preamble_rows = parse_preamble_rows(data)
         @columns = parse_columns(data["columns"]).freeze
         @by_name = @columns.to_h { |column| [ column.name, column ] }
         @names = @columns.map(&:name).freeze
@@ -125,19 +169,104 @@ module Rook
         @code_columns.include?(name)
       end
 
-      # A lab +unit+ column. Its cells follow the same visible-ASCII rule as
-      # a code column.
+      # A lab or blood_pressure +unit+ column. Its cells follow the same
+      # visible-ASCII rule as a code column.
       def unit_column?(name)
         @unit_columns.include?(name)
       end
 
+      # The period date +basename+ carries under +file_pattern+, or nil when
+      # there is no pattern or the basename does not match it exactly. A
+      # basename in an encoding incompatible with the pattern's matches
+      # nothing.
+      def period_for(basename)
+        return nil unless @file_pattern && basename.is_a?(String) && basename.valid_encoding?
+        return nil unless Encoding.compatible?(basename, @file_pattern)
+
+        prefix, suffix = @file_pattern.split(PERIOD_PLACEHOLDER, -1)
+        return nil unless basename.length == prefix.length + 10 + suffix.length
+        return nil unless basename.start_with?(prefix) && basename.end_with?(suffix)
+
+        iso_date(basename[prefix.length, 10])
+      end
+
       private
+
+      def iso_date(text)
+        return nil unless text.match?(ISO_DATE)
+
+        year, month, day = text.split("-").map { |part| Integer(part, 10) }
+        Date.valid_date?(year, month, day) ? Date.new(year, month, day) : nil
+      end
+
+      # Optional, but +load_mode+ and +file_pattern+ come as a pair.
+      def parse_folder_keys(data)
+        has_mode = data.key?("load_mode")
+        has_pattern = data.key?("file_pattern")
+        return [ nil, nil ] unless has_mode || has_pattern
+        raise InvalidMappingError, "load_mode requires file_pattern" unless has_pattern
+        raise InvalidMappingError, "file_pattern requires load_mode" unless has_mode
+
+        [ parse_load_mode(data["load_mode"]), parse_file_pattern(data["file_pattern"]) ]
+      end
+
+      def parse_load_mode(mode)
+        if UNSUPPORTED_LOAD_MODES.include?(mode)
+          raise InvalidMappingError, "load_mode #{mode} is not supported"
+        end
+        unless LOAD_MODES.include?(mode)
+          raise InvalidMappingError, "load_mode must be one of #{LOAD_MODES.join(' ')}"
+        end
+
+        mode.dup.freeze
+      end
+
+      def parse_file_pattern(pattern)
+        pattern = reject_separators(freeze_token(pattern, "file_pattern", invisible: true), "file_pattern")
+        unless pattern.scan(PERIOD_PLACEHOLDER).size == 1
+          raise InvalidMappingError, "file_pattern must contain #{PERIOD_PLACEHOLDER} exactly once"
+        end
+        literal = pattern.sub(PERIOD_PLACEHOLDER, "")
+        if FILE_PATTERN_FORBIDDEN.any? { |char| literal.include?(char) }
+          raise InvalidMappingError, "file_pattern must be a basename with no glob character or other brace"
+        end
+        if pattern.include?("..") || pattern.start_with?(".")
+          raise InvalidMappingError, "file_pattern must not start with a dot or contain .."
+        end
+        unless FILE_PATTERN_EXTENSIONS.any? { |extension| pattern.downcase.end_with?(extension) }
+          raise InvalidMappingError, "file_pattern must end in #{FILE_PATTERN_EXTENSIONS.join(' or ')}"
+        end
+
+        pattern
+      end
+
+      def parse_preamble_rows(data)
+        return 0 unless data.key?("preamble_rows")
+
+        count = data["preamble_rows"]
+        unless count.is_a?(Integer) && count.between?(0, PREAMBLE_ROWS_MAX)
+          raise InvalidMappingError, "preamble_rows must be an integer from 0 to #{PREAMBLE_ROWS_MAX}"
+        end
+
+        count
+      end
 
       def require_known_keys(entry, allowed, what)
         unknown = entry.keys - allowed
         return if unknown.empty?
 
         raise InvalidMappingError, "unknown #{what} key #{unknown.first.inspect}"
+      end
+
+      # Optional. The workbook sheet an .xlsx extract is read from; a present
+      # key must be valid, so a null is rejected.
+      def parse_sheet(data)
+        return nil unless data.key?("sheet")
+
+        name = freeze_token(data["sheet"], "sheet", invisible: true)
+        raise InvalidMappingError, "sheet must be at most #{SHEET_NAME_MAX} characters" if name.length > SHEET_NAME_MAX
+
+        name
       end
 
       def require_string(data, key)
@@ -159,6 +288,16 @@ module Rook
         end
 
         value.dup.freeze
+      end
+
+      # U+2028 and U+2029 are not +\p{C}+ but still break a line; the mapping
+      # name and file_pattern reject them.
+      def reject_separators(value, what)
+        if value.match?(LINE_SEPARATOR)
+          raise InvalidMappingError, "#{what} must not contain a line or paragraph separator"
+        end
+
+        value
       end
 
       def parse_columns(raw)
@@ -281,6 +420,7 @@ module Rook
           raise InvalidMappingError, "resources must be a non-empty list"
         end
 
+        @blood_pressure_columns = raw_blood_pressure_columns(raw)
         seen = {}
         resources = raw.map do |entry|
           resource = parse_resource(entry)
@@ -296,8 +436,27 @@ module Rook
           raise InvalidMappingError, "encounter_diagnosis requires an encounter entry"
         end
         bind_diagnosis_to_encounter(resources) if seen["encounter_diagnosis"]
+        if seen["blood_pressure"]
+          raise InvalidMappingError, "blood_pressure requires an encounter entry" unless seen["encounter"]
+
+          bind_blood_pressure_to_encounter(resources)
+        end
 
         resources
+      end
+
+      # The raw systolic, diastolic and unit names of a blood_pressure entry,
+      # read before any entry is parsed so another entry's patient reference
+      # can be checked against them whatever the entry order.
+      def raw_blood_pressure_columns(raw)
+        reading = raw.find { |entry| entry.is_a?(Hash) && entry["kind"] == "blood_pressure" }
+        return [] unless reading
+
+        # A reading whose own columns collide reports that first.
+        own = %w[patient date systolic diastolic unit].map { |key| reading[key] }
+        return [] unless own.uniq.size == own.size
+
+        %w[systolic diastolic unit].filter_map { |key| reading[key] if reading[key].is_a?(String) }
       end
 
       def bind_diagnosis_to_encounter(resources)
@@ -312,6 +471,46 @@ module Rook
         return unless [ diagnosis.patient, diagnosis.date, diagnosis.system ].include?(diagnosis.code)
 
         raise InvalidMappingError, "encounter_diagnosis code must differ from its patient, date, and system columns"
+      end
+
+      def bind_blood_pressure_to_encounter(resources)
+        encounter = resources.find { |resource| resource.kind == "encounter" }
+        reading = resources.find { |resource| resource.kind == "blood_pressure" }
+        unless reading.patient == encounter.patient
+          raise InvalidMappingError, "blood_pressure patient must match the encounter patient column"
+        end
+        unless reading.date == encounter.date
+          raise InvalidMappingError, "blood_pressure date must match the encounter date column"
+        end
+
+        require_judgeable_encounter_class(encounter)
+        require_exclusive_blood_pressure_columns(resources, reading)
+      end
+
+      # The engine excludes a reading by its visit's class for these classes
+      # only, so any other class would let a reading through unjudged.
+      def require_judgeable_encounter_class(encounter)
+        return if BLOOD_PRESSURE_ENCOUNTER_CLASSES.include?(encounter.class_code)
+
+        raise InvalidMappingError,
+          "encounter class #{encounter.class_code} cannot carry blood_pressure; " \
+          "the class must be one of #{BLOOD_PRESSURE_ENCOUNTER_CLASSES.join(' ')}"
+      end
+
+      # The systolic, diastolic and unit columns belong to the blood_pressure
+      # entry. Patient and date stay shared with the encounter.
+      def require_exclusive_blood_pressure_columns(resources, reading)
+        owned = [ reading.systolic, reading.diastolic, reading.unit ]
+        resources.each do |resource|
+          next if resource.equal?(reading)
+
+          named = [ resource.code, resource.system, resource.value, resource.unit, *resource.key ].compact
+          clash = (named & owned).first
+          next unless clash
+
+          raise InvalidMappingError,
+            "#{resource.kind} cannot name column #{clash}: it belongs to the blood_pressure entry"
+        end
       end
 
       def parse_resource(entry)
@@ -331,6 +530,7 @@ module Rook
         when "encounter_diagnosis" then parse_diagnosis(entry)
         when "lab" then parse_lab(entry)
         when "procedure" then parse_procedure(entry)
+        when "blood_pressure" then parse_blood_pressure(entry)
         else raise InvalidMappingError, "unknown resource kind #{kind.inspect}"
         end
       end
@@ -348,7 +548,9 @@ module Rook
           code: nil,
           system: nil,
           value: nil,
-          unit: nil
+          unit: nil,
+          systolic: nil,
+          diastolic: nil
         )
       end
 
@@ -363,7 +565,9 @@ module Rook
           code: text_ref(entry, "code"),
           system: system_ref(entry),
           value: nil,
-          unit: nil
+          unit: nil,
+          systolic: nil,
+          diastolic: nil
         )
       end
 
@@ -392,8 +596,10 @@ module Rook
           class_code: nil,
           code: text_ref(entry, "code"),
           system: system_uri_ref(entry, LAB_SYSTEM_URI),
-          value: decimal_ref(entry),
-          unit: plain_text_ref(entry, "unit")
+          value: decimal_ref(entry, "value"),
+          unit: plain_text_ref(entry, "unit"),
+          systolic: nil,
+          diastolic: nil
         )
       end
 
@@ -415,7 +621,33 @@ module Rook
           code: text_ref(entry, "code"),
           system: system_uri_ref(entry, PROCEDURE_SYSTEM_URI),
           value: nil,
-          unit: nil
+          unit: nil,
+          systolic: nil,
+          diastolic: nil
+        )
+      end
+
+      def parse_blood_pressure(entry)
+        names = column_names(entry, BLOOD_PRESSURE_KEYS - %w[kind])
+        # Distinctness before type checks, so two keys naming one column say
+        # the columns differ rather than naming a type.
+        unless names.values.uniq.size == names.size
+          raise InvalidMappingError, "blood_pressure patient, date, systolic, diastolic, and unit columns must differ"
+        end
+
+        Resource.new(
+          kind: "blood_pressure",
+          patient: patient_ref(entry),
+          date: date_ref(entry),
+          key: nil,
+          status: nil,
+          class_code: nil,
+          code: nil,
+          system: nil,
+          value: nil,
+          unit: plain_text_ref(entry, "unit"),
+          systolic: decimal_ref(entry, "systolic"),
+          diastolic: decimal_ref(entry, "diastolic")
         )
       end
 
@@ -478,6 +710,10 @@ module Rook
 
       def patient_ref(entry)
         name = column_name(entry, "patient")
+        if entry["kind"] != "blood_pressure" && @blood_pressure_columns.include?(name)
+          raise InvalidMappingError,
+            "#{entry['kind']} patient cannot name column #{name}: it belongs to the blood_pressure entry"
+        end
         column = declared_column(name, "patient")
         unless column.type == "text"
           raise InvalidMappingError, "patient column #{name} must be type text"
@@ -527,17 +763,17 @@ module Rook
         raise InvalidMappingError, "system column #{name} codes must all be #{uri}"
       end
 
-      def decimal_ref(entry)
-        name = column_name(entry, "value")
-        column = declared_column(name, "value")
+      def decimal_ref(entry, key)
+        name = column_name(entry, key)
+        column = declared_column(name, key)
         unless column.type == "decimal"
-          raise InvalidMappingError, "value column #{name} must be type decimal"
+          raise InvalidMappingError, "#{key} column #{name} must be type decimal"
         end
 
         name
       end
 
-      # Text, and no codes map. Used for a lab unit.
+      # Text, and no codes map. Used for a lab or blood_pressure unit.
       def plain_text_ref(entry, key)
         name = column_name(entry, key)
         column = declared_column(name, key)
