@@ -6,6 +6,9 @@ require "rook/ingest/ndjson_feed"
 require "rook/ingest/resource_feed"
 require "rook/ingest/report_mapping"
 require "rook/ingest/tabular_feed"
+require "rook/ingest/load_ledger"
+require "rook/ingest/run_log"
+require "rook/ingest/folder_source"
 require "rook/ingest/bulk_export"
 
 module Rook
@@ -134,6 +137,9 @@ module Rook
     VISIT_DATE = /\A\d{4}-\d{2}-\d{2}\z/
     private_constant :VISIT_DATE
 
+    # The visit an Encounter describes, as [subject reference, YYYY-MM-DD
+    # start date], or nil for anything else (the shapes listed above).
+    # FolderSource uses it to count one visit once within a run.
     def self.visit_key(resource)
       return nil unless resource.is_a?(Hash) && resource["resourceType"] == "Encounter"
 
@@ -147,7 +153,6 @@ module Rook
 
       [ subject["reference"], day ]
     end
-    private_class_method :visit_key
     private_class_method :reject_duplicate_visits
 
     # The source id a resource was ingested from, recovered from +meta.source+
