@@ -5,6 +5,7 @@
 # ids are invented (RP001...); nothing here describes a real person or site.
 
 require "date"
+require "json"
 require "tmpdir"
 require "rook/crs"
 require "rook/ingest"
@@ -17,6 +18,9 @@ module SupplementalFactsWorld
   SF_BENEFICIARY_SYSTEM = "https://terminology.lakeraven.com/CodeSystem/ihs-beneficiary-class"
   SF_ACT_CODE = "http://terminology.hl7.org/CodeSystem/v3-ActCode"
   SF_EXTENSION_SOURCE = "Patient.extension"
+  # CRS's numerators for these are empty on the twin, and an empty numerator
+  # never reads "matches CRS" (rook#150).
+  SF_EMPTY_NUMERATOR_MEASURES = [ "Dental Sealants", "Topical Fluoride" ].freeze
 
   def sf_assert(condition, message)
     raise "supplemental facts assertion failed: #{message}" unless condition
@@ -75,6 +79,16 @@ module SupplementalFactsWorld
 
   def sf_in_user_population?(id)
     !@sf_report.undetermined_patients.include?(id) && sf_record(id).user_population?(@sf_report.period)
+  end
+
+  def sf_parity_rows(platform_list)
+    platforms = platform_list.split(/,\s*|\s+and\s+/).map(&:strip)
+    sf_assert platforms.sort == ParityHarness::PopulationRenderer::PLATFORMS.sort,
+      "expected every platform, got #{platforms.inspect}"
+    rows = @sf_table.fetch("measures")
+    sf_assert rows.map { |row| row.fetch("measure") } == ParityHarness::ParityTable::MEASURES,
+      "expected one row per implemented measure"
+    [ rows, platforms ]
   end
 end
 
@@ -187,25 +201,47 @@ When("the parity table is regenerated from the CRS 26.0 golden master") do
   population = ParityHarness::ParityPopulation.load
   renderer = ParityHarness::PopulationRenderer.new(population)
   causes = File.expand_path("../../parity/mismatch_causes.yml", __dir__)
+  @sf_golden_path = ParityHarness::ParityTable.crs_golden_path(population)
   Dir.mktmpdir("supplemental-facts-parity-") do |root|
     ParityHarness::PopulationRenderer::PLATFORMS.each { |platform| renderer.render(platform, root: root) }
     @sf_table = ParityHarness::ParityTable.generate(
       population: population, renderings_root: root,
-      golden_master_path: ParityHarness::ParityTable.crs_golden_path(population), causes_path: causes
+      golden_master_path: @sf_golden_path, causes_path: causes
     ).to_h
   end
 end
 
-Then(/^every implemented measure reads "([^"]*)" for (.+)$/) do |text, platform_list|
-  platforms = platform_list.split(/,\s*|\s+and\s+/).map(&:strip)
-  sf_assert platforms.sort == ParityHarness::PopulationRenderer::PLATFORMS.sort,
-    "expected every platform, got #{platforms.inspect}"
-  rows = @sf_table.fetch("measures")
-  sf_assert rows.map { |row| row.fetch("measure") } == ParityHarness::ParityTable::MEASURES,
-    "expected one row per implemented measure"
+Then(/^every implemented measure whose CRS numerator is not empty reads "([^"]*)" for (.+)$/) do |text, platform_list|
+  sf_parity_rows(platform_list)
+  golden = JSON.parse(File.read(@sf_golden_path, encoding: "UTF-8")).fetch("measures")
+  rows = @sf_table.fetch("measures").reject do |row|
+    golden.fetch(row.fetch("measure")).fetch("numerator").empty?
+  end
+  sf_assert rows.map { |row| row.fetch("measure") } ==
+            ParityHarness::ParityTable::MEASURES - SupplementalFactsWorld::SF_EMPTY_NUMERATOR_MEASURES,
+    "expected only #{SupplementalFactsWorld::SF_EMPTY_NUMERATOR_MEASURES.inspect} to have an empty CRS numerator"
+  rows.each do |row|
+    sf_assert row.fetch("crs_parity") == text, "#{row.fetch('measure')} reads #{row.fetch('crs_parity').inspect}"
+  end
+end
+
+Then(/^"([^"]*)" and "([^"]*)" read "([^"]*)" for (.+)$/) do |first, second, text, platform_list|
+  sf_assert [ first, second ] == SupplementalFactsWorld::SF_EMPTY_NUMERATOR_MEASURES,
+    "expected the empty-numerator dental measures, got #{[ first, second ].inspect}"
+  sf_parity_rows(platform_list)
+  golden = JSON.parse(File.read(@sf_golden_path, encoding: "UTF-8")).fetch("measures")
+  [ first, second ].each do |measure|
+    sf_assert golden.fetch(measure).fetch("numerator").empty?, "#{measure} has a non-empty CRS numerator"
+    row = @sf_table.fetch("measures").find { |item| item.fetch("measure") == measure }
+    sf_assert row, "the parity table lacks #{measure}"
+    sf_assert row.fetch("crs_parity") == text, "#{measure} reads #{row.fetch('crs_parity').inspect}"
+  end
+end
+
+Then(/^every cell is determined with 0 mismatches for (.+)$/) do |platform_list|
+  rows, platforms = sf_parity_rows(platform_list)
   rows.each do |row|
     measure = row.fetch("measure")
-    sf_assert row.fetch("crs_parity") == text, "#{measure} reads #{row.fetch('crs_parity').inspect}"
     platforms.each do |platform|
       cell = row.fetch("cells").fetch(platform)
       sf_assert cell.fetch("status") == "determined", "#{measure} #{platform} is #{cell.fetch('status')}"

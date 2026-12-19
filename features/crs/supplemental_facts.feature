@@ -37,4 +37,6 @@ Feature: CRS population reads supplemental facts for a site that does not run RP
 
   Scenario: Every platform column matches CRS
     When the parity table is regenerated from the CRS 26.0 golden master
-    Then every implemented measure reads "matches CRS" for rpms, epic, greenway, ecw, nextgen and cerner
+    Then every implemented measure whose CRS numerator is not empty reads "matches CRS" for rpms, epic, greenway, ecw, nextgen and cerner
+    And "Dental Sealants" and "Topical Fluoride" read "not yet shown to match CRS" for rpms, epic, greenway, ecw, nextgen and cerner
+    And every cell is determined with 0 mismatches for rpms, epic, greenway, ecw, nextgen and cerner

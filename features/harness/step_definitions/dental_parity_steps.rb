@@ -57,13 +57,13 @@ module DentalParityHarnessWorld
   def dental_rook_in_denominator?(platform, parity_id, label)
     Dir.mktmpdir("dental-parity-render-") do |root|
       feeds = RENDERER.new(dental_population).render(platform, root: root)
-      report = Rook::Crs::NationalGpraReport.new(resources: Rook::Ingest.load(*feeds), period: dental_population.period)
+      report = Rook::Crs::NationalGpraReport.new(
+        resources: Rook::Ingest.load(*feeds), period: dental_population.period, sources: feeds.map(&:source)
+      )
       report.in_denominator?("#{platform}-#{parity_id.downcase}", label)
     end
   end
 
-  # Rook does not yet read the supplemental feed on the commercial platforms;
-  # a recorded supplemental-fact cause is how the table explains that gap.
   def dental_supplemental_fact_cause?(platform, parity_id, label)
     causes = YAML.safe_load_file(COMMITTED_CAUSES, permitted_classes: [ Date ], aliases: false).fetch("causes")
     causes.any? do |cause|
@@ -175,11 +175,12 @@ Then("both keep the patient in the denominator") do
   parity_id = @dental_boundary.parity_id
   label = DentalParityHarnessWorld::SEALANTS
   dental_assert(@dental_crs_denominator.include?(parity_id), "CRS leaves #{parity_id} out of the #{label} denominator")
-  dental_assert(@dental_rook_denominator.fetch("rpms"), "rook leaves #{parity_id} out of the #{label} denominator on rpms")
+  # rook#255: rook reads beneficiary class and GPRA community from each
+  # platform's supplemental feed, so no supplemental-fact cause may stand in
+  # for the patient on any platform.
   @dental_rook_denominator.each do |platform, kept|
-    next if kept
-
-    dental_assert(dental_supplemental_fact_cause?(platform, parity_id, label),
-      "rook leaves #{parity_id} out of the #{label} denominator on #{platform} with no recorded cause")
+    dental_assert(!dental_supplemental_fact_cause?(platform, parity_id, label),
+      "#{platform}: mismatch_causes.yml must not record a supplemental-fact cause for #{parity_id}")
+    dental_assert(kept, "rook leaves #{parity_id} out of the #{label} denominator on #{platform}")
   end
 end
