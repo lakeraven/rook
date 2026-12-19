@@ -1,0 +1,73 @@
+# frozen_string_literal: true
+
+require "test_helper"
+begin
+  require "rook/source_coverage"
+rescue LoadError
+  nil # each test then fails on the missing constant
+end
+
+# rook#158: every CRS measure declares, as data on its class, the canonical
+# data elements it reads. The User Population reads registration and visits,
+# so every measure needs those.
+class Rook::Crs::MeasureRequiredElementsTest < Minitest::Test
+  REPORT = Rook::Crs::NationalGpraReport
+  USER_POPULATION = %w[patient-demographics ihs-beneficiary-class gpra-community encounters].freeze
+  EXTRA = {
+    "Diabetes: Glycemic Control" => %w[diagnoses lab-results],
+    "Poor Glycemic Control" => %w[diagnoses lab-results],
+    "Good Glycemic Control" => %w[diagnoses lab-results],
+    "Controlling High Blood Pressure" => %w[diagnoses vital-signs],
+    "Depression Screening 12-17" => %w[screenings],
+    "Depression Screening 18+" => %w[screenings],
+    "Dental Access" => %w[procedures],
+    "Dental Sealants" => %w[procedures],
+    "Topical Fluoride" => %w[procedures],
+    "Influenza 6 months-17" => %w[immunizations],
+    "Influenza 18+" => %w[immunizations],
+    "Influenza 65+" => %w[immunizations]
+  }.freeze
+
+  def all_measures
+    REPORT::MEASURES.merge(REPORT::DENTAL_MEASURES).merge(REPORT::INFLUENZA_MEASURES)
+  end
+
+  def test_every_report_measure_label_is_specified_here
+    assert_equal EXTRA.keys.sort, all_measures.keys.sort
+  end
+
+  def test_every_measure_requires_canonical_elements
+    elements = Rook::SourceCoverage::ELEMENTS.keys
+    all_measures.each do |label, build|
+      required = build.call.required_elements
+      assert_kind_of Array, required, label
+      refute_empty required, label
+      assert_empty required - elements, "#{label} requires non-canonical #{(required - elements).inspect}"
+      assert_equal required.uniq, required, label
+    end
+  end
+
+  def test_every_measure_requires_the_user_population_elements
+    all_measures.each do |label, build|
+      required = build.call.required_elements
+      assert_empty USER_POPULATION - required, "#{label} is missing #{(USER_POPULATION - required).inspect}"
+    end
+  end
+
+  def test_each_measure_requires_its_own_inputs
+    all_measures.each do |label, build|
+      required = build.call.required_elements
+      missing = EXTRA.fetch(label) - required
+      assert_empty missing, "#{label} is missing #{missing.inspect}"
+    end
+  end
+
+  def test_required_elements_are_read_from_frozen_class_data
+    all_measures.each do |label, build|
+      measure = build.call
+      required = measure.required_elements
+      assert_predicate required, :frozen?, label
+      assert_equal required, build.call.required_elements, label
+    end
+  end
+end

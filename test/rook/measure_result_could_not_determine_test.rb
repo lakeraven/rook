@@ -1,0 +1,97 @@
+# frozen_string_literal: true
+
+require "test_helper"
+begin
+  require "rook/source_coverage"
+rescue LoadError
+  nil # each test then fails on the missing constant
+end
+
+# rook#158: a measure whose inputs no loaded source supplies is "could not
+# determine" for the whole site. Its result never reads as a count, a rate,
+# zero or nil, and its MeasureReport carries no population count or score.
+class Rook::MeasureResultCouldNotDetermineTest < Minitest::Test
+  FakeMeasure = Struct.new(:id, :title)
+
+  def setup
+    @measure = FakeMeasure.new("cov-measure", "Coverage Measure")
+    @period = Rook::ReportingPeriod.new(Date.new(2025, 1, 1), Date.new(2025, 12, 31))
+  end
+
+  def undetermined(measure: @measure, missing: %w[ihs-beneficiary-class lab-results])
+    Rook::MeasureResult.could_not_determine(measure: measure, period: @period, missing_elements: missing)
+  end
+
+  def test_not_determined_error_is_a_standard_error
+    assert_operator Rook::MeasureResult::NotDeterminedError, :<, StandardError
+  end
+
+  def test_answers_could_not_determine_with_its_missing_elements
+    result = undetermined
+
+    refute_predicate result, :determined?
+    assert_predicate result, :could_not_determine?
+    assert_equal %w[ihs-beneficiary-class lab-results], result.missing_elements
+    assert_equal [], result.care_gaps
+    assert_same @measure, result.measure
+  end
+
+  def test_counts_and_rates_raise_instead_of_reading_zero
+    result = undetermined
+
+    %i[denominator numerator rate rate_percent].each do |reader|
+      assert_raises(Rook::MeasureResult::NotDeterminedError, reader.to_s) { result.public_send(reader) }
+    end
+  end
+
+  def test_missing_elements_must_be_non_empty
+    assert_raises(ArgumentError) { undetermined(missing: []) }
+  end
+
+  def test_missing_elements_must_be_canonical
+    assert_raises(ArgumentError) { undetermined(missing: [ "cov-unknown-element" ]) }
+    assert_raises(ArgumentError) { undetermined(missing: nil) }
+  end
+
+  def test_measure_report_is_an_error_summary_with_no_count_or_score
+    report = undetermined.measure_report
+
+    assert_instance_of FHIR::MeasureReport, report
+    assert_equal "error", report.status
+    assert_equal "summary", report.type
+    assert_equal "#{Rook::MeasureResult::MEASURE_CANONICAL_BASE}/cov-measure", report.measure
+    assert_equal "2025-01-01", report.period.start
+    assert_equal "2025-12-31", report.period.end
+    Array(report.group).each do |group|
+      assert_nil group.measureScore, "a could-not-determine group carries a measureScore"
+      Array(group.population).each do |population|
+        assert_nil population.count, "a could-not-determine population carries a count"
+      end
+    end
+  end
+
+  def test_to_fhir_is_the_measure_report
+    result = undetermined
+    assert_same result.measure_report, result.to_fhir
+  end
+
+  def test_measure_report_cites_the_same_measure_a_counted_result_would
+    measure = Rook::Crs::Measures::PoorGlycemicControl.new
+    counted = Rook::MeasureResult.from_counts(measure: measure, period: @period, denominator: 4, numerator: 1)
+    result = undetermined(measure: measure)
+
+    assert_equal counted.measure_report.measure, result.measure_report.measure
+    assert_equal counted.measure_report.period.start, result.measure_report.period.start
+    assert_equal counted.measure_report.period.end, result.measure_report.period.end
+  end
+
+  def test_a_counted_result_is_determined
+    result = Rook::MeasureResult.from_counts(measure: @measure, period: @period, denominator: 20, numerator: 8)
+
+    assert_predicate result, :determined?
+    refute_predicate result, :could_not_determine?
+    assert_equal [], result.missing_elements
+    assert_equal 20, result.denominator
+    assert_in_delta 0.40, result.rate, 0.0001
+  end
+end
