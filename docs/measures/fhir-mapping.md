@@ -15,10 +15,10 @@ CRS-relevant information shows up as a parity break. Entries marked
 | PCC fact | FHIR representation |
 |---|---|
 | Registration: patient | `Patient` — `birthDate`, `gender`; alive = no `deceasedDateTime`/`deceasedBoolean` |
-| Beneficiary classification | `Patient.extension` url `https://terminology.lakeraven.com/StructureDefinition/ihs-beneficiary-class`, `valueCode` (e.g. `01` = AI/AN) *(provisional)* |
-| GPRA community residency | `Patient.extension` url `https://terminology.lakeraven.com/StructureDefinition/gpra-community`, `valueBoolean` — adapter resolves the community taxonomy; engine trusts the flag *(provisional: becomes a community code + engine-side taxonomy once #83 lands)* |
+| Beneficiary classification | `Patient.extension` url `https://terminology.lakeraven.com/StructureDefinition/ihs-beneficiary-class`, `valueCode` a non-empty String (e.g. `01` = AI/AN), and/or a `beneficiary-class` supplemental fact (see [Supplemental facts](#supplemental-facts-non-rpms-sites)). Missing, conflicting or unreadable is *could not determine*, never "not 01" |
+| GPRA community residency | `Patient.extension` url `https://terminology.lakeraven.com/StructureDefinition/gpra-community`, `valueBoolean` exactly `true` or `false`, and/or a `gpra-community` supplemental fact — adapter resolves the community taxonomy; engine trusts the flag *(provisional: becomes a community code + engine-side taxonomy once #83 lands)*. Missing, conflicting or unreadable is *could not determine*, never "not a resident" |
 | DEMO/test patient (DPST membership, CRS 26.0 §1.2.1) | `Patient.extension` url `https://terminology.lakeraven.com/StructureDefinition/rpms-demo-patient`, `valueBoolean` (`true` = in the RPMS Demo/Test Patient Search Template) — adapter resolves DPST membership; engine trusts the flag. Exactly one entry per patient, carrying `valueBoolean` and no other `value[x]`, no key starting with `_value`, and only readable keys and string values (valid UTF-8, or pure ASCII in an ASCII-compatible encoding; never UTF-16 or UTF-32). A feed without it (or with a non-boolean, repeated or extra-valued entry) leaves DEMO status unreadable unless the names decide DEMO from one clear name, read as of the end of the report period (not today, so a run gives the same answer on any day): every `Patient.name` entry is readable (an object with no key starting with `_`; `use` absent or a lower-case word; `text`/`family` strings and `given` an array of strings, no null; every string, key and `use` readable, that is valid UTF-8, or pure ASCII in an ASCII-compatible encoding, never UTF-16 or UTF-32, checked before any match so nothing raises; `period` absent or an object with no key starting with `_` whose `start`/`end` are null, a FHIR full date, or a dateTime matching FHIR's dateTime pattern exactly (year 0001-9999, hour 00-23, minute 00-59, second 00-60, optional fraction, zone `Z`, `+/-hh:mm` with hh 00-13, or `+/-14:00`) on a real calendar day), at most one entry is `official`, and the deciding entries, current at the period end (`start` on or before it, `end` on or after it), each give only candidates (`text`, and `family`/`given` joined; a parts candidate with a comma inside one `family` or `given` part never decides) that read `DEMO,PATIENT` in strict form (ASCII-only upcase, whitespace runs one space, ASCII spaces stripped at the ends, no space beside a comma). The deciders are the single `official` entry when there is one, otherwise every current entry whose `use` is absent or `usual`; there must be at least one, and array order never decides. `prefix` and `suffix` are ignored: DEMO is decided by `family` and `given` (and `text`) alone. A malformed entry anywhere, two `official` entries, strictly `DEMO,PATIENT` anywhere that does not make the patient DEMO (an entry that does not decide or is not current, or disagreeing deciders), or a candidate of any entry whose loose form (NFKC, format and control characters removed, full upcase, letters only) contains `DEMOPATIENT` or `PATIENTDEMO`, is unreadable too, whatever the flag says unless it says `true`: the patient is counted as before, and the run is marked incomplete when such a patient is in a denominator; the rendered report then reads "not verified" for every measure and prints each `Incomplete: ` reason, or one `Incomplete: the report gave no reason` line when it gives none (see `populations.md`). The rpms parity rendering carries `false` on every Patient; non-RPMS feeds carry no DPST flag. A malformed `extension` is not an incomplete run. For a patient with a qualifying visit who is alive at period end, the beneficiary-class and GPRA-community reads raise when `extension` is a non-empty object, a number or a boolean, or an array whose entries the read meets include one that is neither an object nor a string before the sought entry. A null, string or empty-object `extension` leaves the patient in no denominator; an array that does not raise is read as usual *(provisional)* |
-| Visit (V File encounter) | `Encounter` — `class` from v3-ActCode (`AMB` ambulatory, `SS` day surgery, `OBSENC` observation, `IMP` hospitalization, `VR` telemedicine — kept DISTINCT so day surgery/observation stay recoverable; all five qualify for User Population), `type.coding` system `https://terminology.lakeraven.com/CodeSystem/ihs-clinic-code` (RPMS clinic code), `period.start` |
+| Visit (V File encounter) | `Encounter` — `class` from v3-ActCode (`AMB` ambulatory, `SS` day surgery, `OBSENC` observation, `IMP` hospitalization, `VR` telemedicine — kept DISTINCT so day surgery/observation stay recoverable; all five qualify for User Population), `type.coding` system `https://terminology.lakeraven.com/CodeSystem/ihs-clinic-code` (RPMS clinic code; the first such coding, when its code is a non-empty String), `period.start`. A `clinic-code` supplemental fact may carry the clinic instead or as well |
 | POV (V POV) | `Condition` — category `encounter-diagnosis`, ICD-10-CM coding, `encounter` reference, `recordedDate` = visit date |
 | Problem List entry | `Condition` — category `problem-list-item`, `clinicalStatus` active/inactive, `recordedDate` = date entered, optional `onsetDateTime`. A DELETED entry is **not exported** (absence = deleted); CRS status rules ("not Deleted" vs "not Inactive or Deleted") are then per-measure `clinicalStatus` checks |
 | Lab test (V LAB) | `Observation` — category `laboratory`, LOINC coding, `effectiveDateTime` = visit/specimen date-time, **`issued` = result date-time** (CRS orders by result date-time, falling back to visit date-time — mapped as `issued || effectiveDateTime`), `valueQuantity`. Test without result: no `value[x]`, `dataAbsentReason` `unknown`, no `issued` |
@@ -83,6 +83,73 @@ otherwise is not influenza evidence.
 Engine-side code sets live in `Rook::Crs::Terminology` with their BGP taxonomy
 names cited; they are interim hand-seeded sets until the taxonomy extraction
 pipeline (#83–#85) supplies them as ValueSets.
+
+## Supplemental facts (non-RPMS sites)
+
+A site that does not run RPMS sends beneficiary class, GPRA community and the
+IHS clinic code as supplemental-fact Observations (rook#255). A
+supplemental-fact Observation is an `Observation` with any `code.coding` in
+system `https://terminology.lakeraven.com/CodeSystem/ihs-supplemental-fact`
+(`Rook::Crs::Terminology::SUPPLEMENTAL_FACT_SYSTEM`) and a `subject` reference
+to the Patient. The coding's code names the fact:
+
+| Fact | Value |
+|---|---|
+| `beneficiary-class` | `valueCodeableConcept.coding` in `https://terminology.lakeraven.com/CodeSystem/ihs-beneficiary-class` (`Terminology::BENEFICIARY_CLASS_SYSTEM`) with a non-empty String `code` |
+| `gpra-community` | `valueBoolean`, exactly `true` or `false` |
+| `clinic-code` | `encounter` reference to one of the patient's Encounters, and `valueCodeableConcept.coding` in `https://terminology.lakeraven.com/CodeSystem/ihs-clinic-code` with a non-empty String `code` |
+
+**Channel rule.** `Rook::Crs::Population.new(resources, sources:)` and
+`NationalGpraReport.new(..., sources:)` take the `Rook::SourceDescriptor`s
+the resources were loaded from (an Array, distinct ids; anything else is
+`ArgumentError`). A fact is read only when its `meta.source` (stamped by
+`Rook::Ingest`) names one of those descriptors on the `supplemental` channel.
+A fact with no `meta.source`, an id not in `sources:`, a `primary_fhir` or
+`report_extract` descriptor, a fact code outside the three above, or a subject
+that is no Patient in the set is not read and is counted in
+`ignored_supplemental_facts`. `Rook::Continuity::Run.from_gpra` and
+`Rook::Continuity::GpraRunBuilder.build` take the same `sources:` (default
+none, validated the same way) and pass it to `NationalGpraReport`, so a
+continuity run reads the same facts; without it no fact is read.
+
+**Reference types.** A fact's `subject.reference` must name type Patient: a
+relative `Patient/ID`, optionally with one trailing `/_history/VERSION`, or an
+absolute URL ending in `/Patient/ID`. A reference to any other type (for
+example `Practitioner/ID` or `Group/ID`) or a bare id with no type is not read
+and is counted in `ignored_supplemental_facts`. A `clinic-code` fact's
+`encounter.reference` must name type Encounter in the same forms; one that
+does not names no Encounter of the patient, so the patient is held out under
+`clinic-code`. Other resources (Encounter, Condition, clinical Observations,
+Procedure) still resolve their subject by its last segment.
+
+**Status.** `final`, `amended` and `corrected` are read. `entered-in-error`
+and `cancelled` are dropped as if absent (not counted). Any other status, or
+none, makes the fact unreadable.
+
+**Precedence and conflicts (fail closed).** The sources of a patient's
+beneficiary class or GPRA community are its Patient extensions (named
+`Patient.extension`) and each readable fact (named by its source id). The
+sources of an Encounter's clinic are its own `type` coding (named
+`Encounter.type`) and each fact referencing it. `PatientRecord#fact_determination`
+and `#clinic_code_determination` report `status`, `value` and `sources`:
+
+- One source, or every source agrees: *determined*, and that value is used.
+- Two sources disagree (extension and fact, two facts, two extensions, or
+  `Encounter.type` and a fact): *conflict*.
+- Any source's value is not of the shape above: *unreadable*, even beside a
+  readable value.
+- No source: *missing*. For beneficiary class and GPRA community that is
+  *could not determine*; it is never "not 01", "not a resident" or a default.
+  A clinic missing from every source is unchanged: the Encounter has no IHS
+  clinic, and none is invented.
+
+A patient whose beneficiary class or GPRA community is not determined, whose
+Encounter clinic is a conflict or unreadable, or who has a `clinic-code` fact
+naming no Encounter of theirs, is held out of every measure like a patient
+with an undetermined Encounter, and is counted per fact in
+`undetermined_fact_counts` (`beneficiary-class`, `gpra-community`,
+`clinic-code`; patients, not facts). A determined `04` or `false` is a known
+value: the patient is out of the User Population, not held out.
 
 ## Site profile (non-RPMS sites)
 

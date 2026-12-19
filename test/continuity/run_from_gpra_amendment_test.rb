@@ -391,31 +391,33 @@ class Rook::Continuity::RunFromGpraAmendmentTest < Minitest::Test
 
   # -- beneficiary_status mirrors the evaluation -----------------------------
 
-  def test_beneficiary_status_reads_the_first_beneficiary_extension
+  # rook#255: every beneficiary extension is a source. An unreadable one (no
+  # non-empty String valueCode) beside a readable "01" is not determined, so
+  # the patient is held out and the run is unreadable, whichever comes first.
+  def test_an_unreadable_beneficiary_extension_beside_a_readable_one_makes_the_run_unreadable
     first_empty = patient("pt-001", beneficiary: "")
     first_empty["extension"] << { "url" => T::IHS_BENEFICIARY_EXT, "valueCode" => "01" }
     run = build(first_empty, encounter("pt-001"))
 
-    assert run.readable?, run.reason
-    assert_equal false, fact(run, "beneficiary_status")
-    assert_equal [], run.population(DEP18, "denominator")
+    assert_unreadable run
+    assert_match(/1 patients could not be determined/, run.reason)
 
     first_set = patient("pt-001", beneficiary: "01")
     first_set["extension"] << { "url" => T::IHS_BENEFICIARY_EXT, "valueCode" => "" }
     run = build(first_set, encounter("pt-001"))
 
-    assert_equal true, fact(run, "beneficiary_status")
-    assert_equal %w[pt-001], run.population(DEP18, "denominator")
+    assert_unreadable run
+    assert_match(/1 patients could not be determined/, run.reason)
   end
 
-  def test_beneficiary_status_is_false_when_the_first_beneficiary_extension_has_no_value_code
+  def test_a_beneficiary_extension_with_no_value_code_makes_the_run_unreadable
     no_value = patient("pt-001", beneficiary: nil)
     no_value["extension"] << { "url" => T::IHS_BENEFICIARY_EXT }
     no_value["extension"] << { "url" => T::IHS_BENEFICIARY_EXT, "valueCode" => "01" }
     run = build(no_value, encounter("pt-001"))
 
-    assert_equal false, fact(run, "beneficiary_status")
-    assert_equal [], run.population(DEP18, "denominator")
+    assert_unreadable run
+    assert_match(/1 patients could not be determined/, run.reason)
   end
 
   # -- period ----------------------------------------------------------------

@@ -9,7 +9,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Matches CRS
 
-No measure is yet shown to match CRS.
+- Poor Glycemic Control (CRS 26.0, BGP build IHS CLINICAL REPORTING 26.0, twin image ghcr.io/lakeraven/openrpms:bcer-9.0-20261203-78e84d9-ydb)
+- Good Glycemic Control (CRS 26.0, BGP build IHS CLINICAL REPORTING 26.0, twin image ghcr.io/lakeraven/openrpms:bcer-9.0-20261203-78e84d9-ydb)
+- Controlling High Blood Pressure (CRS 26.0, BGP build IHS CLINICAL REPORTING 26.0, twin image ghcr.io/lakeraven/openrpms:bcer-9.0-20261203-78e84d9-ydb)
+- Depression Screening 12-17 (CRS 26.0, BGP build IHS CLINICAL REPORTING 26.0, twin image ghcr.io/lakeraven/openrpms:bcer-9.0-20261203-78e84d9-ydb)
+- Depression Screening 18+ (CRS 26.0, BGP build IHS CLINICAL REPORTING 26.0, twin image ghcr.io/lakeraven/openrpms:bcer-9.0-20261203-78e84d9-ydb)
+- Dental Access (CRS 26.0, BGP build IHS CLINICAL REPORTING 26.0, twin image ghcr.io/lakeraven/openrpms:bcer-9.0-20261203-78e84d9-ydb)
+
+### Added
+
+- `Rook::Crs::Population` reads beneficiary class, GPRA community and IHS clinic code from supplemental-fact Observations (`Rook::Crs::Terminology::SUPPLEMENTAL_FACT_SYSTEM`), but only from resources whose `meta.source` names a `sources:` descriptor on the supplemental channel; any other such Observation is ignored and counted in `ignored_supplemental_facts`. `NationalGpraReport`, `Rook::Continuity::Run.from_gpra` and `Rook::Continuity::GpraRunBuilder.build` take `sources:` (default none, validated as `Population` validates it) and pass it through, so a continuity run reads the same facts. A fact is attached only when its `subject.reference` names type Patient (`Patient/ID`, optionally with `/_history/VERSION`, or an absolute URL ending in `/Patient/ID`); a reference to another type or a bare id is ignored and counted. A clinic-code fact whose `encounter.reference` does not name type Encounter holds the patient out under clinic-code. A missing, conflicting or unreadable fact (extension against fact, or two facts) is could not determine: the patient is held out and counted in `undetermined_fact_counts`, never treated as not 01, not a resident or a default clinic. The parity harness passes each platform's feed sources, so every platform column of the parity table now carries the rpms numbers with no mismatch, and `mismatch_causes.yml` lists no cause (rook#255).
+
+### Changed
+
+- A patient with no beneficiary class or no GPRA community, on any platform, is now held out as could not determine instead of being left out of the User Population, so a continuity run with such a patient is unreadable; a continuity run's `beneficiary_status` fact is true only when the evaluation determined a class (rook#255).
 
 ## [0.1.0] - 2026-12-18
 

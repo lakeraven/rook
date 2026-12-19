@@ -129,9 +129,15 @@ Given("the Epic-sourced FHIR data has {int} patients whose encounters lost their
   gpra_select(keys, count)
 end
 
-Given("the Epic-sourced FHIR data has {int} patient whose beneficiary status was lost") do |count|
-  keys = gpra_shared_keys { |before, after| gpra_beneficiary?(before) && !gpra_beneficiary?(after) }
+# rook#255: drops every beneficiary extension from +count+ Epic-sourced
+# patients that had a beneficiary status before.
+Given("the Epic-sourced FHIR data loses the beneficiary status of {int} patient") do |count|
+  keys = gpra_shared_keys { |before, after| gpra_beneficiary?(before) && gpra_beneficiary?(after) }.first(count)
   gpra_select(keys, count)
+  after = gpra_patients_by_key(@gpra_after_resources)
+  keys.each do |key|
+    after.fetch(key)["extension"].reject! { |extension| extension["url"] == Rook::Crs::Terminology::IHS_BENEFICIARY_EXT }
+  end
 end
 
 Given("the Epic-sourced FHIR data has no Patient resource for {int} patient present before") do |count|
@@ -166,6 +172,11 @@ end
 Then("the Epic-sourced run built from the FHIR data is unreadable") do
   gpra_assert !@after_run.readable?, "expected the Epic-sourced run to be unreadable"
   gpra_assert @after_run.reason.is_a?(String) && !@after_run.reason.strip.empty?, "expected a reason"
+end
+
+Then("the Epic-sourced run's reason says {string}") do |text|
+  reason = @after_run.reason.to_s
+  gpra_assert reason.include?(text), "expected the reason to include #{text.inspect}, got #{reason.inspect}"
 end
 
 Then("the Epic-sourced run's reason names that encounter") do

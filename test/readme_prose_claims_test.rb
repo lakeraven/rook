@@ -14,12 +14,16 @@ require_relative "../features/readme/support/readme_claims"
 # that contains "Matches CRS" (case-insensitive) is rejected, and so is a
 # provenance-shaped bullet anywhere outside "## Matches CRS".
 #
-# Every variant is the committed README with one insertion, checked against the
-# committed parity table, which proves no measure.
+# Every variant is the pre-#255 README with one insertion, checked against the
+# pre-#255 parity table, which proves no measure (frozen fixtures, rook#255).
 class ReadmeProseClaimsTest < Minitest::Test
   ROOT = File.expand_path("..", __dir__).freeze
-  README_PATH = File.join(ROOT, "README.md").freeze
-  PARITY_TABLE_JSON = File.join(ROOT, "features/parity/report/parity_table.json").freeze
+  # rook#255 makes every platform match CRS, so the committed table proves all
+  # five measures and the committed README and CHANGELOG list them. These guard
+  # cases keep the pre-#255 README, CHANGELOG and table, which prove no measure,
+  # as frozen fixtures under test/fixtures/release_claims/.
+  README_PATH = File.join(ROOT, "test/fixtures/release_claims/readme_before_rook255.md").freeze
+  PARITY_TABLE_JSON = File.join(ROOT, "test/fixtures/release_claims/parity_table_before_rook255.json").freeze
 
   CLAIMS = ReadmeHarness::ReadmeClaims
   CRS = %w[crs].freeze
@@ -81,15 +85,15 @@ class ReadmeProseClaimsTest < Minitest::Test
 
   # --- guards: what stays accepted ------------------------------------------
 
-  def test_committed_table_proves_no_measure
+  def test_fixture_table_proves_no_measure
     assert_empty CLAIMS.proven_measures(table, crs_sources: CRS)
   end
 
-  def test_committed_readme_validates_with_no_errors
+  def test_fixture_readme_validates_with_no_errors
     assert_accepted readme, what: "the committed README"
   end
 
-  def test_committed_readme_keeps_bare_built_bullet_and_built_heading
+  def test_fixture_readme_keeps_bare_built_bullet_and_built_heading
     assert_includes readme.lines.map(&:chomp), "- #{POOR}"
     assert_includes readme.lines.map(&:chomp), CLAIMS::HEADING_BUILT
     assert_accepted readme, what: "the bare Built bullet under the Built heading"

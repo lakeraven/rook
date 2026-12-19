@@ -59,16 +59,16 @@ class CommittedCrsGoldenMasterDentalTest < Minitest::Test
       "rook must keep RP024 (CRS age 15 on 2025-01-01) in the Dental Sealants denominator"
   end
 
-  # On the commercial platforms Rook does not yet read the supplemental feed
-  # that carries beneficiary class and GPRA community (supplemental-fact), so
-  # RP024 is either in Rook's denominator there or that gap is the recorded
-  # cause for it.
+  # rook#255: Rook reads beneficiary class and GPRA community from each
+  # platform's supplemental feed, and mismatch_causes.yml records no
+  # supplemental-fact cause, so RP024 must be in Rook's denominator on every
+  # platform.
   def test_rook_keeps_rp024_in_the_dental_sealants_denominator_or_records_why_on_every_platform
     RENDERER::PLATFORMS.each do |platform|
-      next if rook_in_sealants_denominator?(platform, "RP024")
-
-      assert supplemental_fact_cause?(platform, "RP024"),
-        "#{platform}: rook leaves RP024 out of the Dental Sealants denominator with no recorded cause"
+      refute supplemental_fact_cause?(platform, "RP024"),
+        "#{platform}: mismatch_causes.yml must not record a supplemental-fact cause for RP024"
+      assert rook_in_sealants_denominator?(platform, "RP024"),
+        "#{platform}: rook leaves RP024 out of the Dental Sealants denominator"
     end
   end
 
@@ -82,7 +82,9 @@ class CommittedCrsGoldenMasterDentalTest < Minitest::Test
   def rook_in_sealants_denominator?(platform, parity_id)
     Dir.mktmpdir do |root|
       feeds = RENDERER.new(@population).render(platform, root: root)
-      report = Rook::Crs::NationalGpraReport.new(resources: Rook::Ingest.load(*feeds), period: @population.period)
+      report = Rook::Crs::NationalGpraReport.new(
+        resources: Rook::Ingest.load(*feeds), period: @population.period, sources: feeds.map(&:source)
+      )
       report.in_denominator?("#{platform}-#{parity_id.downcase}", "Dental Sealants")
     end
   end

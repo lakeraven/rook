@@ -145,6 +145,10 @@
     "birthDate": "1980-05-05",
     "extension": [
       {
+        "url": "https://terminology.lakeraven.com/StructureDefinition/ihs-beneficiary-class",
+        "valueCode": "01"
+      },
+      {
         "url": "https://terminology.lakeraven.com/StructureDefinition/gpra-community",
         "valueBoolean": true
       }

@@ -58,8 +58,9 @@ module Rook
       end
       private_class_method :new
 
-      def self.from_gpra(resources:, period:, source:, patient_key:)
-        GpraRunBuilder.build(resources: resources, period: period, source: source, patient_key: patient_key)
+      def self.from_gpra(resources:, period:, source:, patient_key:, sources: [])
+        GpraRunBuilder.build(resources: resources, period: period, source: source, patient_key: patient_key,
+                             sources: sources)
       end
 
       def readable?

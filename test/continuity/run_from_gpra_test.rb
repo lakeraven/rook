@@ -132,7 +132,7 @@ class Rook::Continuity::RunFromGpraTest < Minitest::Test
     end
     assert_equal %w[pt-001 pt-002 pt-003 pt-004 pt-005 pt-006 pt-007], run.to_h["patients"].keys.sort
     assert_equal(
-      { "visit" => true, "clinic_mapped" => true, "lab_in_taxonomy" => nil, "beneficiary_status" => false },
+      { "visit" => true, "clinic_mapped" => true, "lab_in_taxonomy" => nil, "beneficiary_status" => true },
       run.patient_facts("pt-007")
     )
   end
@@ -585,30 +585,36 @@ class Rook::Continuity::RunFromGpraTest < Minitest::Test
     assert_equal [], run.population(DEP18, "denominator")
   end
 
-  def test_beneficiary_status_is_false_without_the_extension
+  # rook#255: a missing beneficiary class is "could not determine", never
+  # "not 01". The patient is held out, so the run is unreadable.
+  def test_a_patient_without_the_beneficiary_extension_makes_the_run_unreadable
     run = build(patient("pt-001", beneficiary: nil), encounter("pt-001"))
 
-    assert_equal false, fact(run, "beneficiary_status")
-    assert_equal [], run.population(DEP18, "denominator")
+    assert_unreadable run
+    assert_match(/1 patients could not be determined/, run.reason)
   end
 
-  def test_beneficiary_status_is_false_without_any_extension_array
+  def test_a_patient_without_any_extension_array_makes_the_run_unreadable
     run = build(patient("pt-001").except("extension"))
 
-    assert_equal false, fact(run, "beneficiary_status")
+    assert_unreadable run
+    assert_match(/1 patients could not be determined/, run.reason)
   end
 
-  def test_beneficiary_status_needs_a_non_empty_string_value_code
+  # An unreadable beneficiary extension (no non-empty String valueCode) is not
+  # a determined class either (rook#255).
+  def test_an_unreadable_beneficiary_value_code_makes_the_run_unreadable
     [ "", 1 ].each do |value|
       run = build(patient("pt-001", beneficiary: value))
 
-      assert_equal false, fact(run, "beneficiary_status"), value.inspect
+      assert_unreadable run, value.inspect
+      assert_match(/1 patients could not be determined/, run.reason, value.inspect)
     end
 
     no_value = patient("pt-001", beneficiary: nil)
     no_value["extension"] << { "url" => T::IHS_BENEFICIARY_EXT }
 
-    assert_equal false, fact(build(no_value), "beneficiary_status")
+    assert_unreadable build(no_value)
   end
 
   # -- patient key -----------------------------------------------------------
@@ -626,7 +632,7 @@ class Rook::Continuity::RunFromGpraTest < Minitest::Test
       patient("res-a", identifiers: { OTHER_SYSTEM => "other-1", KEY_SYSTEM => "pt-001" }),
       encounter("res-a"),
       phq9("res-a"),
-      patient("res-b", identifiers: { KEY_SYSTEM => "pt-002" }, beneficiary: nil),
+      patient("res-b", identifiers: { KEY_SYSTEM => "pt-002" }, beneficiary: "04"),
       encounter("res-b", clinic: nil),
       patient_key: KEY_SYSTEM
     )
@@ -640,7 +646,7 @@ class Rook::Continuity::RunFromGpraTest < Minitest::Test
       run.patient_facts("pt-001")
     )
     assert_equal(
-      { "visit" => true, "clinic_mapped" => true, "lab_in_taxonomy" => nil, "beneficiary_status" => false },
+      { "visit" => true, "clinic_mapped" => true, "lab_in_taxonomy" => nil, "beneficiary_status" => true },
       run.patient_facts("pt-002")
     )
     assert_nil run.patient_facts("res-a")
@@ -791,7 +797,7 @@ class Rook::Continuity::RunFromGpraTest < Minitest::Test
   def test_to_h_is_the_json_shaped_document
     run = build(
       patient("pt-001"), encounter("pt-001"), phq9("pt-001"),
-      patient("pt-002", beneficiary: nil), undetermined_encounter("pt-002"),
+      patient("pt-002", beneficiary: "04"), undetermined_encounter("pt-002"),
       lab("pt-002", system: LOCAL_LAB_SYSTEM, code: "LAB-A1C")
     )
     all_facts = %w[visit clinic_mapped lab_in_taxonomy beneficiary_status]
@@ -816,7 +822,7 @@ class Rook::Continuity::RunFromGpraTest < Minitest::Test
             "visit" => true, "clinic_mapped" => true, "lab_in_taxonomy" => nil, "beneficiary_status" => true
           },
           "pt-002" => {
-            "visit" => false, "clinic_mapped" => false, "lab_in_taxonomy" => nil, "beneficiary_status" => false
+            "visit" => false, "clinic_mapped" => false, "lab_in_taxonomy" => nil, "beneficiary_status" => true
           }
         }
       },
@@ -890,7 +896,10 @@ class Rook::Continuity::RunFromGpraTest < Minitest::Test
 
   # -- end to end ------------------------------------------------------------
 
-  def test_a_lost_beneficiary_extension_explains_the_patient_leaving
+  # rook#255: a lost beneficiary extension is "could not determine", never
+  # "not 01". The after run holds the patient out, so the comparison is not
+  # determined rather than explaining the patient leaving.
+  def test_a_lost_beneficiary_extension_makes_the_comparison_not_determined
     before = build(
       patient("rpms-1", identifiers: { KEY_SYSTEM => "pt-001" }), encounter("rpms-1"),
       patient("rpms-2", identifiers: { KEY_SYSTEM => "pt-002" }), encounter("rpms-2"),
@@ -902,26 +911,35 @@ class Rook::Continuity::RunFromGpraTest < Minitest::Test
       source: "epic-after", patient_key: KEY_SYSTEM
     )
 
+    assert before.readable?, before.reason
+    assert_unreadable after
+    result = Rook::Continuity.compare(before, after).to_h
+
+    assert_equal "not_determined", result["status"]
+    result["measures"].each { |row| refute_equal "determined", row["status"] }
+    assert_match(/1 patients could not be determined/, JSON.generate(result))
+  end
+
+  # A determined non-AI/AN class ("04") still takes the patient out of the
+  # User Population: that is a membership change, not a missing fact.
+  def test_a_changed_beneficiary_class_takes_the_patient_out_of_the_population
+    before = build(
+      patient("rpms-1", identifiers: { KEY_SYSTEM => "pt-001" }), encounter("rpms-1"),
+      patient("rpms-2", identifiers: { KEY_SYSTEM => "pt-002" }), encounter("rpms-2"),
+      source: "rpms-before", patient_key: KEY_SYSTEM
+    )
+    after = build(
+      patient("epic-a", identifiers: { KEY_SYSTEM => "pt-001" }), encounter("epic-a"),
+      patient("epic-b", identifiers: { KEY_SYSTEM => "pt-002" }, beneficiary: "04"), encounter("epic-b"),
+      source: "epic-after", patient_key: KEY_SYSTEM
+    )
+
     result = Rook::Continuity.compare(before, after).to_h
     measure = result["measures"].find { |row| row["measure"] == DEP18 }
 
     assert_equal "determined", result["status"]
-    assert_equal "rpms-before", result["before_source"]
-    assert_equal "epic-after", result["after_source"]
     assert_equal({ "before" => 2, "after" => 1, "difference" => -1 }, measure["populations"]["denominator"])
-    assert_equal(
-      [ {
-        "patient_key" => "pt-002",
-        "population" => "denominator",
-        "change" => "left",
-        "explained" => true,
-        "reasons" => [ "absent beneficiary status" ],
-        "differing_facts" => { "beneficiary_status" => { "before" => true, "after" => false } }
-      } ],
-      measure["differences"]
-    )
-    assert_equal 1, result["difference_count"]
-    assert_equal 0, result["unexplained_count"]
+    assert_equal(%w[pt-002], measure["differences"].map { |row| row["patient_key"] })
   end
 
   private
@@ -1067,7 +1085,9 @@ class Rook::Continuity::RunFromGpraTest < Minitest::Test
 
   # pt-001 adult, unscreened; pt-002 adult, screened; pt-003 aged 14, screened;
   # pt-004 diabetic, A1c 10.2; pt-005 diabetic, A1c 7.1; pt-006 hypertensive
-  # with a controlled blood pressure; pt-007 no beneficiary status.
+  # with a controlled blood pressure; pt-007 a non-AI/AN beneficiary class
+  # ("04"). A missing beneficiary class is "could not determine" and would hold
+  # the patient out of the run (rook#255), so pt-007 carries a known class.
   def membership_resources
     [
       patient("pt-001"), encounter("pt-001"),
@@ -1078,7 +1098,7 @@ class Rook::Continuity::RunFromGpraTest < Minitest::Test
       patient("pt-006", dob: Date.new(1970, 2, 2)), encounter("pt-006", date: Date.new(2025, 3, 1)),
       condition("pt-006", id: "htn-pt-006", code: "I10", category: "encounter-diagnosis", recorded: Date.new(2025, 3, 1)),
       blood_pressure("pt-006", systolic: 128, diastolic: 78, date: Date.new(2025, 3, 1)),
-      patient("pt-007", beneficiary: nil), encounter("pt-007")
+      patient("pt-007", beneficiary: "04"), encounter("pt-007")
     ].flatten(1)
   end
 end

@@ -33,6 +33,11 @@ module Rook
       BHS_PROBLEM_SYSTEM = "https://terminology.lakeraven.com/CodeSystem/bhs-problem-code"
       RPMS_DENTAL_SYSTEM = "https://terminology.lakeraven.com/CodeSystem/rpms-dental-ada"
       PCC_EXAM_SYSTEM = "https://terminology.lakeraven.com/CodeSystem/pcc-exam"
+      # Supplemental-fact Observations (rook#255): code.coding in this system
+      # names the fact (beneficiary-class, gpra-community, clinic-code).
+      SUPPLEMENTAL_FACT_SYSTEM = "https://terminology.lakeraven.com/CodeSystem/ihs-supplemental-fact"
+      # The beneficiary-class fact's valueCodeableConcept coding system.
+      BENEFICIARY_CLASS_SYSTEM = "https://terminology.lakeraven.com/CodeSystem/ihs-beneficiary-class"
       IMMUNIZATION_CONTRAINDICATION_SYSTEM =
         "https://terminology.lakeraven.com/CodeSystem/rpms-immunization-contraindication"
       ALLERGY_CLINICAL_SYSTEM = "http://terminology.hl7.org/CodeSystem/allergyintolerance-clinical"

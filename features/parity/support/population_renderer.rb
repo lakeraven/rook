@@ -17,8 +17,8 @@ module ParityHarness
     DEFAULT_ROOT = File.expand_path("../population", __dir__).freeze
     PARITY_ID_SYSTEM = "urn:lakeraven:rook:parity-id"
     POPULATION_HASH_NAME = "population_hash"
-    SUPPLEMENTAL_FACT_SYSTEM = "https://terminology.lakeraven.com/CodeSystem/ihs-supplemental-fact"
-    BENEFICIARY_SYSTEM = "https://terminology.lakeraven.com/CodeSystem/ihs-beneficiary-class"
+    SUPPLEMENTAL_FACT_SYSTEM = Rook::Crs::Terminology::SUPPLEMENTAL_FACT_SYSTEM
+    BENEFICIARY_SYSTEM = Rook::Crs::Terminology::BENEFICIARY_CLASS_SYSTEM
     SUPPLEMENTAL_FACTS = PLATFORMS.to_h { |platform|
       [ platform, (platform == "rpms" ? [] : %w[beneficiary-class gpra-community clinic-code]).freeze ]
     }.freeze

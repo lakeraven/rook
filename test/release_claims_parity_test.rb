@@ -19,6 +19,9 @@ class ReleaseClaimsParityTest < Minitest::Test
   README_PATH = File.join(ROOT, "README.md").freeze
   CHANGELOG_PATH = File.join(ROOT, "CHANGELOG.md").freeze
   PARITY_TABLE_JSON = File.join(ROOT, "features/parity/report/parity_table.json").freeze
+  # rook#255: the committed table now proves every measure. The synthetic
+  # cases start from the pre-#255 table, which proves none (frozen fixture).
+  FIXTURE_TABLE_JSON = File.join(ROOT, "test/fixtures/release_claims/parity_table_before_rook255.json").freeze
   RECORDING_PATH = File.join(ROOT, "features/parity/golden/crs-v26-2025-01-01_2025-12-31.json").freeze
 
   CLAIMS = ReadmeHarness::ReadmeClaims
@@ -38,6 +41,10 @@ class ReleaseClaimsParityTest < Minitest::Test
     JSON.parse(File.read(PARITY_TABLE_JSON, encoding: "UTF-8"))
   end
 
+  def fixture_table
+    JSON.parse(File.read(FIXTURE_TABLE_JSON, encoding: "UTF-8"))
+  end
+
   def recording
     @recording ||= JSON.parse(File.read(RECORDING_PATH, encoding: "UTF-8"))
   end
@@ -50,10 +57,10 @@ class ReleaseClaimsParityTest < Minitest::Test
     }
   end
 
-  # The committed table with the recording's metadata on golden_master, so the
+  # The pre-#255 table with the recording's metadata on golden_master, so the
   # synthetic cases do not depend on the committed JSON being regenerated.
   def base_table
-    table = committed_table
+    table = fixture_table
     table["golden_master"] = table.fetch("golden_master").merge(recording_metadata)
     table
   end
@@ -184,8 +191,19 @@ class ReleaseClaimsParityTest < Minitest::Test
 
   # --- B. proven_measures: single source of truth ---------------------------
 
-  def test_proven_measures_is_empty_for_committed_table
-    assert_equal [], proven(committed_table)
+  # rook#255: every platform matches CRS, so the committed table proves each
+  # measure whose row reads matches CRS. Dental Sealants and Topical Fluoride
+  # have empty CRS numerators and stay unproven. The pre-#255 fixture still
+  # proves none.
+  def test_proven_measures_is_every_measure_the_committed_table_reads_as_matching_crs
+    table = committed_table
+    matching = table.fetch("measures").select { |entry| entry.fetch("crs_parity") == TABLE::MATCHES_CRS }
+                    .map { |entry| entry.fetch("measure") }
+    refute_empty matching
+    refute_includes matching, "Dental Sealants"
+    refute_includes matching, "Topical Fluoride"
+    assert_equal matching, proven(table)
+    assert_equal [], proven(fixture_table)
     assert_equal [], proven(base_table)
   end
 
@@ -395,7 +413,7 @@ class ReleaseClaimsParityTest < Minitest::Test
 
   def test_changelog_accepts_no_match_statement_when_table_proves_nothing
     validate_changelog!(NO_MATCH, base_table)
-    validate_changelog!(NO_MATCH, committed_table)
+    validate_changelog!(NO_MATCH, fixture_table)
   end
 
   # --- committed files ------------------------------------------------------
@@ -412,9 +430,13 @@ class ReleaseClaimsParityTest < Minitest::Test
     section_bullets(File.read(README_PATH, encoding: "UTF-8"), CLAIMS::HEADING_MATCHES, /\A(?:# |## )/)
   end
 
+  # rook#255: the current claims live in the [Unreleased] entry when it comes
+  # first (a released entry is history), else in the current-version entry.
   def committed_changelog_claims
     lines = File.read(CHANGELOG_PATH, encoding: "UTF-8").each_line.map(&:chomp)
-    start = lines.index { |line| line.start_with?("## [#{Rook::VERSION}]") }
+    first_version = lines.find { |line| line.start_with?("## ") }
+    heading = first_version&.start_with?("## [Unreleased]") ? "## [Unreleased]" : "## [#{Rook::VERSION}]"
+    start = lines.index { |line| line.start_with?(heading) }
     return [] unless start
 
     entry = lines[(start + 1)..].take_while { |line| !line.match?(/\A(?:# |## )/) }
@@ -427,7 +449,7 @@ class ReleaseClaimsParityTest < Minitest::Test
 
     assert_equal expected, committed_readme_claims, "README Matches CRS must list the proven measures"
     assert_equal expected, committed_changelog_claims,
-                 "CHANGELOG #{Rook::VERSION} Matches CRS must list the proven measures"
+                 "CHANGELOG [Unreleased] (or #{Rook::VERSION}) Matches CRS must list the proven measures"
     assert_equal committed_readme_claims, committed_changelog_claims
   end
 

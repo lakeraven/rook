@@ -3,6 +3,8 @@
 require "date"
 
 require "rook/crs/terminology"
+require "rook/crs/fact_determination"
+require "rook/source_descriptor"
 require "rook/site_profile"
 require "rook/extracted_evidence"
 
@@ -26,6 +28,17 @@ module Rook
         return nil unless reference.is_a?(String)
 
         reference.sub(HISTORY_SUFFIX, "").split("/").reject(&:empty?).last
+      end
+
+      # The id a reference points at only when it names resource type +type+:
+      # a relative +Type/id+, optionally with one trailing +/_history/<vid>+,
+      # or an absolute URL ending in +/Type/id+. Nil for another type, a bare
+      # id with no type, or a reference that is not a String (fail closed).
+      def self.typed_reference_id(reference, type)
+        return nil unless reference.is_a?(String)
+
+        *, named_type, id = reference.sub(HISTORY_SUFFIX, "").split("/").reject(&:empty?)
+        id if named_type == type
       end
 
       # True when +reference+ names a Patient: a String whose resource-type
@@ -57,6 +70,12 @@ module Rook
       # patient could be affected.
       attr_reader :unattributed_undetermined_encounters
 
+      # Supplemental-fact Observations that were not read: not on a
+      # :supplemental source in +sources:+, a fact name outside
+      # SupplementalFacts::FACT_NAMES, or a subject.reference that does not
+      # name type Patient (see .typed_reference_id) or names no Patient in the set.
+      attr_reader :ignored_supplemental_facts
+
       # Extracted evidence nobody confirmed (excluded, "could not determine")
       # and evidence a person confirmed (rook#202). Records are built from
       # the counted resources only.
@@ -65,8 +84,14 @@ module Rook
       # Tagged extraction Provenance entries: lineage, neither counted nor excluded.
       attr_reader :extraction_lineage
 
-      def initialize(resources)
+      # +sources:+ is an Array of Rook::SourceDescriptor with distinct ids: the
+      # feeds the resources came from. A supplemental-fact Observation is read
+      # only when its meta.source names one of them on the :supplemental
+      # channel (rook#255).
+      def initialize(resources, sources: [])
+        @sources = index_sources(sources)
         @unattributed_undetermined_encounters = 0
+        @ignored_supplemental_facts = 0
         evidence = Rook::ExtractedEvidence.partition(resources)
         @excluded_unconfirmed = evidence.excluded
         @confirmed_extracted = evidence.confirmed
@@ -88,12 +113,32 @@ module Rook
         @records.fetch(patient_id.to_s)
       end
 
+      # Patients whose fact could not be determined, per fact name. Clinic
+      # code counts conflicting or unreadable clinics only (a missing clinic
+      # is unchanged: no clinic).
+      def undetermined_fact_counts
+        SupplementalFacts::FACT_NAMES.to_h do |name|
+          [ name, patients.count { |record| record.undetermined_facts.include?(name) } ]
+        end
+      end
+
       private
 
       # Only these resource types name their patient, and only by
       # +patient.reference+ (never subject or beneficiary); every other type
       # attributes by subject or beneficiary.
       PATIENT_REFERENCE_TYPES = %w[Immunization AllergyIntolerance].freeze
+
+      def index_sources(sources)
+        unless sources.is_a?(Array) && sources.all?(Rook::SourceDescriptor)
+          raise ArgumentError, "sources: must be an Array of Rook::SourceDescriptor"
+        end
+
+        indexed = sources.to_h { |source| [ source.id, source ] }
+        raise ArgumentError, "sources: must not share an id" unless indexed.size == sources.size
+
+        indexed
+      end
 
       def build_records(resources)
         by_type = resources.group_by { |r| r["resourceType"] }
@@ -107,6 +152,8 @@ module Rook
           "Immunization" => :add_immunization, "AllergyIntolerance" => :add_allergy_intolerance
         }.each do |type, adder|
           (by_type[type] || []).each do |resource|
+            next add_fact(records, resource) if type == "Observation" && SupplementalFacts.fact?(resource)
+
             record = records[subject_id(resource)]
             if record
               record.public_send(adder, resource)
@@ -116,6 +163,27 @@ module Rook
           end
         end
         records
+      end
+
+      # Routes a supplemental-fact Observation to its patient, or counts it as
+      # ignored. Entered-in-error and cancelled facts are dropped as if absent.
+      def add_fact(records, resource)
+        return if SupplementalFacts::DROPPED_STATUSES.include?(resource["status"])
+
+        source_id = supplemental_source_id(resource)
+        names = SupplementalFacts.fact_codes(resource) & SupplementalFacts::FACT_NAMES
+        record = records[self.class.typed_reference_id(resource.dig("subject", "reference"), "Patient")]
+        return @ignored_supplemental_facts += 1 unless source_id && record && !names.empty?
+
+        names.each { |name| record.add_fact(name, source_id, resource, ambiguous: names.size > 1) }
+      end
+
+      # The source id of a resource whose meta.source names a :supplemental
+      # descriptor in +sources:+, otherwise nil.
+      def supplemental_source_id(resource)
+        source = SupplementalFacts.dict(resource["meta"])["source"]
+        id = Rook::SourceDescriptor.id_from_uri(source) if source.is_a?(String)
+        id if @sources[id]&.supplemental?
       end
 
       # The patient id a resource refers to (see .reference_id), or nil when
@@ -158,12 +226,16 @@ module Rook
         @immunizations = []
         @allergy_intolerances = []
         @undetermined = false
+        @encounter_ids = []
+        @fact_readings = {}
+        @clinic_readings = {}
       end
 
       # Cancelled / entered-in-error visits never count (CRS does not count
       # cancelled visits; mapping requires real visits only). They do not
       # make the patient undetermined either.
       def add_encounter(r)
+        @encounter_ids << r["id"] if r["id"].is_a?(String)
         return if %w[cancelled entered-in-error].include?(r["status"])
 
         @encounters << r
@@ -181,7 +253,56 @@ module Rook
       # marker: its clinic or class could not be derived, so the patient is
       # neither in nor out of any measure and is held out of all of them.
       def undetermined?
-        @undetermined == true
+        @undetermined == true || !undetermined_facts.empty?
+      end
+
+      # Fact names (SupplementalFacts::FACT_NAMES) this patient's sources could
+      # not determine. Beneficiary class and GPRA community: any status but
+      # :determined (missing is "could not determine", never "not 01" or "not a
+      # resident"). Clinic code: a conflicting or unreadable clinic on a counted
+      # Encounter, or a clinic fact whose encounter is not one of this patient's.
+      def undetermined_facts
+        names = %w[beneficiary-class gpra-community].reject { |name| fact_determination(name).determined? }
+        names << "clinic-code" if clinic_undetermined?
+        names
+      end
+
+      # A supplemental fact read from +source_id+ (a :supplemental feed). A
+      # resource naming more than one fact (+ambiguous+) is unreadable for each.
+      def add_fact(name, source_id, resource, ambiguous: false)
+        value = ambiguous ? SupplementalFacts::UNREADABLE : SupplementalFacts.fact_value(name, resource)
+        reading = SupplementalFacts::Reading.new(source: source_id, value: value)
+        if name == "clinic-code"
+          encounter_id = Population.typed_reference_id(SupplementalFacts.dict(resource["encounter"])["reference"], "Encounter")
+          (@clinic_readings[encounter_id] ||= []) << reading
+        else
+          (@fact_readings[name] ||= []) << reading
+        end
+      end
+
+      # "beneficiary-class" or "gpra-community" across the Patient extensions
+      # and this patient's supplemental facts.
+      def fact_determination(name)
+        url, reader =
+          case name
+          when "beneficiary-class" then [ Terminology::IHS_BENEFICIARY_EXT, ->(e) { SupplementalFacts.code_value(e["valueCode"]) } ]
+          when "gpra-community" then [ Terminology::GPRA_COMMUNITY_EXT, ->(e) { SupplementalFacts.boolean_value(e["valueBoolean"]) } ]
+          else raise ArgumentError, "unknown fact #{name.inspect}"
+          end
+        # Only an Array is a list of extensions here; any other shape reads as
+        # none (the reached read, #extension_entry, raises on the bad ones).
+        extensions = @patient["extension"].is_a?(Array) ? @patient["extension"].grep(Hash) : []
+        extensions = extensions.select { |e| e["url"] == url }.map do |e|
+          SupplementalFacts::Reading.new(source: SupplementalFacts::EXTENSION_SOURCE, value: reader.call(e))
+        end
+        SupplementalFacts.determine(extensions + @fact_readings.fetch(name, []))
+      end
+
+      # The IHS clinic of this patient's Encounter +encounter_id+ across its
+      # own type (the first IHS clinic coding) and the clinic-code facts that
+      # reference it.
+      def clinic_code_determination(encounter_id)
+        clinic_determination(encounters.find { |e| e["id"] == encounter_id.to_s }, encounter_id.to_s)
       end
 
       def self.undetermined_encounter?(encounter)
@@ -282,12 +403,15 @@ module Rook
         deceased.nil? || strict_date(deceased) > date
       end
 
+      # The beneficiary class only when determined, otherwise nil.
       def beneficiary_class
-        ext(Terminology::IHS_BENEFICIARY_EXT)&.dig("valueCode")
+        determination = fact_determination("beneficiary-class")
+        determination.value if determination.determined?
       end
 
+      # True only when GPRA community residency is determined as true.
       def gpra_community?
-        ext(Terminology::GPRA_COMMUNITY_EXT)&.dig("valueBoolean") == true
+        fact_determination("gpra-community").value == true
       end
 
       # Name CRS 26.0 §1.2.1 excludes from every denominator, compared in
@@ -323,15 +447,24 @@ module Rook
       # User Population (National GPRA): seen at least once in the three
       # years prior to period end via an ambulatory / hospitalization /
       # telemedicine visit; alive at period end; AI/AN (Beneficiary 01);
-      # GPRA community residency.
+      # GPRA community residency. A patient with a fact its sources could not
+      # determine (#undetermined_facts, e.g. a clinic-code fact naming no
+      # Encounter of theirs) is held out, so never in it.
       def user_population?(period)
-        window = (period.end << 36)..period.end
-        qualifying = encounters.any? do |e|
-          klass = e.dig("class", "code")
-          date = encounter_date(e)
-          QUALIFYING_CLASSES.include?(klass) && date && window.cover?(date)
-        end
-        qualifying && alive_on?(period.end) && beneficiary_class == "01" && gpra_community?
+        registration_reads_reached?(period) && undetermined_facts.empty? &&
+          beneficiary_class == "01" && gpra_community?
+      end
+
+      # True when this patient is held out of every measure for +period+: an
+      # undetermined Encounter (#undetermined?) or a fact its sources could
+      # not determine (#undetermined_facts). The registration reads are
+      # reached here exactly as in #user_population?, so a Patient.extension
+      # shape they cannot walk raises the same way.
+      def held_out?(period)
+        return true if @undetermined == true
+
+        registration_reads_reached?(period)
+        !undetermined_facts.empty?
       end
 
       # -- Visits -------------------------------------------------------------
@@ -1171,16 +1304,43 @@ module Rook
         end
       end
 
+      # The Encounter's IHS clinic when determined (#clinic_code_determination),
+      # otherwise nil: no clinic is invented.
+      def ihs_clinic_code(encounter)
+        determination = clinic_determination(encounter, encounter["id"])
+        determination.value if determination.determined?
+      end
+
+      # +encounter+ (or nil) contributes its first IHS clinic coding when that
+      # carries a non-empty String code (any other code is no clinic, as
+      # before rook#255); the clinic-code facts referencing +encounter_id+
+      # contribute theirs.
+      def clinic_determination(encounter, encounter_id)
+        own = encounter && first_ihs_clinic_coding_in(encounter)&.dig("code")
+        own = nil unless own.is_a?(String) && !own.empty?
+        readings = own ? [ SupplementalFacts::Reading.new(source: SupplementalFacts::ENCOUNTER_TYPE_SOURCE, value: own) ] : []
+        facts = encounter_id.is_a?(String) ? @clinic_readings.fetch(encounter_id, []) : []
+        SupplementalFacts.determine(readings + facts)
+      end
+
+      # A clinic-code fact names no Encounter of this patient, or a counted
+      # Encounter's clinic conflicts or is unreadable.
+      def clinic_undetermined?
+        return true unless (@clinic_readings.keys - @encounter_ids).empty?
+
+        encounters.any? { |e| %i[conflict unreadable].include?(clinic_determination(e, e["id"]).status) }
+      end
+
       # First Coding in clinic-code-system order across every +type+ concept.
       # A coding in another system is not a clinic. A non-array +type+, or a
       # non-hash concept or coding, contributes nothing and does not raise.
-      def ihs_clinic_code(encounter)
+      def first_ihs_clinic_coding_in(encounter)
         concepts = encounter["type"]
         return nil unless concepts.is_a?(Array)
 
         concepts.each do |concept|
           coding = first_ihs_clinic_coding(concept)
-          return coding["code"] if coding
+          return coding if coding
         end
         nil
       end
@@ -1544,7 +1704,28 @@ module Rook
         labs + cpts
       end
 
-      def ext(url)
+      # True when the registration reads are reached: a qualifying visit in
+      # the three years before period end and alive at period end. Reaching
+      # them walks Patient.extension (#extension_entry) for the beneficiary
+      # class and, only when that class is 01, for GPRA community.
+      def registration_reads_reached?(period)
+        window = (period.end << 36)..period.end
+        qualifying = encounters.any? do |e|
+          klass = e.dig("class", "code")
+          date = encounter_date(e)
+          QUALIFYING_CLASSES.include?(klass) && date && window.cover?(date)
+        end
+        return false unless qualifying && alive_on?(period.end)
+
+        extension_entry(Terminology::IHS_BENEFICIARY_EXT)
+        extension_entry(Terminology::GPRA_COMMUNITY_EXT) if beneficiary_class == "01"
+        true
+      end
+
+      # Must raise, as the read did before rook#255, on a non-empty Hash, a
+      # number or a boolean, or on an entry that is neither a Hash nor a
+      # String met before the first entry with +url+ (populations.md).
+      def extension_entry(url)
         Array(@patient["extension"]).find { |e| e["url"] == url }
       end
 

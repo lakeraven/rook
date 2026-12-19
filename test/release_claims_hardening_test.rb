@@ -24,14 +24,20 @@ require_relative "support/release_changelog"
 #
 # CHANGELOG rule. Any non-ASCII or \p{Cf} character is a ValidationError.
 #
-# Every variant is the committed file with one insertion, checked against the
-# committed parity table, which proves no measure. This file is pure ASCII:
+# Every variant is the pre-#255 file with one insertion, checked against the
+# pre-#255 parity table, which proves no measure (frozen fixtures, rook#255). This file is pure ASCII:
 # the confusable characters are written as \u escapes.
 class ReleaseClaimsHardeningTest < Minitest::Test
   ROOT = File.expand_path("..", __dir__).freeze
-  README_PATH = File.join(ROOT, "README.md").freeze
-  CHANGELOG_PATH = File.join(ROOT, "CHANGELOG.md").freeze
-  PARITY_TABLE_JSON = File.join(ROOT, "features/parity/report/parity_table.json").freeze
+  # rook#255 makes every platform match CRS, so the committed table proves all
+  # five measures and the committed README and CHANGELOG list them. These guard
+  # cases keep the pre-#255 README, CHANGELOG and table, which prove no measure,
+  # as frozen fixtures under test/fixtures/release_claims/.
+  README_PATH = File.join(ROOT, "test/fixtures/release_claims/readme_before_rook255.md").freeze
+  CHANGELOG_PATH = File.join(ROOT, "test/fixtures/release_claims/changelog_before_rook255.md").freeze
+  PARITY_TABLE_JSON = File.join(ROOT, "test/fixtures/release_claims/parity_table_before_rook255.json").freeze
+  COMMITTED_README_PATH = File.join(ROOT, "README.md").freeze
+  COMMITTED_CHANGELOG_PATH = File.join(ROOT, "CHANGELOG.md").freeze
 
   CLAIMS = ReadmeHarness::ReadmeClaims
   CRS = %w[crs].freeze
@@ -159,11 +165,11 @@ class ReleaseClaimsHardeningTest < Minitest::Test
 
   # --- guards: these pass today and must keep passing -------------------------
 
-  def test_guard_committed_table_proves_no_measure
+  def test_guard_fixture_table_proves_no_measure
     assert_empty CLAIMS.proven_measures(table, crs_sources: CRS)
   end
 
-  def test_guard_committed_readme_validates
+  def test_guard_fixture_readme_validates
     assert_readme_accepted committed_readme, what: "the committed README"
   end
 
@@ -171,7 +177,7 @@ class ReleaseClaimsHardeningTest < Minitest::Test
     assert_readme_accepted readme, what: "the README with the reworded #148 Designed bullet"
   end
 
-  def test_guard_committed_changelog_validates
+  def test_guard_fixture_changelog_validates
     validate_changelog!(changelog)
   end
 
@@ -184,6 +190,8 @@ class ReleaseClaimsHardeningTest < Minitest::Test
   def test_guard_committed_readme_and_changelog_are_pure_ascii
     assert_predicate committed_readme, :ascii_only?
     assert_predicate changelog, :ascii_only?
+    assert_predicate File.read(COMMITTED_README_PATH, encoding: "UTF-8"), :ascii_only?
+    assert_predicate File.read(COMMITTED_CHANGELOG_PATH, encoding: "UTF-8"), :ascii_only?
   end
 
   def test_guard_built_heading_with_bare_bullets_stays_accepted
@@ -210,7 +218,7 @@ class ReleaseClaimsHardeningTest < Minitest::Test
 
   # --- the committed README must drop the wording the block rule rejects ------
 
-  def test_committed_readme_designed_bullet_no_longer_says_rpms_matches_the_crs_recording
+  def test_fixture_readme_designed_bullet_no_longer_says_rpms_matches_the_crs_recording
     chomped = committed_readme.lines.map(&:chomp)
     refute chomped.include?(DESIGNED_OLD),
            "the #148 Designed bullet says \"matches\" beside CRS inside a bullet block; reword it"

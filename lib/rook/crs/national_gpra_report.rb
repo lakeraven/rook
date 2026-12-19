@@ -113,7 +113,9 @@ module Rook
       VISIBLE_VERSION_CHAR = /(?![\p{M}])[[:graph:]]/
       private_constant :HIDDEN_VERSION_CHAR, :VISIBLE_VERSION_CHAR
 
-      def initialize(period:, resources: nil, site_profile: nil)
+      # +sources:+ (Rook::SourceDescriptor Array) is passed to Population: the
+      # feeds whose :supplemental facts are read (rook#255).
+      def initialize(period:, resources: nil, site_profile: nil, sources: [])
         if resources.nil? == site_profile.nil?
           raise ArgumentError, "give exactly one of resources: or site_profile:"
         end
@@ -124,7 +126,7 @@ module Rook
 
         validate_version!(site_profile) if site_profile
         @site_profile = site_profile
-        @population = Population.new(site_profile ? site_profile.resources : resources)
+        @population = Population.new(site_profile ? site_profile.resources : resources, sources: sources)
         @period = ReportingPeriod.wrap(period)
         @measures = MEASURES.transform_values(&:call)
         @dental_measures = DENTAL_MEASURES.transform_values(&:call)
@@ -210,7 +212,8 @@ module Rook
       end
 
       # Ids (Strings, resource order) of the patients held out of every
-      # measure for an undetermined Encounter.
+      # measure for an undetermined Encounter or a beneficiary class, GPRA
+      # community or clinic code that could not be determined.
       # While #unattributed_undetermined_encounters is above zero, that is
       # every patient.
       def undetermined_patients
@@ -227,6 +230,18 @@ module Rook
       # report fails closed: no patient is in or out of any measure.
       def unattributed_undetermined_encounters
         @population.unattributed_undetermined_encounters
+      end
+
+      # Patients whose beneficiary class, GPRA community or clinic code could
+      # not be determined, per fact name (Population#undetermined_fact_counts).
+      # Each such patient is in #undetermined_patients.
+      def undetermined_fact_counts
+        @population.undetermined_fact_counts
+      end
+
+      # Supplemental-fact Observations not read (Population#ignored_supplemental_facts).
+      def ignored_supplemental_facts
+        @population.ignored_supplemental_facts
       end
 
       # One MeasureReport-backed result per distinct measure.
@@ -386,12 +401,15 @@ module Rook
 
       # Every measure, membership query and patient list runs over this:
       # the determined patients with DEMO patients removed (CRS 26.0 §1.2.1,
-      # docs/measures/populations.md). :unreadable patients stay in.
+      # docs/measures/populations.md). :unreadable patients stay in. DEMO
+      # patients go first so that PatientRecord#held_out? reaches the
+      # registration reads for the same patients the measures would.
       def denominator_base
         @denominator_base ||= begin
           demo = Set.new.compare_by_identity
           demo_statuses.each { |patient, status| demo << patient if status == :demo }
-          determined_patients.reject { |patient| demo.include?(patient) }
+          candidates = unattributed_undetermined_encounters.positive? ? [] : @population.patients
+          candidates.reject { |patient| demo.include?(patient) || patient.held_out?(@period) }
         end
       end
 
