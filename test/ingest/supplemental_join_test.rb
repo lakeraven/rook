@@ -231,7 +231,8 @@ class Rook::Ingest::SupplementalJoinTest < Minitest::Test
     mapping = Rook::Ingest::ReportMapping.load(File.expand_path("../../etc/supplemental_layouts/ihs-registration.yml", __dir__))
     primary = Rook::Ingest::ResourceFeed.new(resources: [ patient("P1"), patient("P2") ], source: PRIMARY)
     supplemental = Rook::Ingest::TabularFeed.new(path: path, mapping: mapping, source: SUPPLEMENTAL)
-    result = Rook::Ingest::SupplementalJoin.apply(Rook::Ingest.load(primary, supplemental))
+    result = Rook::Ingest::SupplementalJoin.apply(Rook::Ingest.load(primary, supplemental),
+                                                  registration_sources: [ SUPPLEMENTAL ])
 
     value = result.value("P1", :beneficiary_class)
     assert_equal "01", value.code
@@ -247,7 +248,7 @@ class Rook::Ingest::SupplementalJoinTest < Minitest::Test
   private
 
   def apply(resources)
-    Rook::Ingest::SupplementalJoin.apply(resources)
+    Rook::Ingest::SupplementalJoin.apply(resources, registration_sources: [ SUPPLEMENTAL, SUPPLEMENTAL_B ])
   end
 
   def patient(id, identifiers: nil, extension: nil)

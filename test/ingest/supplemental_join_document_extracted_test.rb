@@ -135,7 +135,7 @@ class Rook::Ingest::SupplementalJoinDocumentExtractedTest < Minitest::Test
   private
 
   def apply(resources)
-    Rook::Ingest::SupplementalJoin.apply(resources)
+    Rook::Ingest::SupplementalJoin.apply(resources, registration_sources: [ SUPPLEMENTAL ])
   end
 
   def tag(resource)

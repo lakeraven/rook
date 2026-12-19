@@ -15,6 +15,13 @@ Feature: Load the standard supplemental file beside a Bulk FHIR export
     Then the IHS beneficiary classification of "P2" is unknown
     And "P2" is reported as could not determine for measures that need it
 
+  Scenario: A look-alike fact from the clinical feed does not set a supplemental field
+    Given a supplemental file with a row for "P1" only
+    And the Bulk FHIR export also carries a fact-shaped Observation for "P2"
+    When both are loaded
+    Then the IHS beneficiary classification of "P2" is unknown
+    And "P2" is reported as could not determine for measures that need it
+
   Scenario: A row for an unknown patient is reported
     Given a supplemental file with a row for patient "P9"
     When both are loaded

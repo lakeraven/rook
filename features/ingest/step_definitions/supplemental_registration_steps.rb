@@ -65,6 +65,34 @@ module SupplementalRegistrationWorld
     @join.value(id, attribute)
   end
 
+  # An Observation shaped like a supplemental beneficiary fact, row lineage
+  # included, that a clinical feed carries.
+  def look_alike_fact(id)
+    {
+      "resourceType" => "Observation",
+      "id" => "look-alike-#{id}",
+      "status" => "final",
+      "code" => { "coding" => [ { "system" => Rook::Ingest::SupplementalJoin::FACT_SYSTEM,
+                                  "code" => "beneficiary-class" } ] },
+      "valueCodeableConcept" => { "coding" => [ { "system" => Rook::Ingest::SupplementalJoin::BENEFICIARY_SYSTEM,
+                                                  "code" => "01" } ] },
+      "subject" => { "identifier" => { "system" => CHART_SYSTEM, "value" => id } },
+      "meta" => {
+        "extension" => [
+          {
+            "url" => Rook::Ingest::TabularFeed::LINEAGE_URL,
+            "extension" => [
+              { "url" => "extract", "valueString" => "clinical.csv" },
+              { "url" => "row", "valueInteger" => 1 },
+              { "url" => "mapping", "valueString" => "ihs-registration" },
+              { "url" => "mappingVersion", "valueString" => "1" }
+            ]
+          }
+        ]
+      }
+    }
+  end
+
   def gpra_report
     Rook::Crs::NationalGpraReport.new(period: REPORT_PERIOD, resources: @join.resources)
   end
@@ -88,6 +116,11 @@ end
 Given(%(a Bulk FHIR export with synthetic patients {string} and {string})) do |first, second|
   @primary_path = File.join(@supp_dir, "Patient.ndjson")
   File.write(@primary_path, [ first, second ].map { |id| JSON.generate(synthetic_patient(id)) }.join("\n") + "\n")
+end
+
+Given(%(the Bulk FHIR export also carries a fact-shaped Observation for {string})) do |id|
+  supp_assert @primary_path, "the Bulk FHIR export must be written first"
+  File.write(@primary_path, JSON.generate(look_alike_fact(id)) + "\n", mode: "a")
 end
 
 Given(%(the supplemental layout version {string})) do |version|
@@ -125,7 +158,8 @@ When("both are loaded") do
   primary = Rook::Ingest::NdjsonFeed.new(paths: [ @primary_path ], source: primary_source)
   supplemental = Rook::Ingest::TabularFeed.new(path: @supplemental_path, mapping: @layout,
                                                source: supplemental_source)
-  @join = Rook::Ingest::SupplementalJoin.apply(Rook::Ingest.load(primary, supplemental))
+  @join = Rook::Ingest::SupplementalJoin.apply(Rook::Ingest.load(primary, supplemental),
+                                               registration_sources: [ supplemental_source ])
 rescue Rook::Ingest::ExtractFailure, Rook::Ingest::SupplementalJoin::RejectedError => e
   @load_error = e
   @join = nil
