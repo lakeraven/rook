@@ -233,6 +233,26 @@ class Rook::Ingest::ReportMappingFolderKeysTest < Minitest::Test
     assert_nil mapping.period_for("weekly 2027-01-11.XLSX")
   end
 
+  def test_period_for_is_nil_for_a_basename_in_an_incompatible_encoding
+    mapping = build(file_pattern: "données_{period}.csv")
+    basename = (+"donn\xE9es_2027-01-04.csv").force_encoding(Encoding::ISO_8859_1)
+
+    assert_nil mapping.period_for(basename)
+  end
+
+  # --- line and paragraph separators ------------------------------------
+
+  def test_line_and_paragraph_separators_are_rejected_in_name_and_file_pattern
+    [ "\u2028", "\u2029" ].each do |separator|
+      assert_invalid("name with #{separator.inspect} should be rejected") do
+        Mapping.new(F.mapping_hash("appoint#{separator}ments", file_pattern: "appointments_{period}.csv"))
+      end
+      assert_invalid("file_pattern with #{separator.inspect} should be rejected") do
+        build(file_pattern: "appointments_#{separator}{period}.csv")
+      end
+    end
+  end
+
   # --- load -------------------------------------------------------------
 
   def test_load_reads_the_folder_keys_from_yaml
