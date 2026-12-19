@@ -20,7 +20,9 @@ module Rook
     # +YYYY-MM-DD+). +from_h+ accepts exactly that shape and raises
     # InvalidLedgerError for anything else, so a damaged ledger fails closed
     # rather than loading a file twice. +mapping+ and +file+ are non-empty
-    # strings and +file+ is a basename; +size+ is a non-negative Integer;
+    # valid UTF-8 (or ASCII) strings with no +\p{C}+ character (newline
+    # included), U+2028 or U+2029, and +file+ is a basename; +size+ is a
+    # non-negative Integer;
     # +sha256+ is 64 lowercase hex characters. One mapping and file appear at
     # most once; the same file under two mappings is allowed. Neither method
     # aliases the caller's objects.
@@ -30,6 +32,9 @@ module Rook
       ENTRY_KEYS = %w[mapping file size sha256 period].freeze
       SHA256_HEX = /\A[0-9a-f]{64}\z/
       ISO_DATE = /\A[0-9]{4}-[0-9]{2}-[0-9]{2}\z/
+      # Unicode Other (control, format, surrogate, private use, unassigned)
+      # and the line and paragraph separators.
+      UNPRINTABLE = /[\p{C}\u2028\u2029]/
 
       Entry = Data.define(:mapping, :file, :size, :sha256, :period)
 
@@ -68,6 +73,10 @@ module Rook
 
       def self.string_value(value, what)
         raise InvalidLedgerError, "ledger #{what} must be a non-empty string" unless value.is_a?(String) && !value.empty?
+        utf8 = value.encoding == Encoding::UTF_8 || value.ascii_only?
+        unless utf8 && value.valid_encoding? && !value.match?(UNPRINTABLE)
+          raise InvalidLedgerError, "ledger #{what} must be printable text"
+        end
 
         value.dup.freeze
       end

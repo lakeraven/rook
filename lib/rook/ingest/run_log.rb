@@ -19,8 +19,11 @@ module Rook
     # +to_s+ is a counts line ("found N, loaded N, skipped N, failed N"), one
     # "<status> <file>: <reason>" line per entry in entry order, then one
     # "missing week YYYY-MM-DD (<mapping>)" line per missing period. A file
-    # name holding any +\p{C}+ character (newline included) is written as its
-    # +String#inspect+ form, so a name can never start a line of its own.
+    # name that is not valid UTF-8 or ASCII (as +Dir.children+ can return), or holds
+    # any +\p{C}+ character (newline included) or U+2028 or U+2029, is
+    # written as its +String#inspect+ form (of its bytes when the encoding
+    # is invalid), so a name can never start a line of its own and +to_s+
+    # never raises on one.
     # Reasons are fixed strings or ExtractFailure messages, so the text never
     # carries a data cell.
     #
@@ -34,8 +37,9 @@ module Rook
     # with +fstat+ on the opened file before it is truncated.
     class RunLog
       STATUSES = %i[loaded skipped failed].freeze
-      # Unicode Other: control, format, surrogate, private use, unassigned.
-      OTHER_CHAR = /\p{C}/
+      # Unicode Other (control, format, surrogate, private use, unassigned)
+      # and the line and paragraph separators.
+      UNPRINTABLE = /[\p{C}\u2028\u2029]/
       # No truncation on open: the opened file is checked first. Nonblocking,
       # so a FIFO with no reader fails instead of hanging.
       WRITE_FLAGS = File::WRONLY | File::CREAT | File::NOFOLLOW | File::NONBLOCK
@@ -100,7 +104,10 @@ module Rook
       private
 
       def printable(file)
-        file.match?(OTHER_CHAR) ? file.inspect : file
+        utf8 = file.encoding == Encoding::UTF_8 || file.ascii_only?
+        return file.b.inspect unless utf8 && file.valid_encoding?
+
+        file.match?(UNPRINTABLE) ? file.inspect : file
       end
 
       def files_with(status)
