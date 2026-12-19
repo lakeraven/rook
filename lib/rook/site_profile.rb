@@ -39,6 +39,22 @@ module Rook
   # +class+ and is counted on +Application#undetermined+. Determining an
   # encounter drops a prior undetermined extension; leaving one undetermined
   # replaces that extension instead of stacking it.
+  #
+  # An optional +communities+ section lists the site's GPRA communities, each
+  # a +name+ (validated like an entry code) and a non-empty list of unique
+  # five-ASCII-digit ZIP Strings. Names are unique; the same ZIP under two
+  # communities loads and fails closed at apply time. Without the section,
+  # Patients pass through as untouched deep copies. With it, every Patient is
+  # matched by the ZIPs of its residence addresses (+use+ absent, +home+, or
+  # +temp+; ZIP+4 reads its first five digits). Exactly one community writes
+  # +GPRA_COMMUNITY_EXT+ true plus a +COMMUNITY_EXTENSION+ naming the
+  # community and the profile version. Anything else is "could not
+  # determine": the GPRA fact is removed, never written true or false, a
+  # +COMMUNITY_EXTENSION+ records the reason (and the candidates for
+  # +multiple communities+), and the patient is counted on
+  # +Application#community_undetermined+ without its address, ZIP, or id.
+  # Re-applying replaces both extensions instead of stacking them; unrelated
+  # extensions keep their order.
   class SiteProfile
     class InvalidProfileError < StandardError; end
 
@@ -64,6 +80,7 @@ module Rook
     ACT_CODE_SYSTEM = "http://terminology.hl7.org/CodeSystem/v3-ActCode"
     PROVENANCE_EXTENSION = "https://terminology.lakeraven.com/StructureDefinition/site-profile-version"
     UNDETERMINED_EXTENSION = "https://terminology.lakeraven.com/StructureDefinition/site-profile-undetermined"
+    COMMUNITY_EXTENSION = "https://terminology.lakeraven.com/StructureDefinition/site-profile-gpra-community"
 
     REASON_NO_SITE_CODE = "no site code"
     REASON_MULTIPLE_SITE_CODES = "multiple site codes"
@@ -71,12 +88,26 @@ module Rook
     REASON_NO_CANONICAL_SERVICE_CATEGORY = "no canonical service category"
     REASON_UNREADABLE_SITE_CODE = "unreadable site code"
 
+    COMMUNITY_UNDETERMINED_STATUS = "could not determine"
+    REASON_NO_ADDRESS = "no address"
+    REASON_UNREADABLE_ADDRESS = "unreadable address"
+    REASON_NO_ZIP = "no ZIP"
+    REASON_MULTIPLE_COMMUNITIES = "multiple communities"
+    REASON_UNMATCHED_ZIP = "unmatched ZIP"
+
     # Larger files are rejected before they are read.
     MAX_PROFILE_BYTES = 1024 * 1024
 
-    TOP_LEVEL_KEYS = %w[version clinic_map].freeze
+    TOP_LEVEL_KEYS = %w[version clinic_map communities].freeze
     CLINIC_MAP_KEYS = %w[source system entries].freeze
     ENTRY_KEYS = %w[code ihs_clinic service_category].freeze
+    COMMUNITY_KEYS = %w[name zips].freeze
+    # Exactly five ASCII digits. +\d+ is avoided so no other script's digits pass.
+    PROFILE_ZIP = /\A[0-9]{5}\z/
+    # A Patient postalCode: five ASCII digits, optionally +-+ and four more.
+    ADDRESS_ZIP = /\A([0-9]{5})(?:-[0-9]{4})?\z/
+    # Address uses that count as residence. An absent +use+ counts too.
+    RESIDENCE_USES = %w[home temp].freeze
     CODE_URI_PREFIXES = %w[http:// https:// urn:].freeze
     EDGE_WHITESPACE = /\A[[:space:]]|[[:space:]]\z/
     # Unicode Other (control, format, surrogate, private use, unassigned) and
@@ -90,8 +121,10 @@ module Rook
     UNREADABLE_CODE = :unreadable_site_code
     Entry = Data.define(:code, :ihs_clinic, :service_category)
     private_constant :Entry, :UNREADABLE_CODE
+    # One GPRA community: a frozen name and its frozen ZIP list.
+    Community = Data.define(:name, :zips)
 
-    attr_reader :version, :source, :system
+    attr_reader :version, :source, :system, :communities
 
     def self.load(path)
       basename = profile_basename(path)
@@ -227,23 +260,29 @@ module Rook
       @source = require_source(clinic_map["source"])
       @system = require_system(clinic_map["system"])
       @by_code = parse_entries(clinic_map["entries"])
+      @communities = data.key?("communities") ? parse_communities(data["communities"]) : [].freeze
+      @communities_by_zip = index_communities(@communities)
     end
 
     def apply(resources)
       raise ArgumentError, "resources must be an Array" unless resources.is_a?(Array)
 
       counts = Hash.new(0)
+      community_counts = Hash.new(0)
       applied = resources.map do |resource|
         copy = deep_copy(resource)
         mark = apply_resource(copy)
         counts[mark] += 1 if mark
+        community_mark = apply_community(copy)
+        community_counts[community_mark] += 1 if community_mark
         copy
       end
 
       Application.new(
         version: @version,
         resources: applied,
-        undetermined: undetermined_list(counts)
+        undetermined: undetermined_list(counts),
+        community_undetermined: community_undetermined_list(community_counts)
       )
     end
 
@@ -352,6 +391,200 @@ module Rook
       end
 
       value.dup.freeze
+    end
+
+    # Non-empty list of mappings with exactly +name+ and +zips+. Names are
+    # unique. A ZIP shared by two communities is allowed here and fails
+    # closed when a patient's address matches it.
+    def parse_communities(raw)
+      unless raw.is_a?(Array) && !raw.empty?
+        raise InvalidProfileError, "communities must be a non-empty list"
+      end
+
+      seen = {}
+      raw.map do |entry|
+        community = parse_community(entry)
+        if seen.key?(community.name)
+          raise InvalidProfileError, "duplicate community name #{community.name}"
+        end
+
+        seen[community.name] = true
+        community
+      end.freeze
+    end
+
+    def parse_community(entry)
+      unless entry.is_a?(Hash)
+        raise InvalidProfileError, "community must be a mapping"
+      end
+
+      require_known_keys(entry, COMMUNITY_KEYS, "community")
+      Community.new(
+        name: freeze_token(entry["name"], "name", invisible: true),
+        zips: parse_zips(entry["zips"])
+      )
+    end
+
+    def parse_zips(raw)
+      unless raw.is_a?(Array) && !raw.empty?
+        raise InvalidProfileError, "zips must be a non-empty list"
+      end
+
+      zips = raw.map { |zip| require_zip(zip) }
+      duplicate = zips.find { |zip| zips.count(zip) > 1 }
+      raise InvalidProfileError, "duplicate zip #{duplicate}" if duplicate
+
+      zips.freeze
+    end
+
+    def require_zip(value)
+      unless value.is_a?(String) && value.match?(PROFILE_ZIP)
+        raise InvalidProfileError, "zip must be a string of five ASCII digits"
+      end
+
+      value.dup.freeze
+    end
+
+    def index_communities(communities)
+      index = Hash.new { |hash, zip| hash[zip] = [] }
+      communities.each do |community|
+        community.zips.each { |zip| index[zip] << community.name }
+      end
+      index.default_proc = nil
+      index.each_value(&:freeze)
+      index.freeze
+    end
+
+    # Matches only when the profile has communities. Returns nil when the
+    # patient is determined, else the [reason, candidates] count key.
+    def apply_community(resource)
+      return if @communities.empty?
+      return unless patient?(resource)
+
+      reason, candidates = community_outcome(resource)
+      if reason
+        write_community_undetermined(resource, reason, candidates)
+        [ reason, candidates ]
+      else
+        write_community_determined(resource, candidates.first)
+        nil
+      end
+    end
+
+    def patient?(resource)
+      resource.is_a?(Hash) && resource["resourceType"] == "Patient"
+    end
+
+    # [reason, candidates] when undetermined, [nil, [name]] when determined.
+    # A malformed shape anywhere fails closed before any ZIP is matched, so a
+    # readable sibling address cannot decide the patient.
+    def community_outcome(patient)
+      addresses = address_list(patient)
+      return [ REASON_NO_ADDRESS, [] ] if addresses == []
+      return [ REASON_UNREADABLE_ADDRESS, [] ] unless readable_addresses?(addresses)
+
+      residences = addresses.select { |address| residence?(address) }
+      return [ REASON_NO_ADDRESS, [] ] if residences.empty?
+
+      zips_outcome(residences.map { |address| address_zip(address) })
+    end
+
+    # Absent or empty is []. A lone Hash reads as a one-element list. Any
+    # other shape is nil (unreadable).
+    def address_list(patient)
+      return [] unless patient.key?("address")
+
+      addresses = patient["address"]
+      addresses = [ addresses ] if addresses.is_a?(Hash)
+      addresses.is_a?(Array) ? addresses : nil
+    end
+
+    def readable_addresses?(addresses)
+      return false unless addresses.is_a?(Array)
+
+      addresses.all? do |address|
+        address.is_a?(Hash) && (!address.key?("use") || address["use"].is_a?(String))
+      end
+    end
+
+    def residence?(address)
+      !address.key?("use") || RESIDENCE_USES.include?(address["use"])
+    end
+
+    # The five-digit ZIP, +:absent+ for no postalCode, or +:unreadable+.
+    def address_zip(address)
+      return :absent unless address.key?("postalCode")
+
+      value = address["postalCode"]
+      return :unreadable unless value.is_a?(String)
+
+      match = ADDRESS_ZIP.match(value)
+      match ? match[1] : :unreadable
+    end
+
+    def zips_outcome(zips)
+      return [ REASON_UNREADABLE_ADDRESS, [] ] if zips.include?(:unreadable)
+      return [ REASON_NO_ZIP, [] ] if zips.include?(:absent)
+
+      matched = zips.map { |zip| @communities_by_zip.fetch(zip, []) }
+      names = matched.flatten.uniq.sort
+      return [ REASON_MULTIPLE_COMMUNITIES, names ] if names.size > 1
+      return [ REASON_UNMATCHED_ZIP, [] ] if matched.any?(&:empty?)
+
+      [ nil, names ]
+    end
+
+    def write_community_determined(patient, name)
+      kept = without_community_extensions(patient)
+      kept << { "url" => Rook::Crs::Terminology::GPRA_COMMUNITY_EXT, "valueBoolean" => true }
+      kept << {
+        "url" => COMMUNITY_EXTENSION,
+        "extension" => [
+          { "url" => "community", "valueString" => name },
+          community_source
+        ]
+      }
+      patient["extension"] = kept
+    end
+
+    # Never placed in or out: the GPRA fact is removed, not written false.
+    def write_community_undetermined(patient, reason, candidates)
+      parts = [
+        { "url" => "status", "valueString" => COMMUNITY_UNDETERMINED_STATUS },
+        { "url" => "reason", "valueString" => reason }
+      ]
+      candidates.each { |name| parts << { "url" => "candidate", "valueString" => name } }
+      parts << community_source
+      kept = without_community_extensions(patient)
+      kept << { "url" => COMMUNITY_EXTENSION, "extension" => parts }
+      patient["extension"] = kept
+    end
+
+    # Unrelated extensions in their order. A malformed +extension+ that is
+    # neither a Hash nor an Array cannot be kept and starts a fresh list.
+    def without_community_extensions(patient)
+      extensions = extension_list(patient["extension"]) || []
+      extensions.reject { |entry| community_extension?(entry) }
+    end
+
+    def community_extension?(entry)
+      entry.is_a?(Hash) &&
+        [ Rook::Crs::Terminology::GPRA_COMMUNITY_EXT, COMMUNITY_EXTENSION ].include?(entry["url"])
+    end
+
+    def community_source
+      { "url" => "source", "valueString" => @version }
+    end
+
+    def community_undetermined_list(counts)
+      rows = counts.map do |(reason, candidates), count|
+        CommunityUndetermined.new(
+          reason: reason,
+          communities: candidates.map { |name| name.dup.freeze }.freeze,
+          count: count
+        )
+      end
+      rows.sort_by { |row| [ row.reason, row.communities ] }.freeze
     end
 
     def apply_resource(resource)
