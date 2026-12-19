@@ -46,22 +46,29 @@ module Rook
     # A file whose basename is in the ledger under a mapping name other than
     # the one now matching it (a renamed mapping, or one left out of the
     # run) fails ("already loaded under mapping <name>"), yields nothing and
+    # is not added to the ledger. A file the ledger lists under more than
+    # one mapping fails once ("claimed by more than one mapping in the
+    # ledger (<names>)"), before any other ledger check, yields nothing and
     # is not added to the ledger.
     #
     # A run has three phases, mappings in name order and files in period
     # order within each: (1) every append mapping's ledger files are
-    # verified and their visits and ids registered; (2) each replace mapping
-    # decides whether a newer new snapshot supersedes its ledger snapshot,
-    # which is never registered while one does, and a ledger snapshot that
-    # stays is registered; (3) new append files and chosen new replace
-    # snapshots are judged together in mapping name order, so a snapshot
-    # the run supersedes is never registered when anything else is judged,
-    # and new files of different mappings meet in name order. One visit
-    # is counted once: a file whose Encounters share a visit
-    # (Rook::Ingest.visit_key) or whose resources share a (resourceType, id)
-    # with a file registered earlier in the run, in any mapping, fails as
-    # restating it, yields nothing and is not added to the ledger, so a new
-    # file never displaces a verified ledger file.
+    # verified and their visits and ids registered; (2) each replace
+    # mapping's newest ledger snapshot is read and validated ("held"), and
+    # every held snapshot's visits and ids are reserved under it; then each
+    # replace mapping with a held snapshot settles: its newest new snapshot
+    # that restates nothing registered or reserved by another mapping
+    # supersedes the held one, else the held one stays and is registered,
+    # and its reservation is dropped; (3) new append files and the chosen
+    # new snapshots of replace mappings with nothing held are judged
+    # together in mapping name order, so new files of different mappings
+    # meet in name order. One visit is counted once: a file whose
+    # Encounters share a visit (Rook::Ingest.visit_key) or whose resources
+    # share a (resourceType, id) with a file registered earlier in the run,
+    # in any mapping, or with another mapping's reserved held snapshot,
+    # fails as restating it, yields nothing and is not added to the ledger,
+    # so a file of one mapping never displaces another mapping's verified
+    # snapshot.
     #
     # +append+: every loaded period stays active, and every period lies on
     # the PERIOD_DAYS grid of the mapping's earliest period among its ledger
@@ -147,16 +154,21 @@ module Rook
         @gaps = []
         @visits = {}
         @ids = {}
+        @reserved = { ids: {}, visits: {} }
         resources = []
         by_mapping = match(names)
 
         plans = @mappings.map { |mapping| plan(mapping, by_mapping.fetch(mapping.name, []), names) }
         replace, append = plans.partition { |plan| plan.mapping.load_mode == "replace" }
         verified = append.to_h { |plan| [ plan.mapping.name, verify_append_ledger(plan, names) ] }
+        held = replace.to_h { |plan| [ plan.mapping.name, hold(plan, names) ] }
+        held.each_value { |newest, snapshot| reserve(newest, snapshot) if snapshot }
         accepted = {}
         pending = {}
-        replace.each do |plan|
-          choice = choose_replace(plan, names)
+        holding, rest = replace.partition { |plan| held[plan.mapping.name].last }
+        holding.each { |plan| accepted[plan.mapping.name] = settle_replace(choose_replace(plan, *held[plan.mapping.name])) }
+        rest.each do |plan|
+          choice = choose_replace(plan, *held[plan.mapping.name])
           choice.chosen ? pending[plan.mapping.name] = choice : accepted[plan.mapping.name] = settle_replace(choice)
         end
         plans.each do |plan|
@@ -191,12 +203,19 @@ module Rook
         mappings.sort_by(&:name).freeze
       end
 
-      # Candidates per mapping name; unmatched and ambiguous entries, ledger
-      # files their mapping's pattern no longer matches, and files in the
-      # ledger under another mapping name are logged here.
+      # Candidates per mapping name; unmatched and ambiguous entries, files
+      # the ledger lists under more than one mapping, ledger files their
+      # mapping's pattern no longer matches, and files in the ledger under
+      # another mapping name are logged here.
       def match(names)
         by_mapping = Hash.new { |hash, key| hash[key] = [] }
         names.each do |name|
+          claims = @ledger.entries.filter_map { |entry| entry.mapping if entry.file == name }.uniq.sort
+          if claims.size > 1
+            log(name, nil, :failed, "claimed by more than one mapping in the ledger (#{claims.join(', ')})")
+            next
+          end
+
           stale = stale_entry(name)
           if stale
             log(name, stale.mapping, :failed, "no longer matches the file pattern", stale.period)
@@ -309,35 +328,52 @@ module Rook
         log(file, mapping.name, :failed, "period #{period.iso8601} overlaps or is off the weekly grid of #{clash.file}", period)
       end
 
-      # Second phase: the newest ledger snapshot (only when its period is
-      # the one its name carries) is read and validated but not registered.
-      # New snapshots newer than the newest ledger period are then admitted
-      # newest first, against what is registered so far; the first admitted
-      # is chosen. Restating the ledger snapshot is allowed because it is
-      # never registered while a newer snapshot is chosen.
-      def choose_replace(plan, names)
-        mapping = plan.mapping
+      # The newest ledger snapshot (only when its period is the one its name
+      # carries) and its resources when it reads and validates, or nil
+      # (logged). Nothing is registered.
+      def hold(plan, names)
         newest = plan.newest if plan.ledgered.include?(plan.newest)
-        held = newest && (names.include?(newest.file) ? check(mapping, newest) : log_missing(newest))
+        held = newest && (names.include?(newest.file) ? check(plan.mapping, newest) : log_missing(newest))
+        [ newest, held ]
+      end
+
+      # Reserves the visits and ids of a held snapshot under its entry, so a
+      # file of another mapping restating them fails until it settles.
+      def reserve(entry, resources)
+        resources.each do |resource|
+          @reserved[:ids][resource_key(resource)] ||= entry
+          visit = Ingest.visit_key(resource)
+          @reserved[:visits][visit] ||= entry if visit
+        end
+      end
+
+      # New snapshots newer than the newest ledger period are admitted
+      # newest first, against what is registered or reserved by another
+      # mapping; the first admitted is chosen. Restating its own held
+      # snapshot is allowed because that is never registered while a newer
+      # snapshot is chosen.
+      def choose_replace(plan, newest, held)
         newer, older = plan.fresh.sort_by { |candidate| [ candidate.period, candidate.file ] }.reverse
           .partition { |candidate| plan.bound.nil? || candidate.period > plan.bound }
         chosen = nil
-        chosen = admit(mapping, newer.shift) until chosen || newer.empty?
+        chosen = admit(plan.mapping, newer.shift) until chosen || newer.empty?
         Choice.new(plan: plan, newest: newest, held: held, chosen: chosen, rest: newer, older: older)
       end
 
-      # With nothing chosen this runs in the second phase, so a kept ledger
-      # snapshot is registered before any new file is judged. A chosen
-      # snapshot is committed in the third phase in mapping name order, so it
-      # meets new append files of earlier mappings as any new file does; if
-      # it now restates one, the rest of the newer snapshots are tried. The
-      # winner supersedes the ledger snapshot; with no winner that snapshot
-      # stays active if it restates nothing registered. Nothing else at or
-      # before the newest ledger period loads, so a failed newest snapshot
-      # never brings back an older one.
+      # A mapping with a held snapshot settles in the second phase, before
+      # any new append file is judged, and its reservation is dropped for
+      # what it registers. One with none and a chosen snapshot settles in
+      # the third phase in mapping name order, meeting new append files of
+      # earlier mappings as any new file does; if the chosen one now
+      # restates one, the rest of the newer snapshots are tried. The winner
+      # supersedes the held snapshot; with no winner that snapshot stays
+      # active if it restates nothing registered. Nothing else at or before
+      # the newest ledger period loads, so a failed newest snapshot never
+      # brings back an older one.
       def settle_replace(choice)
         plan = choice.plan
         mapping = plan.mapping
+        @reserved.each_value { |table| table.delete_if { |_, entry| entry.mapping == mapping.name } }
         newest = choice.newest
         chosen = choice.chosen
         if chosen && !restated?(mapping, chosen.entry.file, chosen.entry.period, chosen.resources)
@@ -432,16 +468,24 @@ module Rook
       end
 
       # True (logged) when a resource of +file+ shares a visit or a
-      # (resourceType, id) with a file accepted earlier in the run. The
-      # reason names only that file, never the patient.
+      # (resourceType, id) with a file accepted earlier in the run or a held
+      # snapshot another mapping reserves. The reason names only that file,
+      # never the patient.
       def restated?(mapping, file, period, resources)
-        earlier = resources.lazy
-          .flat_map { |resource| [ @ids[resource_key(resource)], @visits[Ingest.visit_key(resource)] ] }
-          .find(&:itself)
+        earlier = resources.lazy.flat_map do |resource|
+          id = resource_key(resource)
+          visit = Ingest.visit_key(resource)
+          [ @ids[id], @visits[visit], reserved(:ids, id, mapping), reserved(:visits, visit, mapping) ]
+        end.find(&:itself)
         return false unless earlier
 
         log(file, mapping.name, :failed, "restates a visit already loaded from #{earlier.file}", period)
         true
+      end
+
+      def reserved(table, key, mapping)
+        entry = @reserved[table][key]
+        entry unless entry.nil? || entry.mapping == mapping.name
       end
 
       def accept(entry, resources)
