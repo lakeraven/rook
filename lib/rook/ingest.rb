@@ -25,7 +25,10 @@ module Rook
   # a declared ReportMapping (Rook::Ingest::TabularFeed). The standard
   # supplemental registration file is a TabularFeed with a +registration+
   # mapping on the +:supplemental+ channel; Rook::Ingest::SupplementalJoin
-  # joins its rows to the primary Patients after +load+.
+  # joins its rows to the primary Patients after +load+. Only the sources the
+  # run declares as its supplemental registration file supply those values: a
+  # fact-shaped resource from any other feed is ignored. Identifiers join only
+  # as exact Strings ("0012" is not "12").
   #
   # Provenance contract (rook#72): each feed carries a SourceDescriptor, and
   # every resource a feed emits is stamped with that source's URI in

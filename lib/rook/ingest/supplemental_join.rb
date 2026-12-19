@@ -11,23 +11,36 @@ module Rook
     # Joins the supplemental registration facts (rook#157) a TabularFeed with
     # a +registration+ mapping yields to the Patients of the primary feed.
     #
-    # +apply+ takes the Array Rook::Ingest.load returned. A supplemental fact
-    # is an Observation whose +code.coding+ carries FACT_SYSTEM; its code must
-    # be one of ATTRIBUTES, its +valueCodeableConcept+ must carry that fact's
-    # value system and a String code, its +subject+ must be a Hash whose
-    # +identifier+ has String +system+ and +value+ and no +reference+, its
-    # +meta.source+ must be a Rook source URI, and it must carry the
-    # report-extract row lineage. Anything else shaped as a fact raises
-    # RejectedError; a fact is never skipped for being malformed.
+    # +apply+ takes the Array Rook::Ingest.load returned and
+    # +registration_sources:+, the Array of supplemental-channel
+    # SourceDescriptors the run declares as its supplemental registration file
+    # (possibly empty); anything else raises ArgumentError. A supplemental
+    # fact is an Observation from a declared source (its +meta.source+ names
+    # the id of one of +registration_sources+) whose +code.coding+ carries
+    # FACT_SYSTEM. Its code must be one of ATTRIBUTES, its
+    # +valueCodeableConcept+ must carry that fact's value system and a String
+    # code, its +subject+ must be a Hash whose +identifier+ has String
+    # +system+ and +value+ and no +reference+, and it must carry the
+    # report-extract row lineage. A fact from a declared source that breaks
+    # any of these raises RejectedError; a fact is never skipped for being
+    # malformed.
     #
-    # A resource carrying the document_extracted channel tag
-    # (Rook::ExtractedEvidence.document_extracted?) is never a fact, whatever
-    # its shape: it is not parsed and passes through as is. Untagged facts are
-    # still recognised by shape, whatever feed they came from. A tagged Patient is never joined to: its identifiers match no row,
-    # and it is always unknown and marked, confirmed or not.
+    # Facts come only from declared sources. A resource from any other source,
+    # or with no +meta.source+, is never a fact whatever its shape: it is not
+    # parsed, never raises, passes through as is and in place, and is not
+    # reported as unmatched. A resource carrying the document_extracted
+    # channel tag (Rook::ExtractedEvidence.document_extracted?) is never a
+    # fact either. A tagged Patient is never joined to: its identifiers match
+    # no row, and it is always unknown and marked, confirmed or not.
+    #
+    # Ids are exact Strings and are never coerced. A Patient whose +id+ is not
+    # a non-empty String is never joined to: it is unknown, marked, and listed
+    # in +unknown_patients+ with its id as given. Result#value looks up the
+    # exact id it is given, so 12 never finds Patient "12".
     #
     # A fact resolves to a Patient when that Patient's +identifier+ has an
-    # entry with exactly the same +system+ and +value+ strings. The result's
+    # entry with exactly the same +system+ and +value+ strings ("0012" is not
+    # "12", nor the Integer 12). The result's
     # +resources+ keep input order: a resolved fact is a copy whose subject
     # gains +reference+ "Patient/<id>" (the identifier stays); an unmatched
     # fact is left out and its row reported in +unmatched+; a Patient no fact
@@ -68,21 +81,26 @@ module Rook
           code = ATTRIBUTES.fetch(attribute) do
             raise ArgumentError, "unknown supplemental attribute #{attribute.inspect}"
           end
-          @values.dig(patient_id.to_s, code)
+          @values.dig(patient_id, code)
         end
       end
 
       Fact = Data.define(:index, :code, :value, :identifier, :row_key)
       private_constant :Fact
 
-      def self.apply(resources)
-        new(resources).result
+      def self.apply(resources, registration_sources:)
+        new(resources, registration_sources).result
       end
 
-      def initialize(resources)
+      def initialize(resources, registration_sources)
         raise ArgumentError, "resources must be an Array" unless resources.is_a?(Array)
+        unless registration_sources.is_a?(Array) &&
+            registration_sources.all? { |source| source.is_a?(SourceDescriptor) && source.supplemental? }
+          raise ArgumentError, "registration_sources must be an Array of supplemental Rook::SourceDescriptors"
+        end
 
         @input = resources
+        @registration_ids = registration_sources.map(&:id)
       end
 
       def result
@@ -94,10 +112,7 @@ module Rook
         resolved, values, unmatched = resolve(facts, index)
         reject_conflicting_beneficiary(patients, values)
 
-        unknown = patients.filter_map do |patient|
-          id = patient_id(patient)
-          id if extracted?(patient) || !values.key?(id)
-        end
+        unknown = patients.filter_map { |patient| patient["id"] if undetermined?(patient, values) }
         Result.new(
           resources: output(resolved, values),
           values: values,
@@ -113,17 +128,27 @@ module Rook
       end
 
       def patient_id(patient)
-        patient["id"].to_s
+        patient["id"]
+      end
+
+      # Only an untagged Patient whose id is a non-empty String can be joined to.
+      def joinable?(patient)
+        id = patient_id(patient)
+        !extracted?(patient) && id.is_a?(String) && !id.empty?
+      end
+
+      def undetermined?(patient, values)
+        !joinable?(patient) || !values.key?(patient_id(patient))
       end
 
       def extracted?(resource)
         Rook::ExtractedEvidence.document_extracted?(resource)
       end
 
-      # [system, value] => the distinct ids of the untagged Patients carrying it.
+      # [system, value] => the distinct ids of the joinable Patients carrying it.
       def identifier_index(patients)
         index = Hash.new { |hash, key| hash[key] = [] }
-        patients.reject { |patient| extracted?(patient) }.each do |patient|
+        patients.select { |patient| joinable?(patient) }.each do |patient|
           id = patient_id(patient)
           list_of(patient["identifier"]).each do |entry|
             next unless entry.is_a?(Hash) && entry["system"].is_a?(String) && entry["value"].is_a?(String)
@@ -137,7 +162,17 @@ module Rook
 
       def fact?(resource)
         resource.is_a?(Hash) && resource["resourceType"] == "Observation" &&
-          !extracted?(resource) && fact_codings(resource).any?
+          !extracted?(resource) && fact_codings(resource).any? && declared_source?(resource)
+      end
+
+      def declared_source?(resource)
+        @registration_ids.include?(source_id(resource))
+      end
+
+      def source_id(resource)
+        meta = resource["meta"]
+        uri = meta["source"] if meta.is_a?(Hash)
+        SourceDescriptor.id_from_uri(uri) if uri.is_a?(String)
       end
 
       def fact_codings(resource)
@@ -178,11 +213,8 @@ module Rook
         unless lineage && lineage[:extract].is_a?(String) && lineage[:row].is_a?(Integer)
           reject_fact(index, "has no supplemental file row lineage")
         end
-        source_id = SourceDescriptor.id_from_uri(resource.dig("meta", "source"))
-        reject_fact(index, "has no source") unless source_id
-
         Value.new(
-          code: coding["code"], system: system, source_id: source_id,
+          code: coding["code"], system: system, source_id: source_id(resource),
           extract: lineage[:extract], row: lineage[:row],
           mapping: lineage[:mapping], mapping_version: lineage[:mapping_version]
         )
@@ -279,7 +311,7 @@ module Rook
             with_reference(resource, resolved.fetch(i))
           elsif fact?(resource)
             nil
-          elsif patient?(resource) && (extracted?(resource) || !values.key?(patient_id(resource)))
+          elsif patient?(resource) && undetermined?(resource, values)
             with_undetermined_marker(resource)
           else
             resource

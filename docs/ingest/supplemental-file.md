@@ -42,11 +42,20 @@ urn:example:rook:synthetic-chart,P2,01,D
 Each row joins to one Patient of the Bulk FHIR export by identifier: the row's
 `patient_identifier_system` and `patient_identifier` must equal, character for
 character, the `system` and `value` of one entry in that Patient's
-`identifier` list. Case and spacing count: `P1` does not match `p1`. Any of the
-Patient's identifiers can be used, but use one system consistently.
+`identifier` list. Identifiers match exactly as text: case, spacing and
+leading zeros all count, so `P1` does not match `p1` and `0012` does not match
+`12`. An identifier value or Patient id in the export that is a number rather
+than text never matches a row. Any of the Patient's identifiers can be used,
+but use one system consistently.
 
 The join is not by FHIR resource id and never guesses. A row that matches no
 Patient is reported (see below); it does not attach to anyone.
+
+Only the file the run declares as its supplemental registration file supplies
+the beneficiary classification and eligibility status. A value that looks the
+same in any other feed, including the Bulk FHIR export itself or a report
+extract, is ignored: it sets nothing, and a patient with no row in the
+declared file stays "could not determine".
 
 Anything extracted from a document is never read as one of these registration
 facts, confirmed or not. A patient known only from document-extracted evidence
