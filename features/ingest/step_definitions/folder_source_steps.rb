@@ -205,7 +205,7 @@ end
 
 When("a file without {string} is in the folder") do |column|
   @good_file = write_folder_file(@folder_mapping, "2027-01-04", %w[pt-0001])
-  @bad_file = write_folder_file(@folder_mapping, "2027-01-11", %w[pt-0002], header: FOLDER_HEADER - [ column ])
+  @bad_file = write_folder_file(@folder_mapping, "2027-01-11", %w[pt-0002], header: FolderSourceWorld::FOLDER_HEADER - [ column ])
   @missing_column = column
   run_folder_source([ @folder_mapping ])
 end
@@ -238,7 +238,7 @@ When("a run finishes") do
     write_folder_file(patients, "2027-01-04", %w[pt-0002]),
     write_folder_file(encounters, "2027-01-04", %w[pt-0003])
   ]
-  @expected_failed = write_folder_file(appointments, "2027-01-11", %w[pt-0004], header: FOLDER_HEADER - [ "visit_date" ])
+  @expected_failed = write_folder_file(appointments, "2027-01-11", %w[pt-0004], header: FolderSourceWorld::FOLDER_HEADER - [ "visit_date" ])
   File.write(File.join(folder_dir, "notes.txt"), "weekly notes\n")
   FileUtils.mkdir_p(File.join(folder_dir, "archive"))
   File.write(File.join(folder_dir, "archive", "appointments_2026-12-28.csv"), "old\n")

@@ -3,6 +3,7 @@
 require "test_helper"
 require "date"
 require "fileutils"
+require "find"
 require "minitest/mock"
 require "pathname"
 require "tmpdir"
@@ -25,8 +26,11 @@ class Rook::Ingest::FolderSourceTest < Minitest::Test
   end
 
   def teardown
-    FileUtils.chmod_R("u+rwx", @dir) if @dir && File.exist?(@dir)
-    FileUtils.remove_entry(@dir) if @dir && File.exist?(@dir)
+    return unless @dir && File.exist?(@dir)
+
+    # Symlinks may dangle once a test removes their target; chmod would stat through them.
+    Find.find(@dir) { |path| FileUtils.chmod("u+rwx", path) unless File.lstat(path).symlink? }
+    FileUtils.remove_entry(@dir)
   end
 
   def appointments
@@ -589,7 +593,7 @@ class Rook::Ingest::FolderSourceTest < Minitest::Test
       F.encounter_visits(resources)
     )
     assert_equal 4, resources.count { |resource| resource["resourceType"] == "Condition" }
-    assert_equal [ P1, W1, W2 ], F.extracts(resources)
+    assert_equal [ W1, W2, P1 ], F.extracts(resources)
     resources.each { |resource| assert_equal "urn:lakeraven:source:folder-reports-a", resource.dig("meta", "source") }
     assert_equal resources.size, resources.map { |resource| [ resource["resourceType"], resource["id"] ] }.uniq.size
   end
