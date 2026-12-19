@@ -1,0 +1,7 @@
+schema_version: "1"
+kind: "program"
+program: "hrsa-uds"
+issuer: "Health Resources and Services Administration, Bureau of Primary Health Care"
+jurisdiction: "US federal"
+release_cadence: "annual manual, one per calendar reporting year"
+source_terms: "US federal work, public domain"

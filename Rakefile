@@ -233,3 +233,35 @@ namespace :evidence do
     puts "no owner or contact lines under docs/measures/evidence"
   end
 end
+
+# Measure definitions as data (rook#232). The same code as bin/measure-definitions;
+# PROGRAM and RELEASE default to the one release there is.
+module DefinitionsTasks
+  module_function
+
+  def run(command, release: true)
+    require "rook/definitions"
+    require "rook/definition_programs"
+
+    argv = release ? [ command, ENV.fetch("PROGRAM", "ihs-crs"), ENV.fetch("RELEASE", "26.0") ] : [ command ]
+    status = Rook::Definitions::Cli.run(argv)
+    abort unless status.zero?
+  end
+end
+
+namespace :definitions do
+  desc "Extract the definitions from the pinned rendering into definitions/ (PROGRAM, RELEASE)"
+  task :extract do
+    DefinitionsTasks.run("extract")
+  end
+
+  desc "Write definitions/definitions.lock.json, which pins the fixed set of shared files"
+  task :lock do
+    DefinitionsTasks.run("lock", release: false)
+  end
+
+  desc "Fail when the committed definitions differ from a fresh extraction or break a lock (PROGRAM, RELEASE)"
+  task :check do
+    DefinitionsTasks.run("check")
+  end
+end

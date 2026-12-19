@@ -57,7 +57,7 @@ class ReleaseClaimsHardeningTest < Minitest::Test
   SOFT_HYPHEN = "\u00AD"
   I_DIAERESIS = "\u00EF"
 
-  CHANGELOG_RELEASED_ADDED = [ "## [0.1.0] - 2026-12-07", "### Added" ].freeze
+  CHANGELOG_RELEASED_ADDED = [ "## [0.1.0] - 2026-12-18", "### Added" ].freeze
   CHANGELOG_UNRELEASED_CHANGED = [ "## [Unreleased]", "### Changed" ].freeze
 
   # --- README helpers ---------------------------------------------------------
@@ -129,13 +129,20 @@ class ReleaseClaimsHardeningTest < Minitest::Test
   end
 
   # The committed CHANGELOG with `bullet` as the first bullet of `subsection`
-  # in the entry headed `version_heading`.
+  # in the entry headed `version_heading`. When that entry has no such
+  # subsection, the subsection heading and the bullet go right after the
+  # entry heading.
   def changelog_with_bullet(version_heading, subsection, bullet)
     lines = changelog.lines
     entry = lines.index { |line| line.chomp == version_heading }
     refute_nil entry, "committed CHANGELOG has no line #{version_heading.inspect}"
-    offset = lines[(entry + 1)..].index { |line| line.chomp == subsection }
-    refute_nil offset, "committed CHANGELOG has no #{subsection.inspect} under #{version_heading.inspect}"
+    body = lines[(entry + 1)..]
+    entry_end = body.index { |line| line.start_with?("## ") } || body.size
+    offset = body[0...entry_end].index { |line| line.chomp == subsection }
+    if offset.nil?
+      return (lines[0..entry] + [ "\n", "#{subsection}\n", "\n", "#{bullet}\n" ] + body).join
+    end
+
     index = entry + 1 + offset
     (lines[0..index] + [ "\n", "#{bullet}\n" ] + lines[(index + 1)..]).join
   end
@@ -166,6 +173,12 @@ class ReleaseClaimsHardeningTest < Minitest::Test
 
   def test_guard_committed_changelog_validates
     validate_changelog!(changelog)
+  end
+
+  def test_guard_changelog_with_a_plain_bullet_validates
+    [ CHANGELOG_RELEASED_ADDED, CHANGELOG_UNRELEASED_CHANGED ].each do |version_heading, subsection|
+      validate_changelog!(changelog_with_bullet(version_heading, subsection, "- A plain synthetic change."))
+    end
   end
 
   def test_guard_committed_readme_and_changelog_are_pure_ascii

@@ -18,6 +18,12 @@ module Rook
   #                     export, so a report pull is never mistaken for the
   #                     platform's API feed.
   #
+  # +:document_extracted+:: evidence extracted from a document (rook#202).
+  #                     Every resource such a feed emits is tagged in
+  #                     +meta.tag+ with CHANNEL_TAG_SYSTEM / +document_extracted+
+  #                     and counts toward a measure only once a person confirms
+  #                     it (see Rook::ExtractedEvidence).
+  #
   # Keeping the channels distinguishable per resource is what lets measure
   # evaluation and UDS table generation substantiate which channel and
   # platform contributed a data element — quality-measure certification and
@@ -40,7 +46,11 @@ module Rook
     # token is accepted so a new platform doesn't require a Rook release.
     KNOWN_PLATFORMS = %i[rpms epic nextgen greenway ecw cerner].freeze
 
-    CHANNELS = %i[primary_fhir supplemental report_extract].freeze
+    CHANNELS = %i[primary_fhir supplemental report_extract document_extracted].freeze
+
+    # +meta.tag+ system for the channel tag stamped on document_extracted
+    # resources.
+    CHANNEL_TAG_SYSTEM = "urn:lakeraven:source-channel"
 
     # +meta.source+ is a URI in FHIR; stamp source ids under this scheme.
     URI_PREFIX = "urn:lakeraven:source:"
@@ -82,6 +92,10 @@ module Rook
 
     def report_extract?
       channel == :report_extract
+    end
+
+    def document_extracted?
+      channel == :document_extracted
     end
 
     # URI form used to stamp resources' +meta.source+, so lineage survives on
