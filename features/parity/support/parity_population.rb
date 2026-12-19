@@ -13,6 +13,11 @@ module ParityHarness
   # patient's visits, and the YYYY-MM-DD written in resulted (the stored
   # string, offset kept) must equal that visit's date. The comparison uses
   # those written digits and does not convert the timestamp to UTC.
+  # dentals and exams (rook#150) are optional lists of { code:, visit: }
+  # rows. dentals carry the four-digit RPMS Dental/ADA code as the twin
+  # stores it ("0180"); exams carry the PCC exam code ("30"). visit names one
+  # of the patient's visits. Unlike the other lists, an absent key is an empty
+  # list, so a reader never has to tell absent from empty.
   class ParityPopulation
     DEFAULT_PATH = File.expand_path("../population/population.yml", __dir__).freeze
     NAME_PREFIX = "ZZROOKPARITY,"
@@ -28,10 +33,10 @@ module ParityHarness
     LAB_UNITS = [ "%", "mmol/mol" ].freeze
     COHORTS = %w[
       baseline age-boundary taxonomy-edge mid-period-change visit-window-boundary beneficiary-fence
-      community-fence
+      community-fence dental
     ].freeze
     REQUIRED_KEYS = %w[parity_id name sex dob beneficiary community visits].freeze
-    OPTIONAL_KEYS = %w[cohorts povs problems labs vitals deceased].freeze
+    OPTIONAL_KEYS = %w[cohorts povs problems labs vitals deceased dentals exams].freeze
     TOP_KEYS = %w[period communities patients].freeze
     PERIOD_KEYS = %w[start end].freeze
     COMMUNITY_KEYS = %w[name gpra_taxonomy].freeze
@@ -40,7 +45,11 @@ module ParityHarness
     POV_KEYS = %w[code visit snomed_ct].freeze
     PROBLEM_KEYS = %w[code status entered onset snomed_ct].freeze
     LAB_KEYS = %w[loinc value unit resulted visit].freeze
-    LIST_KEYS = %w[povs problems labs vitals cohorts].freeze
+    DENTAL_KEYS = %w[code visit].freeze
+    EXAM_KEYS = %w[code visit].freeze
+    DENTAL_CODE = /\A\d{4}\z/
+    EXAM_CODE = /\A\d{2}\z/
+    LIST_KEYS = %w[povs problems labs vitals cohorts dentals exams].freeze
     SEXES = %w[F M].freeze
     SERVICE_CATEGORIES = %w[A H].freeze
     VITAL_TYPES = %w[BP PHQ9].freeze
@@ -50,7 +59,7 @@ module ParityHarness
 
     Patient = Data.define(
       :parity_id, :name, :sex, :dob, :beneficiary, :community, :cohorts,
-      :visits, :povs, :problems, :labs, :vitals, :deceased
+      :visits, :povs, :problems, :labs, :vitals, :deceased, :dentals, :exams
     )
     attr_reader :period, :patients, :communities, :gpra_communities, :content_hash
 
@@ -168,7 +177,9 @@ module ParityHarness
         community: community, cohorts: string_list(raw["cohorts"], id), visits: visits,
         povs: facts(raw, "povs", id, visits), problems: facts(raw, "problems", id, visits),
         labs: facts(raw, "labs", id, visits), vitals: facts(raw, "vitals", id, visits),
-        deceased: deceased
+        deceased: deceased,
+        dentals: coded_rows(raw, "dentals", id, visits, DENTAL_KEYS, DENTAL_CODE, "dental"),
+        exams: coded_rows(raw, "exams", id, visits, EXAM_KEYS, EXAM_CODE, "exam")
       )
     end
 
@@ -222,6 +233,27 @@ module ParityHarness
 
       copy_rows(raw[key], id, key).map { |row|
         check_fact(key, row, id, visits)
+        row.freeze
+      }.freeze
+    end
+
+    # dentals and exams: absent or nil is an empty list. Present rows are
+    # copied, checked, and frozen.
+    def coded_rows(raw, key, id, visits, allowed, pattern, kind)
+      return [].freeze if !raw.key?(key) || raw[key].nil?
+
+      visit_keys = visits.map { |visit| visit["key"] }
+      copy_rows(raw[key], id, key).map { |row|
+        reject_unknown_keys(row, allowed, "#{id} #{kind}")
+        code = row["code"]
+        raise ArgumentError, "#{id} #{kind} is missing a code" if code.nil?
+        unless code.is_a?(String) && code.match?(pattern)
+          raise ArgumentError, "#{id} #{kind} code #{code.inspect} is not a #{kind} code"
+        end
+        unless visit_keys.include?(row["visit"])
+          raise ArgumentError, "#{id} #{kind} references missing visit #{row["visit"].inspect}"
+        end
+
         row.freeze
       }.freeze
     end

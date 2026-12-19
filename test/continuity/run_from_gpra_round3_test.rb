@@ -654,6 +654,7 @@ class Rook::Continuity::RunFromGpraRound3Test < Minitest::Test
       "category" => [ { "coding" => [ { "system" => OBS_CATEGORY, "code" => "vital-signs" } ] } ],
       "code" => { "coding" => [ { "system" => T::LOINC, "code" => "85354-9" } ] },
       "subject" => { "reference" => "Patient/#{patient_id}" },
+      "encounter" => { "reference" => "Encounter/enc-#{patient_id}" },
       "effectiveDateTime" => date.iso8601,
       "component" => [
         { "code" => { "coding" => [ { "system" => T::LOINC, "code" => "8480-6" } ] },

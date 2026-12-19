@@ -90,6 +90,24 @@ module Rook
         @population.patients.size
       end
 
+      # rook#202: extracted evidence nobody confirmed, as the population lists
+      # it (empty for a population that predates the list).
+      def excluded_unconfirmed
+        @population.respond_to?(:excluded_unconfirmed) ? Array(@population.excluded_unconfirmed) : []
+      end
+
+      def complete?
+        incomplete_reasons.empty?
+      end
+
+      def incomplete_reasons
+        count = excluded_unconfirmed.size
+        return [] if count.zero?
+
+        [ "could not determine #{count} #{count == 1 ? 'resource' : 'resources'} extracted from a document: " \
+          "excluded from every measure until a person confirms #{count == 1 ? 'it' : 'them'}" ]
+      end
+
       # One Rook::MeasureResult per measure (MeasureReport-backed). The clinic
       # label rides on each MeasureReport as its reporter identity.
       def results

@@ -1,0 +1,218 @@
+{
+  "resourceType": "Measure",
+  "url": "https://rook.lakeraven.com/fhir/Measure/ihs-crs-screening-brief-intervention-and-referral-to-treatment-sbirt",
+  "version": "26.0",
+  "title": "Screening, Brief Intervention, and Referral to Treatment (SBIRT)",
+  "status": "active",
+  "scoring": {
+    "coding": [
+      {
+        "system": "http://terminology.hl7.org/CodeSystem/measure-scoring",
+        "code": "proportion"
+      }
+    ]
+  },
+  "relatedArtifact": [
+    {
+      "type": "citation",
+      "label": "ihs-crs 26.0 §2.5.2",
+      "display": "IHS Clinical Reporting System (BGP), National GPRA/GPRAMA Report, Performance Measure List and Definitions, Version 26.0, March 2026",
+      "citation": "IHS Clinical Reporting System (BGP), National GPRA/GPRAMA Report, Performance Measure List and Definitions, Version 26.0, March 2026, section 2.5.2, pages 68-71. PDF sha256 3f30ad4409e88c352be53e79082e77cc225f5462a09eaf5aa4441ca84586a4a4",
+      "url": "https://www.ihs.gov/sites/crs/themes/responsive2017/display_objects/documents/crsv26/GPRAMeasuresV260.pdf"
+    }
+  ],
+  "group": [
+    {
+      "code": {
+        "coding": [
+          {
+            "system": "https://rook.lakeraven.com/fhir/CodeSystem/definition-clause-id",
+            "code": "screening-brief-intervention-and-referral-to-treatment-sbirt#numerator-1"
+          }
+        ]
+      },
+      "population": [
+        {
+          "extension": [
+            {
+              "url": "https://rook.lakeraven.com/fhir/StructureDefinition/definition-clause-id",
+              "valueString": "screening-brief-intervention-and-referral-to-treatment-sbirt#denominator-1"
+            }
+          ],
+          "code": {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/measure-population",
+                "code": "denominator"
+              }
+            ]
+          },
+          "description": "Active Clinical Plus BH patients age 9 through 75 years who screened positive for risky or harmful alcohol use during the Report Period.",
+          "criteria": {
+            "language": "text/plain",
+            "reference": "urn:rook:definitions:ihs-crs:26.0:screening-brief-intervention-and-referral-to-treatment-sbirt#denominator-1"
+          }
+        },
+        {
+          "extension": [
+            {
+              "url": "https://rook.lakeraven.com/fhir/StructureDefinition/definition-clause-id",
+              "valueString": "screening-brief-intervention-and-referral-to-treatment-sbirt#denominator-2"
+            }
+          ],
+          "code": {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/measure-population",
+                "code": "denominator"
+              }
+            ]
+          },
+          "description": "User Population patients age 9 through 75 years.",
+          "criteria": {
+            "language": "text/plain",
+            "reference": "urn:rook:definitions:ihs-crs:26.0:screening-brief-intervention-and-referral-to-treatment-sbirt#denominator-2"
+          }
+        },
+        {
+          "extension": [
+            {
+              "url": "https://rook.lakeraven.com/fhir/StructureDefinition/definition-clause-id",
+              "valueString": "screening-brief-intervention-and-referral-to-treatment-sbirt#denominator-3"
+            }
+          ],
+          "code": {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/measure-population",
+                "code": "denominator"
+              }
+            ]
+          },
+          "description": "User Population patients age 9 through 75 years who screened positive for risky or harmful alcohol use during the Report Period.",
+          "criteria": {
+            "language": "text/plain",
+            "reference": "urn:rook:definitions:ihs-crs:26.0:screening-brief-intervention-and-referral-to-treatment-sbirt#denominator-3"
+          }
+        },
+        {
+          "extension": [
+            {
+              "url": "https://rook.lakeraven.com/fhir/StructureDefinition/definition-clause-id",
+              "valueString": "screening-brief-intervention-and-referral-to-treatment-sbirt#numerator-1"
+            }
+          ],
+          "code": {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/measure-population",
+                "code": "numerator"
+              }
+            ]
+          },
+          "description": "Patients screened at an Ambulatory or Telemedicine visit for risky or harmful alcohol use (with Denominator 1). A. Patients screened positive for risky or harmful alcohol use. B. Patients provided a brief negotiated interview (BNI) or Brief Intervention (BI) at an Ambulatory or Telemedicine visit within seven days of screen.",
+          "criteria": {
+            "language": "text/plain",
+            "reference": "urn:rook:definitions:ihs-crs:26.0:screening-brief-intervention-and-referral-to-treatment-sbirt#numerator-1"
+          }
+        }
+      ]
+    },
+    {
+      "code": {
+        "coding": [
+          {
+            "system": "https://rook.lakeraven.com/fhir/CodeSystem/definition-clause-id",
+            "code": "screening-brief-intervention-and-referral-to-treatment-sbirt#numerator-2"
+          }
+        ]
+      },
+      "population": [
+        {
+          "extension": [
+            {
+              "url": "https://rook.lakeraven.com/fhir/StructureDefinition/definition-clause-id",
+              "valueString": "screening-brief-intervention-and-referral-to-treatment-sbirt#denominator-1"
+            }
+          ],
+          "code": {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/measure-population",
+                "code": "denominator"
+              }
+            ]
+          },
+          "description": "Active Clinical Plus BH patients age 9 through 75 years who screened positive for risky or harmful alcohol use during the Report Period.",
+          "criteria": {
+            "language": "text/plain",
+            "reference": "urn:rook:definitions:ihs-crs:26.0:screening-brief-intervention-and-referral-to-treatment-sbirt#denominator-1"
+          }
+        },
+        {
+          "extension": [
+            {
+              "url": "https://rook.lakeraven.com/fhir/StructureDefinition/definition-clause-id",
+              "valueString": "screening-brief-intervention-and-referral-to-treatment-sbirt#denominator-2"
+            }
+          ],
+          "code": {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/measure-population",
+                "code": "denominator"
+              }
+            ]
+          },
+          "description": "User Population patients age 9 through 75 years.",
+          "criteria": {
+            "language": "text/plain",
+            "reference": "urn:rook:definitions:ihs-crs:26.0:screening-brief-intervention-and-referral-to-treatment-sbirt#denominator-2"
+          }
+        },
+        {
+          "extension": [
+            {
+              "url": "https://rook.lakeraven.com/fhir/StructureDefinition/definition-clause-id",
+              "valueString": "screening-brief-intervention-and-referral-to-treatment-sbirt#denominator-3"
+            }
+          ],
+          "code": {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/measure-population",
+                "code": "denominator"
+              }
+            ]
+          },
+          "description": "User Population patients age 9 through 75 years who screened positive for risky or harmful alcohol use during the Report Period.",
+          "criteria": {
+            "language": "text/plain",
+            "reference": "urn:rook:definitions:ihs-crs:26.0:screening-brief-intervention-and-referral-to-treatment-sbirt#denominator-3"
+          }
+        },
+        {
+          "extension": [
+            {
+              "url": "https://rook.lakeraven.com/fhir/StructureDefinition/definition-clause-id",
+              "valueString": "screening-brief-intervention-and-referral-to-treatment-sbirt#numerator-2"
+            }
+          ],
+          "code": {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/measure-population",
+                "code": "numerator"
+              }
+            ]
+          },
+          "description": "Patients provided a Brief Negotiated Interview (BNI) or Brief Intervention (BI) at an Ambulatory or Telemedicine visit within seven days of screen (with Denominators 2 and 3). A. Patients who received a BNI/BI on same day as screen. B. Patients who received a BNI/BI one to three days after screen. C. Patients who received a BNI/BI four to seven days after screen. D. Patients who were referred treatment within seven days of screen.",
+          "criteria": {
+            "language": "text/plain",
+            "reference": "urn:rook:definitions:ihs-crs:26.0:screening-brief-intervention-and-referral-to-treatment-sbirt#numerator-2"
+          }
+        }
+      ]
+    }
+  ]
+}

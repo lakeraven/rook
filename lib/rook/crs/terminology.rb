@@ -15,9 +15,17 @@ module Rook
       SNOMED = "http://snomed.info/sct"
       LOINC = "http://loinc.org"
       CPT = "http://www.ama-assn.org/go/cpt"
+      CVX = "http://hl7.org/fhir/sid/cvx"
+      ICD9 = "http://hl7.org/fhir/sid/icd-9-cm"
 
       IHS_BENEFICIARY_EXT = "https://terminology.lakeraven.com/StructureDefinition/ihs-beneficiary-class"
       GPRA_COMMUNITY_EXT = "https://terminology.lakeraven.com/StructureDefinition/gpra-community"
+      # DEMO/test patient flag (CRS 26.0 §1.2.1,
+      # docs/measures/evidence/crs-v26/spec/populations.txt): membership in the
+      # RPMS Demo/Test Patient Search Template (DPST), carried as valueBoolean.
+      # The adapter resolves DPST membership; Rook only reads the flag.
+      # Provisional (see docs/measures/fhir-mapping.md).
+      DEMO_PATIENT_EXT = "https://terminology.lakeraven.com/StructureDefinition/rpms-demo-patient"
       CLINIC_CODE_SYSTEM = "https://terminology.lakeraven.com/CodeSystem/ihs-clinic-code"
       MEASUREMENT_TYPE_SYSTEM = "https://terminology.lakeraven.com/CodeSystem/rpms-measurement-type"
       BH_EXAM_SYSTEM = "https://terminology.lakeraven.com/CodeSystem/bh-exam"
@@ -30,6 +38,11 @@ module Rook
       SUPPLEMENTAL_FACT_SYSTEM = "https://terminology.lakeraven.com/CodeSystem/ihs-supplemental-fact"
       # The beneficiary-class fact's valueCodeableConcept coding system.
       BENEFICIARY_CLASS_SYSTEM = "https://terminology.lakeraven.com/CodeSystem/ihs-beneficiary-class"
+      IMMUNIZATION_CONTRAINDICATION_SYSTEM =
+        "https://terminology.lakeraven.com/CodeSystem/rpms-immunization-contraindication"
+      ALLERGY_CLINICAL_SYSTEM = "http://terminology.hl7.org/CodeSystem/allergyintolerance-clinical"
+      ALLERGY_VERIFICATION_SYSTEM = "http://terminology.hl7.org/CodeSystem/allergyintolerance-verification"
+      PCC_REFUSAL_REASON_SYSTEM = "https://terminology.lakeraven.com/CodeSystem/pcc-refusal-reason"
 
       # [SURVEILLANCE DIABETES]: ICD-10 E10.* through E13.* (§2.1.2.5).
       DIABETES_ICD10_PREFIXES = %w[E10 E11 E12 E13].freeze
@@ -121,6 +134,27 @@ module Rook
       # [BGP TOPICAL FLUORIDE DXS] (TF^BGP0D3A; §2.2.3.5).
       FLUORIDE_DXS = %w[Z29.3].freeze
 
+      # -- Influenza (§2.3.1; rook#256; M: CRS 26.0 BGP0D3, BGP0D37, BGP0UTL1) --
+      # The lists are the §2.3.1.5 text, not the CRS twin's taxonomy, which
+      # adds CVX 338 to [BGP FLU IZ CVX CODES] (docs/measures/influenza.md).
+
+      # [BGP FLU IZ CVX CODES] (§2.3.1.5).
+      INFLUENZA_CVX_CODES = %w[
+        15 16 88 111 123 125 126 127 128 135 140 141 144 149 150 151 153 155
+        158 160 161 166 168 171 185 186 194 197 200 201 202 205 231 320 333
+      ].freeze
+
+      # [BGP CPT FLU] (§2.3.1.5): 90630, 90653-90664, 90666, 90668, 90672-90674,
+      # 90682, 90685-90689, 90694, 90724, 90756, G0008, G8108, Q2034-Q2039.
+      INFLUENZA_CPT_CODES = (
+        %w[90630] + ("90653".."90664").to_a + %w[90666 90668] + ("90672".."90674").to_a +
+        %w[90682] + ("90685".."90689").to_a + %w[90694 90724 90756 G0008 G8108] +
+        ("Q2034".."Q2039").to_a
+      ).freeze
+
+      # [BGP FLU IZ DXS]: the old ICD-9 POVs (§2.3.1.5).
+      INFLUENZA_ICD9_DXS = %w[V04.8 V04.81].freeze
+
       module_function
 
       def diabetes_code?(system, code)
@@ -175,6 +209,18 @@ module Rook
 
       def fluoride_dx?(system, code)
         system == ICD10 && FLUORIDE_DXS.include?(code)
+      end
+
+      def influenza_cvx?(system, code)
+        system == CVX && code.is_a?(String) && INFLUENZA_CVX_CODES.include?(code)
+      end
+
+      def influenza_cpt?(system, code)
+        system == CPT && code.is_a?(String) && INFLUENZA_CPT_CODES.include?(code)
+      end
+
+      def influenza_dx?(system, code)
+        system == ICD9 && code.is_a?(String) && INFLUENZA_ICD9_DXS.include?(code)
       end
 
       def d_code_in?(code, ranges)

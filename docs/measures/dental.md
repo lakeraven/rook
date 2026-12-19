@@ -1,5 +1,19 @@
 # Dental: Access, Sealants, Topical Fluoride (CRS 26.0; §2.2.1–2.2.3)
 
+Clause ids (CRS 26.0):
+
+- §1.2.3.1: `populations#criterion-1.2.3.1-1`, `populations#criterion-1.2.3.1-2`, `populations#criterion-1.2.3.1-3`, `populations#criterion-1.2.3.1-4`
+- §1.2.1: `populations#criterion-1.2.1-2`
+- §2.2.1.3: `access-to-dental-services#denominator-1`
+- §2.2.1.4: `access-to-dental-services#numerator-1`
+- §2.2.1.5: `access-to-dental-services#definition-documented-dental-visit`
+- §2.2.2.3: `dental-sealants#denominator-1`
+- §2.2.2.4: `dental-sealants#numerator-1`
+- §2.2.2.5: `dental-sealants#definition-intact-dental-sealant`
+- §2.2.3.3: `topical-fluoride#denominator-1`
+- §2.2.3.4: `topical-fluoride#numerator-1`
+- §2.2.3.5: `topical-fluoride#definition-topical-fluoride-application`
+
 - Spec: `evidence/crs-v26/spec/dental.txt` (§2.2.1 Access to Dental Services, §2.2.2 Dental Sealants,
   §2.2.3 Topical Fluoride)
 - Age rule: `evidence/crs-v26/spec/populations.txt` (§1.2.1)
@@ -117,8 +131,10 @@ denominators, as §2.2.1.3, §2.2.2.3 and §2.2.3.3 state; I10's missing `BGPACT
 - Undated dental records are counted (`NationalGpraReport#undetermined_dental_records`) and never satisfy a
   numerator: an undated record is neither absent nor evidence.
 - V DENTAL `1354` and D1201–D1205 do not count toward fluoride (see Topical Fluoride).
-- Dental measures are not in `results`, `memberships`, the renderers or the golden master until twin parity
-  (#150); they are computed through `dental_results` and the label lookup only.
+- Dental measures are not in `results`, `memberships` or the renderers; they are computed through `dental_results`
+  and the label lookup only. The parity harness records them (first slice of #150): the CRS golden master and the
+  parity table carry Dental Access, Dental Sealants and Topical Fluoride for the shipped population's dental patients
+  (RP022-RP025).
 
 ## Engine gaps (loud)
 
@@ -157,8 +173,12 @@ denominators, as §2.2.1.3, §2.2.2.3 and §2.2.3.3 state; I10's missing `BGPACT
   dental-exam, treatment-completed and pregnancy sub-numerators.
 - Chart-review and telephone service categories (above).
 - Refusals are not read: no refusal is evidence.
-- Not twin-verified: the dental measures are computed from the §2.2 text and the 26.0 M read, but no golden master
-  has been recorded for them.
+- Twin-verified only in part: the dental measures are computed from the §2.2 text and the 26.0 M read. The golden
+  master records all three measures with patient-level membership for the shipped population (Access has 21
+  denominator patients), seeded with one V DENTAL ADA 0180 and one V EXAM 30, so the Access numerator holds RP022 and
+  RP023. No sealant or topical fluoride numerator fact is seeded (the twin's ADA and CPT files lack those codes), so
+  both CRS numerators are empty. The parity table therefore reads Dental Sealants and Topical Fluoride as "not yet
+  shown to match CRS", whatever Rook computes; their numerator logic is still unverified against the twin.
 
 ## Open questions (twin parity, #150)
 

@@ -571,12 +571,10 @@ class SeedRendererTest < Minitest::Test
 
   def test_render_raises_argument_error_when_seed_patient_id_breaks_id_format
     base = @seedable.patients.find { |p| p.parity_id == "RP801" }
-    bad = POP::Patient.new(
-      parity_id: base.parity_id, name: "ZZROOKPARITY,AB--C", sex: base.sex,
-      dob: base.dob, beneficiary: base.beneficiary, community: base.community,
-      cohorts: base.cohorts, visits: base.visits, povs: nil, problems: nil,
-      labs: nil, vitals: nil, deceased: nil
-    )
+    # Every other member (dentals and exams, rook#150) comes from base.
+    bad = POP::Patient.new(**base.to_h.merge(
+      name: "ZZROOKPARITY,AB--C", povs: nil, problems: nil, labs: nil, vitals: nil, deceased: nil
+    ))
     population = population_stub([ bad ], @seedable.gpra_communities)
     error = assert_raises(ArgumentError) { render(population) }
     assert_match(/RP801/, error.message)
@@ -907,21 +905,16 @@ class SeedRendererTest < Minitest::Test
 
   def clinical_patient(parity_id, povs: nil, problems: nil)
     base = @seedable.patients.find { |p| p.parity_id == "RP801" }
-    POP::Patient.new(
+    # Every member not named here (dentals and exams, rook#150) comes from base.
+    POP::Patient.new(**base.to_h.merge(
       parity_id: parity_id,
       name: "ZZROOKPARITY,STUB",
-      sex: base.sex,
-      dob: base.dob,
-      beneficiary: base.beneficiary,
-      community: base.community,
-      cohorts: base.cohorts,
-      visits: base.visits,
       povs: povs,
       problems: problems,
       labs: nil,
       vitals: nil,
       deceased: nil
-    )
+    ))
   end
 
   def problem_patient(parity_id, problems:)

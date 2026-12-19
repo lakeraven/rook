@@ -85,10 +85,61 @@ module ParityHarness
         exclusion: {}.freeze
       }.freeze
     )
+    # Dental lists on the CRS patient-list file (rook#150). Ien 18/19, 362/363
+    # and 191/192 are the twin's own; every row's denominator column is UP.
+    DENTAL_ACCESS = Measure.new(
+      name: "Access to Dental Service",
+      indicator: 9,
+      denominator_code: "UP",
+      lists: {
+        numerator: { 18 => "Documented Dental Visit (GPRA)" }.freeze,
+        denominator: {
+          18 => "Documented Dental Visit (GPRA)",
+          19 => "No Documented Dental Visit (GPRA)"
+        }.freeze,
+        exclusion: {}.freeze
+      }.freeze
+    )
+    DENTAL_SEALANTS = Measure.new(
+      name: "Dental Sealants",
+      indicator: 10,
+      denominator_code: "UP",
+      lists: {
+        numerator: { 362 => "With intact dental sealants (GPRA)" }.freeze,
+        denominator: {
+          362 => "With intact dental sealants (GPRA)",
+          363 => "No intact dental sealant (GPRA)"
+        }.freeze,
+        exclusion: {}.freeze
+      }.freeze
+    )
+    TOPICAL_FLUORIDE = Measure.new(
+      name: "Topical Fluoride",
+      indicator: 11,
+      denominator_code: "UP",
+      lists: {
+        numerator: { 191 => "With topical fluoride application (GPRA)" }.freeze,
+        denominator: {
+          191 => "With topical fluoride application (GPRA)",
+          192 => "No topical fluoride application (GPRA)"
+        }.freeze,
+        exclusion: {}.freeze
+      }.freeze
+    )
     MEASURES = [
       GLYCEMIC_CONTROL, GOOD_GLYCEMIC_CONTROL, BP_CONTROL, DEPRESSION_SCREENING,
-      DEPRESSION_SCREENING_12_17
+      DEPRESSION_SCREENING_12_17, DENTAL_ACCESS, DENTAL_SEALANTS, TOPICAL_FLUORIDE
     ].freeze
+
+    # Denominator codes a measure's lists may print beyond the legend's. The
+    # twin prints "UP,DV" (DV, the GPRA Dev "with dental visit"
+    # sub-denominator) on the Sealants and Fluoride lists for a patient with a
+    # dental visit. A code is accepted only on lists of the measure named
+    # here; on any other list it is still an unknown denominator code.
+    EXTRA_DENOMINATOR_CODES = {
+      DENTAL_SEALANTS.name => %w[DV].freeze,
+      TOPICAL_FLUORIDE.name => %w[DV].freeze
+    }.freeze
 
     TAXONOMY_NAME = "ZZROOK PARITY COMMUNITIES"
     TAXONOMY_DESCRIPTION = "synthetic parity community taxonomy"
@@ -1267,7 +1318,8 @@ module ParityHarness
 
       def legend_codes(token)
         codes = token.split(",")
-        unknown = codes.find { |code| !LEGEND_CODES.include?(code) }
+        accepted = LEGEND_CODES + EXTRA_DENOMINATOR_CODES.fetch(list_measure&.name, [])
+        unknown = codes.find { |code| !accepted.include?(code) }
         output_error!("unknown denominator code #{unknown}") if unknown
 
         codes

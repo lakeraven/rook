@@ -1,0 +1,1228 @@
+schema_version: "1"
+kind: "topic"
+program: "ihs-crs"
+release: "26.0"
+slug: "childhood-immunizations"
+source:
+  file: "GPRAMeasuresV260.txt"
+  sha256: "eb9e00ad82a4847bcbefdb92e46e53f6f36f27fc31bce33c21ce052bf1fdc909"
+  extractor:
+    tool: "rook measure-definitions"
+    version: "1.0.0"
+section: "2.3.3"
+title: "Childhood Immunizations"
+group: "Immunization Group"
+owner_program: null
+national_reporting:
+  id: "childhood-immunizations#national-reporting"
+  section: "2.3.3.2"
+  page: 38
+  pdf_page: 41
+  marker: null
+  text: "NATIONAL (included in IHS Performance Report; reported to OMB and Congress)"
+  taxonomies: []
+  codes: []
+denominators:
+  - id: "childhood-immunizations#denominator-1"
+    section: "2.3.3.3"
+    page: 38
+    pdf_page: 41
+    marker: null
+    text: "Active Clinical patients ages 19 through 35 months at end of Report Period."
+    taxonomies: []
+    codes: []
+  - id: "childhood-immunizations#denominator-2"
+    section: "2.3.3.3"
+    page: 38
+    pdf_page: 41
+    marker: null
+    text: "User Population patients active in the Immunization Package who are 19 through 35 months at the end of the Report Period. Note: Sites must be running the RPMS Immunization package for this denominator. Sites not running the package will have a value of zero for this denominator."
+    taxonomies: []
+    codes: []
+  - id: "childhood-immunizations#denominator-3"
+    section: "2.3.3.3"
+    page: 38
+    pdf_page: 41
+    marker: "GPRA"
+    text: "User Population patients ages 19 through 35 months at the end of the Report Period."
+    taxonomies: []
+    codes: []
+numerators:
+  - id: "childhood-immunizations#numerator-1"
+    section: "2.3.3.4"
+    page: 38
+    pdf_page: 41
+    marker: "GPRA"
+    text: "Patients who have received the 4:3:1:3*:3:1:4 combination (i.e., 4 DTaP, 3 Polio, 1 MMR, 3 or 4 HiB, 3 Hepatitis B, 1 Varicella, 4 Pneumococcal), including contraindications and evidence of disease."
+    taxonomies: []
+    codes: []
+  - id: "childhood-immunizations#numerator-2"
+    section: "2.3.3.4"
+    page: 38
+    pdf_page: 41
+    marker: null
+    text: "Patients who have received 4 doses of DTaP ever, including contraindications."
+    taxonomies: []
+    codes: []
+  - id: "childhood-immunizations#numerator-3"
+    section: "2.3.3.4"
+    page: 38
+    pdf_page: 41
+    marker: null
+    text: "Patients who have received 3 doses of Polio ever, including contraindications and evidence of disease."
+    taxonomies: []
+    codes: []
+  - id: "childhood-immunizations#numerator-4"
+    section: "2.3.3.4"
+    page: 38
+    pdf_page: 41
+    marker: null
+    text: "Patients who have received 1 dose of Measles, Mumps and Rubella (MMR) vaccine ever, including contraindications, and evidence of disease."
+    taxonomies: []
+    codes: []
+  - id: "childhood-immunizations#numerator-5"
+    section: "2.3.3.4"
+    page: 38
+    pdf_page: 41
+    marker: null
+    text: "Patients who have received 3 or 4 doses of Haemophilus Influenza Type B (HiB) vaccine ever, including contraindications."
+    taxonomies: []
+    codes: []
+  - id: "childhood-immunizations#numerator-6"
+    section: "2.3.3.4"
+    page: 38
+    pdf_page: 41
+    marker: null
+    text: "Patients who have received 3 doses of Hepatitis B vaccine ever, including contraindications and evidence of disease."
+    taxonomies: []
+    codes: []
+  - id: "childhood-immunizations#numerator-7"
+    section: "2.3.3.4"
+    page: 39
+    pdf_page: 42
+    marker: null
+    text: "Patients who have received 1 dose of Varicella vaccine ever, including contraindications and evidence of disease."
+    taxonomies: []
+    codes: []
+  - id: "childhood-immunizations#numerator-8"
+    section: "2.3.3.4"
+    page: 39
+    pdf_page: 42
+    marker: null
+    text: "Patients who have received 4 doses of Pneumococcal conjugate vaccine ever, including contraindications."
+    taxonomies: []
+    codes: []
+definitions:
+  - id: "childhood-immunizations#definition-patient-age"
+    section: "2.3.3.5"
+    page: 39
+    pdf_page: 42
+    marker: null
+    text: "Patient Age Since the patient’s age is calculated at the beginning of the Report Period, the age range will be adjusted to 7 through 23 months at the beginning of the Report Period, which makes the patient between the ages of 19 through 35 months at the end of the Report Period."
+    taxonomies: []
+    codes: []
+  - id: "childhood-immunizations#definition-timing-of-doses"
+    section: "2.3.3.5"
+    page: 39
+    pdf_page: 42
+    marker: null
+    text: "Timing of Doses Because immunization data comes from multiple sources, any immunization codes documented on dates within 10 days of each other will be considered as the same immunization."
+    taxonomies: []
+    codes: []
+  - id: "childhood-immunizations#definition-active-immunization-package-patients-denominator"
+    section: "2.3.3.5"
+    page: 39
+    pdf_page: 42
+    marker: null
+    text: "Active Immunization Package Patients Denominator Same as User Population definition except it includes only patients flagged as active in the Immunization Package. Note: Only values for the Report Period will be reported for this denominator since currently there is not a way to determine if a patient was active in the Immunization Package during the previous year or baseline periods."
+    taxonomies: []
+    codes: []
+  - id: "childhood-immunizations#definition-dosage-and-types-of-immunizations"
+    section: "2.3.3.5"
+    page: 39
+    pdf_page: 42
+    marker: null
+    text: "Dosage and Types of Immunizations • 4 Doses of Diphtheria Tetanus Acellular Pertussis (DTaP) vaccine – 4 DTaP or Diphtheria, Tetanus and Pertussis (DTP) vaccine or Tdap – 1 DTaP or DTP or Tdap and 3 DT or Td – 1 DTaP or DTP or Tdap and 3 each of Diphtheria and Tetanus – 4 DT and 4 Acellular Pertussis – 4 Td and 4 Acellular Pertussis, or – 4 each of Diphtheria, Tetanus, and Acellular Pertussis • 3 Doses of Polio – 3 Oral Polio Vaccine (OPV) – 3 Inactivated Polio Vaccine (IPV), or – Combination of OPV & IPV totaling 3 doses • 1 Dose of MMR – MMR – 1 M/R and 1 Mumps – 1 R/M and 1 Measles, or – 1 each of Measles, Mumps, and Rubella • 3 or 4 doses of HiB, depending on the vaccine administered • 3 doses of Hep B • 1 dose of Varicella • 4 doses of Pneumococcal"
+    taxonomies: []
+    codes: []
+  - id: "childhood-immunizations#definition-nmi-refusals-contraindication-and-evidence-of-disease-information"
+    section: "2.3.3.5"
+    page: 40
+    pdf_page: 43
+    marker: null
+    text: "NMI Refusals, Contraindication, and Evidence of Disease Information NMI refusals, evidence of disease, and contraindications for individual immunizations will also count toward meeting the definition, as defined below. Note: NMI refusals are not counted as refusals; rather, they are counted as contraindications. • For immunizations that allow a different number of doses (e.g., 3 or 4 HiB): To count toward the numerator with the smaller number of doses, all the patient’s vaccinations must be part of the smaller dose series. For example, for a patient to count toward the HiB numerator with only 3 doses, all 3 doses must be included in the 3-dose series codes listed in the HiB definition. A patient with a mix of 3-dose and 4-dose series codes will need 4 doses to count toward the numerator. An exception to this is for the HiB vaccine: if the first 2 doses are part of the 3-dose series, then the patient only needs 3 doses (even if the third dose is included in the 4-dose series). • Each immunization must be refused and documented separately. For example, if a patient has an NMI refusal for Rubella only, then there must be an immunization, contraindication, or separate NMI refusal for the Measles and Mumps immunizations. • For immunizations where the required number of doses is greater than one, only one NMI refusal is necessary to be counted in the numerator. For example, if there is a single NMI refusal for Hepatitis B, the patient will be included in the numerator. • To be counted as evidence of disease or contraindication or NMI refusal, a patient must have evidence of disease, a contraindication, or an NMI refusal for any of the immunizations in the numerator. For example, if a patient was Rubella immune but had a Measles and Mumps immunization, the patient would be counted as having evidence of disease for MMR. • For immunizations where the required number of doses is greater than one, only one contraindication is necessary to be counted in the numerator. For example, if there is a single contraindication for HiB, the patient will be included in the numerator. • Evidence of disease will be checked for at any time in the child’s life (prior to the end of the Report Period)."
+    taxonomies: []
+    codes: []
+  - id: "childhood-immunizations#definition-nmi-refusal-definitions"
+    section: "2.3.3.5"
+    page: 41
+    pdf_page: 44
+    marker: null
+    text: "NMI Refusal Definitions PCC Refusal type NMI for any of the following codes: • DTaP – Immunization (CVX) codes 20, 50, 102, 106, 107, 110, 120, 130, 132, 146 – CPT 90696 through 90698, 90700, 90721, 90723 [BGP CPT DTAP/DTP/TDAP] • DTP – Immunization (CVX) codes 1, 22, 102, 198 – CPT 90701, 90711 (old code), 90720 [BGP CPT DTAP/DTP/TDAP] • Tdap (Tetanus, Diphtheria and Acellular Pertussis) vaccine – Immunization (CVX) code 115 – CPT 90715 [BGP CPT DTAP/DTP/TDAP] • DT – Immunization (CVX) code 28 – CPT 90702 • Td – Immunization (CVX) codes 9, 113, 138, 139, 196 – CPT 90714, 90718 • Diphtheria – CPT 90719 • Tetanus – Immunization (CVX) codes 35, 112 – CPT 90703 • Acellular Pertussis – Immunization (CVX) code 11 • OPV – Immunization (CVX) codes 2, 89 – CPT 90712 • IPV – Immunization (CVX) codes 10, 89, 110, 120, 130, 132, 146 – CPT 90696 through 90698, 90711 (old code), 90713, 90723 • MMR – Immunization (CVX) codes 3, 94 – CPT 90707, 90710 • M/R (Measles and Rubella) – Immunization (CVX) code 4 – CPT 90708 • R/M (Rubella/Mumps) – Immunization (CVX) code 38 – CPT 90709 (old code) • Measles – Immunization (CVX) code 5 – CPT 90705 • Mumps – Immunization (CVX) code 7 – CPT 90704 • Rubella – Immunization (CVX) code 6 – CPT 90706 • HiB – Immunization (CVX) codes 17, 22, 46 through 49, 50, 51, 102, 120, 132, 146, 148, 198 – CPT 90644 through 90648, 90697, 90698, 90720, 90721, 90737 (old code), 90748 [BGP HIB CPT] • Hepatitis B – Immunization (CVX) codes 8, 42 through 45, 51, 102, 104, 110, 132, 146, 189, 193, 198, 220 – CPT 90636, 90697, 90723, 90731 (old code), 90739, 90740, 90743 through 90748, 90759, G0010 [BGP HEPATITIS CPTS] • Varicella – Immunization (CVX) codes 21, 94 – CPT 90710, 90716 • Pneumococcal – Immunization (CVX) codes 33, 100, 109, 133, 152, 215, 216, 327 [BGP CHILD IZ PNEUMO CVX CODES] – CPT 90669, 90670, 90671, 90677, 90684, 90732, G0009, G9279 [BGP CHILD IZ PNEUMO CPT CODES]"
+    taxonomies:
+      - "BGP CPT DTAP/DTP/TDAP"
+      - "BGP HIB CPT"
+      - "BGP HEPATITIS CPTS"
+      - "BGP CHILD IZ PNEUMO CVX CODES"
+      - "BGP CHILD IZ PNEUMO CPT CODES"
+    codes:
+      - label: "Immunization (CVX) codes"
+        code: "20"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "50"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "102"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "106"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "107"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "110"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "120"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "130"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "132"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "146"
+        through: null
+      - label: "CPT"
+        code: "90696"
+        through: "90698"
+      - label: "CPT"
+        code: "90700"
+        through: null
+      - label: "CPT"
+        code: "90721"
+        through: null
+      - label: "CPT"
+        code: "90723"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "1"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "22"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "102"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "198"
+        through: null
+      - label: "CPT"
+        code: "90701"
+        through: null
+      - label: "CPT"
+        code: "90711"
+        through: null
+      - label: "CPT"
+        code: "90720"
+        through: null
+      - label: "Immunization (CVX) code"
+        code: "115"
+        through: null
+      - label: "CPT"
+        code: "90715"
+        through: null
+      - label: "Immunization (CVX) code"
+        code: "28"
+        through: null
+      - label: "CPT"
+        code: "90702"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "9"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "113"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "138"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "139"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "196"
+        through: null
+      - label: "CPT"
+        code: "90714"
+        through: null
+      - label: "CPT"
+        code: "90718"
+        through: null
+      - label: "CPT"
+        code: "90719"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "35"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "112"
+        through: null
+      - label: "CPT"
+        code: "90703"
+        through: null
+      - label: "Immunization (CVX) code"
+        code: "11"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "2"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "89"
+        through: null
+      - label: "CPT"
+        code: "90712"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "10"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "89"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "110"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "120"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "130"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "132"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "146"
+        through: null
+      - label: "CPT"
+        code: "90696"
+        through: "90698"
+      - label: "CPT"
+        code: "90711"
+        through: null
+      - label: "CPT"
+        code: "90713"
+        through: null
+      - label: "CPT"
+        code: "90723"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "3"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "94"
+        through: null
+      - label: "CPT"
+        code: "90707"
+        through: null
+      - label: "CPT"
+        code: "90710"
+        through: null
+      - label: "Immunization (CVX) code"
+        code: "4"
+        through: null
+      - label: "CPT"
+        code: "90708"
+        through: null
+      - label: "Immunization (CVX) code"
+        code: "38"
+        through: null
+      - label: "CPT"
+        code: "90709"
+        through: null
+      - label: "Immunization (CVX) code"
+        code: "5"
+        through: null
+      - label: "CPT"
+        code: "90705"
+        through: null
+      - label: "Immunization (CVX) code"
+        code: "7"
+        through: null
+      - label: "CPT"
+        code: "90704"
+        through: null
+      - label: "Immunization (CVX) code"
+        code: "6"
+        through: null
+      - label: "CPT"
+        code: "90706"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "17"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "22"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "46"
+        through: "49"
+      - label: "Immunization (CVX) codes"
+        code: "50"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "51"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "102"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "120"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "132"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "146"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "148"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "198"
+        through: null
+      - label: "CPT"
+        code: "90644"
+        through: "90648"
+      - label: "CPT"
+        code: "90697"
+        through: null
+      - label: "CPT"
+        code: "90698"
+        through: null
+      - label: "CPT"
+        code: "90720"
+        through: null
+      - label: "CPT"
+        code: "90721"
+        through: null
+      - label: "CPT"
+        code: "90737"
+        through: null
+      - label: "CPT"
+        code: "90748"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "8"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "42"
+        through: "45"
+      - label: "Immunization (CVX) codes"
+        code: "51"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "102"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "104"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "110"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "132"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "146"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "189"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "193"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "198"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "220"
+        through: null
+      - label: "CPT"
+        code: "90636"
+        through: null
+      - label: "CPT"
+        code: "90697"
+        through: null
+      - label: "CPT"
+        code: "90723"
+        through: null
+      - label: "CPT"
+        code: "90731"
+        through: null
+      - label: "CPT"
+        code: "90739"
+        through: null
+      - label: "CPT"
+        code: "90740"
+        through: null
+      - label: "CPT"
+        code: "90743"
+        through: "90748"
+      - label: "CPT"
+        code: "90759"
+        through: null
+      - label: "CPT"
+        code: "G0010"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "21"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "94"
+        through: null
+      - label: "CPT"
+        code: "90710"
+        through: null
+      - label: "CPT"
+        code: "90716"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "33"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "100"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "109"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "133"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "152"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "215"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "216"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "327"
+        through: null
+      - label: "CPT"
+        code: "90669"
+        through: null
+      - label: "CPT"
+        code: "90670"
+        through: null
+      - label: "CPT"
+        code: "90671"
+        through: null
+      - label: "CPT"
+        code: "90677"
+        through: null
+      - label: "CPT"
+        code: "90684"
+        through: null
+      - label: "CPT"
+        code: "90732"
+        through: null
+      - label: "CPT"
+        code: "G0009"
+        through: null
+      - label: "CPT"
+        code: "G9279"
+        through: null
+  - id: "childhood-immunizations#definition-contraindication-definitions"
+    section: "2.3.3.5"
+    page: 43
+    pdf_page: 46
+    marker: null
+    text: "Contraindication Definitions • Encephalopathy due to vaccination POV or Problem List entry where the status is not Deleted: – ICD-9: 323.51; ICD-10: G04.32 [BGP ENCEPHALOPATHY DXS] – SNOMED data set PXRM BGP IPC IZ ENCEPHAL • Vaccine adverse-effect POV or Problem List entry where the status is not Deleted: ICD-9: E948.4 through E948.6; ICD-10: T50.A15* [BGP VACCINE ADVERSE EFFECT] • Immunodeficiency POV or Problem List entry where the status is not Deleted: – ICD-9: 279.*; ICD-10: D80.*, D81.0 through D81.7, D81.89, D81.9, D82.* through D84.*, D89.3, D89.8*, D89.9 [BGP IMMUNODEFICIENCY DXS] – SNOMED data set PXRM BGP IPC IMMUNE DIS • HIV POV or Problem List entry where the status is not Deleted: – ICD-9: 042, 079.53, V08; ICD-10: B20, B97.35, Z21, O98.711 through O98.73 [BGP HIV/AIDS DXS] – SNOMED data set PXRM BGP IPC HIV (Problem List only) • Lymphoreticular cancer, multiple myeloma, or leukemia POV or Problem List entry where the status is not Deleted: – ICD-9: 200.00 through 208.92; ICD-10: C81.00 through C86.6, C88.2 through C88.9, C90.00 through C93.*, C94.00 through C94.32, C94.80, C95.*, C96.0 through C96.4, C96.9, C96.A, C96.Z [BGP LYMPHO CANCER DXS] – SNOMED data set PXRM BGP IPC LYMPH CANCER"
+    taxonomies:
+      - "BGP ENCEPHALOPATHY DXS"
+      - "BGP VACCINE ADVERSE EFFECT"
+      - "BGP IMMUNODEFICIENCY DXS"
+      - "BGP HIV/AIDS DXS"
+      - "BGP LYMPHO CANCER DXS"
+    codes:
+      - label: "ICD-9"
+        code: "323.51"
+        through: null
+      - label: "ICD-10"
+        code: "G04.32"
+        through: null
+      - label: "ICD-9"
+        code: "E948.4"
+        through: "E948.6"
+      - label: "ICD-10"
+        code: "T50.A15*"
+        through: null
+      - label: "ICD-9"
+        code: "279.*"
+        through: null
+      - label: "ICD-10"
+        code: "D80.*"
+        through: null
+      - label: "ICD-10"
+        code: "D81.0"
+        through: "D81.7"
+      - label: "ICD-10"
+        code: "D81.89"
+        through: null
+      - label: "ICD-10"
+        code: "D81.9"
+        through: null
+      - label: "ICD-10"
+        code: "D82.*"
+        through: "D84.*"
+      - label: "ICD-10"
+        code: "D89.3"
+        through: null
+      - label: "ICD-10"
+        code: "D89.8*"
+        through: null
+      - label: "ICD-10"
+        code: "D89.9"
+        through: null
+      - label: "ICD-9"
+        code: "042"
+        through: null
+      - label: "ICD-9"
+        code: "079.53"
+        through: null
+      - label: "ICD-9"
+        code: "V08"
+        through: null
+      - label: "ICD-10"
+        code: "B20"
+        through: null
+      - label: "ICD-10"
+        code: "B97.35"
+        through: null
+      - label: "ICD-10"
+        code: "Z21"
+        through: null
+      - label: "ICD-10"
+        code: "O98.711"
+        through: "O98.73"
+      - label: "ICD-9"
+        code: "200.00"
+        through: "208.92"
+      - label: "ICD-10"
+        code: "C81.00"
+        through: "C86.6"
+      - label: "ICD-10"
+        code: "C88.2"
+        through: "C88.9"
+      - label: "ICD-10"
+        code: "C90.00"
+        through: "C93.*"
+      - label: "ICD-10"
+        code: "C94.00"
+        through: "C94.32"
+      - label: "ICD-10"
+        code: "C94.80"
+        through: null
+      - label: "ICD-10"
+        code: "C95.*"
+        through: null
+      - label: "ICD-10"
+        code: "C96.0"
+        through: "C96.4"
+      - label: "ICD-10"
+        code: "C96.9"
+        through: null
+      - label: "ICD-10"
+        code: "C96.A"
+        through: null
+      - label: "ICD-10"
+        code: "C96.Z"
+        through: null
+  - id: "childhood-immunizations#definition-immunization-definitions"
+    section: "2.3.3.5"
+    page: 43
+    pdf_page: 46
+    marker: null
+    text: "Immunization Definitions • DTaP – Immunization (CVX) codes 20, 50, 102, 106, 107, 110, 120, 130, 132, 146 – POV ICD-9: V06.1 – CPT 90696 through 90698, 90700, 90721, 90723 [BGP CPT DTAP/DTP/TDAP] • DTaP Contraindication Definition – Immunization Package contraindication of “Anaphylaxis” – Encephalopathy due to vaccination with a vaccine adverse-effect • DTP – Immunization (CVX) codes 1, 22, 102, 198 – POV ICD-9: V06.1, V06.2, V06.3 [BGP DTP IZ DXS] – CPT 90701, 90711 (old code), 90720 [BGP CPT DTAP/DTP/TDAP] • DTP Contraindication Definition – Immunization Package contraindication of “Anaphylaxis” • Tdap – Immunization (CVX) code 115 – CPT 90715 [BGP CPT DTAP/DTP/TDAP] • Tdap Contraindication Definition – Immunization Package contraindication of “Anaphylaxis” • DT – Immunization (CVX) code 28 – POV ICD-9: V06.5 [BGP TD IZ DXS] – CPT 90702 • DT Contraindication Definition – Immunization Package contraindication of “Anaphylaxis” • Td – Immunization (CVX) codes 9, 113, 138, 139, 196 – POV ICD-9: V06.5 [BGP TD IZ DXS] – CPT 90714, 90718 [BGP CPT TDAP/TD] • Td Contraindication Definition – Immunization Package contraindication of “Anaphylaxis” • Diphtheria – POV ICD-9: V03.5 [BGP DIPHTHERIA IZ DXS] – CPT 90719 • Diphtheria Contraindication Definition – Immunization Package contraindication of “Anaphylaxis” • Tetanus – Immunization (CVX) codes 35, 112 – POV ICD-9: V03.7 [BGP TETANUS TOXOID IZ DXS] – CPT 90703 • Tetanus Contraindication Definition – Immunization Package contraindication of “Anaphylaxis” • Acellular Pertussis – Immunization (CVX) code 11 – POV ICD-9: V03.6 [BGP PERTUSSIS IZ DXS] • Acellular Pertussis Contraindication Definition – Immunization Package contraindication of “Anaphylaxis” • OPV – Immunization (CVX) codes 2, 89 – CPT 90712 • OPV Contraindication Definition – Immunization Package contraindication of “Immune Deficiency” • IPV – Immunization (CVX) codes 10, 89, 110, 120, 130, 132, 146 – POV ICD-9: V04.0, V06.3 [BGP IPV IZ DXS] – CPT 90696 through 90698, 90711 (old code), 90713, 90723 • IPV Evidence of Disease Definitions – POV or PCC Problem List (active or inactive) ICD-9: 730.70 through 730.79; ICD-10: M89.6* [BGP OPV EVID DISEASE] – SNOMED data set PXRM BGP POLIO (Problem List only) • IPV Contraindication Definition – Immunization Package contraindication of “Anaphylaxis” or “Neomycin Allergy” • MMR – Immunization (CVX) codes 3, 94 – POV ICD-9: V06.4 [BGP MMR IZ DXS] – CPT 90707, 90710 • MMR Contraindication Definitions – Immunization Package contraindication of “Anaphylaxis,” “Immune Deficiency,” or “Neomycin Allergy” – Immunodeficiency – HIV – Lymphoreticular cancer, multiple myeloma or leukemia • M/R – Immunization (CVX) code 4 – CPT 90708 • M/R Contraindication Definition – Immunization Package contraindication of “Anaphylaxis” • R/M – Immunization (CVX) code 38 – CPT 90709 (old code) • R/M Contraindication Definition – Immunization Package contraindication of “Anaphylaxis” • Measles – Immunization (CVX) code 5 – POV ICD-9: V04.2 [BGP MEASLES IZ DXS] – CPT 90705 • Measles Evidence of Disease Definition – POV or PCC Problem List (active or inactive) ICD-9: 055*; ICD-10: B05.* [BGP MEASLES EVIDENCE] – SNOMED data set PXRM BGP IPC MEASLES EVID (Problem List only) • Measles Contraindication Definition – Immunization Package contraindication of “Anaphylaxis” • Mumps – Immunization (CVX) code 7 – POV ICD-9: V04.6 [BGP MUMPS IZ DXS] – CPT 90704 • Mumps Evidence of Disease Definition – POV or PCC Problem List (active or inactive) ICD-9: 072*; ICD-10: B26.* [BGP MUMPS EVIDENCE] – SNOMED data set PXRM BGP IPC MUMPS EVID (Problem List only) • Mumps Contraindication Definition – Immunization Package contraindication of “Anaphylaxis” • Rubella – Immunization (CVX) code 6 – POV ICD-9: V04.3 [BGP RUBELLA IZ DXS] – CPT 90706 • Rubella Evidence of Disease Definitions – POV or PCC Problem List (active or inactive) ICD-9: 056*, 771.0; ICD- 10: B06.* [BGP RUBELLA EVIDENCE] – SNOMED data set PXRM BGP IPC RUBELLA EVID (Problem List only) • Rubella Contraindication Definition – Immunization Package contraindication of “Anaphylaxis” • HiB – 3-dose series: • Immunization (CVX) codes 49, 51 • CPT 90647, 90748 – 4-dose series: • Immunization (CVX) codes 17, 22, 46 through 48, 50, 102, 120, 132, 146, 148, 198 • POV ICD-9: V03.81 [BGP HIB IZ DXS] • CPT 90644 through 90646, 90648, 90697, 90698, 90720, 90721, 90737 (old code) • HiB Contraindication Definition – Immunization Package contraindication of “Anaphylaxis” • Hepatitis B – Immunization (CVX) codes 8, 42 through 45, 51, 102, 104, 110, 132, 146, 189, 193, 198, 220 – CPT 90636, 90697, 90723, 90731 (old code), 90739, 90740, 90743 through 90748, 90759, G0010 [BGP HEPATITIS CPTS] • Hepatitis B evidence of disease definition – POV or PCC Problem List (active or inactive) ICD-10: B16.*, B18.0, B18.1, B19.1* [BGP HEP EVIDENCE] – SNOMED data set PXRM BGP IPC HEP B EVID (Problem List only) • Hepatitis B contraindication definition – Immunization Package contraindication of “Anaphylaxis” • Varicella – Immunization (CVX) codes 21, 94 – POV ICD-9: V05.4 [BGP VARICELLA IZ DXS] – CPT 90710, 90716 • Varicella Evidence of Disease Definition – POV or PCC Problem List (active or inactive) ICD-9: 052*, 053*; ICD- 10: B01.* through B02.* [BGP VARICELLA EVIDENCE] – SNOMED data set PXRM BGP IPC VZV EVID (Problem List only) – Immunization Package contraindication of “Hx of Chicken Pox” or “Immune” • Varicella Contraindication Definitions – Immunization Package contraindication of “Anaphylaxis,” “Immune Deficiency,” or “Neomycin Allergy” – Immunodeficiency – HIV – Lymphoreticular cancer, multiple myeloma, or leukemia • Pneumococcal – Immunization (CVX) codes 33, 100, 109, 133, 152, 215, 216, 327 [BGP CHILD IZ PNEUMO CVX CODES] – POV ICD-9: V03.82 [BGP PNEUMO IZ DXS] – CPT 90669, 90670, 90671, 90677, 90684, 90732, G0009, G9279 [BGP CHILD IZ PNEUMO CPT CODES] • Pneumococcal Contraindication Definition – Immunization Package contraindication of “Anaphylaxis”"
+    taxonomies:
+      - "BGP CPT DTAP/DTP/TDAP"
+      - "BGP DTP IZ DXS"
+      - "BGP TD IZ DXS"
+      - "BGP CPT TDAP/TD"
+      - "BGP DIPHTHERIA IZ DXS"
+      - "BGP TETANUS TOXOID IZ DXS"
+      - "BGP PERTUSSIS IZ DXS"
+      - "BGP IPV IZ DXS"
+      - "BGP OPV EVID DISEASE"
+      - "BGP MMR IZ DXS"
+      - "BGP MEASLES IZ DXS"
+      - "BGP MEASLES EVIDENCE"
+      - "BGP MUMPS IZ DXS"
+      - "BGP MUMPS EVIDENCE"
+      - "BGP RUBELLA IZ DXS"
+      - "BGP RUBELLA EVIDENCE"
+      - "BGP HIB IZ DXS"
+      - "BGP HEPATITIS CPTS"
+      - "BGP HEP EVIDENCE"
+      - "BGP VARICELLA IZ DXS"
+      - "BGP VARICELLA EVIDENCE"
+      - "BGP CHILD IZ PNEUMO CVX CODES"
+      - "BGP PNEUMO IZ DXS"
+      - "BGP CHILD IZ PNEUMO CPT CODES"
+    codes:
+      - label: "Immunization (CVX) codes"
+        code: "20"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "50"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "102"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "106"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "107"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "110"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "120"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "130"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "132"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "146"
+        through: null
+      - label: "POV ICD-9"
+        code: "V06.1"
+        through: null
+      - label: "CPT"
+        code: "90696"
+        through: "90698"
+      - label: "CPT"
+        code: "90700"
+        through: null
+      - label: "CPT"
+        code: "90721"
+        through: null
+      - label: "CPT"
+        code: "90723"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "1"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "22"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "102"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "198"
+        through: null
+      - label: "POV ICD-9"
+        code: "V06.1"
+        through: null
+      - label: "POV ICD-9"
+        code: "V06.2"
+        through: null
+      - label: "POV ICD-9"
+        code: "V06.3"
+        through: null
+      - label: "CPT"
+        code: "90701"
+        through: null
+      - label: "CPT"
+        code: "90711"
+        through: null
+      - label: "CPT"
+        code: "90720"
+        through: null
+      - label: "Immunization (CVX) code"
+        code: "115"
+        through: null
+      - label: "CPT"
+        code: "90715"
+        through: null
+      - label: "Immunization (CVX) code"
+        code: "28"
+        through: null
+      - label: "POV ICD-9"
+        code: "V06.5"
+        through: null
+      - label: "CPT"
+        code: "90702"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "9"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "113"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "138"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "139"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "196"
+        through: null
+      - label: "POV ICD-9"
+        code: "V06.5"
+        through: null
+      - label: "CPT"
+        code: "90714"
+        through: null
+      - label: "CPT"
+        code: "90718"
+        through: null
+      - label: "POV ICD-9"
+        code: "V03.5"
+        through: null
+      - label: "CPT"
+        code: "90719"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "35"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "112"
+        through: null
+      - label: "POV ICD-9"
+        code: "V03.7"
+        through: null
+      - label: "CPT"
+        code: "90703"
+        through: null
+      - label: "Immunization (CVX) code"
+        code: "11"
+        through: null
+      - label: "POV ICD-9"
+        code: "V03.6"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "2"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "89"
+        through: null
+      - label: "CPT"
+        code: "90712"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "10"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "89"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "110"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "120"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "130"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "132"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "146"
+        through: null
+      - label: "POV ICD-9"
+        code: "V04.0"
+        through: null
+      - label: "POV ICD-9"
+        code: "V06.3"
+        through: null
+      - label: "CPT"
+        code: "90696"
+        through: "90698"
+      - label: "CPT"
+        code: "90711"
+        through: null
+      - label: "CPT"
+        code: "90713"
+        through: null
+      - label: "CPT"
+        code: "90723"
+        through: null
+      - label: "ICD-9"
+        code: "730.70"
+        through: "730.79"
+      - label: "ICD-10"
+        code: "M89.6*"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "3"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "94"
+        through: null
+      - label: "POV ICD-9"
+        code: "V06.4"
+        through: null
+      - label: "CPT"
+        code: "90707"
+        through: null
+      - label: "CPT"
+        code: "90710"
+        through: null
+      - label: "Immunization (CVX) code"
+        code: "4"
+        through: null
+      - label: "CPT"
+        code: "90708"
+        through: null
+      - label: "Immunization (CVX) code"
+        code: "38"
+        through: null
+      - label: "CPT"
+        code: "90709"
+        through: null
+      - label: "Immunization (CVX) code"
+        code: "5"
+        through: null
+      - label: "POV ICD-9"
+        code: "V04.2"
+        through: null
+      - label: "CPT"
+        code: "90705"
+        through: null
+      - label: "ICD-9"
+        code: "055*"
+        through: null
+      - label: "ICD-10"
+        code: "B05.*"
+        through: null
+      - label: "Immunization (CVX) code"
+        code: "7"
+        through: null
+      - label: "POV ICD-9"
+        code: "V04.6"
+        through: null
+      - label: "CPT"
+        code: "90704"
+        through: null
+      - label: "ICD-9"
+        code: "072*"
+        through: null
+      - label: "ICD-10"
+        code: "B26.*"
+        through: null
+      - label: "Immunization (CVX) code"
+        code: "6"
+        through: null
+      - label: "POV ICD-9"
+        code: "V04.3"
+        through: null
+      - label: "CPT"
+        code: "90706"
+        through: null
+      - label: "ICD-9"
+        code: "056*"
+        through: null
+      - label: "ICD-9"
+        code: "771.0"
+        through: null
+      - label: "ICD-10"
+        code: "B06.*"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "49"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "51"
+        through: null
+      - label: "CPT"
+        code: "90647"
+        through: null
+      - label: "CPT"
+        code: "90748"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "17"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "22"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "46"
+        through: "48"
+      - label: "Immunization (CVX) codes"
+        code: "50"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "102"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "120"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "132"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "146"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "148"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "198"
+        through: null
+      - label: "POV ICD-9"
+        code: "V03.81"
+        through: null
+      - label: "CPT"
+        code: "90644"
+        through: "90646"
+      - label: "CPT"
+        code: "90648"
+        through: null
+      - label: "CPT"
+        code: "90697"
+        through: null
+      - label: "CPT"
+        code: "90698"
+        through: null
+      - label: "CPT"
+        code: "90720"
+        through: null
+      - label: "CPT"
+        code: "90721"
+        through: null
+      - label: "CPT"
+        code: "90737"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "8"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "42"
+        through: "45"
+      - label: "Immunization (CVX) codes"
+        code: "51"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "102"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "104"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "110"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "132"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "146"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "189"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "193"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "198"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "220"
+        through: null
+      - label: "CPT"
+        code: "90636"
+        through: null
+      - label: "CPT"
+        code: "90697"
+        through: null
+      - label: "CPT"
+        code: "90723"
+        through: null
+      - label: "CPT"
+        code: "90731"
+        through: null
+      - label: "CPT"
+        code: "90739"
+        through: null
+      - label: "CPT"
+        code: "90740"
+        through: null
+      - label: "CPT"
+        code: "90743"
+        through: "90748"
+      - label: "CPT"
+        code: "90759"
+        through: null
+      - label: "CPT"
+        code: "G0010"
+        through: null
+      - label: "ICD-10"
+        code: "B16.*"
+        through: null
+      - label: "ICD-10"
+        code: "B18.0"
+        through: null
+      - label: "ICD-10"
+        code: "B18.1"
+        through: null
+      - label: "ICD-10"
+        code: "B19.1*"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "21"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "94"
+        through: null
+      - label: "POV ICD-9"
+        code: "V05.4"
+        through: null
+      - label: "CPT"
+        code: "90710"
+        through: null
+      - label: "CPT"
+        code: "90716"
+        through: null
+      - label: "ICD-9"
+        code: "052*"
+        through: null
+      - label: "ICD-9"
+        code: "053*"
+        through: null
+      - label: "ICD-10"
+        code: "B01.*"
+        through: "B02.*"
+      - label: "Immunization (CVX) codes"
+        code: "33"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "100"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "109"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "133"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "152"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "215"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "216"
+        through: null
+      - label: "Immunization (CVX) codes"
+        code: "327"
+        through: null
+      - label: "POV ICD-9"
+        code: "V03.82"
+        through: null
+      - label: "CPT"
+        code: "90669"
+        through: null
+      - label: "CPT"
+        code: "90670"
+        through: null
+      - label: "CPT"
+        code: "90671"
+        through: null
+      - label: "CPT"
+        code: "90677"
+        through: null
+      - label: "CPT"
+        code: "90684"
+        through: null
+      - label: "CPT"
+        code: "90732"
+        through: null
+      - label: "CPT"
+        code: "G0009"
+        through: null
+      - label: "CPT"
+        code: "G9279"
+        through: null
+target:
+  id: "childhood-immunizations#target"
+  section: "2.3.3.6"
+  page: 48
+  pdf_page: 51
+  marker: null
+  text: "During GPRA Year 2026, achieve the target rate of 37.8% for the proportion of AI/AN children ages 19 through 35 months who have received the recommended immunizations."
+  taxonomies: []
+  codes: []
+patient_lists:
+  - id: "childhood-immunizations#patient-list-1"
+    section: "2.3.3.7"
+    page: 49
+    pdf_page: 52
+    marker: null
+    text: "List of User Population patients ages 19 through 35 months who received the 4:3:1:3*:3:1:4 combination (4 DTaP, 3 Polio, 1 MMR, 3 or 4 HiB, 3 Hep B, 1 Varicella, 4 Pneumococcal)."
+    taxonomies: []
+    codes: []
+  - id: "childhood-immunizations#patient-list-2"
+    section: "2.3.3.7"
+    page: 49
+    pdf_page: 52
+    marker: null
+    text: "List of User Population patients ages 19 through 35 months who have not received the 4:3:1:3*:3:1:4 combination (4 DTaP, 3 Polio, 1 MMR, 3 or 4 HiB, 3 Hep B, 1 Varicella, 4 Pneumococcal). If a patient did not have all doses in a multiple dose vaccine, the IZ will not be listed. For example, if a patient only had 2 DTaP, no IZ will be listed for DTaP."
+    taxonomies: []
+    codes: []
+  - id: "childhood-immunizations#patient-list-3"
+    section: "2.3.3.7"
+    page: 49
+    pdf_page: 52
+    marker: null
+    text: "List of Active Immunization Package patients ages 19 through 35 months who received the 4:3:1:3*:3:1:4 combination (4 DTaP, 3 Polio, 1 MMR, 3 or 4 HiB, 3 Hep B, 1 Varicella, and 4 Pneumococcal)."
+    taxonomies: []
+    codes: []
+  - id: "childhood-immunizations#patient-list-4"
+    section: "2.3.3.7"
+    page: 49
+    pdf_page: 52
+    marker: null
+    text: "List of Active Immunization Package patients ages 19 through 35 months who have not received the 4:3:1:3*:3:1:4 combination (4 DTaP, 3 Polio, 1 MMR, 3 or 4 HiB, 3 Hep B, 1 Varicella, and 4 Pneumococcal). If a patient did not have all doses in a multiple dose vaccine, the IZ will not be listed. For example, if a patient only had 2 DTaP, no IZ will be listed for DTaP."
+    taxonomies: []
+    codes: []
+notes:
+  - id: "childhood-immunizations#note-1"
+    section: "2.3.3.4"
+    page: 38
+    pdf_page: 41
+    marker: null
+    text: "Note: The only refusals included in the numerators in this section are documented NMI refusals."
+    taxonomies: []
+    codes: []
+  - id: "childhood-immunizations#note-2"
+    section: "2.3.3.6"
+    page: 48
+    pdf_page: 51
+    marker: null
+    text: "Notes: In FY 2013, the GPRA measure changed to the 4:3:1:3*:3:1:4 combination, which includes 3 or 4 HiB. In FY 2011, the GPRA measure changed to the 4:3:1:3:3:1:4 combination, which includes pneumococcal."
+    taxonomies: []
+    codes: []
+  - id: "childhood-immunizations#note-3"
+    section: "2.3.3.7"
+    page: 49
+    pdf_page: 52
+    marker: null
+    text: "Note: Because age is calculated at the beginning of the Report Period, the patient’s age on the list will be between 7 and 23 months."
+    taxonomies: []
+    codes: []

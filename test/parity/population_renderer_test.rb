@@ -233,7 +233,10 @@ class PopulationRendererTest < Minitest::Test
           end
         end
 
-        refute resources.any? { |r| r["resourceType"] == "Procedure" }, "#{platform}: unexpected Procedure"
+        # The only Procedures are the population's dental rows (rook#150).
+        procedures = resources.select { |r| r["resourceType"] == "Procedure" }
+        assert_equal @population.patients.sum { |p| p.dentals.size }, procedures.size, "#{platform}: Procedure count"
+        assert procedures.all? { |r| r.fetch("id").match?(/-dental-\d+\z/) }, "#{platform}: unexpected Procedure"
       end
     end
   end
@@ -256,11 +259,15 @@ class PopulationRendererTest < Minitest::Test
       File.write(supplemental, line)
 
       feeds = @renderer.render("epic", root: root)
-      refute_path_exists primary, "stale primary Procedure.ndjson should be removed"
       refute_path_exists supplemental, "stale supplemental Procedure.ndjson should be removed"
+      # The shipped population's dental rows render primary Procedures
+      # (rook#150); the stray one must be gone.
+      refute_includes File.read(primary), "parity-stray-procedure", "stale primary Procedure should be removed"
 
       resources = Rook::Ingest.load(*feeds)
-      refute resources.any? { |r| r["resourceType"] == "Procedure" }
+      procedures = resources.select { |r| r["resourceType"] == "Procedure" }
+      refute procedures.any? { |r| r["id"] == "parity-stray-procedure" }
+      assert procedures.all? { |r| r.fetch("id").match?(/\Aepic-rp\d{3}-dental-\d+\z/) }
     end
   end
 

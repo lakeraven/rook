@@ -38,7 +38,18 @@ module Rook
     # DENTAL_MEASURES, #dental_results and #undetermined_dental_records, and
     # answer #in_denominator? / #in_numerator?. MEASURES, #results,
     # #memberships, the renderers and the golden master stay the trio: dental
-    # joins the report output once it has twin parity (rook#150).
+    # joins the report output once it has twin parity (rook#150). The CRS 26.0
+    # influenza measures (§2.3.1; rook#256) are kept apart the same way:
+    # INFLUENZA_MEASURES, #influenza_results, #undetermined_influenza_records
+    # and #unclassified_immunizations, answering #in_denominator? /
+    # #in_numerator?. Its four patient lists (§2.3.1.7; rook#275) are
+    # INFLUENZA_PATIENT_LISTS, read through #patient_list / #on_patient_list?,
+    # with the patients Rook cannot place in #influenza_undetermined_list;
+    # they come from the same measure objects and denominator base the rates
+    # use, and stay out of #results, #memberships, the renderers and the golden
+    # master. #influenza_undetermined_age_patients lists the
+    # User Population patients with no usable birth date (in no influenza
+    # denominator, so on no list).
     class NationalGpraReport
       MEASURES = {
         "Diabetes: Glycemic Control" => -> { Measures::PoorGlycemicControl.new },
@@ -61,6 +72,32 @@ module Rook
         "Dental Sealants" => -> { Measures::DentalSealants.new },
         "Topical Fluoride" => -> { Measures::TopicalFluoride.new }
       }.freeze
+
+      # CRS 26.0 influenza measures (§2.3.1; GPRA denominators 3 and 4, and denominator 5).
+      # Kept apart from MEASURES until twin parity, like DENTAL_MEASURES.
+      INFLUENZA_MEASURES = {
+        "Influenza 6 months-17" => -> { Measures::InfluenzaImmunization.new(stratum: :pediatric) },
+        "Influenza 18+" => -> { Measures::InfluenzaImmunization.new(stratum: :adult) },
+        "Influenza 65+" => -> { Measures::InfluenzaImmunization.new(stratum: :elderly) }
+      }.freeze
+
+      # CRS 26.0 §2.3.1.7 influenza patient lists, in CRS order, each mapped to
+      # its INFLUENZA_MEASURES label and side of the numerator.
+      INFLUENZA_PATIENT_LIST_SPECS = {
+        "influenza 6 months-17 with vaccination, contraindication or NMI refusal" =>
+          [ "Influenza 6 months-17", :with ],
+        "influenza 6 months-17 without vaccination, contraindication or NMI refusal" =>
+          [ "Influenza 6 months-17", :without ],
+        "influenza 18+ with vaccination, contraindication or NMI refusal" =>
+          [ "Influenza 18+", :with ],
+        "influenza 18+ without vaccination, contraindication or NMI refusal" =>
+          [ "Influenza 18+", :without ]
+      }.freeze
+      INFLUENZA_PATIENT_LISTS = INFLUENZA_PATIENT_LIST_SPECS.keys.freeze
+      # The INFLUENZA_MEASURES labels §2.3.1.7 gives lists to. Denominator 5
+      # (65+) has none: its patients are on the 18+ lists.
+      INFLUENZA_LIST_STRATA = INFLUENZA_PATIENT_LIST_SPECS.values.map(&:first).uniq.freeze
+      private_constant :INFLUENZA_PATIENT_LIST_SPECS, :INFLUENZA_LIST_STRATA
 
       # Alias keys name a measure that already has a parity-table label.
       # "Diabetes: Glycemic Control" is the poor-control measure; the label
@@ -93,9 +130,75 @@ module Rook
         @period = ReportingPeriod.wrap(period)
         @measures = MEASURES.transform_values(&:call)
         @dental_measures = DENTAL_MEASURES.transform_values(&:call)
+        @influenza_measures = INFLUENZA_MEASURES.transform_values(&:call)
       end
 
       attr_reader :period
+
+      # False when a patient whose DEMO status could not be read (CRS 26.0
+      # §1.2.1) is in a denominator: those patients are counted as before,
+      # so the run is not proof that every DEMO patient was left out.
+      def complete?
+        incomplete_reasons.empty?
+      end
+
+      # Patients whose PatientRecord#demo_status is :unreadable and who are
+      # in at least one denominator of the measures this report runs, those
+      # denominators taken with them included (they are counted as before).
+      # An unreadable patient in no denominator changes no count.
+      def demo_status_unreadable_count
+        @demo_status_unreadable_count ||= begin
+          counted = denominator_patient_ids
+          demo_statuses.count { |patient, status| status == :unreadable && counted.include?(patient.id) }
+        end
+      end
+
+      def incomplete_reasons
+        demo_status_reasons + unconfirmed_extracted_reasons
+      end
+
+      # Extracted evidence nobody confirmed: excluded from every measure and
+      # listed as "could not determine" (rook#202).
+      def excluded_unconfirmed
+        @population.excluded_unconfirmed
+      end
+
+      # Extracted evidence a person confirmed, counted like primary evidence.
+      def confirmed_extracted
+        @population.confirmed_extracted
+      end
+
+      # The extractor's own Provenance: lineage, not evidence.
+      def extraction_lineage
+        @population.extraction_lineage
+      end
+
+      # Resources held out because they belong to an unconfirmed extracted Patient.
+      def held_out_with_unconfirmed_patients
+        @population.held_out_with_unconfirmed_patients
+      end
+
+      def unconfirmed_extracted_reasons
+        count = excluded_unconfirmed.size
+        return [] if count.zero?
+
+        noun = count == 1 ? "resource" : "resources"
+        held = held_out_with_unconfirmed_patients
+        held_text = held.zero? ? "" : "; #{held} further #{held == 1 ? 'resource belongs' : 'resources belong'} " \
+                                       "to an unconfirmed patient and #{held == 1 ? 'is' : 'are'} held out"
+        [ "could not determine #{count} #{noun} extracted from a document: " \
+          "excluded from every measure until a person confirms #{count == 1 ? 'it' : 'them'}#{held_text}" ]
+      end
+
+      def demo_status_reasons
+        count = demo_status_unreadable_count
+        return [] if count.zero?
+
+        noun = count == 1 ? "patient" : "patients"
+        [ "DEMO status unreadable for #{count} #{noun} in a denominator (CRS §1.2.1): " \
+          "they are counted as before; " \
+          "each needs a current, usable name and exactly one rpms-demo-patient flag" ]
+      end
 
       # The site profile version the resources were mapped under, or nil
       # when the report was not built through a profile.
@@ -144,14 +247,14 @@ module Rook
       # One MeasureReport-backed result per distinct measure.
       def results
         @results ||= @measures.values.uniq(&:id).map do |measure|
-          measure.evaluate(determined_patients, @period)
+          measure.evaluate(denominator_base, @period)
         end
       end
 
       # One MeasureResult per dental measure, in DENTAL_MEASURES label order.
       def dental_results
         @dental_results ||= @dental_measures.values.map do |measure|
-          measure.evaluate(determined_patients, @period)
+          measure.evaluate(denominator_base, @period)
         end
       end
 
@@ -160,6 +263,34 @@ module Rook
       # date. They never satisfy a numerator.
       def undetermined_dental_records
         @population.patients.sum(&:undetermined_dental_record_count)
+      end
+
+      # One MeasureResult per influenza measure, in INFLUENZA_MEASURES order.
+      def influenza_results
+        @influenza_results ||= @influenza_measures.values.map do |measure|
+          measure.evaluate(denominator_base, @period)
+        end
+      end
+
+      # Ids (Strings, resource order) of determined User Population patients
+      # whose birthDate is missing or not a parseable FHIR date: in no
+      # influenza denominator, "cannot determine age".
+      def influenza_undetermined_age_patients
+        determined_patients.select { |p| p.user_population?(@period) && !p.birth_date_known? }.map { |p| p.id.to_s }
+      end
+
+      # Otherwise-qualifying influenza records, across every patient record in
+      # the set (held-out patients included), with no parseable date. They
+      # never satisfy a numerator.
+      def undetermined_influenza_records
+        @population.patients.sum(&:undetermined_influenza_record_count)
+      end
+
+      # Immunizations (not entered-in-error), across every patient, with no
+      # CVX coding carrying a String code: Rook cannot tell whether they are
+      # influenza, so they never count.
+      def unclassified_immunizations
+        @population.patients.sum(&:unclassified_immunization_count)
       end
 
       # Parity-table label for a result: the MEASURES key, by measure id.
@@ -195,17 +326,47 @@ module Rook
         membership(label, :numerator).include?(patient_id.to_s)
       end
 
-      # CRS patient lists (§2.1.2.7). Trio scope: the no-documented-A1c list;
-      # the remaining lists arrive with their measures. PatientRecord objects,
-      # derived once — on_patient_list? reads this list.
+      # In-period BP readings with no resolvable encounter (rook#251), summed
+      # over the determined patients in the Controlling High Blood Pressure
+      # denominator. They never count, and fail the numerator closed when
+      # dated after the last resolved reading.
+      def unresolved_bp_readings
+        measure = @measures.fetch("Controlling High Blood Pressure")
+        measure.denominator(denominator_base, @period).sum { |p| p.unresolved_bp_readings(@period) }
+      end
+
+      # CRS patient lists (§2.1.2.7; influenza §2.3.1.7). The no-documented-A1c
+      # list and INFLUENZA_PATIENT_LISTS; the remaining lists arrive with their
+      # measures. PatientRecord objects in resource order — on_patient_list?
+      # reads this list. An influenza "without" list leaves out the patients
+      # in #influenza_undetermined_list.
       def patient_list(name)
-        case name
-        when "diabetic patients without a documented A1c"
+        if name == "diabetic patients without a documented A1c"
           measure = @measures.fetch("Poor Glycemic Control")
-          measure.denominator(determined_patients, @period)
+          measure.denominator(denominator_base, @period)
                  .reject { |patient| patient.a1c_documented?(@period) }
+        elsif INFLUENZA_PATIENT_LIST_SPECS.key?(name)
+          label, side = INFLUENZA_PATIENT_LIST_SPECS.fetch(name)
+          influenza_partition(label).fetch(side)
         else
           raise ArgumentError, "unknown patient list: #{name.inspect}"
+        end
+      end
+
+      # The patients of an influenza stratum's denominator outside its
+      # numerator whose answer Rook cannot determine, as CareGap entries with
+      # the measure's gap reason, in resource order. They are on neither the
+      # "with" nor the "without" list. +label+ is an INFLUENZA_MEASURES key
+      # with §2.3.1.7 lists ("Influenza 6 months-17" or "Influenza 18+");
+      # "Influenza 65+" has no list, so it raises like an unknown label.
+      def influenza_undetermined_list(label)
+        unless INFLUENZA_LIST_STRATA.include?(label)
+          raise ArgumentError, "unknown influenza patient-list stratum: #{label.inspect}"
+        end
+
+        measure = @influenza_measures.fetch(label)
+        influenza_partition(label).fetch(:undetermined).map do |patient|
+          Rook::MeasureResult::CareGap.new(patient: patient, reason: measure.gap_reason(patient, @period))
         end
       end
 
@@ -214,6 +375,49 @@ module Rook
       end
 
       private
+
+      # { with:, without:, undetermined: } PatientRecords of one influenza
+      # stratum, in resource order, from the same measure and denominator base
+      # the rate uses. One predicate splits them, so the lists cannot drift:
+      # without + undetermined = denominator - numerator.
+      def influenza_partition(label)
+        @influenza_partitions ||= {}
+        @influenza_partitions[label] ||= begin
+          measure = @influenza_measures.fetch(label)
+          with = measure.numerator(denominator_base, @period)
+          in_with = with.to_set.compare_by_identity
+          others = measure.denominator(denominator_base, @period).reject { |patient| in_with.include?(patient) }
+          undetermined, without = others.partition { |patient| patient.undetermined_influenza_evidence?(@period) }
+          { with: with.freeze, without: without.freeze, undetermined: undetermined.freeze }.freeze
+        end
+      end
+
+      # DEMO status of each patient (PatientRecord#demo_status), with name
+      # periods read as of the end of the report period, never today, so a
+      # run gives the same answer on any day.
+      def demo_statuses
+        @demo_statuses ||= @population.patients.map { |patient| [ patient, patient.demo_status(@period.end) ] }
+      end
+
+      # Every measure, membership query and patient list runs over this:
+      # the determined patients with DEMO patients removed (CRS 26.0 §1.2.1,
+      # docs/measures/populations.md). :unreadable patients stay in.
+      def denominator_base
+        @denominator_base ||= begin
+          demo = Set.new.compare_by_identity
+          demo_statuses.each { |patient, status| demo << patient if status == :demo }
+          determined_patients.reject { |patient| demo.include?(patient) }
+        end
+      end
+
+      # Ids of every patient in the denominator of any measure this report
+      # runs, over denominator_base.
+      def denominator_patient_ids
+        all_measures = @measures.values.uniq(&:id) + @dental_measures.values + @influenza_measures.values
+        all_measures.each_with_object(Set.new) do |measure, ids|
+          measure.denominator(denominator_base, @period).each { |patient| ids << patient.id }
+        end
+      end
 
       # A report must not claim a version a reader cannot see or trust: a
       # non-empty String, no edge whitespace, no format, private-use,
@@ -247,14 +451,16 @@ module Rook
       def membership(label, population_kind)
         measure = @measures.fetch(label) do
           @dental_measures.fetch(label) do
-            raise ArgumentError, "unknown membership label: #{label.inspect} " \
-                                 "(see features/parity/VOCABULARY.md)"
+            @influenza_measures.fetch(label) do
+              raise ArgumentError, "unknown membership label: #{label.inspect} " \
+                                   "(see features/parity/VOCABULARY.md)"
+            end
           end
         end
         patients =
           case population_kind
-          when :denominator then measure.denominator(determined_patients, @period)
-          when :numerator then measure.numerator(determined_patients, @period)
+          when :denominator then measure.denominator(denominator_base, @period)
+          when :numerator then measure.numerator(denominator_base, @period)
           end
         patients.map(&:id)
       end

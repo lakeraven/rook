@@ -85,6 +85,9 @@ module Rook
         return Run.unreadable(problem) if problem
 
         check_shapes
+        unconfirmed = unconfirmed_problem
+        return Run.unreadable(unconfirmed) if unconfirmed
+
         check_references
         keys = patient_keys
         memberships = evaluate
@@ -102,6 +105,17 @@ module Rook
 
       class DataProblem < StandardError; end
       private_constant :DataProblem
+
+      # rook#202: unconfirmed document-extracted evidence is held out of the
+      # evaluation, so who stayed or left cannot be determined. Checked before
+      # anything can raise on a held-out Patient.
+      def unconfirmed_problem
+        count = report.excluded_unconfirmed.size
+        return nil if count.zero?
+
+        "could not determine #{count} #{count == 1 ? 'resource' : 'resources'} extracted from a document " \
+          "and not confirmed by a person"
+      end
 
       def wrap_period(period)
         valid = if period.is_a?(Rook::ReportingPeriod)

@@ -21,8 +21,11 @@ class ParityTableTest < Minitest::Test
     "Poor Glycemic Control" => { denominator: 5, numerator: 2 },
     "Good Glycemic Control" => { denominator: 5, numerator: 1 },
     "Controlling High Blood Pressure" => { denominator: 4, numerator: 3 },
-    "Depression Screening 12-17" => { denominator: 3, numerator: 3 },
-    "Depression Screening 18+" => { denominator: 14, numerator: 1 }
+    "Depression Screening 12-17" => { denominator: 4, numerator: 3 },
+    "Depression Screening 18+" => { denominator: 15, numerator: 1 },
+    "Dental Access" => { denominator: 21, numerator: 2 },
+    "Dental Sealants" => { denominator: 3, numerator: 0 },
+    "Topical Fluoride" => { denominator: 4, numerator: 0 }
   }.freeze
 
   COMMERCIAL = (RENDERER::PLATFORMS - %w[rpms]).freeze
@@ -32,8 +35,10 @@ class ParityTableTest < Minitest::Test
     @renderer = RENDERER.new(@population)
   end
 
+  # Dental labels (rook#150) are NationalGpraReport::DENTAL_MEASURES keys.
   def test_measures_match_each_distinct_national_gpra_report_measure_id_once
-    report = Rook::Crs::NationalGpraReport::MEASURES
+    gpra = Rook::Crs::NationalGpraReport
+    report = gpra::MEASURES.merge(gpra::DENTAL_MEASURES)
     expected_ids = report.values.map { |factory| factory.call.id }.uniq.sort
     table_ids = TABLE::MEASURES.map { |label| report.fetch(label).call.id }
     assert_equal TABLE::MEASURES.size, table_ids.uniq.size
