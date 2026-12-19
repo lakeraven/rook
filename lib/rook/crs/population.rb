@@ -100,8 +100,15 @@ module Rook
         by_type = resources.group_by { |r| r["resourceType"] }
         # A Patient with a blank or nil id gets no record: no reference can
         # resolve to it, so nothing attaches to it and it joins no membership.
+        # Records are keyed by the id's text, but ids are exact: Patients 1 and
+        # "1" are two patients, and no reference can say which one it means.
+        # Such a key keeps one record, could-not-determine (fail closed).
         patients = (by_type["Patient"] || []).reject { |p| p.fetch("id").to_s.empty? }
-        records = patients.to_h { |p| [ p.fetch("id").to_s, PatientRecord.new(p) ] }
+        records = patients.group_by { |p| p.fetch("id").to_s }.transform_values do |same_key|
+          record = PatientRecord.new(same_key.last)
+          record.mark_undetermined! if same_key.map { |p| p.fetch("id") }.uniq.size > 1
+          record
+        end
         {
           "Encounter" => :add_encounter, "Condition" => :add_condition,
           "Observation" => :add_observation, "Procedure" => :add_procedure,
@@ -192,6 +199,11 @@ module Rook
       # of them.
       def undetermined?
         @undetermined == true
+      end
+
+      # Holds the patient out of every measure: its facts cannot be known.
+      def mark_undetermined!
+        @undetermined = true
       end
 
       def self.undetermined_encounter?(encounter)
