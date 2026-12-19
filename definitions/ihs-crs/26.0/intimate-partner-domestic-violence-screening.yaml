@@ -1,0 +1,166 @@
+schema_version: "1"
+kind: "topic"
+program: "ihs-crs"
+release: "26.0"
+slug: "intimate-partner-domestic-violence-screening"
+source:
+  file: "GPRAMeasuresV260.txt"
+  sha256: "eb9e00ad82a4847bcbefdb92e46e53f6f36f27fc31bce33c21ce052bf1fdc909"
+  extractor:
+    tool: "rook measure-definitions"
+    version: "1.0.0"
+section: "2.5.3"
+title: "Intimate Partner (Domestic) Violence Screening"
+group: "Behavioral Health Group"
+owner_program: null
+national_reporting:
+  id: "intimate-partner-domestic-violence-screening#national-reporting"
+  section: "2.5.3.2"
+  page: 71
+  pdf_page: 74
+  marker: null
+  text: "NATIONAL (included in IHS Performance Report; reported to OMB and Congress)"
+  taxonomies: []
+  codes: []
+denominators:
+  - id: "intimate-partner-domestic-violence-screening#denominator-1"
+    section: "2.5.3.3"
+    page: 71
+    pdf_page: 74
+    marker: null
+    text: "Female Active Clinical patients ages 14 through 46 years."
+    taxonomies: []
+    codes: []
+  - id: "intimate-partner-domestic-violence-screening#denominator-2"
+    section: "2.5.3.3"
+    page: 71
+    pdf_page: 74
+    marker: "GPRA"
+    text: "Female User Population patients ages 14 through 46 years."
+    taxonomies: []
+    codes: []
+numerators:
+  - id: "intimate-partner-domestic-violence-screening#numerator-1"
+    section: "2.5.3.4"
+    page: 71
+    pdf_page: 74
+    marker: "GPRA"
+    text: "Patients screened for intimate partner (domestic) violence (IPV/DV) at any time during the Report Period. Note: This numerator does not include refusals. A. Patients with documented IPV/DV exam. B. Patients with IPV/DV-related diagnosis. C. Patients provided with education or counseling about IPV/DV."
+    taxonomies: []
+    codes: []
+definitions:
+  - id: "intimate-partner-domestic-violence-screening#definition-intimate-partner-violence-domestic-violence-ipv-dv-screening"
+    section: "2.5.3.5"
+    page: 72
+    pdf_page: 75
+    marker: null
+    text: "Intimate Partner Violence/Domestic Violence (IPV/DV) Screening Defined as one of the following: • IPV/DV Exam – Exam code 34 – BHS IPV/DV exam • IPV/DV Related Diagnosis – POV or Problem List ICD-10: T74.11X*, T74.21X*, T74.31X*, T74.91X*, T76.11X*, T76.21X*, T76.31X*, T76.91X*, Z91.410 [BGP DV DXS] – SNOMED data set PXRM BGP IPV DV DX (Problem List only) – BHS POV 43.*, 44.* • IPV/DV Patient Education – Patient Education codes containing “DV-” or “-DV,” T74.11XA, T74.21XA, T74.31XA, T74.91XA, T76.11XA, T76.21XA, T76.31XA, T76.91XA, Z91.410 [BGP IPV/DV EDUC DXS], or SNOMED 413457006 or data set PXRM BGP IPV DV DX • IPV/DV Counseling – POV ICD-10: Z69.11 [BGP IPV/DV COUNSELING ICDS]"
+    taxonomies:
+      - "BGP DV DXS"
+      - "BGP IPV/DV EDUC DXS"
+      - "BGP IPV/DV COUNSELING ICDS"
+    codes:
+      - label: "Exam code"
+        code: "34"
+        through: null
+      - label: "ICD-10"
+        code: "T74.11X*"
+        through: null
+      - label: "ICD-10"
+        code: "T74.21X*"
+        through: null
+      - label: "ICD-10"
+        code: "T74.31X*"
+        through: null
+      - label: "ICD-10"
+        code: "T74.91X*"
+        through: null
+      - label: "ICD-10"
+        code: "T76.11X*"
+        through: null
+      - label: "ICD-10"
+        code: "T76.21X*"
+        through: null
+      - label: "ICD-10"
+        code: "T76.31X*"
+        through: null
+      - label: "ICD-10"
+        code: "T76.91X*"
+        through: null
+      - label: "ICD-10"
+        code: "Z91.410"
+        through: null
+      - label: "BHS POV"
+        code: "43.*"
+        through: null
+      - label: "BHS POV"
+        code: "44.*"
+        through: null
+      - label: "Patient Education codes containing"
+        code: "T74.11XA"
+        through: null
+      - label: "Patient Education codes containing"
+        code: "T74.21XA"
+        through: null
+      - label: "Patient Education codes containing"
+        code: "T74.31XA"
+        through: null
+      - label: "Patient Education codes containing"
+        code: "T74.91XA"
+        through: null
+      - label: "Patient Education codes containing"
+        code: "T76.11XA"
+        through: null
+      - label: "Patient Education codes containing"
+        code: "T76.21XA"
+        through: null
+      - label: "Patient Education codes containing"
+        code: "T76.31XA"
+        through: null
+      - label: "Patient Education codes containing"
+        code: "T76.91XA"
+        through: null
+      - label: "Patient Education codes containing"
+        code: "Z91.410"
+        through: null
+      - label: "SNOMED"
+        code: "413457006"
+        through: null
+      - label: "POV ICD-10"
+        code: "Z69.11"
+        through: null
+target:
+  id: "intimate-partner-domestic-violence-screening#target"
+  section: "2.5.3.6"
+  page: 72
+  pdf_page: 75
+  marker: null
+  text: "During GPRA Year 2026, achieve the target rate of 31.95% for the proportion of female patients ages 14 through 46 years who receive screening for domestic violence."
+  taxonomies: []
+  codes: []
+patient_lists:
+  - id: "intimate-partner-domestic-violence-screening#patient-list-1"
+    section: "2.5.3.7"
+    page: 72
+    pdf_page: 75
+    marker: null
+    text: "List of female patients 14 through 46 years with documented IPV/DV screening."
+    taxonomies: []
+    codes: []
+  - id: "intimate-partner-domestic-violence-screening#patient-list-2"
+    section: "2.5.3.7"
+    page: 73
+    pdf_page: 76
+    marker: null
+    text: "List of female patients 14 through 46 years without documented IPV/DV screening."
+    taxonomies: []
+    codes: []
+notes:
+  - id: "intimate-partner-domestic-violence-screening#note-1"
+    section: "2.5.3.5"
+    page: 72
+    pdf_page: 75
+    marker: null
+    text: "Note: Visit data can be found in PCC or BHS."
+    taxonomies: []
+    codes: []

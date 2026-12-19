@@ -1,0 +1,386 @@
+schema_version: "1"
+kind: "topic"
+program: "ihs-crs"
+release: "26.0"
+slug: "tobacco-use-and-exposure-assessment"
+source:
+  file: "GPRAMeasuresV260.txt"
+  sha256: "eb9e00ad82a4847bcbefdb92e46e53f6f36f27fc31bce33c21ce052bf1fdc909"
+  extractor:
+    tool: "rook measure-definitions"
+    version: "1.0.0"
+section: "2.4.4"
+title: "Tobacco Use and Exposure Assessment"
+group: "Cancer Screening Group"
+owner_program: null
+national_reporting:
+  id: "tobacco-use-and-exposure-assessment#national-reporting"
+  section: "2.4.4.2"
+  page: 59
+  pdf_page: 62
+  marker: null
+  text: "NATIONAL (included in IHS Performance Report; not reported to OMB and Congress)"
+  taxonomies: []
+  codes: []
+denominators:
+  - id: "tobacco-use-and-exposure-assessment#denominator-1"
+    section: "2.4.4.3"
+    page: 59
+    pdf_page: 62
+    marker: null
+    text: "User Population patients ages 5 years and older."
+    taxonomies: []
+    codes: []
+numerators:
+  - id: "tobacco-use-and-exposure-assessment#numerator-1"
+    section: "2.4.4.4"
+    page: 59
+    pdf_page: 62
+    marker: null
+    text: "Patients screened for tobacco use during the Report Period."
+    taxonomies: []
+    codes: []
+  - id: "tobacco-use-and-exposure-assessment#numerator-2"
+    section: "2.4.4.4"
+    page: 59
+    pdf_page: 62
+    marker: null
+    text: "Patients identified during the Report Period as current tobacco users. A. Current smokers B. Current smokeless tobacco users C. Current E-Cigarette users"
+    taxonomies: []
+    codes: []
+  - id: "tobacco-use-and-exposure-assessment#numerator-3"
+    section: "2.4.4.4"
+    page: 59
+    pdf_page: 62
+    marker: null
+    text: "Patients identified as smokers of substances other than tobacco during the Report Period."
+    taxonomies: []
+    codes: []
+  - id: "tobacco-use-and-exposure-assessment#numerator-4"
+    section: "2.4.4.4"
+    page: 59
+    pdf_page: 62
+    marker: null
+    text: "Patients exposed to environmental tobacco smoke (ETS) during the Report Period."
+    taxonomies: []
+    codes: []
+definitions:
+  - id: "tobacco-use-and-exposure-assessment#definition-tobacco-screening"
+    section: "2.4.4.5"
+    page: 59
+    pdf_page: 62
+    marker: null
+    text: "Tobacco Screening At least one of the following: • Any Health Factor for category Tobacco [C004], TOBACCO (SMOKING) [C017], TOBACCO (SMOKELESS – CHEWING/DIP) [C016], E- CIGARETTES [C019], TOBACCO (EXPOSURE) [C015] • POV or Problem List entry where the status is not Inactive or Deleted: – ICD-10: F17.2*, O99.33*, Z71.6, Z72.0, Z87.891 [BGP TOBACCO DXS] – SNOMED data set PXRM BGP TOBACCO SCREENED (Problem List only) • RPMS Dental/ADA CDT code 1320, D1320 • Patient Education codes containing “TO-”, “-TO”, “-SHS,” 305.1, 305.1* (old codes), 649.00 through 649.04, V15.82, F17.2*, O99.33*, Z71.6, Z72.0, Z87.891, D1320, 99406, 99407, G0030, 1034F, 1035F, 1036F, 1000F, 4000F, 4001F, 4004F, G9016, G9275, G9276, G9458, or SNOMED 408939007 or data set PXRM BGP TOBACCO SCREENED • CPT D1320, 99406, 99407, G0030, G9016, G9275, G9276, G9458, 1034F (Current Tobacco Smoker), 1035F (Current Smokeless Tobacco User), 1036F (Current Tobacco Non-User), 1000F (Tobacco Use Assessed), 4000F, 4001F, 4004F [BGP TOBACCO SCREEN CPTS]"
+    taxonomies:
+      - "BGP TOBACCO DXS"
+      - "BGP TOBACCO SCREEN CPTS"
+    codes:
+      - label: "ICD-10"
+        code: "F17.2*"
+        through: null
+      - label: "ICD-10"
+        code: "O99.33*"
+        through: null
+      - label: "ICD-10"
+        code: "Z71.6"
+        through: null
+      - label: "ICD-10"
+        code: "Z72.0"
+        through: null
+      - label: "ICD-10"
+        code: "Z87.891"
+        through: null
+      - label: "RPMS Dental/ADA CDT code"
+        code: "1320"
+        through: null
+      - label: "RPMS Dental/ADA CDT code"
+        code: "D1320"
+        through: null
+      - label: "Patient Education codes containing"
+        code: "305.1"
+        through: null
+      - label: "Patient Education codes containing"
+        code: "305.1*"
+        through: null
+      - label: "Patient Education codes containing"
+        code: "649.00"
+        through: "649.04"
+      - label: "Patient Education codes containing"
+        code: "V15.82"
+        through: null
+      - label: "Patient Education codes containing"
+        code: "F17.2*"
+        through: null
+      - label: "Patient Education codes containing"
+        code: "O99.33*"
+        through: null
+      - label: "Patient Education codes containing"
+        code: "Z71.6"
+        through: null
+      - label: "Patient Education codes containing"
+        code: "Z72.0"
+        through: null
+      - label: "Patient Education codes containing"
+        code: "Z87.891"
+        through: null
+      - label: "Patient Education codes containing"
+        code: "D1320"
+        through: null
+      - label: "Patient Education codes containing"
+        code: "99406"
+        through: null
+      - label: "Patient Education codes containing"
+        code: "99407"
+        through: null
+      - label: "Patient Education codes containing"
+        code: "G0030"
+        through: null
+      - label: "Patient Education codes containing"
+        code: "1034F"
+        through: null
+      - label: "Patient Education codes containing"
+        code: "1035F"
+        through: null
+      - label: "Patient Education codes containing"
+        code: "1036F"
+        through: null
+      - label: "Patient Education codes containing"
+        code: "1000F"
+        through: null
+      - label: "Patient Education codes containing"
+        code: "4000F"
+        through: null
+      - label: "Patient Education codes containing"
+        code: "4001F"
+        through: null
+      - label: "Patient Education codes containing"
+        code: "4004F"
+        through: null
+      - label: "Patient Education codes containing"
+        code: "G9016"
+        through: null
+      - label: "Patient Education codes containing"
+        code: "G9275"
+        through: null
+      - label: "Patient Education codes containing"
+        code: "G9276"
+        through: null
+      - label: "Patient Education codes containing"
+        code: "G9458"
+        through: null
+      - label: "SNOMED"
+        code: "408939007"
+        through: null
+      - label: "CPT"
+        code: "D1320"
+        through: null
+      - label: "CPT"
+        code: "99406"
+        through: null
+      - label: "CPT"
+        code: "99407"
+        through: null
+      - label: "CPT"
+        code: "G0030"
+        through: null
+      - label: "CPT"
+        code: "G9016"
+        through: null
+      - label: "CPT"
+        code: "G9275"
+        through: null
+      - label: "CPT"
+        code: "G9276"
+        through: null
+      - label: "CPT"
+        code: "G9458"
+        through: null
+      - label: "CPT"
+        code: "1034F"
+        through: null
+      - label: "CPT"
+        code: "1035F"
+        through: null
+      - label: "CPT"
+        code: "1036F"
+        through: null
+      - label: "CPT"
+        code: "1000F"
+        through: null
+      - label: "CPT"
+        code: "4000F"
+        through: null
+      - label: "CPT"
+        code: "4001F"
+        through: null
+      - label: "CPT"
+        code: "4004F"
+        through: null
+  - id: "tobacco-use-and-exposure-assessment#definition-tobacco-users"
+    section: "2.4.4.5"
+    page: 60
+    pdf_page: 63
+    marker: null
+    text: "Tobacco Users • Health Factors: Current Smokeless [F003]; Current Smoker and Smokeless [F030]; Current E-cigarette user w/nicotine [F124]; Current Smoker, status unknown [F002]; Current smoker, every day [F108]; Current smoker, some day [F109]; Heavy Tobacco Smoker [F121]; Light Tobacco Smoker [F122] • Diagnosis (POV or Problem List entry where the status is not Inactive or Deleted): – ICD-10: F17.2*0, F17.2*3, F17.2*8, F17.2*9, O99.33*, Z71.6, Z72.0 [BGP TOBACCO USER DXS] – SNOMED data set PXRM BGP CURRENT TOBACCO (Problem List only) • CPT 99406, 99407, 1034F, 1035F, 4000F, 4001F, G9016, G9276, G9458 [BGP TOBACCO USER CPTS]"
+    taxonomies:
+      - "BGP TOBACCO USER DXS"
+      - "BGP TOBACCO USER CPTS"
+    codes:
+      - label: "ICD-10"
+        code: "F17.2*0"
+        through: null
+      - label: "ICD-10"
+        code: "F17.2*3"
+        through: null
+      - label: "ICD-10"
+        code: "F17.2*8"
+        through: null
+      - label: "ICD-10"
+        code: "F17.2*9"
+        through: null
+      - label: "ICD-10"
+        code: "O99.33*"
+        through: null
+      - label: "ICD-10"
+        code: "Z71.6"
+        through: null
+      - label: "ICD-10"
+        code: "Z72.0"
+        through: null
+      - label: "CPT"
+        code: "99406"
+        through: null
+      - label: "CPT"
+        code: "99407"
+        through: null
+      - label: "CPT"
+        code: "1034F"
+        through: null
+      - label: "CPT"
+        code: "1035F"
+        through: null
+      - label: "CPT"
+        code: "4000F"
+        through: null
+      - label: "CPT"
+        code: "4001F"
+        through: null
+      - label: "CPT"
+        code: "G9016"
+        through: null
+      - label: "CPT"
+        code: "G9276"
+        through: null
+      - label: "CPT"
+        code: "G9458"
+        through: null
+  - id: "tobacco-use-and-exposure-assessment#definition-current-smokers"
+    section: "2.4.4.5"
+    page: 60
+    pdf_page: 63
+    marker: null
+    text: "Current Smokers • Health Factors: Current Smoker and Smokeless [F030]; Current Smoker, status unknown [F002]; Current smoker, every day [F108]; Current smoker, some day [F109]; Heavy Tobacco Smoker [F121]; Light Tobacco Smoker [F122] • Diagnosis (POV or Problem List entry where the status is not Inactive or Deleted): – ICD-10: F17.200, F17.203 through F17.210, F17.213 through F17.219, F17.290, F17.293 through F17.299, O99.33* [BGP GPRA SMOKING DXS] – SNOMED data set PXRM BGP TOBACCO SMOKER (Problem List only) • CPT 99406, 99407, G9016, 1034F [BGP SMOKER CPTS]"
+    taxonomies:
+      - "BGP GPRA SMOKING DXS"
+      - "BGP SMOKER CPTS"
+    codes:
+      - label: "ICD-10"
+        code: "F17.200"
+        through: null
+      - label: "ICD-10"
+        code: "F17.203"
+        through: "F17.210"
+      - label: "ICD-10"
+        code: "F17.213"
+        through: "F17.219"
+      - label: "ICD-10"
+        code: "F17.290"
+        through: null
+      - label: "ICD-10"
+        code: "F17.293"
+        through: "F17.299"
+      - label: "ICD-10"
+        code: "O99.33*"
+        through: null
+      - label: "CPT"
+        code: "99406"
+        through: null
+      - label: "CPT"
+        code: "99407"
+        through: null
+      - label: "CPT"
+        code: "G9016"
+        through: null
+      - label: "CPT"
+        code: "1034F"
+        through: null
+  - id: "tobacco-use-and-exposure-assessment#definition-current-smokeless"
+    section: "2.4.4.5"
+    page: 61
+    pdf_page: 64
+    marker: null
+    text: "Current Smokeless • Health Factors: Current Smokeless [F003], Current Smoker and Smokeless [F030] • Diagnosis (POV or Problem List entry where the status is not Inactive or Deleted): – ICD-10: F17.220, F17.223 through F17.229 [BGP GPRA SMOKELESS DXS] – SNOMED data set PXRM BGP TOBACCO SMOKELESS (Problem List only) • CPT 1035F [BGP SMOKELESS TOBACCO CPTS]"
+    taxonomies:
+      - "BGP GPRA SMOKELESS DXS"
+      - "BGP SMOKELESS TOBACCO CPTS"
+    codes:
+      - label: "ICD-10"
+        code: "F17.220"
+        through: null
+      - label: "ICD-10"
+        code: "F17.223"
+        through: "F17.229"
+      - label: "CPT"
+        code: "1035F"
+        through: null
+  - id: "tobacco-use-and-exposure-assessment#definition-e-cigarettes"
+    section: "2.4.4.5"
+    page: 61
+    pdf_page: 64
+    marker: null
+    text: "E-Cigarettes • Health Factors: Current E-cigarette user w/nicotine [F124]"
+    taxonomies: []
+    codes: []
+  - id: "tobacco-use-and-exposure-assessment#definition-other-substance"
+    section: "2.4.4.5"
+    page: 61
+    pdf_page: 64
+    marker: null
+    text: "Other substance • Health Factors: Current E-cig user w/other substance(s) [F155]"
+    taxonomies: []
+    codes: []
+  - id: "tobacco-use-and-exposure-assessment#definition-ets"
+    section: "2.4.4.5"
+    page: 61
+    pdf_page: 64
+    marker: null
+    text: "ETS Health Factors: Smoker in Home [F006], Exposure to Environmental Tobacco Smoke [F031]"
+    taxonomies: []
+    codes: []
+target: null
+patient_lists:
+  - id: "tobacco-use-and-exposure-assessment#patient-list-1"
+    section: "2.4.4.6"
+    page: 61
+    pdf_page: 64
+    marker: null
+    text: "List of patients with documented tobacco screening."
+    taxonomies: []
+    codes: []
+  - id: "tobacco-use-and-exposure-assessment#patient-list-2"
+    section: "2.4.4.6"
+    page: 61
+    pdf_page: 64
+    marker: null
+    text: "List of patients without documented tobacco screening."
+    taxonomies: []
+    codes: []
+  - id: "tobacco-use-and-exposure-assessment#patient-list-3"
+    section: "2.4.4.6"
+    page: 61
+    pdf_page: 64
+    marker: null
+    text: "List of patients identified as current tobacco users, both smokers and smokeless users."
+    taxonomies: []
+    codes: []
+notes: []

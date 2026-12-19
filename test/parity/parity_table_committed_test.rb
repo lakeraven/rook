@@ -64,11 +64,15 @@ class ParityTableCommittedTest < Minitest::Test
     assert_empty missing_from_golden,
       "golden master must record every implemented measure; missing: #{missing_from_golden.inspect}"
 
+    # An empty golden numerator never verifies (rook#150 amendment): such a
+    # row reads not yet shown to match CRS; every other row matches on rpms.
     TABLE::MEASURES.each do |label|
       row = json.fetch("measures").find { |entry| entry.fetch("measure") == label }
       assert row, "committed JSON missing measure row #{label.inspect}"
-      assert_equal TABLE::MATCHES_CRS, row.fetch("crs_parity"),
-        "#{label} is CRS-recorded on rpms and must read #{TABLE::MATCHES_CRS.inspect}"
+      empty = golden_document.fetch("measures").fetch(label).fetch("numerator").empty?
+      expected = empty ? TABLE::NOT_YET_CRS : TABLE::MATCHES_CRS
+      assert_equal expected, row.fetch("crs_parity"),
+        "#{label} is CRS-recorded on rpms#{" with an empty numerator" if empty} and must read #{expected.inspect}"
     end
   end
 

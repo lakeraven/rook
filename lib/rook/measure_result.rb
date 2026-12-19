@@ -2,6 +2,7 @@
 
 require "fhir_models"
 require "rook/reporting_period"
+require "rook/definitions/fhir_measure"
 require "rook/stratification"
 
 module Rook
@@ -26,10 +27,10 @@ module Rook
   # stays clean of subject-level data (mrt-2); patient-level evidence will
   # land later as a proper subject-list MeasureReport (rook#92).
   class MeasureResult
-    MEASURE_POPULATION_SYSTEM = "http://terminology.hl7.org/CodeSystem/measure-population"
+    MEASURE_POPULATION_SYSTEM = Definitions::FhirMeasure::MEASURE_POPULATION_SYSTEM
     IMPROVEMENT_NOTATION_SYSTEM = "http://terminology.hl7.org/CodeSystem/measure-improvement-notation"
     IMPROVEMENT_NOTATIONS = %i[increase decrease].freeze
-    MEASURE_CANONICAL_BASE = "https://rook.lakeraven.com/fhir/Measure"
+    MEASURE_CANONICAL_BASE = Definitions::FhirMeasure::CANONICAL_BASE
     STRATIFIER_SYSTEM = "https://rook.lakeraven.com/fhir/CodeSystem/measure-stratifier"
 
     # One care-gap worklist entry. +patient+ is any object with an #id (and
@@ -83,21 +84,23 @@ module Rook
       end
 
       period = ReportingPeriod.wrap(period)
+      reference, numerator_clause, denominator_clause = measure_reference(measure)
       group = {
         population: [
-          population_entry("denominator", denominator),
-          population_entry("numerator", numerator)
+          population_entry("denominator", denominator, denominator_clause),
+          population_entry("numerator", numerator, numerator_clause)
         ]
       }
       # A zero denominator has no meaningful proportion: omit measureScore
       # entirely (the #rate reader projects an absent score as 0.0).
+      group[:code] = { coding: [ { system: Definitions::FhirMeasure::CLAUSE_ID_SYSTEM, code: numerator_clause } ] } if numerator_clause
       group[:measureScore] = { value: (numerator.to_f / denominator).round(4) } if denominator.positive?
       group[:stratifier] = stratifiers.map { |entry| stratifier_entry(entry) } unless stratifiers.empty?
 
       attributes = {
         status: "complete",
         type: "summary",
-        measure: "#{MEASURE_CANONICAL_BASE}/#{measure.id}",
+        measure: reference,
         period: period.to_fhir_period,
         improvementNotation: {
           coding: [ { system: IMPROVEMENT_NOTATION_SYSTEM, code: improvement_notation.to_s } ]
@@ -109,6 +112,60 @@ module Rook
 
       new(measure: measure, period: period, measure_report: report, care_gaps: care_gaps)
     end
+
+    # [the MeasureReport's `measure`, the numerator clause id, the denominator clause id]: for a
+    # measure that cites definition clauses, the generated FHIR Measure's canonical and version
+    # ("<canonical>|<release>", rook#236), the one numerator clause it counts and the denominator
+    # clause it counts (the instance's #denominator_clause when it responds, else the single cited
+    # denominator); for one without citations, the id-based canonical and no clauses. Fails closed
+    # when the citations do not name one topic in one release and one numerator, when the
+    # denominator is not one of the cited denominators, and for a class that inherits its citations.
+    def self.measure_reference(measure)
+      all = measure.class.respond_to?(:citations) ? measure.class.citations : []
+      if all.empty?
+        inherited = measure.class.ancestors.drop(1).find { |a| a.respond_to?(:citations) && a.citations.any? }
+        raise ArgumentError, "#{measure.class} cites no clauses of its own but #{inherited} does" if inherited
+
+        return [ "#{MEASURE_CANONICAL_BASE}/#{measure.id}", nil, nil ]
+      end
+
+      citations = all.reject { |citation| citation.clause_id.start_with?("populations#") }
+
+      unless measure.respond_to?(:definition_program)
+        raise ArgumentError, "#{measure.class} cites definition clauses but has no definition_program"
+      end
+
+      slugs = citations.map { |citation| citation.clause_id.split("#", 2).first }.uniq
+      releases = citations.map(&:release).uniq
+      unless slugs.size == 1 && releases.size == 1
+        raise ArgumentError,
+              "#{measure.class} must cite one topic in one release, got topics #{slugs.inspect} " \
+              "and releases #{releases.inspect}"
+      end
+
+      numerators = citations.map(&:clause_id).select { |id| id.split("#", 2).last.start_with?("numerator-") }
+      raise ArgumentError, "#{measure.class} must cite exactly one numerator clause, got #{numerators.inspect}" unless numerators.size == 1
+
+      reference = "#{Definitions::FhirMeasure.canonical(measure.definition_program, slugs.first)}|#{releases.first}"
+      [ reference, numerators.first, denominator_clause(measure, citations) ]
+    end
+    private_class_method :measure_reference
+
+    def self.denominator_clause(measure, citations)
+      cited = citations.map(&:clause_id).select { |id| id.split("#", 2).last.start_with?("denominator-") }.uniq
+      if measure.respond_to?(:denominator_clause)
+        answer = measure.denominator_clause
+        return answer if cited.include?(answer)
+
+        raise ArgumentError,
+              "#{measure.class} answers denominator clause #{answer.inspect}, not one of its cited #{cited.inspect}"
+      end
+      return cited.first if cited.size == 1
+
+      raise ArgumentError,
+            "#{measure.class} must cite exactly one denominator clause or answer #denominator_clause, got #{cited.inspect}"
+    end
+    private_class_method :denominator_clause
 
     def self.default_improvement_notation(measure)
       measure.respond_to?(:improvement_notation) ? measure.improvement_notation : :increase
@@ -210,8 +267,8 @@ module Rook
           stratum = {
             value: { text: key },
             population: [
-              population_entry("denominator", counts[:denominator]),
-              population_entry("numerator", counts[:numerator])
+              population_entry("denominator", counts[:denominator], nil),
+              population_entry("numerator", counts[:numerator], nil)
             ]
           }
           # As for the group: a zero denominator carries no measureScore.
@@ -224,8 +281,12 @@ module Rook
     end
     private_class_method :stratifier_entry
 
-    def self.population_entry(code, count)
-      { code: { coding: [ { system: MEASURE_POPULATION_SYSTEM, code: code } ] }, count: count }
+    def self.population_entry(code, count, clause_id)
+      entry = { code: { coding: [ { system: MEASURE_POPULATION_SYSTEM, code: code } ] }, count: count }
+      if clause_id
+        entry[:extension] = [ { url: Definitions::FhirMeasure::CLAUSE_ID_EXTENSION, valueString: clause_id } ]
+      end
+      entry
     end
     private_class_method :population_entry
 

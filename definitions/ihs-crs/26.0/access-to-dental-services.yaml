@@ -1,0 +1,161 @@
+schema_version: "1"
+kind: "topic"
+program: "ihs-crs"
+release: "26.0"
+slug: "access-to-dental-services"
+source:
+  file: "GPRAMeasuresV260.txt"
+  sha256: "eb9e00ad82a4847bcbefdb92e46e53f6f36f27fc31bce33c21ce052bf1fdc909"
+  extractor:
+    tool: "rook measure-definitions"
+    version: "1.0.0"
+section: "2.2.1"
+title: "Access to Dental Services"
+group: "Dental Group"
+owner_program: null
+national_reporting:
+  id: "access-to-dental-services#national-reporting"
+  section: "2.2.1.2"
+  page: 27
+  pdf_page: 30
+  marker: null
+  text: "NATIONAL (included in IHS Performance Report; reported to OMB and Congress)"
+  taxonomies: []
+  codes: []
+denominators:
+  - id: "access-to-dental-services#denominator-1"
+    section: "2.2.1.3"
+    page: 27
+    pdf_page: 30
+    marker: "GPRA"
+    text: "User Population patients broken down by age groups (in years): 0 through 2, 3 through 5, 0 through 5, 6 through 9, 10 through 12, 13 through 15, 16 through 21, 22 through 34, 35 through 44, 45 through 54, 55 through 74, and 75 and older."
+    taxonomies: []
+    codes: []
+numerators:
+  - id: "access-to-dental-services#numerator-1"
+    section: "2.2.1.4"
+    page: 27
+    pdf_page: 30
+    marker: "GPRA"
+    text: "Patients with documented dental visit during the Report Period. Note: This numerator does not include refusals."
+    taxonomies: []
+    codes: []
+definitions:
+  - id: "access-to-dental-services#definition-documented-dental-visit"
+    section: "2.2.1.5"
+    page: 27
+    pdf_page: 30
+    marker: null
+    text: "Documented Dental Visit • IHS Dental Tracking code 0000 or 0190 • RPMS Dental/ADA CDT codes 0110 through 0390, 0415 through 0471, 0601 through 0603, 0999 through 9974, 9995, 9996, 9999, D0120 through D0389, D0415 through D0470, D0701 through D0804, D0999 through D9974, D9995, D9996, D9999 • CPT code D0110 through D0390, D0415 through D9952, D9970 through D9974, D9995, D9996, D9999 [BGP DENTAL VISIT CPT CODES] • Exam code 30 • POV ICD-10: Z01.20, Z01.21, Z13.84, Z29.3 [BGP DENTAL VISIT DXS]"
+    taxonomies:
+      - "BGP DENTAL VISIT CPT CODES"
+      - "BGP DENTAL VISIT DXS"
+    codes:
+      - label: "IHS Dental Tracking code"
+        code: "0000"
+        through: null
+      - label: "IHS Dental Tracking code"
+        code: "0190"
+        through: null
+      - label: "RPMS Dental/ADA CDT codes"
+        code: "0110"
+        through: "0390"
+      - label: "RPMS Dental/ADA CDT codes"
+        code: "0415"
+        through: "0471"
+      - label: "RPMS Dental/ADA CDT codes"
+        code: "0601"
+        through: "0603"
+      - label: "RPMS Dental/ADA CDT codes"
+        code: "0999"
+        through: "9974"
+      - label: "RPMS Dental/ADA CDT codes"
+        code: "9995"
+        through: null
+      - label: "RPMS Dental/ADA CDT codes"
+        code: "9996"
+        through: null
+      - label: "RPMS Dental/ADA CDT codes"
+        code: "9999"
+        through: null
+      - label: "RPMS Dental/ADA CDT codes"
+        code: "D0120"
+        through: "D0389"
+      - label: "RPMS Dental/ADA CDT codes"
+        code: "D0415"
+        through: "D0470"
+      - label: "RPMS Dental/ADA CDT codes"
+        code: "D0701"
+        through: "D0804"
+      - label: "RPMS Dental/ADA CDT codes"
+        code: "D0999"
+        through: "D9974"
+      - label: "RPMS Dental/ADA CDT codes"
+        code: "D9995"
+        through: null
+      - label: "RPMS Dental/ADA CDT codes"
+        code: "D9996"
+        through: null
+      - label: "RPMS Dental/ADA CDT codes"
+        code: "D9999"
+        through: null
+      - label: "CPT code"
+        code: "D0110"
+        through: "D0390"
+      - label: "CPT code"
+        code: "D0415"
+        through: "D9952"
+      - label: "CPT code"
+        code: "D9970"
+        through: "D9974"
+      - label: "CPT code"
+        code: "D9995"
+        through: null
+      - label: "CPT code"
+        code: "D9996"
+        through: null
+      - label: "CPT code"
+        code: "D9999"
+        through: null
+      - label: "Exam code"
+        code: "30"
+        through: null
+      - label: "POV ICD-10"
+        code: "Z01.20"
+        through: null
+      - label: "POV ICD-10"
+        code: "Z01.21"
+        through: null
+      - label: "POV ICD-10"
+        code: "Z13.84"
+        through: null
+      - label: "POV ICD-10"
+        code: "Z29.3"
+        through: null
+target:
+  id: "access-to-dental-services#target"
+  section: "2.2.1.6"
+  page: 28
+  pdf_page: 31
+  marker: null
+  text: "During GPRA Year 2026, achieve the target rate of 27.8% for the proportion of patients who receive dental services."
+  taxonomies: []
+  codes: []
+patient_lists:
+  - id: "access-to-dental-services#patient-list-1"
+    section: "2.2.1.7"
+    page: 28
+    pdf_page: 31
+    marker: null
+    text: "List of patients with documented dental visit."
+    taxonomies: []
+    codes: []
+  - id: "access-to-dental-services#patient-list-2"
+    section: "2.2.1.7"
+    page: 28
+    pdf_page: 31
+    marker: null
+    text: "List of patients without documented dental visit."
+    taxonomies: []
+    codes: []
+notes: []

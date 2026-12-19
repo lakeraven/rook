@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "rook/source_descriptor"
+require "rook/extracted_evidence"
 require "rook/ingest/ndjson_feed"
 require "rook/ingest/resource_feed"
 require "rook/ingest/report_mapping"
@@ -81,7 +82,11 @@ module Rook
           "so every feed in a load must carry a unique id"
       end
 
-      per_feed = feeds.map { |feed| feed.each_resource.to_a }
+      per_feed = feeds.map do |feed|
+        # rook#202: a document_extracted feed is tagged here too, so a feed
+        # that does not stamp itself cannot leak untagged extracted evidence.
+        feed.each_resource.to_a.each { |resource| Rook::ExtractedEvidence.tag(resource, feed.source) }
+      end
       reject_duplicate_visits(feeds, per_feed)
       resources = per_feed.flatten(1)
       seen = {}

@@ -1,0 +1,214 @@
+schema_version: "1"
+kind: "topic"
+program: "ihs-crs"
+release: "26.0"
+slug: "breastfeeding-rates"
+source:
+  file: "GPRAMeasuresV260.txt"
+  sha256: "eb9e00ad82a4847bcbefdb92e46e53f6f36f27fc31bce33c21ce052bf1fdc909"
+  extractor:
+    tool: "rook measure-definitions"
+    version: "1.0.0"
+section: "2.8.1"
+title: "Breastfeeding Rates"
+group: "Other Clinical Group"
+owner_program: null
+national_reporting:
+  id: "breastfeeding-rates#national-reporting"
+  section: "2.8.1.2"
+  page: 91
+  pdf_page: 94
+  marker: null
+  text: "NATIONAL (included in IHS Performance Report; reported to OMB and Congress)"
+  taxonomies: []
+  codes: []
+denominators:
+  - id: "breastfeeding-rates#denominator-1"
+    section: "2.8.1.3"
+    page: 91
+    pdf_page: 94
+    marker: null
+    text: "Active Clinical patients who are 30 through 394 days old who were screened for infant feeding choice at the age of 2 months (38 through 89 days)."
+    taxonomies: []
+    codes: []
+  - id: "breastfeeding-rates#denominator-2"
+    section: "2.8.1.3"
+    page: 91
+    pdf_page: 94
+    marker: null
+    text: "User Population patients ages 30 through 394 days old."
+    taxonomies: []
+    codes: []
+  - id: "breastfeeding-rates#denominator-3"
+    section: "2.8.1.3"
+    page: 91
+    pdf_page: 94
+    marker: "GPRA"
+    text: "User Population patients who are 30 through 394 days old who were screened for infant feeding choice at the age of 2 months (38 through 89 days)."
+    taxonomies: []
+    codes: []
+  - id: "breastfeeding-rates#denominator-4"
+    section: "2.8.1.3"
+    page: 91
+    pdf_page: 94
+    marker: null
+    text: "User Population patients 30 through 394 days old who were screened for infant feeding choice at the age of 6 months (165 through 209 days)."
+    taxonomies: []
+    codes: []
+  - id: "breastfeeding-rates#denominator-5"
+    section: "2.8.1.3"
+    page: 91
+    pdf_page: 94
+    marker: null
+    text: "User Population patients 30 through 394 days old who were screened for infant feeding choice at the age of 9 months (255 through 299 days)."
+    taxonomies: []
+    codes: []
+  - id: "breastfeeding-rates#denominator-6"
+    section: "2.8.1.3"
+    page: 92
+    pdf_page: 95
+    marker: null
+    text: "User Population patients 30 through 394 days old who were screened for infant feeding choice at the age of 1 year (350 through 394 days)."
+    taxonomies: []
+    codes: []
+numerators:
+  - id: "breastfeeding-rates#numerator-1"
+    section: "2.8.1.4"
+    page: 92
+    pdf_page: 95
+    marker: null
+    text: "Patients who were screened for infant feeding choice at least once (with Denominator 1)."
+    taxonomies: []
+    codes: []
+  - id: "breastfeeding-rates#numerator-2"
+    section: "2.8.1.4"
+    page: 92
+    pdf_page: 95
+    marker: null
+    text: "Patients who were screened for infant feeding choice at the age of 2 months (38 through 89 days) (with Denominator 1)."
+    taxonomies: []
+    codes: []
+  - id: "breastfeeding-rates#numerator-3"
+    section: "2.8.1.4"
+    page: 92
+    pdf_page: 95
+    marker: null
+    text: "Patients who were screened for infant feeding choice at the age of 6 months (165 through 209 days) (with Denominator 1)."
+    taxonomies: []
+    codes: []
+  - id: "breastfeeding-rates#numerator-4"
+    section: "2.8.1.4"
+    page: 92
+    pdf_page: 95
+    marker: null
+    text: "Patients who were screened for infant feeding choice at the age of 9 months (255 through 299 days) (with Denominator 1)."
+    taxonomies: []
+    codes: []
+  - id: "breastfeeding-rates#numerator-5"
+    section: "2.8.1.4"
+    page: 92
+    pdf_page: 95
+    marker: null
+    text: "Patients who were screened for infant feeding choice at the age of 1 year (350 through 394 days) (with Denominator 1)."
+    taxonomies: []
+    codes: []
+  - id: "breastfeeding-rates#numerator-6"
+    section: "2.8.1.4"
+    page: 92
+    pdf_page: 95
+    marker: "GPRA"
+    text: "Patients who, at the age of 2 months (38 through 89 days), were either exclusively or mostly breastfed (with Denominator 2)."
+    taxonomies: []
+    codes: []
+  - id: "breastfeeding-rates#numerator-7"
+    section: "2.8.1.4"
+    page: 92
+    pdf_page: 95
+    marker: null
+    text: "Patients who, at the age of 6 months (165 through 209 days), were either exclusively or mostly breastfed (with Denominator 3)."
+    taxonomies: []
+    codes: []
+  - id: "breastfeeding-rates#numerator-8"
+    section: "2.8.1.4"
+    page: 92
+    pdf_page: 95
+    marker: null
+    text: "Patients who, at the age of 9 months (255 through 299 days), were either exclusively or mostly breastfed (with Denominator 4)."
+    taxonomies: []
+    codes: []
+  - id: "breastfeeding-rates#numerator-9"
+    section: "2.8.1.4"
+    page: 92
+    pdf_page: 95
+    marker: null
+    text: "Patients who, at the age of 1 year (350 through 394 days), were either exclusively or mostly breastfed (with Denominator 5)."
+    taxonomies: []
+    codes: []
+definitions:
+  - id: "breastfeeding-rates#definition-patient-age"
+    section: "2.8.1.5"
+    page: 92
+    pdf_page: 95
+    marker: null
+    text: "Patient Age Since the age of the patient is calculated at the beginning of the Report Period, this measure may include patients up to 25 months old if they were within the eligible age range on the first day of the Report Period. It will not include any patients who were born after the first day of the Report Period. Patients born after the first day of the Report Period will be included in the following Report Period."
+    taxonomies: []
+    codes: []
+  - id: "breastfeeding-rates#definition-infant-feeding-choice"
+    section: "2.8.1.5"
+    page: 93
+    pdf_page: 96
+    marker: null
+    text: "Infant Feeding Choice The documented feeding choice from the V Infant Feeding Choice file that is closest to the exact age that is being assessed will be used. For example, if a patient was assessed at 45 days old as half breastfed and half formula, then assessed again at 65 days old as mostly breastfed, the mostly breastfed value will be used since it is closer to the exact age of 2 months (i.e., 60 days). Another example is a patient who was assessed at 67 days as mostly breastfed and again at 80 days as mostly formula. In this case, the 67-day value of mostly breastfed will be used. The other exact ages are 180 days for 6 months, 270 days for 9 months, and 365 days for one year. To be included in the age-specific screening numerators, the patient must have been screened within the specific age range. For example, if a patient was screened at 6 months and was exclusively breastfed, but was not screened at 2 months, then the patient will only be counted in the 6 months numerator."
+    taxonomies: []
+    codes: []
+target:
+  id: "breastfeeding-rates#target"
+  section: "2.8.1.6"
+  page: 93
+  pdf_page: 96
+  marker: null
+  text: "During GPRA Year 2026, achieve the target rate of 44.1% for the proportion of two- month-olds who are mostly or exclusively breastfeeding."
+  taxonomies: []
+  codes: []
+patient_lists:
+  - id: "breastfeeding-rates#patient-list-1"
+    section: "2.8.1.7"
+    page: 93
+    pdf_page: 96
+    marker: null
+    text: "List of patients ages 30 through 394 days who were screened for Infant Feeding Choice at least once."
+    taxonomies: []
+    codes: []
+  - id: "breastfeeding-rates#patient-list-2"
+    section: "2.8.1.7"
+    page: 93
+    pdf_page: 96
+    marker: null
+    text: "List of patients ages 30 through 394 days who were not screened for Infant Feeding Choice at least once."
+    taxonomies: []
+    codes: []
+  - id: "breastfeeding-rates#patient-list-3"
+    section: "2.8.1.7"
+    page: 93
+    pdf_page: 96
+    marker: null
+    text: "List of User Population patients screened at the age of 2 months (38 through 89 days) and were either exclusively or mostly breastfed."
+    taxonomies: []
+    codes: []
+  - id: "breastfeeding-rates#patient-list-4"
+    section: "2.8.1.7"
+    page: 93
+    pdf_page: 96
+    marker: null
+    text: "List of User Population patients screened at the age of 2 months (ages 38 through 89 days) and were not exclusively or mostly breastfed."
+    taxonomies: []
+    codes: []
+notes:
+  - id: "breastfeeding-rates#note-1"
+    section: "2.8.1"
+    page: 91
+    pdf_page: 94
+    marker: null
+    text: "Note: This measure is used in conjunction with the Childhood Weight Control GPRA long-term measure to support the reduction of the incidence of childhood obesity."
+    taxonomies: []
+    codes: []
