@@ -1,5 +1,19 @@
 # Dental: Access, Sealants, Topical Fluoride (CRS 26.0; §2.2.1–2.2.3)
 
+Clause ids (CRS 26.0):
+
+- §1.2.3.1: `populations#criterion-1.2.3.1-1`, `populations#criterion-1.2.3.1-2`, `populations#criterion-1.2.3.1-3`, `populations#criterion-1.2.3.1-4`
+- §1.2.1: `populations#criterion-1.2.1-2`
+- §2.2.1.3: `access-to-dental-services#denominator-1`
+- §2.2.1.4: `access-to-dental-services#numerator-1`
+- §2.2.1.5: `access-to-dental-services#definition-documented-dental-visit`
+- §2.2.2.3: `dental-sealants#denominator-1`
+- §2.2.2.4: `dental-sealants#numerator-1`
+- §2.2.2.5: `dental-sealants#definition-intact-dental-sealant`
+- §2.2.3.3: `topical-fluoride#denominator-1`
+- §2.2.3.4: `topical-fluoride#numerator-1`
+- §2.2.3.5: `topical-fluoride#definition-topical-fluoride-application`
+
 - Spec: `evidence/crs-v26/spec/dental.txt` (§2.2.1 Access to Dental Services, §2.2.2 Dental Sealants,
   §2.2.3 Topical Fluoride)
 - Age rule: `evidence/crs-v26/spec/populations.txt` (§1.2.1)

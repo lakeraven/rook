@@ -7,7 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Matches CRS
+
+No measure is yet shown to match CRS.
+
+## [0.1.0] - 2026-12-18
+
+### Matches CRS
+
+No measure is yet shown to match CRS.
+
 ### Added
+
+- The four 26.0 influenza patient lists (section 2.3.1.7; rook#275) are read through `NationalGpraReport#patient_list` and `on_patient_list?` (`INFLUENZA_PATIENT_LISTS`), built from the same measure objects as the rates: "with" is the numerator, "without" is the denominator less the numerator and the patients Rook cannot determine, who are listed with the measure's gap reason by `influenza_undetermined_list`. An unknown-status influenza record with no readable date is undetermined, and the lists are frozen. Held-out and DEMO patients are on no list. The lists stay out of `results`, `memberships`, the renderers and the golden master. Evidence: `docs/measures/influenza.md`.
+
+- HRSA UDS is recorded as the second program under `definitions/` (rook#241, first slice): `definitions/hrsa-uds/program.yaml`, a provenance note for the Uniform Data System (UDS) 2025 Manual (its page count and sha256 pending, nothing invented) and a pending, fail-closed `hrsa-uds` 2025 layout registered with the extractor. The extractor refuses it until a person with the PDF commits its text rendering and a parser exists; the shared lock now pins `hrsa-uds/program.yaml`.
+
+- Measure classes in `Rook::Crs::Measures` declare the definition clause ids they implement and the release they were verified against (`implements "diabetes-glycemic-control#numerator-2", release: "26.0"`), and `Rook::Definitions::CitationLint` (run by the test suite) fails when a declared clause is missing from its release, when a newer pinned release changes the clause's text, marker, codes or taxonomies, or when a measure class declares nothing. The dossiers in `docs/measures/` cite the clause ids beside their section numbers (rook#235).
+
+- The 26.0 influenza GPRA measures (Influenza 6 months-17 and Influenza 18+; section 2.3.1) are computed by `Rook::Crs::NationalGpraReport` (`INFLUENZA_MEASURES`, `influenza_results`, `undetermined_influenza_records`, `unclassified_immunizations`) and are not yet twin-verified; they stay out of `results`, `memberships`, the renderers and the golden master. Influenza records with no parseable date are counted and never satisfy a numerator. Evidence: `docs/measures/influenza.md`. Conflicting codings fail closed on every arm (CVX, CPT, POV, contraindication reason), a flu CPT or POV needs `subject.type` Patient when present, and only an active, confirmed contraindication counts (stricter than `FLCONT^BGP0D37`, an owner decision).
+
+- An influenza CPT NMI refusal counts: a not-done Procedure in `[BGP CPT FLU]` with PCC refusal reason `N`, dated from birth through the period end (`CPTREFT^BGP0UTL1`, rook#273). A same-day refusal of that code that is not itself a clean N refusal cannot be determined.
 
 - The National GPRA/GPRAMA Report 2026 (v26.0) measure definitions as data under `definitions/` (rook#232, ADR 0004): one reviewable YAML file per measure topic, the denominator populations, an index and one release JSON, every clause traceable to its printed page, with a JSON Schema, a README, a CC0 LICENSE and a lock. `bin/measure-definitions extract` writes them from the pinned text rendering without a network or a PDF; `check` fails when the committed files differ from a fresh extraction.
 
@@ -29,26 +49,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The README and CHANGELOG match lists are checked against the parity table (rook#207). A measure is listed only when the table reports a match and every platform agrees with the recording, and each entry names the recording's version, BGP build and twin image. The table's `golden_master` now carries them for a recording.
 
+- Rails-free compute library that boots on plain Ruby (Ruby 4.0 or newer). A host application supplies persistence and HTTP.
+
+- Rook::Crs measures (built, not yet shown to match CRS): Poor Glycemic Control, Good Glycemic Control, Controlling High Blood Pressure, Depression Screening 12-17, Depression Screening 18+.
+
+- NDJSON ingest through `Rook::Ingest::NdjsonFeed`, merged by `Rook::Ingest.load`, and CSV report extracts through `Rook::Ingest::TabularFeed`.
+
+- National GPRA report (`Rook::Crs::NationalGpraReport`) with text and HTML rendering (`Rook::Crs::ReportRenderer`), and summary FHIR MeasureReport output (`Rook::MeasureResult`).
+
+- Parity table (`features/parity/report/parity_table.md`) comparing a synthetic population across platforms against a hand-written fixture golden master; measures are not yet shown to match CRS.
+
+- `Rook::Demo`, a UDS-shaped preview over synthetic FHIR, separate from Rook::Crs.
+
+- The test suite builds the gem, installs it into a temporary gem home, and boots it with plain Ruby.
+
 ### Changed
 
 - Rook::Crs measure ids (and so their MeasureReport canonical URLs) move from the superseded v25 measure ids to v26 measure ids, and the parity Cucumber tag moves from the superseded v25 tag to the v26 tag. No measure logic changed.
 
-### Matches CRS
-
-No measure is yet shown to match CRS.
-
-## [0.1.0] - 2026-12-07
-
-### Matches CRS
-
-No measure is yet shown to match CRS.
-
-### Added
-
-- Rails-free compute library that boots on plain Ruby (Ruby 4.0 or newer). A host application supplies persistence and HTTP.
-- Rook::Crs measures (built, not yet shown to match CRS): Poor Glycemic Control, Good Glycemic Control, Controlling High Blood Pressure, Depression Screening 12-17, Depression Screening 18+.
-- NDJSON ingest through `Rook::Ingest::NdjsonFeed`, merged by `Rook::Ingest.load`, and CSV report extracts through `Rook::Ingest::TabularFeed`.
-- National GPRA report (`Rook::Crs::NationalGpraReport`) with text and HTML rendering (`Rook::Crs::ReportRenderer`), and summary FHIR MeasureReport output (`Rook::MeasureResult`).
-- Parity table (`features/parity/report/parity_table.md`) comparing a synthetic population across platforms against a hand-written fixture golden master; measures are not yet shown to match CRS.
-- `Rook::Demo`, a UDS-shaped preview over synthetic FHIR, separate from Rook::Crs.
-- The test suite builds the gem, installs it into a temporary gem home, and boots it with plain Ruby.
+[Unreleased]: https://github.com/lakeraven/rook/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/lakeraven/rook/releases/tag/v0.1.0

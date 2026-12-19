@@ -104,7 +104,10 @@ module ParityHarness
 
       resource["extension"] = [
         { "url" => T::IHS_BENEFICIARY_EXT, "valueCode" => patient.beneficiary },
-        { "url" => T::GPRA_COMMUNITY_EXT, "valueBoolean" => gpra_resident?(patient) }
+        { "url" => T::GPRA_COMMUNITY_EXT, "valueBoolean" => gpra_resident?(patient) },
+        # Synthetic parity patients are seeded without DPST membership (CRS
+        # 26.0 §1.2.1). DPST is an RPMS template: other platforms carry no flag.
+        { "url" => T::DEMO_PATIENT_EXT, "valueBoolean" => false }
       ]
       resource
     end

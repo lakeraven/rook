@@ -4,6 +4,7 @@ require "rook/version"
 require "rook/result"
 require "rook/source_descriptor"
 require "rook/ports"
+require "rook/extracted_evidence"
 require "rook/ingest"
 # site profile applied at the ingest seam, rook#138
 require "rook/site_profile"

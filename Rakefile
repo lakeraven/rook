@@ -241,7 +241,7 @@ module DefinitionsTasks
 
   def run(command, release: true)
     require "rook/definitions"
-    require "rook/crs/definitions"
+    require "rook/definition_programs"
 
     argv = release ? [ command, ENV.fetch("PROGRAM", "ihs-crs"), ENV.fetch("RELEASE", "26.0") ] : [ command ]
     status = Rook::Definitions::Cli.run(argv)

@@ -83,7 +83,7 @@ module DefinitionsSpec
   INDEX_ENTRY_KEYS = %w[slug file section title group markers].freeze
   # The lock of the files shared by every program and release (rook#232 amendment).
   SHARED_LOCK_REL = "definitions.lock.json"
-  SHARED_LOCKED_RELS = [ "LICENSE", "README.md", "ihs-crs/program.yaml", SCHEMA_REL ].sort.freeze
+  SHARED_LOCKED_RELS = [ "LICENSE", "README.md", "hrsa-uds/program.yaml", "ihs-crs/program.yaml", SCHEMA_REL ].sort.freeze
   RELEASE_JSON_KEYS = %w[schema_version kind program release source populations index topics].freeze
   MARKERS = [ "GPRA", "GPRAMA", "+", "§", nil ].freeze
 
@@ -151,9 +151,13 @@ module DefinitionsSpec
 
   def topic_rel(slug) = "#{RELEASE_REL}/#{slug}.yaml"
 
-  # Every file the extractor writes, relative to `out`.
+  # The FHIR R4 Measure projected from a topic (rook#236), relative to definitions/.
+  def fhir_measure_rel(slug) = "#{RELEASE_REL}/fhir/#{slug}.json"
+
+  # Every file the extractor writes, relative to `out`: the definitions and, since rook#236,
+  # one FHIR Measure per topic.
   def generated_rels
-    (topic_slugs.map { |s| topic_rel(s) } +
+    (topic_slugs.map { |s| topic_rel(s) } + topic_slugs.map { |s| fhir_measure_rel(s) } +
       [ "#{RELEASE_REL}/populations.yaml", "#{RELEASE_REL}/index.yaml", RELEASE_JSON_REL, LOCK_REL ]).sort
   end
 
@@ -167,10 +171,12 @@ module DefinitionsSpec
        .sort
   end
 
-  # Definition data files: every .yaml/.json under root except the schema and locks.
+  # Definition data files: every .yaml/.json under root except the schema, locks and the
+  # FHIR Measure projections under <release>/fhir/ (rook#236), which are FHIR resources, not
+  # definition-1 data.
   def data_rels(root)
     files_under(root).select { |rel| rel.end_with?(".yaml", ".json") }
-                     .reject { |rel| rel == SCHEMA_REL || rel.end_with?(".lock.json") }
+                     .reject { |rel| rel == SCHEMA_REL || rel.end_with?(".lock.json") || rel.include?("/fhir/") }
   end
 
   def load_data(path)

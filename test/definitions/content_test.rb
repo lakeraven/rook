@@ -11,7 +11,7 @@ class DefinitionsContentTest < Minitest::Test
 
   def test_one_topic_file_per_section_two_topic
     expected = D.topic_slugs.map { |slug| "#{slug}.yaml" }
-    on_disk = D.files_under(D::RELEASE_DIR).reject { |rel| %w[index.yaml populations.yaml source.yaml].include?(rel) }
+    on_disk = D.files_under(D::RELEASE_DIR).reject { |rel| %w[index.yaml populations.yaml source.yaml].include?(rel) || rel.start_with?("fhir/") }
     assert_equal 26, expected.size
     assert_equal expected.sort, on_disk.sort
     %w[diabetes-glycemic-control controlling-high-blood-pressure-million-hearts depression-screening].each do |slug|

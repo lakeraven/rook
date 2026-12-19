@@ -14,7 +14,7 @@ module Rook
     # A release lock pins the files of that release, which the extractor writes (and the
     # hand-written ones it names). The shared lock pins a fixed set: LICENSE, README.md, the schema
     # and the program.yaml of each registered program, never anything else. A release lock exists
-    # only for a registered (program, release) pair. The only files no lock pins are the locks so
+    # only for a registered (program, release) pair whose definitions are committed. The only files no lock pins are the locks so
     # named; a file named like a lock anywhere else, or a lock of an unregistered release, is an
     # ordinary unlisted file. Paths in a lock are sorted.
     module Lock
@@ -34,9 +34,10 @@ module Rook
         (SHARED_FILES + Extract.programs.map { |program| "#{program}/program.yaml" }).sort
       end
 
-      # The release locks that may exist, sorted, relative to definitions/.
+      # The release locks that may exist, sorted: one per registered release whose definitions are
+      # committed (Extract.register's `committed:`); a registered release still pending has none, relative to definitions/.
       def release_locks
-        Extract.registered.map { |program, release| "#{program}/#{release}.lock.json" }.sort
+        Extract.committed.map { |program, release| "#{program}/#{release}.lock.json" }.sort
       end
 
       # The shared lock text for a definitions/ directory: its fixed set of files, each as it is.

@@ -24,9 +24,13 @@ module Rook
   end
 end
 
+require "rook/measure_result"
 require "rook/definitions/extraction_error"
+require "rook/definitions/rendering_provenance"
 require "rook/definitions/yaml_writer"
 require "rook/definitions/lock"
 require "rook/definitions/self_containment"
+require "rook/definitions/fhir_measure"
 require "rook/definitions/extract"
 require "rook/definitions/cli"
+require "rook/definitions/citation_lint"

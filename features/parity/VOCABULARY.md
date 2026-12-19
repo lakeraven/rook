@@ -29,6 +29,10 @@ new explicit step, never a looser parse.
 - One qualifying User-Population visit: **ambulatory** (service category A),
   general clinic (code 01), dated `period_start + 151 days`.
 
+**`a User Population patient "X" with no birth date`**
+- As `born <date>`, but the Patient resource carries no `birthDate` (rook#274):
+  Rook cannot compute a CRS age for the patient.
+
 **`a qualifying GPRA diabetic patient "X"`** ≡ User Population patient aged 50
 (above) + diabetes POV (below) first recorded `2018-06-15` + diabetes Problem
 List entry (population status `active`, filed as Chronic, entered `2018-06-15`)
@@ -81,6 +85,13 @@ facts; not pregnant.
 | `has a dental exam recorded <date>` | V EXAM, PCC exam code **30** (dental exam), on an ambulatory visit dated `<date>` (`Observation`, system `https://terminology.lakeraven.com/CodeSystem/pcc-exam`) |
 | `has a topical fluoride POV recorded <date>` | V POV ICD-10 **Z29.3**, ambulatory visit dated `<date>` |
 | `has a topical fluoride application with no date` | V DENTAL RPMS Dental/ADA code **D1206** with no visit date (no visit seeded, no `performedDateTime`): an undetermined dental record |
+| `has influenza vaccine CVX "<c>" recorded <date>` | V IMMUNIZATION, CVX `<c>` exactly as RPMS stores it (no padding), on an ambulatory visit (svc cat A, clinic 01) dated `<date>`; the `Immunization` (status `completed`, `vaccineCode` system `http://hl7.org/fhir/sid/cvx`, `occurrenceDateTime` `<date>`) references that visit |
+| `has influenza vaccine CVX "<c>" with no date` | V IMMUNIZATION, CVX `<c>`, with no visit date (no visit seeded, no `occurrenceDateTime`): an undetermined influenza record |
+| `has an influenza vaccine refusal with reason "<r>" recorded <date>` | PCC refusal of immunization CVX **88** (influenza, unspecified formulation), refusal reason `<r>` (`N` is NOT MEDICALLY INDICATED), refusal date `<date>`, no visit: an `Immunization` with status `not-done` and `statusReason` system `https://terminology.lakeraven.com/CodeSystem/pcc-refusal-reason` code `<r>` |
+| `has an influenza vaccine CPT "<code>" refusal with reason "<r>" recorded <date>` | PCC refusal of CPT (file **81**) in `[BGP CPT FLU]`, refusal reason `<r>` (`N` is NOT MEDICALLY INDICATED), refusal date `<date>`, no visit: a `Procedure` with status `not-done`, `code` system `http://www.ama-assn.org/go/cpt`, `statusReason` system `https://terminology.lakeraven.com/CodeSystem/pcc-refusal-reason` code `<r>`, `performedDateTime` `<date>`, `subject` `Patient/<id>`. Two such refusals of the same code on the same date with `N` and another reason are the recorded rook#273 divergence (CRS counts the N refusal; Rook cannot determine) |
+| `has an influenza vaccine CPT "<code>" refusal with reason "<r>" with no date` | The same CPT refusal with no `performedDateTime`: an undetermined influenza record |
+| `has an "<reason>" contraindication to influenza vaccine recorded <date>` | Immunization-package contraindication (BI PATIENT CONTRAINDICATIONS) to CVX **88**, reason `<reason>` exactly as RPMS names it (e.g. `Anaphylaxis`), dated `<date>`, no visit: an `AllergyIntolerance` whose `code` is the CVX and whose `reaction.manifestation` is system `https://terminology.lakeraven.com/CodeSystem/rpms-immunization-contraindication` code `<reason>`, with `clinicalStatus` `active` (system `http://terminology.hl7.org/CodeSystem/allergyintolerance-clinical`) and `verificationStatus` `confirmed` (system `http://terminology.hl7.org/CodeSystem/allergyintolerance-verification`) |
+| `has an inactive "<reason>" contraindication to influenza vaccine recorded <date>` | The same contraindication with `clinicalStatus` `inactive`: only an active, confirmed contraindication counts. A recorded divergence: an owner decision stricter than `FLCONT^BGP0D37`, which reads no status, so CRS would count this patient (see docs/measures/influenza.md) |
 
 ## Population rows: dentals and exams
 
@@ -168,9 +179,31 @@ replay driver.
 - `diabetic patients without a documented A1c` — patient list (§2.1.2.7)
 - `Dental Access` / `Dental Sealants` / `Topical Fluoride` — the GPRA
   (denominator, numerator) pairs of §2.2.1, §2.2.2 and §2.2.3
+- `Influenza 6 months-17` / `Influenza 18+` — the two GPRA (denominator,
+  numerator) pairs of §2.3.1 (GPRA denominators 3 and 4; one numerator
+  definition applied per denominator)
+- `Influenza 65+` — the (denominator, numerator) pair of §2.3.1 denominator 5
+  (User Population, CRS age 65 or older at the period start; not GPRA-marked,
+  so scenarios write `"Influenza 65+" denominator` without `GPRA`)
 
 ## Run counts (Then side)
 
 - `the run counts <n> undetermined dental record(s)` — the number of dental
   records (V DENTAL, dental CPT, V EXAM 30, dental POV) across the run that
   carry no date: undetermined, never counted toward a numerator
+- `the run counts <n> undetermined influenza record(s)` — the number of
+  otherwise-qualifying influenza records (completed CVX immunization, NMI
+  refusal, completed influenza CPT, influenza ICD-9 POV, Anaphylaxis
+  contraindication) across the run, held-out patients included, with no
+  parseable date: undetermined, never counted toward a numerator
+- `"<patient>" has a "<label>" care gap saying Rook cannot determine the answer`
+  — the patient's influenza care gap for that GPRA label (`Influenza 6 months-17`
+  or `Influenza 18+`) has a reason that includes `cannot determine` (undated,
+  unknown-status, conflicting codings, malformed POV verification, unclassified
+  Immunization, or same-day CPT refusal conflict per rook#273)
+- `"<patient>" is in no influenza denominator` — the patient is in no
+  influenza denominator or numerator (`Influenza 6 months-17`, `Influenza 18+`,
+  `Influenza 65+`)
+- `"<patient>" is reported as "cannot determine age"` — the patient is listed
+  by the report's influenza undetermined-age patients: a User Population
+  patient, not held out, whose birth date is missing or unparseable

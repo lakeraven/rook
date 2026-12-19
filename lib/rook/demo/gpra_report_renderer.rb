@@ -26,6 +26,7 @@ module Rook
         lines << "Facility: #{@report.clinic_label}"
         lines << "Report period: #{@report.period.first} to #{@report.period.last}"
         lines << "User population: #{@report.patient_count} synthetic patients"
+        incomplete_reasons.each { |reason| lines << "Incomplete: #{reason}" }
         lines << ""
         lines << "Measure summary"
         lines << format("  %-42s %6s %6s %8s", "Measure", "Denom", "Num", "Rate")
@@ -66,7 +67,7 @@ module Rook
                 #{h @report.clinic_label} &middot;
                 Report period #{h @report.period.first} to #{h @report.period.last} &middot;
                 User population #{@report.patient_count} synthetic patients
-              </p>
+              </p>#{incomplete_html}
             </header>
             <main>
               <section class="summary">
@@ -87,6 +88,15 @@ module Rook
       end
 
       private
+
+      # rook#202: a report that predates incomplete_reasons has none.
+      def incomplete_reasons
+        @report.respond_to?(:incomplete_reasons) ? Array(@report.incomplete_reasons) : []
+      end
+
+      def incomplete_html
+        incomplete_reasons.map { |reason| "\n<p class=\"incomplete\">Incomplete: #{h reason}</p>" }.join
+      end
 
       def finish_text(text)
         return "#{text}#{@provenance}" if text.end_with?("\n")
