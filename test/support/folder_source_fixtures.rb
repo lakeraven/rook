@@ -80,6 +80,17 @@ module FolderSourceFixtures
     Digest::SHA256.file(path).hexdigest
   end
 
+  # A string-keyed ledger entry for +name+ as its bytes are now in +dir+,
+  # with the given +period+ (which need not match the name).
+  def ledger_entry(dir, mapping, name, period)
+    path = File.join(dir, name)
+    { "mapping" => mapping, "file" => name, "size" => File.size(path), "sha256" => sha256(path), "period" => period }
+  end
+
+  def ledger_of(*entries)
+    Rook::Ingest::LoadLedger.from_h({ "version" => 1, "entries" => entries })
+  end
+
   def encounters(resources)
     resources.select { |resource| resource["resourceType"] == "Encounter" }
   end

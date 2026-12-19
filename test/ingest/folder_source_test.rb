@@ -8,6 +8,7 @@ require "minitest/mock"
 require "pathname"
 require "tmpdir"
 require_relative "../support/folder_source_fixtures"
+require_relative "../support/xlsx_builder"
 
 # rook#288: a folder of weekly report files is a declared, read-only source.
 # Files match mappings by pattern, load by mode (append or replace), are
@@ -596,5 +597,323 @@ class Rook::Ingest::FolderSourceTest < Minitest::Test
     assert_equal [ W1, W2, P1 ], F.extracts(resources)
     resources.each { |resource| assert_equal "urn:lakeraven:source:folder-reports-a", resource.dig("meta", "source") }
     assert_equal resources.size, resources.map { |resource| [ resource["resourceType"], resource["id"] ] }.uniq.size
+  end
+
+  # --- weekly grid (append) ----------------------------------------------
+
+  OFF_GRID = "overlaps or is off the weekly grid"
+
+  def test_a_new_period_three_days_after_a_ledger_week_is_off_the_grid
+    week(W1, "2027-01-04")
+    first = run_folder
+    week("appointments_2027-01-07.csv", "2027-01-07", patients: %w[pt-0002])
+    second = run_folder(ledger: first.ledger)
+
+    assert_status(second.log, "appointments_2027-01-07.csv", :failed, OFF_GRID)
+    assert_equal [ W1 ], F.extracts(second.each_resource.to_a)
+    assert_equal first.ledger.to_h, second.ledger.to_h
+  end
+
+  def test_a_period_eleven_days_after_another_in_one_run_is_off_the_grid
+    week(W1, "2027-01-04")
+    week("appointments_2027-01-15.csv", "2027-01-15", patients: %w[pt-0002])
+    run = run_folder
+
+    assert_status(run.log, W1, :loaded)
+    assert_status(run.log, "appointments_2027-01-15.csv", :failed, OFF_GRID)
+    assert_equal [ W1 ], F.extracts(run.each_resource.to_a)
+    assert_equal [ [ "appointments", W1 ] ], ledger_files(run.ledger)
+    assert_equal [ W1 ], run.log.active("appointments")
+  end
+
+  def test_a_period_thirteen_days_after_another_is_off_the_grid
+    week(W1, "2027-01-04")
+    week("appointments_2027-01-17.csv", "2027-01-17", patients: %w[pt-0002])
+    run = run_folder
+
+    assert_status(run.log, "appointments_2027-01-17.csv", :failed, OFF_GRID)
+    assert_equal [ W1 ], F.extracts(run.each_resource.to_a)
+  end
+
+  def test_a_deleted_ledger_week_still_anchors_the_grid
+    path = week(W1, "2027-01-04")
+    first = run_folder
+    File.delete(path)
+    week("appointments_2027-01-07.csv", "2027-01-07", patients: %w[pt-0002])
+    second = run_folder(ledger: first.ledger)
+
+    assert_status(second.log, W1, :failed, "no longer in the folder")
+    assert_status(second.log, "appointments_2027-01-07.csv", :failed, OFF_GRID)
+    assert_equal [], second.each_resource.to_a
+    assert_equal first.ledger.to_h, second.ledger.to_h
+    assert_equal [], second.log.active("appointments")
+  end
+
+  def test_a_changed_ledger_week_still_anchors_the_grid
+    path = week(W1, "2027-01-04")
+    first = run_folder
+    File.binwrite(path, File.binread(path).sub("pt-0001", "pt-0003"))
+    week("appointments_2027-01-06.csv", "2027-01-06", patients: %w[pt-0002])
+    second = run_folder(ledger: first.ledger)
+
+    assert_status(second.log, W1, :failed, "changed after it loaded")
+    assert_status(second.log, "appointments_2027-01-06.csv", :failed, OFF_GRID)
+    assert_equal [], second.each_resource.to_a
+    assert_equal first.ledger.to_h, second.ledger.to_h
+  end
+
+  def test_an_unreadable_ledger_week_still_anchors_the_grid
+    path = week(W1, "2027-01-04")
+    first = run_folder
+    File.delete(path)
+    FileUtils.mkdir_p(path)
+    week("appointments_2027-01-07.csv", "2027-01-07", patients: %w[pt-0002])
+    second = run_folder(ledger: first.ledger)
+
+    assert_status(second.log, W1, :failed, "not a regular file")
+    assert_status(second.log, "appointments_2027-01-07.csv", :failed, OFF_GRID)
+    assert_equal [], second.each_resource.to_a
+  end
+
+  def test_a_ledger_holding_two_entries_off_each_others_grid_fails_the_later
+    [ [ "appointments_2027-01-08.csv", "2027-01-08" ], [ "appointments_2027-01-15.csv", "2027-01-15" ] ].each do |later, period|
+      FileUtils.rm_f(Dir.glob(File.join(@dir, "*")))
+      week(W1, "2027-01-04")
+      week(later, period, patients: %w[pt-0002])
+      ledger = F.ledger_of(
+        F.ledger_entry(@dir, "appointments", W1, "2027-01-04"),
+        F.ledger_entry(@dir, "appointments", later, period)
+      )
+      run = run_folder(ledger: ledger)
+
+      assert_status(run.log, W1, :skipped, "already loaded")
+      assert_status(run.log, later, :failed, OFF_GRID)
+      assert_equal [ W1 ], F.extracts(run.each_resource.to_a)
+      assert_equal [ W1 ], run.log.active("appointments")
+      assert_equal ledger.to_h, run.ledger.to_h
+    end
+  end
+
+  def test_missing_weeks_are_every_grid_week_without_an_active_file
+    week(W1, "2027-01-04")
+    week("appointments_2027-01-15.csv", "2027-01-15", patients: %w[pt-0002])
+    week(W4, "2027-01-25", patients: %w[pt-0003])
+    run = run_folder
+
+    assert_status(run.log, "appointments_2027-01-15.csv", :failed, OFF_GRID)
+    assert_equal [ W1, W4 ], run.log.active("appointments")
+    assert_equal(
+      [ { mapping: "appointments", period: Date.new(2027, 1, 11) },
+        { mapping: "appointments", period: Date.new(2027, 1, 18) } ],
+      run.log.missing_periods
+    )
+  end
+
+  # --- one visit counted once ----------------------------------------------
+
+  RESTATES = "restates a visit already loaded from"
+
+  def test_a_visit_in_two_mappings_is_counted_once
+    week(W1, "2027-01-04", patients: %w[pt-0001])
+    week(P1, "2027-01-04", patients: %w[pt-0001])
+    run = run_folder(mappings: [ patients, appointments ])
+
+    assert_status(run.log, W1, :loaded)
+    entry = assert_status(run.log, P1, :failed, "#{RESTATES} #{W1}")
+    refute_includes entry.reason, "pt-0001"
+    assert_equal [ [ "appointments", W1 ] ], ledger_files(run.ledger)
+    assert_equal [], run.log.active("patients")
+    assert_equal [ W1 ], F.extracts(run.each_resource.to_a)
+
+    resources = Rook::Ingest.load(run)
+    assert_equal [ [ "Patient/pt-0001", "2027-01-04" ] ], F.encounter_visits(resources)
+  end
+
+  def test_a_later_week_restating_an_earlier_visit_fails
+    week(W1, "2027-01-04", patients: %w[pt-0001])
+    F.write_file(@dir, W2, F.csv_text([ F.row("pt-0001", "2027-01-04"), F.row("pt-0002", "2027-01-11") ]))
+    run = run_folder
+
+    assert_status(run.log, W1, :loaded)
+    entry = assert_status(run.log, W2, :failed, "#{RESTATES} #{W1}")
+    refute_includes entry.reason, "pt-0001"
+    refute_includes entry.reason, "pt-0002"
+    assert_equal [ [ "appointments", W1 ] ], ledger_files(run.ledger)
+    assert_equal [ W1 ], run.log.active("appointments")
+    assert_equal [ [ "Patient/pt-0001", "2027-01-04" ] ], F.encounter_visits(run.each_resource.to_a)
+
+    resources = Rook::Ingest.load(run)
+    assert_equal [ [ "Patient/pt-0001", "2027-01-04" ] ], F.encounter_visits(resources)
+  end
+
+  def test_a_new_week_restating_a_ledger_visit_fails
+    week(W1, "2027-01-04", patients: %w[pt-0001])
+    first = run_folder
+    F.write_file(@dir, W2, F.csv_text([ F.row("pt-0001", "2027-01-04"), F.row("pt-0002", "2027-01-11") ]))
+    second = run_folder(ledger: first.ledger)
+
+    assert_status(second.log, W1, :skipped, "already loaded")
+    assert_status(second.log, W2, :failed, "#{RESTATES} #{W1}")
+    assert_equal first.ledger.to_h, second.ledger.to_h
+    assert_equal [ W1 ], F.extracts(second.each_resource.to_a)
+    Rook::Ingest.load(second)
+  end
+
+  # --- replace never rolls back --------------------------------------------
+
+  P3 = "patients_2027-01-18.csv"
+
+  # P1 then P2 loaded in two runs; the ledger holds both.
+  def two_replace_runs
+    week(P1, "2027-01-04", patients: %w[pt-0001])
+    first = run_folder(mappings: [ patients ])
+    path = week(P2, "2027-01-11", patients: %w[pt-0002])
+    second = run_folder(mappings: [ patients ], ledger: first.ledger)
+    assert_equal [ P2 ], second.log.active("patients")
+    [ second.ledger, path ]
+  end
+
+  def test_a_missing_newest_snapshot_does_not_roll_back_to_an_older_one
+    ledger, path = two_replace_runs
+    File.delete(path)
+    run = run_folder(mappings: [ patients ], ledger: ledger)
+
+    assert_status(run.log, P2, :failed, "no longer in the folder")
+    assert_status(run.log, P1, :skipped, "superseded")
+    assert_equal [], run.log.active("patients")
+    assert_equal [], run.each_resource.to_a
+    assert_equal ledger.to_h, run.ledger.to_h
+  end
+
+  def test_a_changed_newest_snapshot_does_not_roll_back_to_an_older_one
+    ledger, path = two_replace_runs
+    File.binwrite(path, File.binread(path).sub("pt-0002", "pt-0004"))
+    run = run_folder(mappings: [ patients ], ledger: ledger)
+
+    assert_status(run.log, P2, :failed, "changed after it loaded")
+    assert_status(run.log, P1, :skipped, "superseded")
+    assert_equal [], run.log.active("patients")
+    assert_equal [], run.each_resource.to_a
+  end
+
+  def test_a_new_snapshot_newer_than_a_failed_one_still_becomes_active
+    ledger, path = two_replace_runs
+    File.delete(path)
+    week(P3, "2027-01-18", patients: %w[pt-0003])
+    run = run_folder(mappings: [ patients ], ledger: ledger)
+
+    assert_status(run.log, P3, :loaded)
+    assert_equal [ P3 ], run.log.active("patients")
+    assert_equal [ [ "Patient/pt-0003", "2027-01-18" ] ], F.encounter_visits(run.each_resource.to_a)
+  end
+
+  def test_an_older_file_never_in_the_ledger_does_not_load_when_the_newest_fails
+    path = week(P2, "2027-01-11", patients: %w[pt-0002])
+    first = run_folder(mappings: [ patients ])
+    File.delete(path)
+    week(P1, "2027-01-04", patients: %w[pt-0001])
+    second = run_folder(mappings: [ patients ], ledger: first.ledger)
+
+    assert_status(second.log, P2, :failed, "no longer in the folder")
+    assert_status(second.log, P1, :skipped, "superseded")
+    assert_equal [], second.log.active("patients")
+    assert_equal [], second.each_resource.to_a
+    assert_equal first.ledger.to_h, second.ledger.to_h
+  end
+
+  # --- a ledger file that no longer matches its pattern ---------------------
+
+  def test_a_ledger_file_no_longer_matching_its_pattern_fails_once
+    week(W1, "2027-01-04")
+    first = run_folder
+    renamed = F.mapping("appointments", load_mode: "append", file_pattern: "appts_{period}.csv")
+    second = run_folder(mappings: [ renamed ], ledger: first.ledger)
+
+    entries = second.log.entries.select { |entry| entry.file == W1 }
+    assert_equal 1, entries.size, entries.inspect
+    entry = entries.first
+    assert_equal :failed, entry.status
+    assert_equal "appointments", entry.mapping
+    assert_includes entry.reason, "no longer matches the file pattern"
+    refute_includes entry.reason, "no longer in the folder"
+    refute_includes entry.reason, "matches no mapping"
+    assert_equal [], second.each_resource.to_a
+    assert_equal first.ledger.to_h, second.ledger.to_h
+  end
+
+  # --- ledger period must match the file name -------------------------------
+
+  def test_a_hand_edited_ledger_period_fails_and_anchors_nothing
+    week(W1, "2027-01-04", patients: %w[pt-0001])
+    week(W2, "2027-01-11", patients: %w[pt-0002])
+    week(W4, "2027-01-25", patients: %w[pt-0003])
+    ledger = F.ledger_of(F.ledger_entry(@dir, "appointments", W1, "2027-01-08"))
+    run = run_folder(ledger: ledger)
+
+    assert_status(run.log, W1, :failed, "ledger period does not match the file name")
+    assert_status(run.log, W2, :loaded)
+    assert_status(run.log, W4, :loaded)
+    assert_equal [ W2, W4 ], run.log.active("appointments")
+    assert_equal [ W2, W4 ], F.extracts(run.each_resource.to_a)
+    assert_equal [ { mapping: "appointments", period: Date.new(2027, 1, 18) } ], run.log.missing_periods
+  end
+
+  # --- ledger keys ----------------------------------------------------------
+
+  def test_from_h_rejects_mixed_string_and_symbol_keys
+    week(W1, "2027-01-04")
+    entry = F.ledger_entry(@dir, "appointments", W1, "2027-01-04")
+    [
+      { "version" => 1, entries: [] },
+      { version: 1, entries: [] },
+      { "version" => 1, "entries" => [ entry.transform_keys(&:to_sym) ] },
+      { "version" => 1, "entries" => [ entry.merge(file: W1).except("file") ] }
+    ].each do |data|
+      assert_raises(Rook::Ingest::InvalidLedgerError, data.inspect) { Rook::Ingest::LoadLedger.from_h(data) }
+    end
+  end
+
+  # --- xlsx formula messages --------------------------------------------------
+
+  def xlsx_formula_error(sheet_rows, preamble_rows)
+    mapping = F.mapping("encounters", load_mode: :absent, file_pattern: :absent, preamble_rows: preamble_rows)
+    path = File.join(@dir, "encounters.xlsx")
+    File.binwrite(path, XlsxBuilder.workbook(sheets: [ XlsxBuilder.sheet("Report", sheet_rows) ]))
+    yielded = []
+    error = assert_raises(Rook::Ingest::ExtractRejectedError) do
+      Rook::Ingest::TabularFeed.new(path: path, mapping: mapping, source: F::SOURCE).each_resource { |r| yielded << r }
+    end
+    assert_empty yielded
+    error
+  end
+
+  def test_an_xlsx_formula_under_a_data_cell_does_not_echo_it
+    formula_row = [ XlsxBuilder.formula("\"pt-0002\"", cached: "pt-0002", type: "str"), "2027-01-04", "SITE-01", "E11.9", "ICD-10-CM" ]
+    error = xlsx_formula_error([ F::HEADER, F.row("pt-0001", "2027-01-04"), formula_row ], 1)
+
+    assert_equal "encounters.xlsx: row 1 holds a formula", error.message
+    assert_nil error.column
+    assert_equal 1, error.row
+    refute_includes error.message, "pt-0001"
+  end
+
+  def test_an_xlsx_formula_in_a_preamble_row_is_named_as_such
+    rows = [ [ XlsxBuilder.formula("TODAY()") ], F::HEADER, F.row("pt-0001", "2027-01-04") ]
+    error = xlsx_formula_error(rows, 1)
+
+    assert_includes error.message, "a preamble row holds a formula"
+    assert_nil error.column
+    assert_nil error.row
+  end
+
+  def test_an_xlsx_formula_row_is_numbered_from_the_header_after_two_preamble_rows
+    formula_row = F.row("pt-0002", "2027-01-04")
+    formula_row[3] = XlsxBuilder.formula("\"I10\"", cached: "I10", type: "str")
+    rows = [ [ "Weekly report" ], [ "Run date" ], F::HEADER, F.row("pt-0001", "2027-01-04"), formula_row ]
+    error = xlsx_formula_error(rows, 2)
+
+    assert_equal "encounters.xlsx: column dx_code row 2 holds a formula", error.message
+    assert_equal "dx_code", error.column
+    assert_equal 2, error.row
   end
 end

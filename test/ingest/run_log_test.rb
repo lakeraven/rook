@@ -160,4 +160,103 @@ class Rook::Ingest::RunLogTest < Minitest::Test
     assert_raises(ArgumentError) { log.write(File.join(link, "run.log")) }
     assert_equal before, Dir.children(@dir).sort
   end
+
+  # --- log text cannot be forged -------------------------------------------
+
+  FORGED = "x\nloaded appointments_2027-02-01.csv: new file for period 2027-02-01"
+
+  def test_a_file_name_with_a_newline_is_written_inspected
+    F.write_week(@dir, W1, "2027-01-04")
+    F.write_file(@dir, FORGED, "weekly notes\n")
+    log = Rook::Ingest::FolderSource.new(folder: @dir, mappings: [ appointments ], source: F::SOURCE).run.log
+    lines = log.to_s.lines.map(&:chomp)
+
+    assert_equal 1 + log.entries.size + log.missing_periods.size, lines.size
+    assert_includes lines, "skipped #{FORGED.inspect}: matches no mapping"
+    assert_equal [ "loaded #{W1}: new file for period 2027-01-04" ], lines.grep(/\Aloaded /)
+  end
+
+  def test_every_control_or_format_character_in_a_name_is_inspected
+    names = [ "a\tb.csv", "a\rb.csv", "a\u0085b.csv", "a\u200Bb.csv", "a\u202Eb.csv", "a\u0000b.csv", "a\e[2Kb.csv" ]
+    entries = names.map { |name| Rook::Ingest::RunLog::Entry.new(file: name, mapping: nil, status: :skipped, reason: "matches no mapping") }
+    log = Rook::Ingest::RunLog.new(folder: @dir, found: names, entries: entries, active: {}, missing_periods: [])
+    lines = log.to_s.lines.map(&:chomp)
+
+    assert_equal 1 + names.size, lines.size
+    names.each_with_index do |name, index|
+      assert_equal "skipped #{name.inspect}: matches no mapping", lines[index + 1]
+    end
+  end
+
+  def test_a_name_without_control_characters_prints_as_is
+    names = [ "café notes.txt", "notes \"quoted\".txt" ]
+    entries = names.map { |name| Rook::Ingest::RunLog::Entry.new(file: name, mapping: nil, status: :skipped, reason: "matches no mapping") }
+    log = Rook::Ingest::RunLog.new(folder: @dir, found: names, entries: entries, active: {}, missing_periods: [])
+
+    assert_equal [ "skipped café notes.txt: matches no mapping", "skipped notes \"quoted\".txt: matches no mapping" ],
+      log.to_s.lines.map(&:chomp).drop(1)
+  end
+
+  # --- write targets ----------------------------------------------------------
+
+  def test_write_replaces_an_existing_regular_file_outside_the_folder
+    log = mixed_run.log
+    path = F.write_file(@outside, "run.log", "previous run\n")
+    log.write(path)
+
+    assert_equal log.to_s, File.read(path)
+  end
+
+  def test_write_refuses_a_hard_link_to_a_folder_file
+    log = mixed_run.log
+    folder_file = File.join(@dir, W1)
+    before = File.binread(folder_file)
+    link = File.join(@outside, "run.log")
+    File.link(folder_file, link)
+
+    assert_raises(ArgumentError) { log.write(link) }
+    assert_equal before, File.binread(folder_file)
+    assert_equal before, File.binread(link)
+  end
+
+  def test_write_refuses_any_target_with_more_than_one_link
+    log = mixed_run.log
+    original = F.write_file(@outside, "kept.log", "kept\n")
+    link = File.join(@outside, "run.log")
+    File.link(original, link)
+
+    assert_raises(ArgumentError) { log.write(link) }
+    assert_equal "kept\n", File.read(original)
+  end
+
+  def test_write_refuses_a_target_that_is_a_directory
+    log = mixed_run.log
+    target = File.join(@outside, "run.log")
+    FileUtils.mkdir_p(target)
+
+    assert_raises(ArgumentError) { log.write(target) }
+    assert File.directory?(target)
+    assert_equal [], Dir.children(target)
+  end
+
+  def test_write_never_follows_a_symlink_at_the_final_component
+    log = mixed_run.log
+    real = F.write_file(@outside, "real.log", "kept\n")
+    link = File.join(@outside, "run.log")
+    File.symlink(real, link)
+
+    assert_raises(ArgumentError) { log.write(link) }
+    assert_equal "kept\n", File.read(real)
+    assert File.symlink?(link)
+  end
+
+  def test_write_never_follows_a_dangling_symlink_at_the_final_component
+    log = mixed_run.log
+    absent = File.join(@outside, "absent.log")
+    link = File.join(@outside, "run.log")
+    File.symlink(absent, link)
+
+    assert_raises(ArgumentError) { log.write(link) }
+    refute File.exist?(absent)
+  end
 end
