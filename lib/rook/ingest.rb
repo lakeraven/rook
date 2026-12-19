@@ -6,6 +6,9 @@ require "rook/ingest/ndjson_feed"
 require "rook/ingest/resource_feed"
 require "rook/ingest/report_mapping"
 require "rook/ingest/tabular_feed"
+require "rook/ingest/load_ledger"
+require "rook/ingest/run_log"
+require "rook/ingest/folder_source"
 require "rook/ingest/bulk_export"
 
 module Rook

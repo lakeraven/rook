@@ -140,6 +140,14 @@ module Rook
     # beyond it is "wrong number of cells". A file that is not a readable
     # zip or workbook raises ExtractUnreadableError ("could not read
     # <basename>").
+    #
+    # The mapping's +preamble_rows+ raw rows (CSV records or sheet rows) are
+    # dropped unvalidated before the header row, after every readability
+    # check above has passed on the whole file. Data-row numbering still
+    # starts at 1 on the first row after the header, and the xlsx data-row
+    # cap counts data rows only. A formula in a preamble row still rejects
+    # the extract. A file with no rows after the preamble is rejected (its
+    # first declared column is missing), never an empty population.
     class TabularFeed
       LINEAGE_URL = "https://terminology.lakeraven.com/StructureDefinition/report-extract-row"
       ACT_CODE_SYSTEM = "http://terminology.hl7.org/CodeSystem/v3-ActCode"
@@ -369,6 +377,7 @@ module Rook
       def validated_rows
         reject_unsupported_workbook_extension
         table = xlsx? ? read_xlsx : parse_csv(read_text)
+        table = table.drop(@mapping.preamble_rows)
         names = validate_header(table.first)
         data = drop_trailing_empty_rows(table.drop(1))
         data = pad_to_header(data, names.size) if xlsx?
@@ -406,7 +415,7 @@ module Rook
 
       def read_xlsx
         table = XlsxTable.read(
-          @path, max_bytes: XLSX_MAX_EXPANDED_BYTES, max_rows: XLSX_MAX_ROWS,
+          @path, max_bytes: XLSX_MAX_EXPANDED_BYTES, max_rows: XLSX_MAX_ROWS + @mapping.preamble_rows,
           max_elements: XLSX_MAX_XML_ELEMENTS, columns: @mapping.columns.size, sheet: @mapping.sheet,
           max_cell_chars: XLSX_MAX_CELL_CHARS, max_text_chars: XLSX_MAX_TEXT_CHARS
         )
@@ -424,12 +433,16 @@ module Rook
         return unless table.formula
 
         sheet_row, column_index = table.formula
-        if sheet_row == 1
+        header_row = @mapping.preamble_rows + 1
+        if sheet_row < header_row
+          raise reject("#{@extract}: a preamble row holds a formula")
+        end
+        if sheet_row == header_row
           raise reject("#{@extract}: the header row holds a formula")
         end
 
-        row_number = sheet_row - 1
-        name = header_text(table.rows.first&.at(column_index))
+        row_number = sheet_row - header_row
+        name = header_text(table.rows[header_row - 1]&.at(column_index))
         name = nil unless echoable_header?(name)
         where = name ? "column #{name} row #{row_number}" : "row #{row_number}"
         raise reject("#{@extract}: #{where} holds a formula", column: name, row: row_number)
