@@ -5,7 +5,7 @@
     "crs_version": "26.0",
     "bgp_build": "IHS CLINICAL REPORTING 26.0",
     "twin_image": "ghcr.io/lakeraven/openrpms:bcer-9.0-20261203-78e84d9-ydb",
-    "population_hash": "sha256:70e1ebe5e21f0f9ec5c75100dae1aa2c3ddc4031e15258d5ea3661ce3fe55804"
+    "population_hash": "sha256:7dc28f6855178cb4dc0c2eb71a237cdf8984756326d6c629da7c14fdccdfe321"
   },
   "period": {
     "start": "2025-01-01",
@@ -1019,13 +1019,2046 @@
       "crs_parity": "matches CRS",
       "golden": {
         "numerator": 3,
-        "denominator": 3,
+        "denominator": 4,
         "exclusion": 0
       },
       "cells": {
         "rpms": {
           "status": "determined",
           "numerator": 3,
+          "denominator": 4,
+          "exclusion": 0,
+          "mismatch_count": 0,
+          "mismatches": []
+        },
+        "epic": {
+          "status": "determined",
+          "numerator": 0,
+          "denominator": 0,
+          "exclusion": 0,
+          "mismatch_count": 4,
+          "mismatches": [
+            {
+              "parity_id": "RP003",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP003",
+              "population": "numerator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP004",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP004",
+              "population": "numerator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP005",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP005",
+              "population": "numerator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP024",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            }
+          ]
+        },
+        "greenway": {
+          "status": "determined",
+          "numerator": 0,
+          "denominator": 0,
+          "exclusion": 0,
+          "mismatch_count": 4,
+          "mismatches": [
+            {
+              "parity_id": "RP003",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP003",
+              "population": "numerator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP004",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP004",
+              "population": "numerator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP005",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP005",
+              "population": "numerator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP024",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            }
+          ]
+        },
+        "ecw": {
+          "status": "determined",
+          "numerator": 0,
+          "denominator": 0,
+          "exclusion": 0,
+          "mismatch_count": 4,
+          "mismatches": [
+            {
+              "parity_id": "RP003",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP003",
+              "population": "numerator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP004",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP004",
+              "population": "numerator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP005",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP005",
+              "population": "numerator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP024",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            }
+          ]
+        },
+        "nextgen": {
+          "status": "determined",
+          "numerator": 0,
+          "denominator": 0,
+          "exclusion": 0,
+          "mismatch_count": 4,
+          "mismatches": [
+            {
+              "parity_id": "RP003",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP003",
+              "population": "numerator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP004",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP004",
+              "population": "numerator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP005",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP005",
+              "population": "numerator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP024",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            }
+          ]
+        },
+        "cerner": {
+          "status": "determined",
+          "numerator": 0,
+          "denominator": 0,
+          "exclusion": 0,
+          "mismatch_count": 4,
+          "mismatches": [
+            {
+              "parity_id": "RP003",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP003",
+              "population": "numerator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP004",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP004",
+              "population": "numerator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP005",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP005",
+              "population": "numerator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP024",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            }
+          ]
+        }
+      }
+    },
+    {
+      "measure": "Depression Screening 18+",
+      "crs_parity": "matches CRS",
+      "golden": {
+        "numerator": 1,
+        "denominator": 15,
+        "exclusion": 0
+      },
+      "cells": {
+        "rpms": {
+          "status": "determined",
+          "numerator": 1,
+          "denominator": 15,
+          "exclusion": 0,
+          "mismatch_count": 0,
+          "mismatches": []
+        },
+        "epic": {
+          "status": "determined",
+          "numerator": 0,
+          "denominator": 0,
+          "exclusion": 0,
+          "mismatch_count": 15,
+          "mismatches": [
+            {
+              "parity_id": "RP001",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP002",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP006",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP008",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP009",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP011",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP013",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP014",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP015",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP016",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP017",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP018",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP019",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP021",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP021",
+              "population": "numerator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP023",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            }
+          ]
+        },
+        "greenway": {
+          "status": "determined",
+          "numerator": 0,
+          "denominator": 0,
+          "exclusion": 0,
+          "mismatch_count": 15,
+          "mismatches": [
+            {
+              "parity_id": "RP001",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP002",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP006",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP008",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP009",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP011",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP013",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP014",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP015",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP016",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP017",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP018",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP019",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP021",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP021",
+              "population": "numerator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP023",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            }
+          ]
+        },
+        "ecw": {
+          "status": "determined",
+          "numerator": 0,
+          "denominator": 0,
+          "exclusion": 0,
+          "mismatch_count": 15,
+          "mismatches": [
+            {
+              "parity_id": "RP001",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP002",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP006",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP008",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP009",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP011",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP013",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP014",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP015",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP016",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP017",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP018",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP019",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP021",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP021",
+              "population": "numerator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP023",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            }
+          ]
+        },
+        "nextgen": {
+          "status": "determined",
+          "numerator": 0,
+          "denominator": 0,
+          "exclusion": 0,
+          "mismatch_count": 15,
+          "mismatches": [
+            {
+              "parity_id": "RP001",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP002",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP006",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP008",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP009",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP011",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP013",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP014",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP015",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP016",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP017",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP018",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP019",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP021",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP021",
+              "population": "numerator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP023",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            }
+          ]
+        },
+        "cerner": {
+          "status": "determined",
+          "numerator": 0,
+          "denominator": 0,
+          "exclusion": 0,
+          "mismatch_count": 15,
+          "mismatches": [
+            {
+              "parity_id": "RP001",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP002",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP006",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP008",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP009",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP011",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP013",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP014",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP015",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP016",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP017",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP018",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP019",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP021",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP021",
+              "population": "numerator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP023",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            }
+          ]
+        }
+      }
+    },
+    {
+      "measure": "Dental Access",
+      "crs_parity": "matches CRS",
+      "golden": {
+        "numerator": 2,
+        "denominator": 21,
+        "exclusion": 0
+      },
+      "cells": {
+        "rpms": {
+          "status": "determined",
+          "numerator": 2,
+          "denominator": 21,
+          "exclusion": 0,
+          "mismatch_count": 0,
+          "mismatches": []
+        },
+        "epic": {
+          "status": "determined",
+          "numerator": 0,
+          "denominator": 0,
+          "exclusion": 0,
+          "mismatch_count": 21,
+          "mismatches": [
+            {
+              "parity_id": "RP001",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP002",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP003",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP004",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP005",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP006",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP008",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP009",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP011",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP013",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP014",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP015",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP016",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP017",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP018",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP019",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP021",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP022",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP022",
+              "population": "numerator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP023",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP023",
+              "population": "numerator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP024",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP025",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            }
+          ]
+        },
+        "greenway": {
+          "status": "determined",
+          "numerator": 0,
+          "denominator": 0,
+          "exclusion": 0,
+          "mismatch_count": 21,
+          "mismatches": [
+            {
+              "parity_id": "RP001",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP002",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP003",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP004",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP005",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP006",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP008",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP009",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP011",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP013",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP014",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP015",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP016",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP017",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP018",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP019",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP021",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP022",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP022",
+              "population": "numerator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP023",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP023",
+              "population": "numerator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP024",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP025",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            }
+          ]
+        },
+        "ecw": {
+          "status": "determined",
+          "numerator": 0,
+          "denominator": 0,
+          "exclusion": 0,
+          "mismatch_count": 21,
+          "mismatches": [
+            {
+              "parity_id": "RP001",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP002",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP003",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP004",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP005",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP006",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP008",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP009",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP011",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP013",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP014",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP015",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP016",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP017",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP018",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP019",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP021",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP022",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP022",
+              "population": "numerator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP023",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP023",
+              "population": "numerator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP024",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP025",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            }
+          ]
+        },
+        "nextgen": {
+          "status": "determined",
+          "numerator": 0,
+          "denominator": 0,
+          "exclusion": 0,
+          "mismatch_count": 21,
+          "mismatches": [
+            {
+              "parity_id": "RP001",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP002",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP003",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP004",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP005",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP006",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP008",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP009",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP011",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP013",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP014",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP015",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP016",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP017",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP018",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP019",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP021",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP022",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP022",
+              "population": "numerator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP023",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP023",
+              "population": "numerator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP024",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP025",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            }
+          ]
+        },
+        "cerner": {
+          "status": "determined",
+          "numerator": 0,
+          "denominator": 0,
+          "exclusion": 0,
+          "mismatch_count": 21,
+          "mismatches": [
+            {
+              "parity_id": "RP001",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP002",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP003",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP004",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP005",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP006",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP008",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP009",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP011",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP013",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP014",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP015",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP016",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP017",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP018",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP019",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP021",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP022",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP022",
+              "population": "numerator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP023",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP023",
+              "population": "numerator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP024",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            },
+            {
+              "parity_id": "RP025",
+              "population": "denominator",
+              "rook": false,
+              "golden": true,
+              "cause": "supplemental-fact",
+              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
+            }
+          ]
+        }
+      }
+    },
+    {
+      "measure": "Dental Sealants",
+      "crs_parity": "not yet shown to match CRS",
+      "crs_parity_reason": "the CRS numerator is empty, so agreement verifies nothing",
+      "golden": {
+        "numerator": 0,
+        "denominator": 3,
+        "exclusion": 0
+      },
+      "cells": {
+        "rpms": {
+          "status": "determined",
+          "numerator": 0,
           "denominator": 3,
           "exclusion": 0,
           "mismatch_count": 0,
@@ -1047,15 +3080,7 @@
               "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
             },
             {
-              "parity_id": "RP003",
-              "population": "numerator",
-              "rook": false,
-              "golden": true,
-              "cause": "supplemental-fact",
-              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
-            },
-            {
-              "parity_id": "RP004",
+              "parity_id": "RP022",
               "population": "denominator",
               "rook": false,
               "golden": true,
@@ -1063,24 +3088,8 @@
               "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
             },
             {
-              "parity_id": "RP004",
-              "population": "numerator",
-              "rook": false,
-              "golden": true,
-              "cause": "supplemental-fact",
-              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
-            },
-            {
-              "parity_id": "RP005",
+              "parity_id": "RP024",
               "population": "denominator",
-              "rook": false,
-              "golden": true,
-              "cause": "supplemental-fact",
-              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
-            },
-            {
-              "parity_id": "RP005",
-              "population": "numerator",
               "rook": false,
               "golden": true,
               "cause": "supplemental-fact",
@@ -1104,15 +3113,7 @@
               "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
             },
             {
-              "parity_id": "RP003",
-              "population": "numerator",
-              "rook": false,
-              "golden": true,
-              "cause": "supplemental-fact",
-              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
-            },
-            {
-              "parity_id": "RP004",
+              "parity_id": "RP022",
               "population": "denominator",
               "rook": false,
               "golden": true,
@@ -1120,24 +3121,8 @@
               "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
             },
             {
-              "parity_id": "RP004",
-              "population": "numerator",
-              "rook": false,
-              "golden": true,
-              "cause": "supplemental-fact",
-              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
-            },
-            {
-              "parity_id": "RP005",
+              "parity_id": "RP024",
               "population": "denominator",
-              "rook": false,
-              "golden": true,
-              "cause": "supplemental-fact",
-              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
-            },
-            {
-              "parity_id": "RP005",
-              "population": "numerator",
               "rook": false,
               "golden": true,
               "cause": "supplemental-fact",
@@ -1161,15 +3146,7 @@
               "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
             },
             {
-              "parity_id": "RP003",
-              "population": "numerator",
-              "rook": false,
-              "golden": true,
-              "cause": "supplemental-fact",
-              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
-            },
-            {
-              "parity_id": "RP004",
+              "parity_id": "RP022",
               "population": "denominator",
               "rook": false,
               "golden": true,
@@ -1177,24 +3154,8 @@
               "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
             },
             {
-              "parity_id": "RP004",
-              "population": "numerator",
-              "rook": false,
-              "golden": true,
-              "cause": "supplemental-fact",
-              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
-            },
-            {
-              "parity_id": "RP005",
+              "parity_id": "RP024",
               "population": "denominator",
-              "rook": false,
-              "golden": true,
-              "cause": "supplemental-fact",
-              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
-            },
-            {
-              "parity_id": "RP005",
-              "population": "numerator",
               "rook": false,
               "golden": true,
               "cause": "supplemental-fact",
@@ -1218,15 +3179,7 @@
               "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
             },
             {
-              "parity_id": "RP003",
-              "population": "numerator",
-              "rook": false,
-              "golden": true,
-              "cause": "supplemental-fact",
-              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
-            },
-            {
-              "parity_id": "RP004",
+              "parity_id": "RP022",
               "population": "denominator",
               "rook": false,
               "golden": true,
@@ -1234,24 +3187,8 @@
               "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
             },
             {
-              "parity_id": "RP004",
-              "population": "numerator",
-              "rook": false,
-              "golden": true,
-              "cause": "supplemental-fact",
-              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
-            },
-            {
-              "parity_id": "RP005",
+              "parity_id": "RP024",
               "population": "denominator",
-              "rook": false,
-              "golden": true,
-              "cause": "supplemental-fact",
-              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
-            },
-            {
-              "parity_id": "RP005",
-              "population": "numerator",
               "rook": false,
               "golden": true,
               "cause": "supplemental-fact",
@@ -1275,15 +3212,7 @@
               "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
             },
             {
-              "parity_id": "RP003",
-              "population": "numerator",
-              "rook": false,
-              "golden": true,
-              "cause": "supplemental-fact",
-              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
-            },
-            {
-              "parity_id": "RP004",
+              "parity_id": "RP022",
               "population": "denominator",
               "rook": false,
               "golden": true,
@@ -1291,24 +3220,8 @@
               "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
             },
             {
-              "parity_id": "RP004",
-              "population": "numerator",
-              "rook": false,
-              "golden": true,
-              "cause": "supplemental-fact",
-              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
-            },
-            {
-              "parity_id": "RP005",
+              "parity_id": "RP024",
               "population": "denominator",
-              "rook": false,
-              "golden": true,
-              "cause": "supplemental-fact",
-              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
-            },
-            {
-              "parity_id": "RP005",
-              "population": "numerator",
               "rook": false,
               "golden": true,
               "cause": "supplemental-fact",
@@ -1319,18 +3232,19 @@
       }
     },
     {
-      "measure": "Depression Screening 18+",
-      "crs_parity": "matches CRS",
+      "measure": "Topical Fluoride",
+      "crs_parity": "not yet shown to match CRS",
+      "crs_parity_reason": "the CRS numerator is empty, so agreement verifies nothing",
       "golden": {
-        "numerator": 1,
-        "denominator": 14,
+        "numerator": 0,
+        "denominator": 4,
         "exclusion": 0
       },
       "cells": {
         "rpms": {
           "status": "determined",
-          "numerator": 1,
-          "denominator": 14,
+          "numerator": 0,
+          "denominator": 4,
           "exclusion": 0,
           "mismatch_count": 0,
           "mismatches": []
@@ -1340,10 +3254,10 @@
           "numerator": 0,
           "denominator": 0,
           "exclusion": 0,
-          "mismatch_count": 14,
+          "mismatch_count": 4,
           "mismatches": [
             {
-              "parity_id": "RP001",
+              "parity_id": "RP003",
               "population": "denominator",
               "rook": false,
               "golden": true,
@@ -1351,7 +3265,7 @@
               "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
             },
             {
-              "parity_id": "RP002",
+              "parity_id": "RP022",
               "population": "denominator",
               "rook": false,
               "golden": true,
@@ -1359,7 +3273,7 @@
               "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
             },
             {
-              "parity_id": "RP006",
+              "parity_id": "RP024",
               "population": "denominator",
               "rook": false,
               "golden": true,
@@ -1367,96 +3281,8 @@
               "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
             },
             {
-              "parity_id": "RP008",
+              "parity_id": "RP025",
               "population": "denominator",
-              "rook": false,
-              "golden": true,
-              "cause": "supplemental-fact",
-              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
-            },
-            {
-              "parity_id": "RP009",
-              "population": "denominator",
-              "rook": false,
-              "golden": true,
-              "cause": "supplemental-fact",
-              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
-            },
-            {
-              "parity_id": "RP011",
-              "population": "denominator",
-              "rook": false,
-              "golden": true,
-              "cause": "supplemental-fact",
-              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
-            },
-            {
-              "parity_id": "RP013",
-              "population": "denominator",
-              "rook": false,
-              "golden": true,
-              "cause": "supplemental-fact",
-              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
-            },
-            {
-              "parity_id": "RP014",
-              "population": "denominator",
-              "rook": false,
-              "golden": true,
-              "cause": "supplemental-fact",
-              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
-            },
-            {
-              "parity_id": "RP015",
-              "population": "denominator",
-              "rook": false,
-              "golden": true,
-              "cause": "supplemental-fact",
-              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
-            },
-            {
-              "parity_id": "RP016",
-              "population": "denominator",
-              "rook": false,
-              "golden": true,
-              "cause": "supplemental-fact",
-              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
-            },
-            {
-              "parity_id": "RP017",
-              "population": "denominator",
-              "rook": false,
-              "golden": true,
-              "cause": "supplemental-fact",
-              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
-            },
-            {
-              "parity_id": "RP018",
-              "population": "denominator",
-              "rook": false,
-              "golden": true,
-              "cause": "supplemental-fact",
-              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
-            },
-            {
-              "parity_id": "RP019",
-              "population": "denominator",
-              "rook": false,
-              "golden": true,
-              "cause": "supplemental-fact",
-              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
-            },
-            {
-              "parity_id": "RP021",
-              "population": "denominator",
-              "rook": false,
-              "golden": true,
-              "cause": "supplemental-fact",
-              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
-            },
-            {
-              "parity_id": "RP021",
-              "population": "numerator",
               "rook": false,
               "golden": true,
               "cause": "supplemental-fact",
@@ -1469,10 +3295,10 @@
           "numerator": 0,
           "denominator": 0,
           "exclusion": 0,
-          "mismatch_count": 14,
+          "mismatch_count": 4,
           "mismatches": [
             {
-              "parity_id": "RP001",
+              "parity_id": "RP003",
               "population": "denominator",
               "rook": false,
               "golden": true,
@@ -1480,7 +3306,7 @@
               "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
             },
             {
-              "parity_id": "RP002",
+              "parity_id": "RP022",
               "population": "denominator",
               "rook": false,
               "golden": true,
@@ -1488,7 +3314,7 @@
               "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
             },
             {
-              "parity_id": "RP006",
+              "parity_id": "RP024",
               "population": "denominator",
               "rook": false,
               "golden": true,
@@ -1496,96 +3322,8 @@
               "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
             },
             {
-              "parity_id": "RP008",
+              "parity_id": "RP025",
               "population": "denominator",
-              "rook": false,
-              "golden": true,
-              "cause": "supplemental-fact",
-              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
-            },
-            {
-              "parity_id": "RP009",
-              "population": "denominator",
-              "rook": false,
-              "golden": true,
-              "cause": "supplemental-fact",
-              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
-            },
-            {
-              "parity_id": "RP011",
-              "population": "denominator",
-              "rook": false,
-              "golden": true,
-              "cause": "supplemental-fact",
-              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
-            },
-            {
-              "parity_id": "RP013",
-              "population": "denominator",
-              "rook": false,
-              "golden": true,
-              "cause": "supplemental-fact",
-              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
-            },
-            {
-              "parity_id": "RP014",
-              "population": "denominator",
-              "rook": false,
-              "golden": true,
-              "cause": "supplemental-fact",
-              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
-            },
-            {
-              "parity_id": "RP015",
-              "population": "denominator",
-              "rook": false,
-              "golden": true,
-              "cause": "supplemental-fact",
-              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
-            },
-            {
-              "parity_id": "RP016",
-              "population": "denominator",
-              "rook": false,
-              "golden": true,
-              "cause": "supplemental-fact",
-              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
-            },
-            {
-              "parity_id": "RP017",
-              "population": "denominator",
-              "rook": false,
-              "golden": true,
-              "cause": "supplemental-fact",
-              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
-            },
-            {
-              "parity_id": "RP018",
-              "population": "denominator",
-              "rook": false,
-              "golden": true,
-              "cause": "supplemental-fact",
-              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
-            },
-            {
-              "parity_id": "RP019",
-              "population": "denominator",
-              "rook": false,
-              "golden": true,
-              "cause": "supplemental-fact",
-              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
-            },
-            {
-              "parity_id": "RP021",
-              "population": "denominator",
-              "rook": false,
-              "golden": true,
-              "cause": "supplemental-fact",
-              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
-            },
-            {
-              "parity_id": "RP021",
-              "population": "numerator",
               "rook": false,
               "golden": true,
               "cause": "supplemental-fact",
@@ -1598,10 +3336,10 @@
           "numerator": 0,
           "denominator": 0,
           "exclusion": 0,
-          "mismatch_count": 14,
+          "mismatch_count": 4,
           "mismatches": [
             {
-              "parity_id": "RP001",
+              "parity_id": "RP003",
               "population": "denominator",
               "rook": false,
               "golden": true,
@@ -1609,7 +3347,7 @@
               "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
             },
             {
-              "parity_id": "RP002",
+              "parity_id": "RP022",
               "population": "denominator",
               "rook": false,
               "golden": true,
@@ -1617,7 +3355,7 @@
               "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
             },
             {
-              "parity_id": "RP006",
+              "parity_id": "RP024",
               "population": "denominator",
               "rook": false,
               "golden": true,
@@ -1625,96 +3363,8 @@
               "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
             },
             {
-              "parity_id": "RP008",
+              "parity_id": "RP025",
               "population": "denominator",
-              "rook": false,
-              "golden": true,
-              "cause": "supplemental-fact",
-              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
-            },
-            {
-              "parity_id": "RP009",
-              "population": "denominator",
-              "rook": false,
-              "golden": true,
-              "cause": "supplemental-fact",
-              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
-            },
-            {
-              "parity_id": "RP011",
-              "population": "denominator",
-              "rook": false,
-              "golden": true,
-              "cause": "supplemental-fact",
-              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
-            },
-            {
-              "parity_id": "RP013",
-              "population": "denominator",
-              "rook": false,
-              "golden": true,
-              "cause": "supplemental-fact",
-              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
-            },
-            {
-              "parity_id": "RP014",
-              "population": "denominator",
-              "rook": false,
-              "golden": true,
-              "cause": "supplemental-fact",
-              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
-            },
-            {
-              "parity_id": "RP015",
-              "population": "denominator",
-              "rook": false,
-              "golden": true,
-              "cause": "supplemental-fact",
-              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
-            },
-            {
-              "parity_id": "RP016",
-              "population": "denominator",
-              "rook": false,
-              "golden": true,
-              "cause": "supplemental-fact",
-              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
-            },
-            {
-              "parity_id": "RP017",
-              "population": "denominator",
-              "rook": false,
-              "golden": true,
-              "cause": "supplemental-fact",
-              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
-            },
-            {
-              "parity_id": "RP018",
-              "population": "denominator",
-              "rook": false,
-              "golden": true,
-              "cause": "supplemental-fact",
-              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
-            },
-            {
-              "parity_id": "RP019",
-              "population": "denominator",
-              "rook": false,
-              "golden": true,
-              "cause": "supplemental-fact",
-              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
-            },
-            {
-              "parity_id": "RP021",
-              "population": "denominator",
-              "rook": false,
-              "golden": true,
-              "cause": "supplemental-fact",
-              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
-            },
-            {
-              "parity_id": "RP021",
-              "population": "numerator",
               "rook": false,
               "golden": true,
               "cause": "supplemental-fact",
@@ -1727,10 +3377,10 @@
           "numerator": 0,
           "denominator": 0,
           "exclusion": 0,
-          "mismatch_count": 14,
+          "mismatch_count": 4,
           "mismatches": [
             {
-              "parity_id": "RP001",
+              "parity_id": "RP003",
               "population": "denominator",
               "rook": false,
               "golden": true,
@@ -1738,7 +3388,7 @@
               "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
             },
             {
-              "parity_id": "RP002",
+              "parity_id": "RP022",
               "population": "denominator",
               "rook": false,
               "golden": true,
@@ -1746,7 +3396,7 @@
               "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
             },
             {
-              "parity_id": "RP006",
+              "parity_id": "RP024",
               "population": "denominator",
               "rook": false,
               "golden": true,
@@ -1754,96 +3404,8 @@
               "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
             },
             {
-              "parity_id": "RP008",
+              "parity_id": "RP025",
               "population": "denominator",
-              "rook": false,
-              "golden": true,
-              "cause": "supplemental-fact",
-              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
-            },
-            {
-              "parity_id": "RP009",
-              "population": "denominator",
-              "rook": false,
-              "golden": true,
-              "cause": "supplemental-fact",
-              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
-            },
-            {
-              "parity_id": "RP011",
-              "population": "denominator",
-              "rook": false,
-              "golden": true,
-              "cause": "supplemental-fact",
-              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
-            },
-            {
-              "parity_id": "RP013",
-              "population": "denominator",
-              "rook": false,
-              "golden": true,
-              "cause": "supplemental-fact",
-              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
-            },
-            {
-              "parity_id": "RP014",
-              "population": "denominator",
-              "rook": false,
-              "golden": true,
-              "cause": "supplemental-fact",
-              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
-            },
-            {
-              "parity_id": "RP015",
-              "population": "denominator",
-              "rook": false,
-              "golden": true,
-              "cause": "supplemental-fact",
-              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
-            },
-            {
-              "parity_id": "RP016",
-              "population": "denominator",
-              "rook": false,
-              "golden": true,
-              "cause": "supplemental-fact",
-              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
-            },
-            {
-              "parity_id": "RP017",
-              "population": "denominator",
-              "rook": false,
-              "golden": true,
-              "cause": "supplemental-fact",
-              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
-            },
-            {
-              "parity_id": "RP018",
-              "population": "denominator",
-              "rook": false,
-              "golden": true,
-              "cause": "supplemental-fact",
-              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
-            },
-            {
-              "parity_id": "RP019",
-              "population": "denominator",
-              "rook": false,
-              "golden": true,
-              "cause": "supplemental-fact",
-              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
-            },
-            {
-              "parity_id": "RP021",
-              "population": "denominator",
-              "rook": false,
-              "golden": true,
-              "cause": "supplemental-fact",
-              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
-            },
-            {
-              "parity_id": "RP021",
-              "population": "numerator",
               "rook": false,
               "golden": true,
               "cause": "supplemental-fact",
@@ -1856,10 +3418,10 @@
           "numerator": 0,
           "denominator": 0,
           "exclusion": 0,
-          "mismatch_count": 14,
+          "mismatch_count": 4,
           "mismatches": [
             {
-              "parity_id": "RP001",
+              "parity_id": "RP003",
               "population": "denominator",
               "rook": false,
               "golden": true,
@@ -1867,7 +3429,7 @@
               "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
             },
             {
-              "parity_id": "RP002",
+              "parity_id": "RP022",
               "population": "denominator",
               "rook": false,
               "golden": true,
@@ -1875,7 +3437,7 @@
               "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
             },
             {
-              "parity_id": "RP006",
+              "parity_id": "RP024",
               "population": "denominator",
               "rook": false,
               "golden": true,
@@ -1883,96 +3445,8 @@
               "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
             },
             {
-              "parity_id": "RP008",
+              "parity_id": "RP025",
               "population": "denominator",
-              "rook": false,
-              "golden": true,
-              "cause": "supplemental-fact",
-              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
-            },
-            {
-              "parity_id": "RP009",
-              "population": "denominator",
-              "rook": false,
-              "golden": true,
-              "cause": "supplemental-fact",
-              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
-            },
-            {
-              "parity_id": "RP011",
-              "population": "denominator",
-              "rook": false,
-              "golden": true,
-              "cause": "supplemental-fact",
-              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
-            },
-            {
-              "parity_id": "RP013",
-              "population": "denominator",
-              "rook": false,
-              "golden": true,
-              "cause": "supplemental-fact",
-              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
-            },
-            {
-              "parity_id": "RP014",
-              "population": "denominator",
-              "rook": false,
-              "golden": true,
-              "cause": "supplemental-fact",
-              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
-            },
-            {
-              "parity_id": "RP015",
-              "population": "denominator",
-              "rook": false,
-              "golden": true,
-              "cause": "supplemental-fact",
-              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
-            },
-            {
-              "parity_id": "RP016",
-              "population": "denominator",
-              "rook": false,
-              "golden": true,
-              "cause": "supplemental-fact",
-              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
-            },
-            {
-              "parity_id": "RP017",
-              "population": "denominator",
-              "rook": false,
-              "golden": true,
-              "cause": "supplemental-fact",
-              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
-            },
-            {
-              "parity_id": "RP018",
-              "population": "denominator",
-              "rook": false,
-              "golden": true,
-              "cause": "supplemental-fact",
-              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
-            },
-            {
-              "parity_id": "RP019",
-              "population": "denominator",
-              "rook": false,
-              "golden": true,
-              "cause": "supplemental-fact",
-              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
-            },
-            {
-              "parity_id": "RP021",
-              "population": "denominator",
-              "rook": false,
-              "golden": true,
-              "cause": "supplemental-fact",
-              "note": "Beneficiary class and GPRA community reach those platforms only on the supplemental feed and Rook::Crs::Population does not read that feed yet, so rook finds no User Population patient there."
-            },
-            {
-              "parity_id": "RP021",
-              "population": "numerator",
               "rook": false,
               "golden": true,
               "cause": "supplemental-fact",

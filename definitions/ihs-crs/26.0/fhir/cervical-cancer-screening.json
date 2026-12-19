@@ -1,0 +1,494 @@
+{
+  "resourceType": "Measure",
+  "url": "https://rook.lakeraven.com/fhir/Measure/ihs-crs-cervical-cancer-screening",
+  "version": "26.0",
+  "title": "Cervical Cancer Screening",
+  "status": "active",
+  "scoring": {
+    "coding": [
+      {
+        "system": "http://terminology.hl7.org/CodeSystem/measure-scoring",
+        "code": "proportion"
+      }
+    ]
+  },
+  "relatedArtifact": [
+    {
+      "type": "citation",
+      "label": "ihs-crs 26.0 §2.4.1",
+      "display": "IHS Clinical Reporting System (BGP), National GPRA/GPRAMA Report, Performance Measure List and Definitions, Version 26.0, March 2026",
+      "citation": "IHS Clinical Reporting System (BGP), National GPRA/GPRAMA Report, Performance Measure List and Definitions, Version 26.0, March 2026, section 2.4.1, pages 49-53. PDF sha256 3f30ad4409e88c352be53e79082e77cc225f5462a09eaf5aa4441ca84586a4a4",
+      "url": "https://www.ihs.gov/sites/crs/themes/responsive2017/display_objects/documents/crsv26/GPRAMeasuresV260.pdf"
+    }
+  ],
+  "group": [
+    {
+      "code": {
+        "coding": [
+          {
+            "system": "https://rook.lakeraven.com/fhir/CodeSystem/definition-clause-id",
+            "code": "cervical-cancer-screening#numerator-1"
+          }
+        ]
+      },
+      "population": [
+        {
+          "extension": [
+            {
+              "url": "https://rook.lakeraven.com/fhir/StructureDefinition/definition-clause-id",
+              "valueString": "cervical-cancer-screening#denominator-1"
+            }
+          ],
+          "code": {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/measure-population",
+                "code": "denominator"
+              }
+            ]
+          },
+          "description": "Female Active Clinical patients ages 24 through 64 without a documented history of hysterectomy. Note: Patients must be at least 24 years of age at the beginning of the Report Period and less than 65 years of age as of the end of the Report Period.",
+          "criteria": {
+            "language": "text/plain",
+            "reference": "urn:rook:definitions:ihs-crs:26.0:cervical-cancer-screening#denominator-1"
+          }
+        },
+        {
+          "extension": [
+            {
+              "url": "https://rook.lakeraven.com/fhir/StructureDefinition/definition-clause-id",
+              "valueString": "cervical-cancer-screening#denominator-2"
+            }
+          ],
+          "code": {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/measure-population",
+                "code": "denominator"
+              }
+            ]
+          },
+          "description": "Female User Population patients ages 24 through 64 without a documented history of hysterectomy. Note: Patients must be at least 24 years of age at the beginning of the Report Period and less than 65 years of age as of the end of the Report Period.",
+          "criteria": {
+            "language": "text/plain",
+            "reference": "urn:rook:definitions:ihs-crs:26.0:cervical-cancer-screening#denominator-2"
+          }
+        },
+        {
+          "extension": [
+            {
+              "url": "https://rook.lakeraven.com/fhir/StructureDefinition/definition-clause-id",
+              "valueString": "cervical-cancer-screening#denominator-3"
+            }
+          ],
+          "code": {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/measure-population",
+                "code": "denominator"
+              }
+            ]
+          },
+          "description": "Female User Population patients ages 24 through 29 without documented history of hysterectomy.",
+          "criteria": {
+            "language": "text/plain",
+            "reference": "urn:rook:definitions:ihs-crs:26.0:cervical-cancer-screening#denominator-3"
+          }
+        },
+        {
+          "extension": [
+            {
+              "url": "https://rook.lakeraven.com/fhir/StructureDefinition/definition-clause-id",
+              "valueString": "cervical-cancer-screening#denominator-4"
+            }
+          ],
+          "code": {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/measure-population",
+                "code": "denominator"
+              }
+            ]
+          },
+          "description": "Female User Population patients ages 30 through 64 without documented history of hysterectomy.",
+          "criteria": {
+            "language": "text/plain",
+            "reference": "urn:rook:definitions:ihs-crs:26.0:cervical-cancer-screening#denominator-4"
+          }
+        },
+        {
+          "extension": [
+            {
+              "url": "https://rook.lakeraven.com/fhir/StructureDefinition/definition-clause-id",
+              "valueString": "cervical-cancer-screening#numerator-1"
+            }
+          ],
+          "code": {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/measure-population",
+                "code": "numerator"
+              }
+            ]
+          },
+          "description": "Patients with a Pap smear documented in the past three years, or if patient is 30–64 years old, either a Pap Smear documented in the past three years or a Pap Smear and an HPV DNA documented on the same day in the past five years or HPV Primary in the past five years.",
+          "criteria": {
+            "language": "text/plain",
+            "reference": "urn:rook:definitions:ihs-crs:26.0:cervical-cancer-screening#numerator-1"
+          }
+        }
+      ]
+    },
+    {
+      "code": {
+        "coding": [
+          {
+            "system": "https://rook.lakeraven.com/fhir/CodeSystem/definition-clause-id",
+            "code": "cervical-cancer-screening#numerator-2"
+          }
+        ]
+      },
+      "population": [
+        {
+          "extension": [
+            {
+              "url": "https://rook.lakeraven.com/fhir/StructureDefinition/definition-clause-id",
+              "valueString": "cervical-cancer-screening#denominator-1"
+            }
+          ],
+          "code": {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/measure-population",
+                "code": "denominator"
+              }
+            ]
+          },
+          "description": "Female Active Clinical patients ages 24 through 64 without a documented history of hysterectomy. Note: Patients must be at least 24 years of age at the beginning of the Report Period and less than 65 years of age as of the end of the Report Period.",
+          "criteria": {
+            "language": "text/plain",
+            "reference": "urn:rook:definitions:ihs-crs:26.0:cervical-cancer-screening#denominator-1"
+          }
+        },
+        {
+          "extension": [
+            {
+              "url": "https://rook.lakeraven.com/fhir/StructureDefinition/definition-clause-id",
+              "valueString": "cervical-cancer-screening#denominator-2"
+            }
+          ],
+          "code": {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/measure-population",
+                "code": "denominator"
+              }
+            ]
+          },
+          "description": "Female User Population patients ages 24 through 64 without a documented history of hysterectomy. Note: Patients must be at least 24 years of age at the beginning of the Report Period and less than 65 years of age as of the end of the Report Period.",
+          "criteria": {
+            "language": "text/plain",
+            "reference": "urn:rook:definitions:ihs-crs:26.0:cervical-cancer-screening#denominator-2"
+          }
+        },
+        {
+          "extension": [
+            {
+              "url": "https://rook.lakeraven.com/fhir/StructureDefinition/definition-clause-id",
+              "valueString": "cervical-cancer-screening#denominator-3"
+            }
+          ],
+          "code": {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/measure-population",
+                "code": "denominator"
+              }
+            ]
+          },
+          "description": "Female User Population patients ages 24 through 29 without documented history of hysterectomy.",
+          "criteria": {
+            "language": "text/plain",
+            "reference": "urn:rook:definitions:ihs-crs:26.0:cervical-cancer-screening#denominator-3"
+          }
+        },
+        {
+          "extension": [
+            {
+              "url": "https://rook.lakeraven.com/fhir/StructureDefinition/definition-clause-id",
+              "valueString": "cervical-cancer-screening#denominator-4"
+            }
+          ],
+          "code": {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/measure-population",
+                "code": "denominator"
+              }
+            ]
+          },
+          "description": "Female User Population patients ages 30 through 64 without documented history of hysterectomy.",
+          "criteria": {
+            "language": "text/plain",
+            "reference": "urn:rook:definitions:ihs-crs:26.0:cervical-cancer-screening#denominator-4"
+          }
+        },
+        {
+          "extension": [
+            {
+              "url": "https://rook.lakeraven.com/fhir/StructureDefinition/definition-clause-id",
+              "valueString": "cervical-cancer-screening#numerator-2"
+            }
+          ],
+          "code": {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/measure-population",
+                "code": "numerator"
+              }
+            ]
+          },
+          "description": "Patients with a Pap Smear documented in the past three years (with Denominators 3 and 4).",
+          "criteria": {
+            "language": "text/plain",
+            "reference": "urn:rook:definitions:ihs-crs:26.0:cervical-cancer-screening#numerator-2"
+          }
+        }
+      ]
+    },
+    {
+      "code": {
+        "coding": [
+          {
+            "system": "https://rook.lakeraven.com/fhir/CodeSystem/definition-clause-id",
+            "code": "cervical-cancer-screening#numerator-3"
+          }
+        ]
+      },
+      "population": [
+        {
+          "extension": [
+            {
+              "url": "https://rook.lakeraven.com/fhir/StructureDefinition/definition-clause-id",
+              "valueString": "cervical-cancer-screening#denominator-1"
+            }
+          ],
+          "code": {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/measure-population",
+                "code": "denominator"
+              }
+            ]
+          },
+          "description": "Female Active Clinical patients ages 24 through 64 without a documented history of hysterectomy. Note: Patients must be at least 24 years of age at the beginning of the Report Period and less than 65 years of age as of the end of the Report Period.",
+          "criteria": {
+            "language": "text/plain",
+            "reference": "urn:rook:definitions:ihs-crs:26.0:cervical-cancer-screening#denominator-1"
+          }
+        },
+        {
+          "extension": [
+            {
+              "url": "https://rook.lakeraven.com/fhir/StructureDefinition/definition-clause-id",
+              "valueString": "cervical-cancer-screening#denominator-2"
+            }
+          ],
+          "code": {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/measure-population",
+                "code": "denominator"
+              }
+            ]
+          },
+          "description": "Female User Population patients ages 24 through 64 without a documented history of hysterectomy. Note: Patients must be at least 24 years of age at the beginning of the Report Period and less than 65 years of age as of the end of the Report Period.",
+          "criteria": {
+            "language": "text/plain",
+            "reference": "urn:rook:definitions:ihs-crs:26.0:cervical-cancer-screening#denominator-2"
+          }
+        },
+        {
+          "extension": [
+            {
+              "url": "https://rook.lakeraven.com/fhir/StructureDefinition/definition-clause-id",
+              "valueString": "cervical-cancer-screening#denominator-3"
+            }
+          ],
+          "code": {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/measure-population",
+                "code": "denominator"
+              }
+            ]
+          },
+          "description": "Female User Population patients ages 24 through 29 without documented history of hysterectomy.",
+          "criteria": {
+            "language": "text/plain",
+            "reference": "urn:rook:definitions:ihs-crs:26.0:cervical-cancer-screening#denominator-3"
+          }
+        },
+        {
+          "extension": [
+            {
+              "url": "https://rook.lakeraven.com/fhir/StructureDefinition/definition-clause-id",
+              "valueString": "cervical-cancer-screening#denominator-4"
+            }
+          ],
+          "code": {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/measure-population",
+                "code": "denominator"
+              }
+            ]
+          },
+          "description": "Female User Population patients ages 30 through 64 without documented history of hysterectomy.",
+          "criteria": {
+            "language": "text/plain",
+            "reference": "urn:rook:definitions:ihs-crs:26.0:cervical-cancer-screening#denominator-4"
+          }
+        },
+        {
+          "extension": [
+            {
+              "url": "https://rook.lakeraven.com/fhir/StructureDefinition/definition-clause-id",
+              "valueString": "cervical-cancer-screening#numerator-3"
+            }
+          ],
+          "code": {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/measure-population",
+                "code": "numerator"
+              }
+            ]
+          },
+          "description": "Patients with a Pap Smear documented three to five years ago, and an HPV DNA documented on the same day in the past five years (with Denominator 4).",
+          "criteria": {
+            "language": "text/plain",
+            "reference": "urn:rook:definitions:ihs-crs:26.0:cervical-cancer-screening#numerator-3"
+          }
+        }
+      ]
+    },
+    {
+      "code": {
+        "coding": [
+          {
+            "system": "https://rook.lakeraven.com/fhir/CodeSystem/definition-clause-id",
+            "code": "cervical-cancer-screening#numerator-4"
+          }
+        ]
+      },
+      "population": [
+        {
+          "extension": [
+            {
+              "url": "https://rook.lakeraven.com/fhir/StructureDefinition/definition-clause-id",
+              "valueString": "cervical-cancer-screening#denominator-1"
+            }
+          ],
+          "code": {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/measure-population",
+                "code": "denominator"
+              }
+            ]
+          },
+          "description": "Female Active Clinical patients ages 24 through 64 without a documented history of hysterectomy. Note: Patients must be at least 24 years of age at the beginning of the Report Period and less than 65 years of age as of the end of the Report Period.",
+          "criteria": {
+            "language": "text/plain",
+            "reference": "urn:rook:definitions:ihs-crs:26.0:cervical-cancer-screening#denominator-1"
+          }
+        },
+        {
+          "extension": [
+            {
+              "url": "https://rook.lakeraven.com/fhir/StructureDefinition/definition-clause-id",
+              "valueString": "cervical-cancer-screening#denominator-2"
+            }
+          ],
+          "code": {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/measure-population",
+                "code": "denominator"
+              }
+            ]
+          },
+          "description": "Female User Population patients ages 24 through 64 without a documented history of hysterectomy. Note: Patients must be at least 24 years of age at the beginning of the Report Period and less than 65 years of age as of the end of the Report Period.",
+          "criteria": {
+            "language": "text/plain",
+            "reference": "urn:rook:definitions:ihs-crs:26.0:cervical-cancer-screening#denominator-2"
+          }
+        },
+        {
+          "extension": [
+            {
+              "url": "https://rook.lakeraven.com/fhir/StructureDefinition/definition-clause-id",
+              "valueString": "cervical-cancer-screening#denominator-3"
+            }
+          ],
+          "code": {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/measure-population",
+                "code": "denominator"
+              }
+            ]
+          },
+          "description": "Female User Population patients ages 24 through 29 without documented history of hysterectomy.",
+          "criteria": {
+            "language": "text/plain",
+            "reference": "urn:rook:definitions:ihs-crs:26.0:cervical-cancer-screening#denominator-3"
+          }
+        },
+        {
+          "extension": [
+            {
+              "url": "https://rook.lakeraven.com/fhir/StructureDefinition/definition-clause-id",
+              "valueString": "cervical-cancer-screening#denominator-4"
+            }
+          ],
+          "code": {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/measure-population",
+                "code": "denominator"
+              }
+            ]
+          },
+          "description": "Female User Population patients ages 30 through 64 without documented history of hysterectomy.",
+          "criteria": {
+            "language": "text/plain",
+            "reference": "urn:rook:definitions:ihs-crs:26.0:cervical-cancer-screening#denominator-4"
+          }
+        },
+        {
+          "extension": [
+            {
+              "url": "https://rook.lakeraven.com/fhir/StructureDefinition/definition-clause-id",
+              "valueString": "cervical-cancer-screening#numerator-4"
+            }
+          ],
+          "code": {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/measure-population",
+                "code": "numerator"
+              }
+            ]
+          },
+          "description": "Patients with HPV Primary in the past 5 years (with Denominator 4).",
+          "criteria": {
+            "language": "text/plain",
+            "reference": "urn:rook:definitions:ihs-crs:26.0:cervical-cancer-screening#numerator-4"
+          }
+        }
+      ]
+    }
+  ]
+}

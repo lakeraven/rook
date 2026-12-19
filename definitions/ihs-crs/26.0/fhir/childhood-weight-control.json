@@ -1,0 +1,101 @@
+{
+  "resourceType": "Measure",
+  "url": "https://rook.lakeraven.com/fhir/Measure/ihs-crs-childhood-weight-control",
+  "version": "26.0",
+  "title": "Childhood Weight Control",
+  "status": "active",
+  "scoring": {
+    "coding": [
+      {
+        "system": "http://terminology.hl7.org/CodeSystem/measure-scoring",
+        "code": "proportion"
+      }
+    ]
+  },
+  "relatedArtifact": [
+    {
+      "type": "citation",
+      "label": "ihs-crs 26.0 §2.6.1",
+      "display": "IHS Clinical Reporting System (BGP), National GPRA/GPRAMA Report, Performance Measure List and Definitions, Version 26.0, March 2026",
+      "citation": "IHS Clinical Reporting System (BGP), National GPRA/GPRAMA Report, Performance Measure List and Definitions, Version 26.0, March 2026, section 2.6.1, pages 75-76. PDF sha256 3f30ad4409e88c352be53e79082e77cc225f5462a09eaf5aa4441ca84586a4a4",
+      "url": "https://www.ihs.gov/sites/crs/themes/responsive2017/display_objects/documents/crsv26/GPRAMeasuresV260.pdf"
+    }
+  ],
+  "group": [
+    {
+      "code": {
+        "coding": [
+          {
+            "system": "https://rook.lakeraven.com/fhir/CodeSystem/definition-clause-id",
+            "code": "childhood-weight-control#numerator-1"
+          }
+        ]
+      },
+      "population": [
+        {
+          "extension": [
+            {
+              "url": "https://rook.lakeraven.com/fhir/StructureDefinition/definition-clause-id",
+              "valueString": "childhood-weight-control#denominator-1"
+            }
+          ],
+          "code": {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/measure-population",
+                "code": "denominator"
+              }
+            ]
+          },
+          "description": "Active Clinical patients ages 2 through 5 years for whom a BMI could be calculated.",
+          "criteria": {
+            "language": "text/plain",
+            "reference": "urn:rook:definitions:ihs-crs:26.0:childhood-weight-control#denominator-1"
+          }
+        },
+        {
+          "extension": [
+            {
+              "url": "https://rook.lakeraven.com/fhir/StructureDefinition/definition-clause-id",
+              "valueString": "childhood-weight-control#denominator-2"
+            }
+          ],
+          "code": {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/measure-population",
+                "code": "denominator"
+              }
+            ]
+          },
+          "description": "User Population patients ages 2 through 5 years for whom a BMI could be calculated.",
+          "criteria": {
+            "language": "text/plain",
+            "reference": "urn:rook:definitions:ihs-crs:26.0:childhood-weight-control#denominator-2"
+          }
+        },
+        {
+          "extension": [
+            {
+              "url": "https://rook.lakeraven.com/fhir/StructureDefinition/definition-clause-id",
+              "valueString": "childhood-weight-control#numerator-1"
+            }
+          ],
+          "code": {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/measure-population",
+                "code": "numerator"
+              }
+            ]
+          },
+          "description": "Patients with a BMI at or above the 95th percentile.",
+          "criteria": {
+            "language": "text/plain",
+            "reference": "urn:rook:definitions:ihs-crs:26.0:childhood-weight-control#numerator-1"
+          }
+        }
+      ]
+    }
+  ]
+}

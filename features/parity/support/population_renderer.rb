@@ -72,7 +72,7 @@ module ParityHarness
     private
 
     def primary_resources(platform)
-      buckets = { "Patient" => [], "Encounter" => [], "Condition" => [], "Observation" => [] }
+      buckets = { "Patient" => [], "Encounter" => [], "Condition" => [], "Observation" => [], "Procedure" => [] }
       @population.patients.each do |patient|
         buckets["Patient"] << patient_resource(platform, patient)
         numbered(patient.visits).each { |visit, n|
@@ -86,6 +86,10 @@ module ParityHarness
         numbered(patient.vitals).each { |vital, n|
           buckets["Observation"] << vital_resource(platform, patient, vital, n)
         }
+        numbered(patient.dentals).each { |dental, n|
+          buckets["Procedure"] << dental_resource(platform, patient, dental, n)
+        }
+        numbered(patient.exams).each { |exam, n| buckets["Observation"] << exam_resource(platform, patient, exam, n) }
       end
       buckets
     end
@@ -100,7 +104,10 @@ module ParityHarness
 
       resource["extension"] = [
         { "url" => T::IHS_BENEFICIARY_EXT, "valueCode" => patient.beneficiary },
-        { "url" => T::GPRA_COMMUNITY_EXT, "valueBoolean" => gpra_resident?(patient) }
+        { "url" => T::GPRA_COMMUNITY_EXT, "valueBoolean" => gpra_resident?(patient) },
+        # Synthetic parity patients are seeded without DPST membership (CRS
+        # 26.0 §1.2.1). DPST is an RPMS template: other platforms carry no flag.
+        { "url" => T::DEMO_PATIENT_EXT, "valueBoolean" => false }
       ]
       resource
     end
@@ -158,6 +165,22 @@ module ParityHarness
         observation(platform, patient, "phq9", n, "survey", T::LOINC, T::PHQ9_LOINC).merge(linked).merge(
           "valueQuantity" => quantity(vital["score"], "{score}", "{score}"))
       end
+    end
+
+    # A V DENTAL row: a completed Procedure on its visit's date.
+    def dental_resource(platform, patient, dental, n)
+      encounter_id, visit_date = encounter_for(platform, patient, dental["visit"])
+      document("Procedure", resource_id(platform, patient, "dental", n),
+        "status" => "completed", "code" => codeable(T::RPMS_DENTAL_SYSTEM, dental["code"].to_s),
+        "subject" => subject(platform, patient), "encounter" => ref("Encounter", encounter_id),
+        "performedDateTime" => visit_date)
+    end
+
+    # A V EXAM row: a final Observation on its visit's date.
+    def exam_resource(platform, patient, exam, n)
+      encounter_id, visit_date = encounter_for(platform, patient, exam["visit"])
+      observation(platform, patient, "exam", n, "exam", T::PCC_EXAM_SYSTEM, exam["code"].to_s).merge(
+        "encounter" => ref("Encounter", encounter_id), "effectiveDateTime" => visit_date)
     end
 
     def supplemental_observations(platform, facts)

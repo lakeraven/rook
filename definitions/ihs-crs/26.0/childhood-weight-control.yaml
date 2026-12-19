@@ -1,0 +1,86 @@
+schema_version: "1"
+kind: "topic"
+program: "ihs-crs"
+release: "26.0"
+slug: "childhood-weight-control"
+source:
+  file: "GPRAMeasuresV260.txt"
+  sha256: "eb9e00ad82a4847bcbefdb92e46e53f6f36f27fc31bce33c21ce052bf1fdc909"
+  extractor:
+    tool: "rook measure-definitions"
+    version: "1.0.0"
+section: "2.6.1"
+title: "Childhood Weight Control"
+group: "Cardiovascular Disease Related Group"
+owner_program: null
+national_reporting:
+  id: "childhood-weight-control#national-reporting"
+  section: "2.6.1.2"
+  page: 75
+  pdf_page: 78
+  marker: null
+  text: "NATIONAL (included in IHS Performance Report; reported to OMB and Congress)"
+  taxonomies: []
+  codes: []
+denominators:
+  - id: "childhood-weight-control#denominator-1"
+    section: "2.6.1.3"
+    page: 75
+    pdf_page: 78
+    marker: null
+    text: "Active Clinical patients ages 2 through 5 years for whom a BMI could be calculated."
+    taxonomies: []
+    codes: []
+  - id: "childhood-weight-control#denominator-2"
+    section: "2.6.1.3"
+    page: 75
+    pdf_page: 78
+    marker: "GPRA"
+    text: "User Population patients ages 2 through 5 years for whom a BMI could be calculated."
+    taxonomies: []
+    codes: []
+numerators:
+  - id: "childhood-weight-control#numerator-1"
+    section: "2.6.1.4"
+    page: 75
+    pdf_page: 78
+    marker: "GPRA"
+    text: "Patients with a BMI at or above the 95th percentile."
+    taxonomies: []
+    codes: []
+definitions:
+  - id: "childhood-weight-control#definition-age"
+    section: "2.6.1.5"
+    page: 75
+    pdf_page: 78
+    marker: null
+    text: "Age All patients who are between the ages of 2 and 5 years at the beginning of the Report Period and who do not turn age 6 during the Report Period are included in this measure. Age in the age groups is calculated based on the date of the most current BMI found. For example, a patient may be 2 at the beginning of the time period but is 3 at the time of the most current BMI found. That patient will fall into the Age 3 group."
+    taxonomies: []
+    codes: []
+  - id: "childhood-weight-control#definition-bmi"
+    section: "2.6.1.5"
+    page: 76
+    pdf_page: 79
+    marker: null
+    text: "BMI CRS looks for the most recent BMI in the Report Period. CRS calculates the BMI at the time the report is run, using the National Health and Nutrition Examination Survey (NHANES) II. Height and weight measurements must be taken on the same day at any time during the Report Period. The BMI values for this measure are reported differently than in an Obesity Assessment since this age group is for children ages 2 through 6 years, whose BMI values are age dependent. The BMI values are categorized as Overweight for patients with a BMI in the 85th through 94th percentile and Obese for patients with a BMI at or above the 95th percentile. Patients whose BMI is either greater or lesser than the Data Check Limit range, as shown in Table 2-4, will not be included in the report counts for Overweight or Obese. Table 2-4: NHANES II BMI Low-High Sex BMI BMI Data Check Data Check Ages (Overweight) (Obese) Limits Limits BMI > BMI < 2–2 Male 17.7 18.7 36.8 7.2 2–2 Female 17.5 18.6 37.0 7.1 3–3 Male 17.1 18.0 35.6 7.1 3–3 Female 17.0 18.1 35.4 6.8 4–4 Male 16.8 17.8 36.2 7.0 4–4 Female 16.7 18.1 36.0 6.9 5–5 Male 16.9 18.1 36.0 6.9 5–5 Female 16.9 18.5 39.2 6.8"
+    taxonomies: []
+    codes: []
+target:
+  id: "childhood-weight-control#target"
+  section: "2.6.1.6"
+  page: 76
+  pdf_page: 79
+  marker: null
+  text: "During GPRA Year 2026, achieve the target rate of 22.0% for the proportion of children with a BMI of 95% or higher."
+  taxonomies: []
+  codes: []
+patient_lists:
+  - id: "childhood-weight-control#patient-list-1"
+    section: "2.6.1.7"
+    page: 76
+    pdf_page: 79
+    marker: null
+    text: "List of patients ages 2 through 5 years with a BMI at or above the 95th percentile."
+    taxonomies: []
+    codes: []
+notes: []

@@ -64,7 +64,7 @@ module Rook
 
       def stamp(resource)
         (resource["meta"] ||= {})["source"] = source.uri
-        resource
+        Rook::ExtractedEvidence.tag(resource, source)
       end
     end
   end
