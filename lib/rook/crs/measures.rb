@@ -68,7 +68,7 @@ module Rook
         include RequiredElements
 
         # Diabetes POVs and Problem List; A1c labs and CPT band procedures.
-        REQUIRED_ELEMENTS = (USER_POPULATION_ELEMENTS + %w[diagnoses lab-results procedures]).freeze
+        REQUIRED_ELEMENTS = (USER_POPULATION_ELEMENTS + %w[diagnoses problem-list lab-results procedures]).freeze
 
         implements "diabetes-glycemic-control#denominator-1", release: "26.0"
         implements "diabetes-glycemic-control#numerator-2", release: "26.0"
@@ -108,7 +108,7 @@ module Rook
         include RequiredElements
 
         # Diabetes POVs and Problem List; A1c labs and CPT band procedures.
-        REQUIRED_ELEMENTS = (USER_POPULATION_ELEMENTS + %w[diagnoses lab-results procedures]).freeze
+        REQUIRED_ELEMENTS = (USER_POPULATION_ELEMENTS + %w[diagnoses problem-list lab-results procedures]).freeze
 
         implements "diabetes-glycemic-control#denominator-1", release: "26.0"
         implements "diabetes-glycemic-control#numerator-4", release: "26.0"
@@ -151,9 +151,10 @@ module Rook
         include DefinitionProgram
         include RequiredElements
 
-        # Hypertension and ESRD diagnoses; BP readings; the pregnancy-status
-        # Observation the current-pregnancy exclusion reads.
-        REQUIRED_ELEMENTS = (USER_POPULATION_ELEMENTS + %w[diagnoses vital-signs pregnancy-status]).freeze
+        # Hypertension and ESRD diagnoses; the hypertension Problem List
+        # entries; BP readings; the pregnancy-status Observation the
+        # current-pregnancy exclusion reads.
+        REQUIRED_ELEMENTS = (USER_POPULATION_ELEMENTS + %w[diagnoses problem-list vital-signs pregnancy-status]).freeze
 
         implements "controlling-high-blood-pressure-million-hearts#denominator-1", release: "26.0"
         implements "controlling-high-blood-pressure-million-hearts#numerator-1", release: "26.0"

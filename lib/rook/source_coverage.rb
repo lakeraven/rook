@@ -23,6 +23,7 @@ module Rook
       "gpra-community" => "GPRA community of residence",
       "encounters" => "encounters",
       "diagnoses" => "diagnoses",
+      "problem-list" => "problem list",
       "allergies" => "allergies",
       "lab-results" => "lab results",
       "vital-signs" => "vital signs",

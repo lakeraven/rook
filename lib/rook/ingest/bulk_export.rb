@@ -240,17 +240,25 @@ module Rook
       PREGNANCY_STATUS_CODE = "82810-3"
 
       # The canonical data elements (Rook::SourceCoverage::ELEMENTS) each
-      # resource type supplies (rook#158). Observation is keyed further:
-      # :category by its OBSERVATION_CATEGORY_SYSTEM code, and :code by
-      # [system, code] of its code codings, because the engine reads the
-      # pregnancy-status Observation by code whatever its category. An
-      # Observation supplies the union of both. A type, category or code with
-      # no entry supplies nothing. A vendor export is never the declared source
-      # of the IHS registration elements, even when a Patient carries them.
+      # resource type supplies (rook#158). Condition is keyed further by
+      # :category, the code of its first category's first coding (whatever
+      # its system), as the engine splits visit diagnoses from the problem
+      # list. Observation is keyed further: :category by its
+      # OBSERVATION_CATEGORY_SYSTEM code, and :code by [system, code] of its
+      # first code coding, because the engine reads the pregnancy-status
+      # Observation by that code whatever its category. An Observation
+      # supplies the union of both. A type, category or code with no entry
+      # supplies nothing. A vendor export is never the declared source of the
+      # IHS registration elements, even when a Patient carries them.
       SUPPLIED_ELEMENTS = {
         "Patient" => [ "patient-demographics" ].freeze,
         "Encounter" => [ "encounters" ].freeze,
-        "Condition" => [ "diagnoses" ].freeze,
+        "Condition" => {
+          category: {
+            "encounter-diagnosis" => [ "diagnoses" ].freeze,
+            "problem-list-item" => [ "problem-list" ].freeze
+          }.freeze
+        }.freeze,
         "AllergyIntolerance" => [ "allergies" ].freeze,
         "Procedure" => [ "procedures" ].freeze,
         "Immunization" => [ "immunizations" ].freeze,
@@ -277,12 +285,22 @@ module Rook
       def self.resource_elements(resource)
         type = resource["resourceType"]
         declared = SUPPLIED_ELEMENTS.fetch(type, [])
-        return declared unless type == "Observation"
-
-        observation_category_elements(resource, declared.fetch(:category)) +
-          observation_code_elements(resource, declared.fetch(:code))
+        case type
+        when "Condition" then condition_category_elements(resource, declared.fetch(:category))
+        when "Observation"
+          observation_category_elements(resource, declared.fetch(:category)) +
+            observation_code_elements(resource, declared.fetch(:code))
+        else declared
+        end
       end
       private_class_method :resource_elements
+
+      def self.condition_category_elements(resource, table)
+        categories = resource["category"]
+        coding = first_coding(categories.is_a?(Array) ? categories.first : nil)
+        coding ? table.fetch(coding["code"], []) : []
+      end
+      private_class_method :condition_category_elements
 
       def self.observation_category_elements(resource, table)
         categories = resource["category"]
@@ -299,9 +317,18 @@ module Rook
       private_class_method :observation_category_elements
 
       def self.observation_code_elements(resource, table)
-        codings(resource["code"]).flat_map { |coding| table.fetch([ coding["system"], coding["code"] ], []) }
+        coding = first_coding(resource["code"])
+        coding ? table.fetch([ coding["system"], coding["code"] ], []) : []
       end
       private_class_method :observation_code_elements
+
+      # coding[0] of a CodeableConcept Hash when it is a Hash; nil otherwise.
+      def self.first_coding(concept)
+        codings = concept.is_a?(Hash) ? concept["coding"] : nil
+        coding = codings.is_a?(Array) ? codings.first : nil
+        coding.is_a?(Hash) ? coding : nil
+      end
+      private_class_method :first_coding
 
       # The Hash codings of a CodeableConcept Hash; [] for anything else.
       def self.codings(concept)

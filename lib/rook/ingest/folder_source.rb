@@ -25,8 +25,8 @@ module Rook
     # +run+ returns a Run: its +each_resource+ yields the resources of the
     # active files, its +log+ is a RunLog, its +ledger+ is a new
     # LoadLedger (the given one is never changed), and its
-    # +supplied_elements+ are those of the mappings with an active file
-    # (rook#158). A new file is read once
+    # +supplied_elements+ are those of the mappings with an active file and
+    # no failed file or missing week (rook#158). A new file is read once
     # (size and SHA-256 recorded), validated in full by TabularFeed, then
     # re-hashed; a different size or digest fails it as changed while
     # loading. A file whose bytes equal those of a ledger file or a file
@@ -121,8 +121,9 @@ module Rook
       # One run's outcome. +each_resource+ makes it a feed for
       # Rook::Ingest.load. +supplied_elements+ (rook#158) is the data
       # elements of the mappings with at least one active file in this run,
-      # in Rook::SourceCoverage::ELEMENTS order: a mapping with no file
-      # loaded supplies nothing.
+      # no failed file in this run's log and no missing period, in
+      # Rook::SourceCoverage::ELEMENTS order: a mapping with no file loaded,
+      # a failed file or a missing week supplies nothing.
       class Run
         attr_reader :source, :log, :ledger
 
@@ -141,8 +142,16 @@ module Rook
         end
 
         def supplied_elements
-          active = @mappings.reject { |mapping| log.active(mapping.name).empty? }
-          Rook::SourceCoverage.ordered(active.flat_map(&:supplied_elements))
+          complete = @mappings.select { |mapping| complete?(mapping.name) }
+          Rook::SourceCoverage.ordered(complete.flat_map(&:supplied_elements))
+        end
+
+        private
+
+        def complete?(name)
+          !log.active(name).empty? &&
+            log.entries.none? { |entry| entry.status == :failed && entry.mapping == name } &&
+            log.missing_periods.none? { |gap| gap[:mapping] == name }
         end
       end
 

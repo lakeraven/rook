@@ -17,6 +17,7 @@ evaluate a measure whose inputs no loaded source supplies (rook#158).
 | `gpra-community` | GPRA community of residence |
 | `encounters` | encounters |
 | `diagnoses` | diagnoses |
+| `problem-list` | problem list |
 | `allergies` | allergies |
 | `lab-results` | lab results |
 | `vital-signs` | vital signs |
@@ -32,17 +33,24 @@ an entry supplies nothing.
 
 - `Rook::Ingest::ReportMapping::SUPPLIED_ELEMENTS`, keyed by resource kind.
   `ReportMapping#supplied_elements` is the union over the mapping's kinds.
-  A report extract never supplies the registration elements, `allergies` or
-  `pregnancy-status`.
+  A report extract never supplies the registration elements, `problem-list`,
+  `allergies` or `pregnancy-status`: its `encounter_diagnosis` kind carries
+  visit diagnoses only.
 - `Rook::Ingest::FolderSource::Run#supplied_elements` counts only the
-  mappings with an active file in that run. A mapping with no file loaded,
-  or whose every file failed, supplies nothing.
+  mappings with at least one active file in that run, no failed file of that
+  mapping in the run's log and no missing week for it. A mapping with no
+  file loaded, a failed file or a missing week supplies nothing, even when
+  another of its weeks loaded.
 - `Rook::Ingest::BulkExport::SUPPLIED_ELEMENTS`, keyed by FHIR resource type
-  (`AllergyIntolerance` supplies `allergies`). Observation is keyed further:
+  (`AllergyIntolerance` supplies `allergies`). Condition is keyed further by
+  `:category`, the code of its first category's first coding whatever its
+  system, as the engine reads it: `encounter-diagnosis` supplies `diagnoses`
+  and `problem-list-item` supplies `problem-list`; a Condition with no
+  category or another one supplies nothing. Observation is keyed further:
   `:category` by observation-category code, and `:code` by `[system, code]`
-  of its code codings, so a LOINC 82810-3 Observation supplies
-  `pregnancy-status` whatever its category (the engine reads it by code). An
-  Observation supplies the union of both.
+  of its first code coding, so a LOINC 82810-3 Observation supplies
+  `pregnancy-status` whatever its category (the engine reads it by that
+  code). An Observation supplies the union of both.
   `BulkExport.supplied_elements(resources)` counts only the types,
   categories and codes present. `BulkExport::Result#supplied_elements` is `[]` unless
   the export loaded. A Bulk FHIR export is never the declared source of
@@ -57,8 +65,8 @@ patient in or out of its denominator or numerator:
 
 | measure | adds |
 | --- | --- |
-| Poor and Good Glycemic Control | diagnoses, lab results, procedures (A1c CPT bands) |
-| Controlling High Blood Pressure | diagnoses, vital signs, pregnancy status (current-pregnancy exclusion) |
+| Poor and Good Glycemic Control (and the Diabetes: Glycemic Control alias) | diagnoses, problem list (DM evidence and entry), lab results, procedures (A1c CPT bands) |
+| Controlling High Blood Pressure | diagnoses, problem list (hypertension entries), vital signs, pregnancy status (current-pregnancy exclusion) |
 | Depression Screening (both strata) | diagnoses (mood disorder and screening POVs), screenings, procedures (screening CPT) |
 | Dental Access | diagnoses (dental POVs), screenings (PCC exam 30), procedures |
 | Dental Sealants | procedures |
@@ -84,13 +92,13 @@ A measure whose required elements include one no loaded source supplies is
 
 - its result is `Rook::MeasureResult.could_not_determine`, whose
   `#missing_elements` names the uncovered elements and whose `#denominator`,
-  `#numerator`, `#rate` and `#rate_percent` raise
+  `#numerator`, `#rate`, `#rate_percent` and `#care_gaps` raise
   `Rook::MeasureResult::NotDeterminedError`. Its MeasureReport has status
   `error`, no population count or measureScore, one
-  `https://terminology.lakeraven.com/StructureDefinition/could-not-determine-element`
-  extension per missing element (`valueString` the element id, in element
+  `https://rook.lakeraven.com/fhir/StructureDefinition/could-not-determine-element`
+  extension (`MeasureResult::COULD_NOT_DETERMINE_EXTENSION`) per missing element (`valueString` the element id, in element
   order), and the improvementNotation a counted result would carry. It never
-  reads as a rate, zero or "not met";
+  reads as a rate, zero, "not met" or an empty care-gap worklist;
 - its membership queries and patient lists raise `NotDeterminedError`, and
   `#memberships` maps its label to `{ could_not_determine: [...] }`;
 - its site-wide readers raise `NotDeterminedError` too:

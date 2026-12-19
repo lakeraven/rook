@@ -26,11 +26,12 @@ module Rook
   # determine" (rook#158): built by .could_not_determine, it names its
   # +missing_elements+ (Rook::SourceCoverage::ELEMENTS ids) and its
   # MeasureReport has status "error", no population count or measureScore,
-  # one MISSING_ELEMENT_EXTENSION per missing element, and the
-  # improvementNotation a counted result would carry. Its #denominator, #numerator, #rate and #rate_percent raise
-  # NotDeterminedError, never 0, 0.0 or nil.
+  # one COULD_NOT_DETERMINE_EXTENSION per missing element, and the
+  # improvementNotation a counted result would carry. Its #denominator, #numerator, #rate, #rate_percent and
+  # #care_gaps raise NotDeterminedError, never 0, 0.0, nil or an empty worklist.
   class MeasureResult
-    # Raised when a count or rate is read from a could-not-determine result.
+    # Raised when a count, rate or care-gap worklist is read from a
+    # could-not-determine result.
     class NotDeterminedError < StandardError; end
 
     MEASURE_POPULATION_SYSTEM = Definitions::FhirMeasure::MEASURE_POPULATION_SYSTEM
@@ -39,7 +40,7 @@ module Rook
     MEASURE_CANONICAL_BASE = Definitions::FhirMeasure::CANONICAL_BASE
     # A could-not-determine MeasureReport names each missing element in one
     # of these (valueString: the Rook::SourceCoverage::ELEMENTS id).
-    MISSING_ELEMENT_EXTENSION = "https://terminology.lakeraven.com/StructureDefinition/could-not-determine-element"
+    COULD_NOT_DETERMINE_EXTENSION = "https://rook.lakeraven.com/fhir/StructureDefinition/could-not-determine-element"
 
     # One care-gap worklist entry. +patient+ is any object with an #id (and
     # ideally a #name); +reason+ is the human-readable outreach reason.
@@ -100,7 +101,7 @@ module Rook
     # of Rook::SourceCoverage::ELEMENTS ids). Its MeasureReport cites the
     # measure, period and improvementNotation a counted result would (the
     # measure's default, else :increase), with status "error", no count or
-    # score, and one MISSING_ELEMENT_EXTENSION per missing element, in
+    # score, and one COULD_NOT_DETERMINE_EXTENSION per missing element, in
     # ELEMENTS order.
     def self.could_not_determine(measure:, period:, missing_elements:)
       missing_elements = validate_missing_elements!(missing_elements)
@@ -115,7 +116,7 @@ module Rook
       }
       group[:code] = { coding: [ { system: Definitions::FhirMeasure::CLAUSE_ID_SYSTEM, code: numerator_clause } ] } if numerator_clause
       report = FHIR::MeasureReport.new(
-        extension: missing_elements.map { |element| { url: MISSING_ELEMENT_EXTENSION, valueString: element } },
+        extension: missing_elements.map { |element| { url: COULD_NOT_DETERMINE_EXTENSION, valueString: element } },
         status: "error",
         type: "summary",
         measure: reference,
@@ -234,7 +235,7 @@ module Rook
     # With non-empty +missing_elements+ the result could not be determined:
     # the report must instead have status "error", carry no population
     # count and no measureScore, and name exactly +missing_elements+, in
-    # order, in MISSING_ELEMENT_EXTENSION extensions; +care_gaps+ must be
+    # order, in COULD_NOT_DETERMINE_EXTENSION extensions; +care_gaps+ must be
     # empty. A counted report carries no such extension.
     def initialize(measure:, period:, measure_report:, care_gaps: [], missing_elements: [])
       @measure = measure
@@ -250,7 +251,7 @@ module Rook
       end
     end
 
-    attr_reader :measure, :period, :measure_report, :care_gaps, :missing_elements
+    attr_reader :measure, :period, :measure_report, :missing_elements
 
     alias_method :to_fhir, :measure_report
 
@@ -282,6 +283,12 @@ module Rook
       (rate * 100).round(1)
     end
 
+    # The care-gap worklist; an undetermined result has no worklist to read.
+    def care_gaps
+      ensure_determined!
+      @care_gaps
+    end
+
     private
 
     def ensure_determined!
@@ -301,7 +308,7 @@ module Rook
       raise ArgumentError, "a could-not-determine MeasureReport must have status error" unless measure_report.status == "error"
       unless missing_element_extension_values == @missing_elements
         raise ArgumentError, "a could-not-determine MeasureReport must name each missing element, in order, " \
-                             "in a #{MISSING_ELEMENT_EXTENSION} extension"
+                             "in a #{COULD_NOT_DETERMINE_EXTENSION} extension"
       end
 
       Array(measure_report.group).each do |entry|
@@ -315,7 +322,7 @@ module Rook
     def validate_report_shape!
       raise ArgumentError, "MeasureReport must have a group" if group.nil?
       unless missing_element_extension_values.empty?
-        raise ArgumentError, "a counted MeasureReport carries no #{MISSING_ELEMENT_EXTENSION} extension"
+        raise ArgumentError, "a counted MeasureReport carries no #{COULD_NOT_DETERMINE_EXTENSION} extension"
       end
 
       %w[denominator numerator].each do |code|
@@ -331,7 +338,7 @@ module Rook
     end
 
     def missing_element_extension_values
-      Array(measure_report.extension).select { |ext| ext.url == MISSING_ELEMENT_EXTENSION }.map(&:valueString)
+      Array(measure_report.extension).select { |ext| ext.url == COULD_NOT_DETERMINE_EXTENSION }.map(&:valueString)
     end
 
     def group
