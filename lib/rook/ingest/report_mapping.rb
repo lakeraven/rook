@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "yaml"
+require_relative "supplemental_vocabulary"
 
 module Rook
   module Ingest
@@ -17,7 +18,11 @@ module Rook
     # column, or an encounter key column that is not text or date; with a
     # blood_pressure entry, a missing encounter, an encounter class other than
     # AMB, VR, IMP, SS or OBSENC, or a systolic, diastolic or unit column that
-    # another entry also names).
+    # another entry also names; with a registration entry, any other entry, two
+    # of its keys naming one column, a column that is not text, codes on its
+    # identifier system, identifier or beneficiary class column, or an
+    # eligibility column without codes or with a codes value other than
+    # SupplementalJoin::ELIGIBILITY_SYSTEM).
     class InvalidMappingError < StandardError; end
 
     # A declared, versioned YAML mapping from a tabular report extract to FHIR
@@ -31,6 +36,14 @@ module Rook
     # +procedure+, and +blood_pressure+. A lab reads +value+ and +unit+; other kinds leave those
     # nil. A blood_pressure reads +systolic+, +diastolic+ and +unit+ and
     # shares the encounter entry's patient and date columns. A mapping may mix kinds and still has one entry per kind.
+    #
+    # +registration+ (rook#157) is the supplemental registration layout. It
+    # reads +identifier_system+, +identifier+, +beneficiary_class+ and
+    # +eligibility+, four distinct +text+ columns; only the eligibility column
+    # declares codes, and every one maps to SupplementalJoin::ELIGIBILITY_SYSTEM.
+    # A registration entry is the mapping's only entry, so +registration?+
+    # tells a supplemental layout from a report-extract mapping. It names no
+    # patient column: its rows join to Patients by identifier, not by id.
     #
     # +load+ reads bytes (+File.binread+), forces UTF-8, and rejects invalid
     # UTF-8 regardless of +Encoding.default_external+. Psych loads that text
@@ -47,7 +60,7 @@ module Rook
     # Resource-entry strings and arrays are dup'd and frozen. The caller's
     # objects are not frozen and are not aliased.
     class ReportMapping
-      KINDS = %w[encounter encounter_diagnosis lab procedure blood_pressure].freeze
+      KINDS = %w[encounter encounter_diagnosis lab procedure blood_pressure registration].freeze
       COLUMN_TYPES = %w[text date decimal].freeze
       TOP_LEVEL_KEYS = %w[name version columns resources sheet].freeze
       # Excel caps a sheet name at 31 characters.
@@ -58,12 +71,14 @@ module Rook
       LAB_KEYS = %w[kind patient date code system value unit].freeze
       PROCEDURE_KEYS = %w[kind patient date code system].freeze
       BLOOD_PRESSURE_KEYS = %w[kind patient date systolic diastolic unit].freeze
+      REGISTRATION_KEYS = %w[kind identifier_system identifier beneficiary_class eligibility].freeze
       RESOURCE_KEYS = {
         "encounter" => ENCOUNTER_KEYS,
         "encounter_diagnosis" => DIAGNOSIS_KEYS,
         "lab" => LAB_KEYS,
         "procedure" => PROCEDURE_KEYS,
-        "blood_pressure" => BLOOD_PRESSURE_KEYS
+        "blood_pressure" => BLOOD_PRESSURE_KEYS,
+        "registration" => REGISTRATION_KEYS
       }.freeze
       # Every codes value on a lab or procedure system column must be this URI.
       LAB_SYSTEM_URI = "http://loinc.org"
@@ -83,10 +98,16 @@ module Rook
       OTHER_CHAR = /\p{C}/
 
       Column = Data.define(:name, :type, :format, :codes)
+      # The registration columns default to nil, so the other kinds need not
+      # name them.
       Resource = Data.define(
         :kind, :patient, :date, :key, :status, :class_code, :code, :system, :value, :unit,
-        :systolic, :diastolic
-      )
+        :systolic, :diastolic, :identifier_system, :identifier, :beneficiary_class, :eligibility
+      ) do
+        def initialize(identifier_system: nil, identifier: nil, beneficiary_class: nil, eligibility: nil, **rest)
+          super
+        end
+      end
 
       attr_reader :name, :version, :resources, :sheet
 
@@ -117,7 +138,7 @@ module Rook
         @by_name = @columns.to_h { |column| [ column.name, column ] }
         @names = @columns.map(&:name).freeze
         @resources = parse_resources(data["resources"]).freeze
-        @patient_columns = @resources.map(&:patient).freeze
+        @patient_columns = @resources.filter_map(&:patient).freeze
         @code_columns = @resources.filter_map(&:code).freeze
         @unit_columns = @resources.filter_map(&:unit).freeze
       end
@@ -132,6 +153,16 @@ module Rook
 
       def column(name)
         @by_name.fetch(name) { raise ArgumentError, "unknown column #{name.inspect}" }
+      end
+
+      # True when the mapping is the supplemental registration layout.
+      def registration?
+        @resources.any? { |resource| resource.kind == "registration" }
+      end
+
+      # The registration entry, or nil.
+      def registration
+        @resources.find { |resource| resource.kind == "registration" }
       end
 
       def patient_column?(name)
@@ -321,6 +352,9 @@ module Rook
           resource
         end
 
+        if seen["registration"] && resources.size > 1
+          raise InvalidMappingError, "registration must be the mapping's only resource entry"
+        end
         if seen["encounter_diagnosis"] && !seen["encounter"]
           raise InvalidMappingError, "encounter_diagnosis requires an encounter entry"
         end
@@ -420,6 +454,7 @@ module Rook
         when "lab" then parse_lab(entry)
         when "procedure" then parse_procedure(entry)
         when "blood_pressure" then parse_blood_pressure(entry)
+        when "registration" then parse_registration(entry)
         else raise InvalidMappingError, "unknown resource kind #{kind.inspect}"
         end
       end
@@ -538,6 +573,46 @@ module Rook
           systolic: decimal_ref(entry, "systolic"),
           diastolic: decimal_ref(entry, "diastolic")
         )
+      end
+
+      def parse_registration(entry)
+        names = column_names(entry, REGISTRATION_KEYS - %w[kind])
+        # Distinctness before type checks, as for blood_pressure.
+        unless names.values.uniq.size == names.size
+          raise InvalidMappingError,
+            "registration identifier_system, identifier, beneficiary_class, and eligibility columns must differ"
+        end
+
+        Resource.new(
+          kind: "registration",
+          patient: nil,
+          date: nil,
+          key: nil,
+          status: nil,
+          class_code: nil,
+          code: nil,
+          system: nil,
+          value: nil,
+          unit: nil,
+          systolic: nil,
+          diastolic: nil,
+          identifier_system: plain_text_ref(entry, "identifier_system"),
+          identifier: plain_text_ref(entry, "identifier"),
+          beneficiary_class: plain_text_ref(entry, "beneficiary_class"),
+          eligibility: eligibility_ref(entry)
+        )
+      end
+
+      # Text with a codes map whose every value is the eligibility system.
+      def eligibility_ref(entry)
+        name = column_name(entry, "eligibility")
+        column = declared_column(name, "eligibility")
+        unless column.type == "text" && column.codes.is_a?(Hash) && !column.codes.empty?
+          raise InvalidMappingError, "eligibility column #{name} must be a text column with a codes map"
+        end
+        return name if column.codes.each_value.all? { |uri| uri == SupplementalJoin::ELIGIBILITY_SYSTEM }
+
+        raise InvalidMappingError, "eligibility column #{name} codes must all be #{SupplementalJoin::ELIGIBILITY_SYSTEM}"
       end
 
       def column_names(entry, keys)
