@@ -182,6 +182,23 @@ class Rook::Ingest::LoadLedgerTest < Minitest::Test
     end
   end
 
+  def test_a_mapping_or_file_with_bad_encoding_or_an_unprintable_character_is_rejected
+    bad = [
+      "appointments\xFF".dup.force_encoding(Encoding::UTF_8),
+      "appointments\n", "appoint\tments", "appoint\u0000ments", "appoint\u0085ments",
+      "appoint\u200Bments", "appoint\u202Ements", "appoint\e[2Kments",
+      "appoint\u2028ments", "appoint\u2029ments"
+    ]
+    bad.each do |value|
+      [ { mapping: value }, { file: "#{value}.csv" } ].each do |override|
+        entry = entry_hash(**override)
+        assert_raises(invalid, "entry #{entry.inspect} should be rejected") do
+          ledger_class.from_h(ledger_hash(entry))
+        end
+      end
+    end
+  end
+
   def test_a_duplicate_mapping_and_file_is_rejected
     input = ledger_hash(entry_hash, entry_hash(size: 99, sha256: SHA_B))
     assert_raises(invalid) { ledger_class.from_h(input) }

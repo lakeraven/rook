@@ -759,9 +759,105 @@ class Rook::Ingest::FolderSourceTest < Minitest::Test
     Rook::Ingest.load(second)
   end
 
+  # --- ledger files win over new files --------------------------------------
+
+  def test_a_new_earlier_week_restating_a_ledger_visit_fails_and_the_ledger_week_stays
+    week(W2, "2027-01-11", patients: %w[pt-0001 pt-0002])
+    first = run_folder
+    F.write_file(@dir, W1, F.csv_text([ F.row("pt-0001", "2027-01-11") ]))
+    second = run_folder(ledger: first.ledger)
+
+    entry = assert_status(second.log, W1, :failed, "#{RESTATES} #{W2}")
+    refute_includes entry.reason, "pt-0001"
+    assert_status(second.log, W2, :skipped, "already loaded")
+    assert_equal [ W2 ], second.log.active("appointments")
+    assert_equal [ [ "Patient/pt-0001", "2027-01-11" ], [ "Patient/pt-0002", "2027-01-11" ] ],
+      F.encounter_visits(second.each_resource.to_a)
+    assert_equal [ W2 ], F.extracts(second.each_resource.to_a)
+    assert_equal first.ledger.to_h, second.ledger.to_h
+  end
+
+  def test_a_new_file_of_an_earlier_mapping_restating_a_ledger_snapshot_fails
+    week(P1, "2027-01-04", patients: %w[pt-0001 pt-0002 pt-0003])
+    first = run_folder(mappings: [ patients, appointments ])
+    week(W1, "2027-01-04", patients: %w[pt-0001])
+    second = run_folder(mappings: [ patients, appointments ], ledger: first.ledger)
+
+    assert_status(second.log, W1, :failed, "#{RESTATES} #{P1}")
+    assert_status(second.log, P1, :skipped, "already loaded")
+    assert_equal [ P1 ], second.log.active("patients")
+    assert_equal [], second.log.active("appointments")
+    assert_equal(
+      [ [ "Patient/pt-0001", "2027-01-04" ], [ "Patient/pt-0002", "2027-01-04" ], [ "Patient/pt-0003", "2027-01-04" ] ],
+      F.encounter_visits(second.each_resource.to_a)
+    )
+    assert_equal first.ledger.to_h, second.ledger.to_h
+  end
+
+  def test_a_backfilled_week_restating_a_later_ledger_visit_fails_and_leaves_its_gap
+    week(W1, "2027-01-04", patients: %w[pt-0001])
+    week(W3, "2027-01-18", patients: %w[pt-0003])
+    first = run_folder
+    F.write_file(@dir, W2, F.csv_text([ F.row("pt-0003", "2027-01-18") ]))
+    second = run_folder(ledger: first.ledger)
+
+    assert_status(second.log, W2, :failed, "#{RESTATES} #{W3}")
+    assert_status(second.log, W1, :skipped, "already loaded")
+    assert_status(second.log, W3, :skipped, "already loaded")
+    assert_equal [ W1, W3 ], second.log.active("appointments")
+    assert_equal [ [ "Patient/pt-0001", "2027-01-04" ], [ "Patient/pt-0003", "2027-01-18" ] ],
+      F.encounter_visits(second.each_resource.to_a)
+    assert_equal [ { mapping: "appointments", period: Date.new(2027, 1, 11) } ], second.log.missing_periods
+    assert_equal first.ledger.to_h, second.ledger.to_h
+  end
+
   # --- replace never rolls back --------------------------------------------
 
   P3 = "patients_2027-01-18.csv"
+
+  def test_a_newest_ledger_snapshot_with_a_wrong_period_still_supersedes_older_ones
+    week(P1, "2027-01-04", patients: %w[pt-0001])
+    week(P2, "2027-01-11", patients: %w[pt-0002])
+    ledger = F.ledger_of(
+      F.ledger_entry(@dir, "patients", P1, "2027-01-04"),
+      F.ledger_entry(@dir, "patients", P2, "2027-01-12")
+    )
+    run = run_folder(mappings: [ patients ], ledger: ledger)
+
+    assert_status(run.log, P2, :failed, "ledger period does not match the file name")
+    assert_status(run.log, P1, :skipped, "superseded")
+    assert_equal [], run.log.active("patients")
+    assert_equal [], run.each_resource.to_a
+    assert_equal ledger.to_h, run.ledger.to_h
+  end
+
+  def pts_mapping
+    F.mapping("patients", load_mode: "replace", file_pattern: "pts_{period}.csv")
+  end
+
+  def test_a_newest_ledger_snapshot_no_longer_matching_its_pattern_still_supersedes_older_files
+    week(P2, "2027-01-11", patients: %w[pt-0002])
+    first = run_folder(mappings: [ patients ])
+    week("pts_2027-01-04.csv", "2027-01-04", patients: %w[pt-0001])
+    second = run_folder(mappings: [ pts_mapping ], ledger: first.ledger)
+
+    assert_status(second.log, P2, :failed, "no longer matches the file pattern")
+    assert_status(second.log, "pts_2027-01-04.csv", :skipped, "superseded")
+    assert_equal [], second.log.active("patients")
+    assert_equal [], second.each_resource.to_a
+    assert_equal first.ledger.to_h, second.ledger.to_h
+  end
+
+  def test_a_snapshot_newer_than_a_ledger_snapshot_no_longer_matching_its_pattern_loads
+    week(P2, "2027-01-11", patients: %w[pt-0002])
+    first = run_folder(mappings: [ patients ])
+    week("pts_2027-01-18.csv", "2027-01-18", patients: %w[pt-0003])
+    second = run_folder(mappings: [ pts_mapping ], ledger: first.ledger)
+
+    assert_status(second.log, P2, :failed, "no longer matches the file pattern")
+    assert_status(second.log, "pts_2027-01-18.csv", :loaded)
+    assert_equal [ "pts_2027-01-18.csv" ], second.log.active("patients")
+  end
 
   # P1 then P2 loaded in two runs; the ledger holds both.
   def two_replace_runs

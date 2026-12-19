@@ -197,6 +197,40 @@ class Rook::Ingest::RunLogTest < Minitest::Test
       log.to_s.lines.map(&:chomp).drop(1)
   end
 
+  def test_a_file_name_with_invalid_utf8_is_skipped_and_written_inspected
+    F.write_week(@dir, W1, "2027-01-04")
+    raw = "notes\xFF.txt".b
+    File.binwrite(File.join(@dir.b, raw), "weekly notes\n")
+    name = raw.dup.force_encoding(Encoding::UTF_8)
+    run = Rook::Ingest::FolderSource.new(folder: @dir, mappings: [ appointments ], source: F::SOURCE).run
+    log = run.log
+
+    entry = log.entries.find { |candidate| candidate.file.b == raw }
+    refute_nil entry, log.entries.map(&:file).inspect
+    assert_equal :skipped, entry.status
+    assert_includes entry.reason, "matches no mapping"
+    lines = log.to_s.lines.map(&:chomp)
+    assert_includes lines, "skipped #{name.inspect}: matches no mapping"
+    assert_equal [ "loaded #{W1}: new file for period 2027-01-04" ], lines.grep(/\Aloaded /)
+
+    path = File.join(@outside, "run.log")
+    log.write(path)
+    assert_equal log.to_s, File.read(path)
+  end
+
+  def test_a_name_with_a_line_or_paragraph_separator_cannot_forge_a_line
+    forged = "loaded appointments_2027-02-01.csv: new file for period 2027-02-01"
+    names = [ "x\u2028#{forged}", "x\u2029#{forged}" ]
+    entries = names.map { |name| Rook::Ingest::RunLog::Entry.new(file: name, mapping: nil, status: :skipped, reason: "matches no mapping") }
+    log = Rook::Ingest::RunLog.new(folder: @dir, found: names, entries: entries, active: {}, missing_periods: [])
+    text = log.to_s
+
+    refute_includes text, "\u2028"
+    refute_includes text, "\u2029"
+    text.split(/\n|\u2028|\u2029/).each { |line| refute_match(/\Aloaded /, line) }
+    assert_equal 1 + names.size, text.lines.size
+  end
+
   # --- write targets ----------------------------------------------------------
 
   def test_write_replaces_an_existing_regular_file_outside_the_folder
