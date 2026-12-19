@@ -44,6 +44,43 @@ class CrsReportRendererCoverageTest < Minitest::Test
     text.lines.map(&:chomp)
   end
 
+  # A User Population patient with a hypertension POV in the period and one
+  # in-period BP reading whose encounter reference resolves to no Encounter.
+  def unplaced_bp_patient
+    t = Rook::Crs::Terminology
+    pid = "cov-bp-unplaced"
+    subject = { "reference" => "Patient/#{pid}" }
+    visit = lambda do |id, date|
+      { "resourceType" => "Encounter", "id" => id, "status" => "finished",
+        "class" => { "system" => "http://terminology.hl7.org/CodeSystem/v3-ActCode", "code" => "AMB" },
+        "type" => [ { "coding" => [ { "system" => t::CLINIC_CODE_SYSTEM, "code" => "01" } ] } ],
+        "subject" => subject, "period" => { "start" => date.iso8601 } }
+    end
+    period = Rook::ReportingPeriod.wrap(@period)
+    mid = period.start_date + 60
+    [
+      { "resourceType" => "Patient", "id" => pid, "gender" => "female",
+        "birthDate" => (period.end_date << (12 * 50)).iso8601,
+        "extension" => [ { "url" => t::IHS_BENEFICIARY_EXT, "valueCode" => "01" },
+                         { "url" => t::GPRA_COMMUNITY_EXT, "valueBoolean" => true } ] },
+      visit.call("#{pid}-uv", period.start_date - 30),
+      visit.call("#{pid}-htn", mid),
+      { "resourceType" => "Condition", "id" => "#{pid}-htn-pov",
+        "category" => [ { "coding" => [ { "code" => "encounter-diagnosis" } ] } ],
+        "code" => { "coding" => [ { "system" => t::ICD10, "code" => "I10" } ] },
+        "subject" => subject, "encounter" => { "reference" => "Encounter/#{pid}-htn" }, "recordedDate" => mid.iso8601 },
+      { "resourceType" => "Observation", "id" => "#{pid}-bp", "status" => "final",
+        "category" => [ { "coding" => [ { "code" => "vital-signs" } ] } ],
+        "code" => { "coding" => [ { "system" => t::LOINC, "code" => "85354-9" } ] },
+        "subject" => subject, "encounter" => { "reference" => "Encounter/#{pid}-gone" },
+        "effectiveDateTime" => (mid + 30).iso8601,
+        "component" => [
+          { "code" => { "coding" => [ { "system" => t::LOINC, "code" => "8480-6" } ] }, "valueQuantity" => { "value" => 124 } },
+          { "code" => { "coding" => [ { "system" => t::LOINC, "code" => "8462-4" } ] }, "valueQuantity" => { "value" => 80 } }
+        ] }
+    ]
+  end
+
   # --- Source coverage section --------------------------------------------
 
   def test_text_has_a_source_coverage_heading_followed_by_the_coverage_lines
@@ -156,6 +193,39 @@ class CrsReportRendererCoverageTest < Minitest::Test
     html = renderer.to_html
     section = html[html.index(CGI.escapeHTML(NO_A1C_HEADING))..]
     assert_includes section, "could not determine"
+  end
+
+  # --- unplaced blood pressure readings -------------------------------------
+
+  UNPLACED_LINE = "Blood pressure readings not placed on a known visit"
+
+  def render_with_unplaced_bp(coverage)
+    report = REPORT.new(resources: @resources + unplaced_bp_patient, period: @period, coverage: coverage)
+    renderer_for(report, @sources, incomplete_parity_table)
+  end
+
+  def test_the_synthetic_unplaced_reading_is_counted_when_blood_pressure_is_determined
+    report = REPORT.new(resources: @resources + unplaced_bp_patient, period: @period)
+
+    assert_operator report.unresolved_bp_readings, :>, @baseline.unresolved_bp_readings
+  end
+
+  def test_no_unplaced_bp_line_when_blood_pressure_is_undetermined
+    %w[vital-signs pregnancy-status].each do |missing|
+      renderer = render_with_unplaced_bp(coverage_without(missing))
+
+      refute_includes renderer.to_text, UNPLACED_LINE, "text without #{missing}"
+      refute_includes renderer.to_html, UNPLACED_LINE, "html without #{missing}"
+    end
+  end
+
+  def test_unplaced_bp_line_shows_as_today_when_blood_pressure_is_determined
+    count = REPORT.new(resources: @resources + unplaced_bp_patient, period: @period).unresolved_bp_readings
+    line = "#{UNPLACED_LINE}: #{count}"
+    renderer = render_with_unplaced_bp(coverage_without("lab-results"))
+
+    assert_includes text_lines(renderer.to_text), line
+    assert_includes renderer.to_html, "<p>#{line}</p>"
   end
 
   # --- without coverage -----------------------------------------------------

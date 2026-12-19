@@ -17,8 +17,10 @@ class Rook::SourceCoverageTest < Minitest::Test
     "gpra-community" => "GPRA community of residence",
     "encounters" => "encounters",
     "diagnoses" => "diagnoses",
+    "allergies" => "allergies",
     "lab-results" => "lab results",
     "vital-signs" => "vital signs",
+    "pregnancy-status" => "pregnancy status",
     "screenings" => "screenings",
     "procedures" => "procedures",
     "immunizations" => "immunizations"
@@ -53,6 +55,13 @@ class Rook::SourceCoverageTest < Minitest::Test
 
     assert_predicate declared, :loaded?
     assert_equal %w[lab-results encounters].sort, declared.supplied_elements.sort
+  end
+
+  def test_a_source_may_declare_allergies_and_pregnancy_status
+    declared = source(BULK, elements: %w[pregnancy-status allergies])
+
+    assert_equal %w[allergies pregnancy-status], Rook::SourceCoverage.ordered(declared.supplied_elements)
+    assert_equal [ BULK ], coverage(declared).suppliers("pregnancy-status")
   end
 
   def test_a_failed_source_supplies_nothing_whatever_it_declared
@@ -204,8 +213,10 @@ class Rook::SourceCoverageTest < Minitest::Test
       "GPRA community of residence: none",
       "encounters: cov-bulk, cov-extract",
       "diagnoses: none",
+      "allergies: none",
       "lab results: cov-bulk",
       "vital signs: none",
+      "pregnancy status: none",
       "screenings: none",
       "procedures: none",
       "immunizations: none",

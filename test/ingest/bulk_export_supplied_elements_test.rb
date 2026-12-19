@@ -9,13 +9,14 @@ rescue LoadError
 end
 
 # rook#158: a Bulk FHIR export supplies the elements of the resources it
-# actually carried, read from a data table keyed by resource type (and by
-# observation category for Observation). It never supplies the IHS
+# actually carried, read from a data table keyed by resource type (and, for
+# Observation, by category and by [system, code]). It never supplies the IHS
 # registration elements. Synthetic resources only.
 class Rook::Ingest::BulkExportSuppliedElementsTest < Minitest::Test
   BULK = Rook::Ingest::BulkExport
   SOURCE = Rook::SourceDescriptor.new(id: "cov-bulk", platform: :epic, channel: :primary_fhir)
   CATEGORY_SYSTEM = "http://terminology.hl7.org/CodeSystem/observation-category"
+  PREGNANCY_STATUS = "82810-3"
 
   def observation(id, category, system: CATEGORY_SYSTEM)
     {
@@ -24,6 +25,13 @@ class Rook::Ingest::BulkExportSuppliedElementsTest < Minitest::Test
       "code" => { "coding" => [ { "system" => "http://loinc.org", "code" => "4548-4" } ] },
       "subject" => { "reference" => "Patient/cov-p1" }
     }
+  end
+
+  # A pregnancy-status Observation; +category+ nil leaves the category key out.
+  def pregnancy_status(id, category, system: CATEGORY_SYSTEM)
+    resource = observation(id, category || "unused", system: system)
+    resource.delete("category") if category.nil?
+    resource.merge("code" => { "coding" => [ { "system" => "http://loinc.org", "code" => PREGNANCY_STATUS } ] })
   end
 
   def patient
@@ -56,11 +64,51 @@ class Rook::Ingest::BulkExportSuppliedElementsTest < Minitest::Test
     assert_equal [ "diagnoses" ], table.fetch("Condition")
     assert_equal [ "procedures" ], table.fetch("Procedure")
     assert_equal [ "immunizations" ], table.fetch("Immunization")
+    assert_equal [ "allergies" ], table.fetch("AllergyIntolerance")
     assert_equal(
-      { "laboratory" => [ "lab-results" ], "vital-signs" => [ "vital-signs" ],
-        "survey" => [ "screenings" ], "exam" => [ "screenings" ] },
+      {
+        category: { "laboratory" => [ "lab-results" ], "vital-signs" => [ "vital-signs" ],
+                    "survey" => [ "screenings" ], "exam" => [ "screenings" ] },
+        code: { [ "http://loinc.org", PREGNANCY_STATUS ] => [ "pregnancy-status" ] }
+      },
       table.fetch("Observation")
     )
+  end
+
+  def test_the_pregnancy_status_code_is_the_one_the_engine_reads
+    assert_equal [ Rook::Crs::Terminology::LOINC, Rook::Crs::Terminology::PREGNANCY_STATUS_LOINC ],
+      [ "http://loinc.org", PREGNANCY_STATUS ]
+    assert BULK::SUPPLIED_ELEMENTS.fetch("Observation").fetch(:code)
+      .key?([ Rook::Crs::Terminology::LOINC, Rook::Crs::Terminology::PREGNANCY_STATUS_LOINC ])
+  end
+
+  def test_an_allergy_intolerance_supplies_allergies
+    resources = [ subject_resource("AllergyIntolerance", "cov-allergy-1"), subject_resource("Condition", "cov-cond-1") ]
+    assert_equal %w[diagnoses allergies], supplied(resources)
+  end
+
+  def test_conditions_alone_do_not_supply_allergies
+    refute_includes supplied([ subject_resource("Condition", "cov-cond-1") ]), "allergies"
+  end
+
+  def test_a_pregnancy_status_observation_supplies_pregnancy_status_whatever_its_category
+    {
+      "no category" => pregnancy_status("cov-preg-none", nil),
+      "social-history" => pregnancy_status("cov-preg-social", "social-history"),
+      "foreign category system" => pregnancy_status("cov-preg-foreign", "laboratory", system: "urn:cov:not-the-category-system")
+    }.each do |label, resource|
+      assert_equal [ "pregnancy-status" ], supplied([ resource ]), label
+    end
+  end
+
+  def test_a_pregnancy_status_observation_in_a_table_category_supplies_both
+    assert_equal %w[lab-results pregnancy-status], supplied([ pregnancy_status("cov-preg-lab", "laboratory") ])
+  end
+
+  def test_an_observation_of_another_code_in_another_system_supplies_nothing
+    resource = pregnancy_status("cov-preg-othersys", nil)
+    resource["code"] = { "coding" => [ { "system" => "urn:cov:not-loinc", "code" => PREGNANCY_STATUS } ] }
+    assert_equal [], supplied([ resource ])
   end
 
   def test_supplies_the_elements_of_the_resources_present_in_elements_order
@@ -100,7 +148,7 @@ class Rook::Ingest::BulkExportSuppliedElementsTest < Minitest::Test
   end
 
   def test_a_type_not_in_the_table_supplies_nothing
-    assert_equal [], supplied([ subject_resource("AllergyIntolerance", "cov-allergy-1") ])
+    assert_equal [], supplied([ subject_resource("MedicationRequest", "cov-medreq-1") ])
   end
 
   def test_never_supplies_the_ihs_registration_elements_even_with_patient_extensions

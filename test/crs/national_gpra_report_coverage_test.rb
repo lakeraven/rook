@@ -199,6 +199,62 @@ class Rook::Crs::NationalGpraReportCoverageTest < Minitest::Test
     end
   end
 
+  # --- site-wide readers of an undetermined measure ---------------------------
+
+  INFLUENZA_READERS = %i[influenza_undetermined_age_patients undetermined_influenza_records unclassified_immunizations].freeze
+
+  def assert_readers_answer_as_baseline(report, readers)
+    readers.each { |reader| assert_equal @baseline.public_send(reader), report.public_send(reader), reader.to_s }
+  end
+
+  def test_unresolved_bp_readings_raises_when_blood_pressure_is_undetermined
+    %w[vital-signs pregnancy-status].each do |missing|
+      report = report_with(coverage_without(missing))
+      result = by_label(report, report.results).fetch("Controlling High Blood Pressure")
+
+      assert_predicate result, :could_not_determine?, missing
+      assert_raises(not_determined, missing) { report.unresolved_bp_readings }
+    end
+  end
+
+  def test_unresolved_bp_readings_answers_when_blood_pressure_is_determined
+    assert_readers_answer_as_baseline(report_with(coverage_without("lab-results")), [ :unresolved_bp_readings ])
+    assert_readers_answer_as_baseline(report_with(coverage_without), [ :unresolved_bp_readings ])
+    assert_readers_answer_as_baseline(report_with(nil), [ :unresolved_bp_readings ])
+  end
+
+  def test_influenza_readers_raise_when_influenza_is_undetermined
+    %w[immunizations allergies].each do |missing|
+      report = report_with(coverage_without(missing))
+
+      assert(report.influenza_results.any?(&:could_not_determine?), missing)
+      INFLUENZA_READERS.each do |reader|
+        assert_raises(not_determined, "#{reader} without #{missing}") { report.public_send(reader) }
+      end
+    end
+  end
+
+  def test_influenza_readers_answer_with_full_coverage_and_without_coverage
+    assert_readers_answer_as_baseline(report_with(coverage_without), INFLUENZA_READERS)
+    assert_readers_answer_as_baseline(report_with(nil), INFLUENZA_READERS)
+    assert_readers_answer_as_baseline(report_with(coverage_without("lab-results")), INFLUENZA_READERS)
+  end
+
+  def test_undetermined_dental_records_raises_when_any_dental_measure_is_undetermined
+    report = report_with(coverage_without("screenings"))
+    dental = report.dental_results.zip(REPORT::DENTAL_MEASURES.keys)
+
+    assert(dental.any? { |result, _| result.could_not_determine? }, "no dental measure is undetermined")
+    assert(dental.any? { |result, _| result.determined? }, "every dental measure is undetermined")
+    assert_raises(not_determined) { report.undetermined_dental_records }
+    assert_raises(not_determined) { report_with(coverage_without("procedures")).undetermined_dental_records }
+  end
+
+  def test_undetermined_dental_records_answers_with_full_coverage_and_without_coverage
+    assert_readers_answer_as_baseline(report_with(coverage_without), [ :undetermined_dental_records ])
+    assert_readers_answer_as_baseline(report_with(nil), [ :undetermined_dental_records ])
+  end
+
   # --- registration elements missing -----------------------------------------
 
   def test_reasons_name_each_measure_once_in_report_order_with_element_labels

@@ -9,7 +9,9 @@ end
 
 # rook#158: every CRS measure declares, as data on its class, the canonical
 # data elements it reads. The User Population reads registration and visits,
-# so every measure needs those.
+# so every measure needs those. Controlling High Blood Pressure excludes a
+# current pregnancy read from the pregnancy-status Observation; influenza
+# reads anaphylaxis contraindications from AllergyIntolerance.
 class Rook::Crs::MeasureRequiredElementsTest < Minitest::Test
   REPORT = Rook::Crs::NationalGpraReport
   USER_POPULATION = %w[patient-demographics ihs-beneficiary-class gpra-community encounters].freeze
@@ -17,15 +19,15 @@ class Rook::Crs::MeasureRequiredElementsTest < Minitest::Test
     "Diabetes: Glycemic Control" => %w[diagnoses lab-results],
     "Poor Glycemic Control" => %w[diagnoses lab-results],
     "Good Glycemic Control" => %w[diagnoses lab-results],
-    "Controlling High Blood Pressure" => %w[diagnoses vital-signs],
+    "Controlling High Blood Pressure" => %w[diagnoses vital-signs pregnancy-status],
     "Depression Screening 12-17" => %w[screenings],
     "Depression Screening 18+" => %w[screenings],
     "Dental Access" => %w[procedures],
     "Dental Sealants" => %w[procedures],
     "Topical Fluoride" => %w[procedures],
-    "Influenza 6 months-17" => %w[immunizations],
-    "Influenza 18+" => %w[immunizations],
-    "Influenza 65+" => %w[immunizations]
+    "Influenza 6 months-17" => %w[immunizations allergies],
+    "Influenza 18+" => %w[immunizations allergies],
+    "Influenza 65+" => %w[immunizations allergies]
   }.freeze
 
   def all_measures

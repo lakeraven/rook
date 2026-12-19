@@ -9,9 +9,12 @@ end
 
 # rook#158: a measure whose inputs no loaded source supplies is "could not
 # determine" for the whole site. Its result never reads as a count, a rate,
-# zero or nil, and its MeasureReport carries no population count or score.
+# zero or nil, and its MeasureReport carries no population count or score,
+# names each missing element in an extension, and keeps its improvement
+# notation.
 class Rook::MeasureResultCouldNotDetermineTest < Minitest::Test
   FakeMeasure = Struct.new(:id, :title)
+  MISSING_ELEMENT_EXTENSION = "https://terminology.lakeraven.com/StructureDefinition/could-not-determine-element"
 
   def setup
     @measure = FakeMeasure.new("cov-measure", "Coverage Measure")
@@ -68,6 +71,40 @@ class Rook::MeasureResultCouldNotDetermineTest < Minitest::Test
         assert_nil population.count, "a could-not-determine population carries a count"
       end
     end
+  end
+
+  def test_measure_report_names_each_missing_element_in_an_extension_in_order
+    missing = %w[ihs-beneficiary-class allergies pregnancy-status]
+    result = undetermined(missing: missing)
+    extensions = Array(result.measure_report.extension).select { |ext| ext.url == MISSING_ELEMENT_EXTENSION }
+
+    assert_equal missing, result.missing_elements
+    assert_equal missing, extensions.map(&:valueString)
+  end
+
+  def test_measure_report_has_one_extension_for_a_single_missing_element
+    extensions = Array(undetermined(missing: [ "lab-results" ]).measure_report.extension)
+
+    assert_equal [ [ MISSING_ELEMENT_EXTENSION, "lab-results" ] ], extensions.map { |ext| [ ext.url, ext.valueString ] }
+  end
+
+  def test_a_counted_measure_report_has_no_missing_element_extension
+    counted = Rook::MeasureResult.from_counts(measure: @measure, period: @period, denominator: 4, numerator: 1)
+
+    assert_empty Array(counted.measure_report.extension).select { |ext| ext.url == MISSING_ELEMENT_EXTENSION }
+  end
+
+  def test_measure_report_keeps_the_improvement_notation_a_counted_result_would
+    [ @measure, Rook::Crs::Measures::PoorGlycemicControl.new ].each do |measure|
+      counted = Rook::MeasureResult.from_counts(measure: measure, period: @period, denominator: 4, numerator: 1)
+      notation = undetermined(measure: measure).measure_report.improvementNotation
+
+      refute_nil notation, measure.id
+      assert_equal counted.measure_report.improvementNotation.coding.map { |c| [ c.system, c.code ] },
+        notation.coding.map { |c| [ c.system, c.code ] }, measure.id
+    end
+    assert_equal "decrease",
+      undetermined(measure: Rook::Crs::Measures::PoorGlycemicControl.new).measure_report.improvementNotation.coding.first.code
   end
 
   def test_to_fhir_is_the_measure_report

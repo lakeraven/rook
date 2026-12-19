@@ -68,6 +68,15 @@ class Rook::Ingest::ReportMappingSuppliedElementsTest < Minitest::Test
     end
   end
 
+  def test_a_report_extract_never_supplies_allergies_or_pregnancy_status
+    never = %w[allergies pregnancy-status]
+    assert_empty never - Rook::SourceCoverage::ELEMENTS.keys, "#{never.inspect} must be canonical elements"
+    assert_empty MAPPING::SUPPLIED_ELEMENTS.values.flatten & never
+    %w[encounters labs procedures vitals].each do |name|
+      assert_empty shipped(name).supplied_elements & never, name
+    end
+  end
+
   def test_supplied_elements_are_in_elements_order_without_duplicates
     order = Rook::SourceCoverage::ELEMENTS.keys
     %w[encounters labs procedures vitals].each do |name|
