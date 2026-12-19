@@ -33,7 +33,8 @@ module Rook
     #    of +_rels/.rels+ (+date1904+, the sheet list, the chosen sheet, which
     #    must not be hidden), with its relationships read from its own
     #    +_rels+ part;
-    # 5. the sheet's row count stays within +max_rows+ data rows;
+    # 5. the sheet's row count stays within +max_rows+ data rows, counted
+    #    below sheet row +header_row+ (default 1);
     # 6. (the caller) a formula anywhere in the sheet read.
     #
     # Inside +sheetData+ only an allowlist of main-namespace elements in their
@@ -119,7 +120,7 @@ module Rook
       module_function
 
       def read(path, max_bytes:, max_rows:, columns:, sheet: nil, max_elements: 4_000_000,
-                 max_cell_chars: 32_767, max_text_chars: 64 * 1024 * 1024)
+                 max_cell_chars: 32_767, max_text_chars: 64 * 1024 * 1024, header_row: 1)
         Zip::File.open(path) do |zip|
           reject_duplicate_entries(path, zip.entries.size)
           entries = zip.entries.reject(&:directory?).to_h { |entry| [ entry.name, entry ] }
@@ -133,7 +134,7 @@ module Rook
           sheet_part = package.sheet_part(sheet)
           styles = package.date_styles
           strings = package.shared_strings
-          reader = SheetReader.new(strings, styles, max_rows, columns,
+          reader = SheetReader.new(strings, styles, max_rows, columns, header_row: header_row,
                                    max_cell_chars: max_cell_chars, max_text_chars: max_text_chars)
           rows, formula = reader.read(package.stream(sheet_part), budget)
           Table.new(rows: rows, date1904: package.date1904, formula: formula)
@@ -665,7 +666,8 @@ module Rook
           "is" => %w[t r rPh phoneticPr], "r" => %w[rPr t], "rPh" => %w[t]
         }.freeze
 
-        def initialize(strings, date_styles, max_rows, columns, max_cell_chars:, max_text_chars:)
+        def initialize(strings, date_styles, max_rows, columns, max_cell_chars:, max_text_chars:, header_row: 1)
+          @header_row = header_row
           @max_text_chars = max_text_chars
           @text_chars = 0
           @strings = strings
@@ -783,7 +785,7 @@ module Rook
           number = reference.nil? ? @row_number + 1 : row_number(reference)
           raise Unreadable, "rows out of order" if number <= @row_number
 
-          if number - 1 > @max_rows
+          if number - @header_row > @max_rows
             raise Rejection, "the sheet has more than #{@max_rows} data rows"
           end
 

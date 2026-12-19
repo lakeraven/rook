@@ -36,7 +36,7 @@ module Rook
       attr_reader :entries
 
       def self.from_h(data)
-        unless data.is_a?(Hash) && data.keys.sort == TOP_LEVEL_KEYS.sort
+        unless exact_keys?(data, TOP_LEVEL_KEYS)
           raise InvalidLedgerError, "ledger must have exactly the keys #{TOP_LEVEL_KEYS.join(' and ')}"
         end
         unless data["version"].is_a?(Integer) && data["version"] == VERSION
@@ -48,7 +48,7 @@ module Rook
       end
 
       def self.parse_entry(entry)
-        unless entry.is_a?(Hash) && entry.keys.sort == ENTRY_KEYS.sort
+        unless exact_keys?(entry, ENTRY_KEYS)
           raise InvalidLedgerError, "ledger entry must have exactly the keys #{ENTRY_KEYS.join(' ')}"
         end
 
@@ -59,6 +59,11 @@ module Rook
           sha256: sha256_value(entry["sha256"]),
           period: period_value(entry["period"])
         )
+      end
+
+      # String keys only, so mixed String and Symbol keys never reach a sort.
+      def self.exact_keys?(data, keys)
+        data.is_a?(Hash) && data.keys.all?(String) && data.keys.sort == keys.sort
       end
 
       def self.string_value(value, what)
@@ -98,7 +103,7 @@ module Rook
 
         date
       end
-      private_class_method :parse_entry, :string_value, :file_value, :size_value, :sha256_value, :period_value
+      private_class_method :parse_entry, :exact_keys?, :string_value, :file_value, :size_value, :sha256_value, :period_value
 
       # +entries+ are Entry values; one mapping and file at most once.
       def initialize(entries = [])

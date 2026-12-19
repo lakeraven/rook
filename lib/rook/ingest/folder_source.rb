@@ -27,20 +27,36 @@ module Rook
     # LoadLedger (the given one is never changed). A new file is read once
     # (size and SHA-256 recorded), validated in full by TabularFeed, then
     # re-hashed; a different size or digest fails it as changed while
-    # loading. A file whose bytes equal a ledger file's or another file
-    # loaded in the run fails. A file already in the ledger is re-read and
+    # loading. A file whose bytes equal those of a ledger file or a file
+    # loaded in the run under the same mapping fails (across mappings the
+    # visit check below applies). A file already in the ledger is re-read and
     # re-validated every run and stays active while its size and digest
     # match the ledger ("already loaded"); a mismatch fails it ("changed
     # after it loaded") and a missing file fails as no longer in the folder.
-    # Its ledger entry is kept either way. Only ExtractFailure, and
-    # SystemCallError or IOError while reading, become per-file failures;
-    # anything else propagates.
+    # Its ledger entry is kept either way. A ledger file still in the folder
+    # that its mapping's pattern no longer matches fails once ("no longer
+    # matches the file pattern"), and one whose ledger period is not the
+    # period its name carries fails ("ledger period does not match the file
+    # name"); neither counts toward the weekly grid, gaps or the newest
+    # snapshot. Only ExtractFailure, and SystemCallError or IOError while
+    # reading, become per-file failures; anything else propagates.
     #
-    # +append+: every loaded period stays active. A new period within
-    # PERIOD_DAYS of an active one fails as overlapping, and whole weeks
-    # missing between the first and last active period are reported.
+    # One visit is counted once: a file whose Encounters share a visit
+    # (Rook::Ingest.visit_key) or whose resources share a (resourceType, id)
+    # with a file accepted earlier in the run, in any mapping, fails as
+    # restating it, yields nothing and is not added to the ledger.
+    #
+    # +append+: every loaded period stays active, and every period lies on
+    # the PERIOD_DAYS grid of the mapping's earliest period among its ledger
+    # entries (missing, changed or unreadable ones included) and the files
+    # accepted this run. A period off that grid, or on a week already taken,
+    # fails ("overlaps or is off the weekly grid"); a ledger entry doing so
+    # yields nothing. Every grid week with no active file between the first
+    # and last active period is reported missing.
     # +replace+: the newest file that loads (or verifies) is the only active
     # one; anything older is skipped as superseded without being validated.
+    # No file at or before the newest ledger period loads except that ledger
+    # snapshot itself, so when it fails nothing older becomes active.
     #
     # Mappings run in name order and files in period order, so the log does
     # not depend on the order mappings are given in.
@@ -91,11 +107,13 @@ module Rook
         @added = []
         @active = {}
         @gaps = []
+        @visits = {}
+        @ids = {}
         resources = []
         by_mapping = match(names)
 
         @mappings.each do |mapping|
-          accepted = run_mapping(mapping, by_mapping.fetch(mapping.name, []))
+          accepted = run_mapping(mapping, by_mapping.fetch(mapping.name, []), names)
           @active[mapping.name] = accepted.map { |item| item.entry.file }
           accepted.each { |item| resources.concat(item.resources) }
         end
@@ -122,11 +140,18 @@ module Rook
         mappings.sort_by(&:name).freeze
       end
 
-      # Candidates per mapping name; unmatched and ambiguous entries are
-      # logged here.
+      # Candidates per mapping name; unmatched and ambiguous entries, and
+      # ledger files their mapping's pattern no longer matches, are logged
+      # here.
       def match(names)
         by_mapping = Hash.new { |hash, key| hash[key] = [] }
         names.each do |name|
+          stale = stale_entry(name)
+          if stale
+            log(name, stale.mapping, :failed, "no longer matches the file pattern", stale.period)
+            next
+          end
+
           matches = @mappings.filter_map { |mapping| [ mapping, mapping.period_for(name) ] if mapping.period_for(name) }
           case matches.size
           when 0 then log(name, nil, :skipped, "matches no mapping")
@@ -140,50 +165,101 @@ module Rook
         by_mapping
       end
 
-      def run_mapping(mapping, candidates)
-        ledgered = @ledger.entries.select { |entry| entry.mapping == mapping.name }
-        fresh = candidates.reject { |candidate| @ledger.entry(mapping.name, candidate.file) }
-        present = candidates.map(&:file)
-        missing = ledgered.reject { |entry| present.include?(entry.file) }
-
-        if mapping.load_mode == "replace"
-          run_replace(mapping, candidates, missing)
-        else
-          run_append(mapping, ledgered - missing, fresh, missing)
+      # A ledger entry of a run mapping for +name+ whose pattern no longer
+      # matches +name+, or nil.
+      def stale_entry(name)
+        @ledger.entries.find do |entry|
+          mapping = @mappings.find { |candidate| candidate.name == entry.mapping }
+          entry.file == name && mapping && mapping.period_for(name).nil?
         end
       end
 
-      # Ledger files first, so a new period is checked against every active one.
-      def run_append(mapping, ledgered, fresh, missing)
-        missing.each { |entry| log_missing(entry) }
-        accepted = ledgered.sort_by(&:period).filter_map { |entry| verify(mapping, entry) }
-        fresh.sort_by(&:period).each do |candidate|
-          overlap = accepted.find { |item| (item.entry.period - candidate.period).abs < PERIOD_DAYS }
-          if overlap
-            log(candidate.file, mapping.name, :failed, "period #{candidate.period.iso8601} overlaps #{overlap.entry.file}", candidate.period)
-            next
-          end
+      # Ledger entries whose period is the one their file name carries go on
+      # to the mode; a present file whose ledger period is not is failed
+      # here, and an absent one is no longer in the folder. A present ledger
+      # file that is not a candidate of this mapping was logged by +match+.
+      def run_mapping(mapping, candidates, names)
+        ledgered = []
+        @ledger.entries.each do |entry|
+          next unless entry.mapping == mapping.name
 
-          item = load_new(mapping, candidate)
-          accepted = (accepted + [ item ]).sort_by { |kept| kept.entry.period } if item
+          present = names.include?(entry.file)
+          next if present && candidates.none? { |candidate| candidate.file == entry.file }
+
+          if mapping.period_for(entry.file) == entry.period
+            ledgered << entry
+          elsif present
+            log(entry.file, mapping.name, :failed, "ledger period does not match the file name", mapping.period_for(entry.file))
+          else
+            log_missing(entry)
+          end
+        end
+        fresh = candidates.reject { |candidate| @ledger.entry(mapping.name, candidate.file) }
+
+        if mapping.load_mode == "replace"
+          run_replace(mapping, ledgered, fresh, names)
+        else
+          run_append(mapping, ledgered, fresh, names)
+        end
+      end
+
+      # The ledger weeks are placed on the grid first: the earliest anchors
+      # it, and a later one off it or on a week already placed fails. Then
+      # every placed and new week runs in period order (a ledger week before
+      # a new one of the same period); a new week must sit on the grid of
+      # the earliest placed week, or with none placed of the earliest new
+      # week accepted, on a week not yet taken.
+      def run_append(mapping, ledgered, fresh, names)
+        placed = []
+        ledgered.sort_by { |entry| [ entry.period, entry.file ] }.each do |entry|
+          clash = grid_clash(placed.first, placed, entry.period)
+          clash ? log_off_grid(mapping, entry.file, entry.period, clash) : placed << entry
+        end
+
+        accepted = []
+        (placed + fresh).sort_by { |item| [ item.period, item.is_a?(LoadLedger::Entry) ? 0 : 1, item.file ] }.each do |item|
+          kept =
+            if item.is_a?(LoadLedger::Entry)
+              names.include?(item.file) ? verify(mapping, item) : log_missing(item)
+            else
+              taken = placed + accepted.map(&:entry)
+              clash = grid_clash(placed.first || accepted.first&.entry, taken, item.period)
+              clash ? log_off_grid(mapping, item.file, item.period, clash) : load_new(mapping, item)
+            end
+          accepted << kept if kept
         end
         record_gaps(mapping, accepted.map { |item| item.entry.period })
         accepted
       end
 
-      # Newest first; the first file that loads or verifies wins.
-      def run_replace(mapping, candidates, missing)
-        pending = (candidates.map { |candidate| [ candidate.period, candidate ] } +
-                   missing.map { |entry| [ entry.period, entry ] }).sort_by { |period, item| [ period, item.file ] }.reverse
+      # The entry +period+ clashes with: +anchor+ when it is off the anchor's
+      # grid, else a taken entry of the same period, else nil.
+      def grid_clash(anchor, taken, period)
+        return nil unless anchor
+        return anchor unless (period - anchor.period).to_i % PERIOD_DAYS == 0
+
+        taken.find { |entry| entry.period == period }
+      end
+
+      def log_off_grid(mapping, file, period, clash)
+        log(file, mapping.name, :failed, "period #{period.iso8601} overlaps or is off the weekly grid of #{clash.file}", period)
+      end
+
+      # Newest first; the first file that loads or verifies wins. Nothing at
+      # or before the newest ledger period loads except that ledger snapshot
+      # itself, so a failed newest snapshot never brings back an older one.
+      def run_replace(mapping, ledgered, fresh, names)
+        newest = ledgered.max_by { |entry| [ entry.period, entry.file ] }
         winner = nil
-        pending.each do |period, item|
+        (ledgered + fresh).sort_by { |item| [ item.period, item.file ] }.reverse_each do |item|
           if winner
-            log(item.file, mapping.name, :skipped, "superseded by #{winner.entry.file}", period)
+            log(item.file, mapping.name, :skipped, "superseded by #{winner.entry.file}", item.period)
+          elsif newest && item != newest && item.period <= newest.period
+            log(item.file, mapping.name, :skipped, "superseded by #{newest.file}", item.period)
           elsif item.is_a?(LoadLedger::Entry)
-            log_missing(item)
+            winner = names.include?(item.file) ? verify(mapping, item) : log_missing(item)
           else
-            entry = @ledger.entry(mapping.name, item.file)
-            winner = entry ? verify(mapping, entry) : load_new(mapping, item)
+            winner = load_new(mapping, item)
           end
         end
         winner ? [ winner ] : []
@@ -203,10 +279,10 @@ module Rook
         end
 
         resources = validate(mapping, entry.file, entry.size, entry.sha256, entry.period)
-        return nil unless resources
+        return nil unless resources && !restated?(mapping, entry.file, entry.period, resources)
 
         log(entry.file, mapping.name, :skipped, "already loaded", entry.period)
-        Accepted.new(entry: entry, resources: resources)
+        accept(entry, resources)
       end
 
       def load_new(mapping, candidate)
@@ -215,20 +291,46 @@ module Rook
 
         size = bytes.bytesize
         sha256 = Digest::SHA256.hexdigest(bytes)
-        twin = (@ledger.entries + @added).find { |entry| entry.sha256 == sha256 && entry.size == size }
+        twin = (@ledger.entries + @added).find do |entry|
+          entry.mapping == mapping.name && entry.sha256 == sha256 && entry.size == size
+        end
         if twin
           return log(candidate.file, mapping.name, :failed, "same content as #{twin.file}", candidate.period)
         end
 
         resources = validate(mapping, candidate.file, size, sha256, candidate.period)
-        return nil unless resources
+        return nil unless resources && !restated?(mapping, candidate.file, candidate.period, resources)
 
         entry = LoadLedger::Entry.new(
           mapping: mapping.name, file: candidate.file, size: size, sha256: sha256, period: candidate.period
         )
         @added << entry
         log(candidate.file, mapping.name, :loaded, "new file for period #{candidate.period.iso8601}", candidate.period)
+        accept(entry, resources)
+      end
+
+      # True (logged) when a resource of +file+ shares a visit or a
+      # (resourceType, id) with a file accepted earlier in the run. The
+      # reason names only that file, never the patient.
+      def restated?(mapping, file, period, resources)
+        earlier = resources.lazy.filter_map { |resource| @ids[resource_key(resource)] || @visits[Ingest.visit_key(resource)] }.first
+        return false unless earlier
+
+        log(file, mapping.name, :failed, "restates a visit already loaded from #{earlier}", period)
+        true
+      end
+
+      def accept(entry, resources)
+        resources.each do |resource|
+          @ids[resource_key(resource)] ||= entry.file
+          visit = Ingest.visit_key(resource)
+          @visits[visit] ||= entry.file if visit
+        end
         Accepted.new(entry: entry, resources: resources)
+      end
+
+      def resource_key(resource)
+        [ resource["resourceType"], resource["id"] ]
       end
 
       # The file's bytes, or nil (logged) when it is not a regular file or

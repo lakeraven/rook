@@ -18,16 +18,27 @@ module Rook
     #
     # +to_s+ is a counts line ("found N, loaded N, skipped N, failed N"), one
     # "<status> <file>: <reason>" line per entry in entry order, then one
-    # "missing week YYYY-MM-DD (<mapping>)" line per missing period. Reasons
-    # are fixed strings or ExtractFailure messages, so the text never carries
-    # a data cell.
+    # "missing week YYYY-MM-DD (<mapping>)" line per missing period. A file
+    # name holding any +\p{C}+ character (newline included) is written as its
+    # +String#inspect+ form, so a name can never start a line of its own.
+    # Reasons are fixed strings or ExtractFailure messages, so the text never
+    # carries a data cell.
     #
     # +write+ refuses (ArgumentError, nothing written) a path that resolves
     # inside the run's folder, through +..+ or a symlink included: the nearest
     # existing ancestor is resolved with +File.realpath+ and its path
-    # components compared with the folder's.
+    # components compared with the folder's. It also refuses, leaving the
+    # target unchanged, a final path component that is a symlink (never
+    # followed: the file is opened with +File::NOFOLLOW+) or an existing
+    # target that is not a regular file or has more than one link, checked
+    # with +fstat+ on the opened file before it is truncated.
     class RunLog
       STATUSES = %i[loaded skipped failed].freeze
+      # Unicode Other: control, format, surrogate, private use, unassigned.
+      OTHER_CHAR = /\p{C}/
+      # No truncation on open: the opened file is checked first. Nonblocking,
+      # so a FIFO with no reader fails instead of hanging.
+      WRITE_FLAGS = File::WRONLY | File::CREAT | File::NOFOLLOW | File::NONBLOCK
 
       Entry = Data.define(:file, :mapping, :status, :reason)
 
@@ -61,7 +72,7 @@ module Rook
 
       def to_s
         lines = [ "found #{found.size}, loaded #{loaded.size}, skipped #{skipped.size}, failed #{failed.size}" ]
-        entries.each { |entry| lines << "#{entry.status} #{entry.file}: #{entry.reason}" }
+        entries.each { |entry| lines << "#{entry.status} #{printable(entry.file)}: #{entry.reason}" }
         missing_periods.each { |gap| lines << "missing week #{gap[:period].iso8601} (#{gap[:mapping]})" }
         lines.map { |line| "#{line}\n" }.join
       end
@@ -73,10 +84,24 @@ module Rook
           raise ArgumentError, "the run log must be written outside the folder it reports on"
         end
 
-        File.write(path.to_s, to_s)
+        File.open(path.to_s, WRITE_FLAGS, 0o666) do |file|
+          stat = file.stat
+          unless stat.file? && stat.nlink == 1
+            raise ArgumentError, "run log path #{path} is not a regular file with one link"
+          end
+
+          file.truncate(0)
+          file.write(to_s)
+        end
+      rescue Errno::ELOOP, Errno::EMLINK, Errno::EISDIR, Errno::ENXIO
+        raise ArgumentError, "run log path #{path} is not a regular file with one link"
       end
 
       private
+
+      def printable(file)
+        file.match?(OTHER_CHAR) ? file.inspect : file
+      end
 
       def files_with(status)
         entries.select { |entry| entry.status == status }.map(&:file)
