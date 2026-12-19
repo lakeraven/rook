@@ -51,12 +51,23 @@ module Rook
     # ledger (<names>)"), before any other ledger check, yields nothing and
     # is not added to the ledger.
     #
+    # Before any phase, the ledger-verified files are read and validated
+    # with nothing registered: each append mapping's ledger files placed on
+    # the grid whose size and digest match, and each replace mapping's
+    # newest ledger snapshot that does ("held"). A held snapshot takes part
+    # unless a newer snapshot of its mapping is chosen to supersede it,
+    # judged once, against the other mappings' ledger files and held
+    # snapshots reserved provisionally. Files of different
+    # mappings whose Encounters share a visit are all refused ("refused:
+    # shares N visit(s) with <file>; neither file loads", never naming the
+    # patient): each fails as a ledger file that changed after it loaded
+    # would, and the ledger is left as it was.
+    #
     # A run has three phases, mappings in name order and files in period
-    # order within each: (1) every append mapping's ledger files are
-    # verified and their visits and ids registered; (2) each replace
-    # mapping's newest ledger snapshot is read and validated ("held"), and
-    # every held snapshot's visits and ids are reserved under it; then each
-    # replace mapping with a held snapshot settles: its newest new snapshot
+    # order within each: (1) every append mapping's ledger files not
+    # refused are verified and their visits and ids registered; (2) every
+    # held snapshot not refused has its visits and ids reserved under it;
+    # then each replace mapping with a held snapshot settles: its newest new snapshot
     # that restates nothing registered or reserved by another mapping
     # supersedes the held one, else the held one stays and is registered,
     # and its reservation is dropped; (3) new append files and the chosen
@@ -121,8 +132,10 @@ module Rook
       # and +newest+ (replace only) the ledger entry at +bound+, the newest
       # ledger period.
       Plan = Data.define(:mapping, :ledgered, :fresh, :newest, :bound)
-      # The ledger side of an append Plan after the first phase: the ledger
-      # entries placed on the grid, and those that verified.
+      # The ledger side of an append Plan: the ledger entries placed on the
+      # grid, and those that checked (after the first phase, those that
+      # verified and registered). Their "already loaded" lines are written
+      # once the third phase knows they stay active.
       Verified = Data.define(:placed, :accepted)
       # A replace Plan after the second phase: +held+ the resources of its
       # newest ledger snapshot when that read and validated (never
@@ -162,11 +175,26 @@ module Rook
         replace, append = plans.partition { |plan| plan.mapping.load_mode == "replace" }
         verified = append.to_h { |plan| [ plan.mapping.name, verify_append_ledger(plan, names) ] }
         held = replace.to_h { |plan| [ plan.mapping.name, hold(plan, names) ] }
+        plans.each do |plan|
+          verified.fetch(plan.mapping.name, nil)&.accepted&.each { |item| reserve(item.entry, item.resources) }
+          newest, snapshot = held[plan.mapping.name]
+          reserve(newest, snapshot) if snapshot
+        end
+        holding, rest = replace.partition { |plan| held[plan.mapping.name].last }
+        choices = holding.to_h { |plan| [ plan.mapping.name, choose_replace(plan, *held[plan.mapping.name]) ] }
+        @reserved.each_value(&:clear)
+        snapshots = choices.values.filter_map do |choice|
+          Accepted.new(entry: choice.newest, resources: choice.held) unless choice.chosen
+        end
+        refused = refuse_shared_visits(verified.values.flat_map(&:accepted) + snapshots)
+        append.each { |plan| verified[plan.mapping.name] = register_append_ledger(plan.mapping, verified[plan.mapping.name], refused) }
+        held.transform_values! { |newest, snapshot| [ newest, (snapshot unless refused.include?(newest)) ] }
         held.each_value { |newest, snapshot| reserve(newest, snapshot) if snapshot }
         accepted = {}
         pending = {}
-        holding, rest = replace.partition { |plan| held[plan.mapping.name].last }
-        holding.each { |plan| accepted[plan.mapping.name] = settle_replace(choose_replace(plan, *held[plan.mapping.name])) }
+        choices.each do |name, choice|
+          accepted[name] = settle_replace(refused.include?(choice.newest) ? choice.with(held: nil) : choice)
+        end
         rest.each do |plan|
           choice = choose_replace(plan, *held[plan.mapping.name])
           choice.chosen ? pending[plan.mapping.name] = choice : accepted[plan.mapping.name] = settle_replace(choice)
@@ -282,9 +310,9 @@ module Rook
         [ entry.period, mapping.period_for(entry.file) ].compact.max
       end
 
-      # First phase: places an append mapping's ledger weeks on the grid
-      # (the earliest anchors it, and a later one off it or on a week
-      # already placed fails) and verifies them in period order.
+      # Places an append mapping's ledger weeks on the grid (the earliest
+      # anchors it, and a later one off it or on a week already placed
+      # fails) and checks them in period order. Nothing is registered.
       def verify_append_ledger(plan, names)
         mapping = plan.mapping
         placed = []
@@ -292,8 +320,46 @@ module Rook
           clash = grid_clash(placed.first, placed, entry.period)
           clash ? log_off_grid(mapping, entry.file, entry.period, clash) : placed << entry
         end
-        accepted = placed.filter_map { |entry| names.include?(entry.file) ? verify(mapping, entry) : log_missing(entry) }
-        Verified.new(placed: placed, accepted: accepted)
+        checked = placed.filter_map do |entry|
+          next log_missing(entry) unless names.include?(entry.file)
+
+          resources = check(mapping, entry)
+          Accepted.new(entry: entry, resources: resources) if resources
+        end
+        Verified.new(placed: placed, accepted: checked)
+      end
+
+      # First phase: registers the checked ledger weeks not refused, in
+      # period order; one restating an earlier file fails.
+      def register_append_ledger(mapping, verified, refused)
+        accepted = verified.accepted.filter_map do |item|
+          entry = item.entry
+          next if refused.include?(entry) || restated?(mapping, entry.file, entry.period, item.resources)
+
+          accept(entry, item.resources)
+        end
+        verified.with(accepted: accepted)
+      end
+
+      # Ledger-verified files of different mappings sharing a visit are all
+      # refused (logged once each, naming every other file and the count of
+      # distinct visits shared, never the patient). Returns their entries.
+      def refuse_shared_visits(files)
+        visits = files.to_h { |item| [ item.entry, item.resources.filter_map { |resource| Ingest.visit_key(resource) }.uniq ] }
+        files.each_with_object([]) do |item, refused|
+          entry = item.entry
+          shares = files.filter_map do |other|
+            next if other.entry.mapping == entry.mapping
+
+            count = (visits[entry] & visits[other.entry]).size
+            [ other.entry.file, count ] if count.positive?
+          end
+          next if shares.empty?
+
+          claims = shares.sort.map { |file, count| "shares #{count} #{count == 1 ? 'visit' : 'visits'} with #{file}" }
+          log(entry.file, entry.mapping, :failed, "refused: #{claims.join(', ')}; neither file loads", entry.period)
+          refused << entry
+        end
       end
 
       # Third phase: new weeks run in period order; each must sit on the grid
@@ -402,15 +468,6 @@ module Rook
 
       def log_missing(entry)
         log(entry.file, entry.mapping, :failed, "no longer in the folder", entry.period)
-      end
-
-      # An append ledger file that is still in the folder. Its "already
-      # loaded" line is written once the third phase knows it stays active.
-      def verify(mapping, entry)
-        resources = check(mapping, entry)
-        return nil unless resources && !restated?(mapping, entry.file, entry.period, resources)
-
-        accept(entry, resources)
       end
 
       # A present ledger file's resources when its size and digest match the
