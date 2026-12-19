@@ -3,6 +3,7 @@
 require "fhir_models"
 require "rook/reporting_period"
 require "rook/definitions/fhir_measure"
+require "rook/stratification"
 
 module Rook
   # Engine-neutral measure result, backed by a FHIR R4 MeasureReport.
@@ -16,6 +17,11 @@ module Rook
   # wrapped MeasureReport, so renderers never depend on how the counts were
   # computed.
   #
+  # Stratum counts (rook#133) ride on the same report as
+  # group.stratifier: one stratifier per code, one stratum per key, each with
+  # its own denominator and numerator populations. #stratifier projects them
+  # back, like the scalar readers.
+  #
   # The care-gap worklist rides alongside as CareGap entries (patient +
   # human-readable reason) on the Ruby object only. The summary MeasureReport
   # stays clean of subject-level data (mrt-2); patient-level evidence will
@@ -25,6 +31,7 @@ module Rook
     IMPROVEMENT_NOTATION_SYSTEM = "http://terminology.hl7.org/CodeSystem/measure-improvement-notation"
     IMPROVEMENT_NOTATIONS = %i[increase decrease].freeze
     MEASURE_CANONICAL_BASE = Definitions::FhirMeasure::CANONICAL_BASE
+    STRATIFIER_SYSTEM = "https://rook.lakeraven.com/fhir/CodeSystem/measure-stratifier"
 
     # One care-gap worklist entry. +patient+ is any object with an #id (and
     # ideally a #name); +reason+ is the human-readable outreach reason.
@@ -38,8 +45,8 @@ module Rook
     # every evaluation engine targets: hand over counts (plus the optional
     # care-gap worklist) and get the canonical result shape back.
     #
-    # The signature will grow — exclusions, initial-population, stratifiers,
-    # and external measure canonicals are tracked in rook#59/#92.
+    # The signature will grow — exclusions, initial-population and external
+    # measure canonicals are tracked in rook#59/#92.
     #
     # +improvement_notation+ defaults from the measure's own declaration
     # (#improvement_notation, when the measure responds to it), falling back
@@ -49,9 +56,28 @@ module Rook
     # clinic label or a consortium label — as MeasureReport.reporter (a
     # display-only Organization-style Reference), so reports for the same
     # measure and period from different reporters stay distinguishable.
+    #
+    # +stratifiers+ (optional, rook#133) is an Array of
+    # { code: String, strata: { key => { denominator:, numerator: } } },
+    # emitted in order as group.stratifier. Counts are emitted exactly:
+    # nothing is suppressed, rounded or merged here (small-cell suppression,
+    # if any, belongs to a renderer). Each stratum count must be a valid
+    # count no larger than the group's. The partition stratifiers
+    # (Rook::Stratification::PARTITION_STRATIFIERS: race-aian, site) must add
+    # up exactly: their strata denominators sum to the group denominator and
+    # their numerators to the group numerator, so an empty one is accepted
+    # only for an empty group. Other stratifiers must still cover every group
+    # patient: their strata denominators sum to at least the group
+    # denominator and their numerators to at least the group numerator, but
+    # may sum above it (a patient with two tribal affiliations sits in both
+    # strata; no patient sits in none). The
+    # race-aian stratifier accepts only Rook::Stratification::RACE_AIAN_STRATA
+    # keys, so AI/AN people can never be reported as "other" or
+    # "multiracial". Anything else raises ArgumentError.
     def self.from_counts(measure:, period:, denominator:, numerator:, care_gaps: [],
-      improvement_notation: nil, reporter_display: nil)
+      improvement_notation: nil, reporter_display: nil, stratifiers: [])
       validate_counts!(denominator, numerator)
+      validate_stratifiers!(stratifiers, denominator, numerator)
       improvement_notation ||= default_improvement_notation(measure)
       unless IMPROVEMENT_NOTATIONS.include?(improvement_notation)
         raise ArgumentError, "improvement_notation must be :increase or :decrease, got #{improvement_notation.inspect}"
@@ -69,6 +95,7 @@ module Rook
       # entirely (the #rate reader projects an absent score as 0.0).
       group[:code] = { coding: [ { system: Definitions::FhirMeasure::CLAUSE_ID_SYSTEM, code: numerator_clause } ] } if numerator_clause
       group[:measureScore] = { value: (numerator.to_f / denominator).round(4) } if denominator.positive?
+      group[:stratifier] = stratifiers.map { |entry| stratifier_entry(entry) } unless stratifiers.empty?
 
       attributes = {
         status: "complete",
@@ -156,6 +183,104 @@ module Rook
     end
     private_class_method :validate_counts!
 
+    def self.validate_stratifiers!(stratifiers, denominator, numerator)
+      raise ArgumentError, "stratifiers must be an Array, got #{stratifiers.inspect}" unless stratifiers.is_a?(Array)
+
+      codes = stratifiers.map do |entry|
+        raise ArgumentError, "stratifier must be a Hash, got #{entry.inspect}" unless entry.is_a?(Hash)
+
+        code = entry[:code]
+        raise ArgumentError, "stratifier code must be a non-blank String, got #{code.inspect}" if blank?(code)
+
+        strata = entry[:strata]
+        raise ArgumentError, "stratifier #{code} strata must be a Hash, got #{strata.inspect}" unless strata.is_a?(Hash)
+
+        strata.each { |key, counts| validate_stratum!(code, key, counts, denominator, numerator) }
+        validate_strata_sums!(code, strata, denominator, numerator)
+        code
+      end
+      duplicate = codes.find { |code| codes.count(code) > 1 }
+      raise ArgumentError, "duplicate stratifier code #{duplicate.inspect}" if duplicate
+    end
+    private_class_method :validate_stratifiers!
+
+    def self.validate_stratum!(code, key, counts, denominator, numerator)
+      raise ArgumentError, "stratifier #{code} has a blank stratum key #{key.inspect}" if blank?(key)
+      if code == Stratification::RACE_AIAN && !Stratification::RACE_AIAN_STRATA.include?(key)
+        raise ArgumentError, "stratifier #{code} stratum #{key.inspect} is not one of " \
+                             "#{Stratification::RACE_AIAN_STRATA.join(", ")}"
+      end
+      raise ArgumentError, "stratifier #{code} stratum #{key} counts must be a Hash" unless counts.is_a?(Hash)
+
+      stratum_denominator = counts[:denominator]
+      stratum_numerator = counts[:numerator]
+      { denominator: stratum_denominator, numerator: stratum_numerator }.each do |name, count|
+        next if count.is_a?(Integer) && count >= 0
+
+        raise ArgumentError, "stratifier #{code} stratum #{key} #{name} must be a non-negative Integer, " \
+                             "got #{count.inspect}"
+      end
+      if stratum_numerator > stratum_denominator
+        raise ArgumentError, "stratifier #{code} stratum #{key} numerator #{stratum_numerator} " \
+                             "exceeds its denominator #{stratum_denominator}"
+      end
+      if stratum_denominator > denominator
+        raise ArgumentError, "stratifier #{code} stratum #{key} denominator #{stratum_denominator} " \
+                             "exceeds the group denominator #{denominator}"
+      end
+      return unless stratum_numerator > numerator
+
+      raise ArgumentError, "stratifier #{code} stratum #{key} numerator #{stratum_numerator} " \
+                           "exceeds the group numerator #{numerator}"
+    end
+    private_class_method :validate_stratum!
+
+    # A partition stratifier puts every group patient in exactly one stratum,
+    # so its strata must add up to the group totals exactly. Any other
+    # stratifier puts every group patient in at least one stratum, so its
+    # strata must add up to at least the group totals.
+    def self.validate_strata_sums!(code, strata, denominator, numerator)
+      partition = Stratification::PARTITION_STRATIFIERS.include?(code)
+      { denominator: denominator, numerator: numerator }.each do |name, group_count|
+        strata_sum = strata.values.sum { |counts| counts[name] }
+        if partition && strata_sum != group_count
+          raise ArgumentError, "stratifier #{code} strata #{name}s sum to #{strata_sum}, " \
+                               "not the group #{name} #{group_count}"
+        end
+        next unless strata_sum < group_count
+
+        raise ArgumentError, "stratifier #{code} strata #{name}s sum to #{strata_sum}, " \
+                             "short of the group #{name} #{group_count}: every group patient needs a stratum"
+      end
+    end
+    private_class_method :validate_strata_sums!
+
+    def self.blank?(value)
+      !value.is_a?(String) || value.strip.empty?
+    end
+    private_class_method :blank?
+
+    def self.stratifier_entry(entry)
+      {
+        code: [ { coding: [ { system: STRATIFIER_SYSTEM, code: entry[:code] } ] } ],
+        stratum: entry[:strata].map do |key, counts|
+          stratum = {
+            value: { text: key },
+            population: [
+              population_entry("denominator", counts[:denominator], nil),
+              population_entry("numerator", counts[:numerator], nil)
+            ]
+          }
+          # As for the group: a zero denominator carries no measureScore.
+          if counts[:denominator].positive?
+            stratum[:measureScore] = { value: (counts[:numerator].to_f / counts[:denominator]).round(4) }
+          end
+          stratum
+        end
+      }
+    end
+    private_class_method :stratifier_entry
+
     def self.population_entry(code, count, clause_id)
       entry = { code: { coding: [ { system: MEASURE_POPULATION_SYSTEM, code: code } ] }, count: count }
       if clause_id
@@ -200,6 +325,24 @@ module Rook
       (rate * 100).round(1)
     end
 
+    # Stratum counts for the stratifier coded +code+, projected from the
+    # MeasureReport: { key => { denominator: Integer, numerator: Integer } }
+    # in report order, or nil when the report has no such stratifier.
+    def stratifier(code)
+      entry = stratifier_entries.find { |stratifier| stratifier_code(stratifier) == code }
+      return nil unless entry
+
+      Array(entry.stratum).to_h do |stratum|
+        [ stratum.value&.text,
+          { denominator: stratum_count(stratum, "denominator"), numerator: stratum_count(stratum, "numerator") } ]
+      end
+    end
+
+    # Stratifier codes in report order ([] when there are none).
+    def stratifier_codes
+      stratifier_entries.map { |stratifier| stratifier_code(stratifier) }
+    end
+
     private
 
     def validate_report_shape!
@@ -219,6 +362,20 @@ module Rook
 
     def group
       measure_report.group.first
+    end
+
+    def stratifier_entries
+      Array(group.stratifier)
+    end
+
+    def stratifier_code(stratifier)
+      Array(stratifier.code).first&.coding&.first&.code
+    end
+
+    def stratum_count(stratum, code)
+      Array(stratum.population).find do |entry|
+        entry.code&.coding&.any? { |coding| coding.code == code }
+      end&.count
     end
 
     def population_count(code)

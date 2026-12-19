@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "rook/measure_result"
+require "rook/stratification"
 require "rook/demo/consortium_clinic"
 require "rook/demo/report"
 
@@ -127,6 +128,11 @@ module Rook
         @clinic_reports.first.report.results.map(&:measure)
       end
 
+      # One Rollup per measure. With two or more clinics the rollup result
+      # carries a site stratifier (rook#133): one stratum per clinic, keyed by
+      # the clinic's profile name, holding that clinic's own counts. Each
+      # patient belongs to exactly one clinic, so the site strata sum to the
+      # rollup totals.
       def rollup
         @rollup ||= measures.map do |measure|
           results = @clinic_reports.map { |cr| result_for(cr.report, measure.id) }
@@ -136,13 +142,27 @@ module Rook
             denominator: results.sum(&:denominator),
             numerator: results.sum(&:numerator),
             improvement_notation: measure.improvement_notation,
-            reporter_display: NAME
+            reporter_display: NAME,
+            stratifiers: site_stratifiers(results)
           )
           Rollup.new(result: result, regime: REGIME_BY_MEASURE_ID.fetch(measure.id, "GPRA (legacy)"))
         end
       end
 
       private
+
+      def site_stratifiers(results)
+        return [] if @clinic_reports.size < 2
+
+        names = @clinic_reports.map(&:name)
+        # Two clinics under one name would merge into one stratum: refuse.
+        raise ArgumentError, "clinic profile names must be distinct for the site stratifier" if names.uniq.size < names.size
+
+        strata = @clinic_reports.zip(results).to_h do |clinic_report, result|
+          [ clinic_report.name, { denominator: result.denominator, numerator: result.numerator } ]
+        end
+        [ { code: Stratification::SITE, strata: strata } ]
+      end
 
       def result_for(report, measure_id)
         report.results.find { |r| r.measure.id == measure_id } ||

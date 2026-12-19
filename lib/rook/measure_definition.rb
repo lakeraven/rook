@@ -92,33 +92,48 @@ module Rook
     # canonical Rook::MeasureResult (MeasureReport-backed). +reporter_display+
     # (optional) names the reporting organization on the MeasureReport so
     # reports from different reporters stay distinguishable.
-    def evaluate(patients, period, reporter_display: nil)
+    #
+    # +stratifiers+ (optional, rook#133) are Rook::Stratification::Stratifier
+    # objects. Each counts the SAME denominator and numerator patients the
+    # group counts (the lists are computed once here), so stratification
+    # never changes who is in the measure.
+    def evaluate(patients, period, reporter_display: nil, stratifiers: [])
       period = ReportingPeriod.wrap(period)
-      gaps = care_gaps(patients, period).map do |patient|
+      denominator_patients = denominator(patients, period)
+      numerator_patients = denominator_patients.select { |p| in_numerator?(p, period) }
+      gaps = denominator_patients.select { |p| care_gap?(p, period) }.map do |patient|
         MeasureResult::CareGap.new(patient: patient, reason: gap_reason(patient, period))
       end
 
       MeasureResult.from_counts(
         measure: self,
         period: period,
-        denominator: denominator(patients, period).size,
-        numerator: numerator(patients, period).size,
+        denominator: denominator_patients.size,
+        numerator: numerator_patients.size,
         care_gaps: gaps,
         improvement_notation: improvement_notation,
-        reporter_display: reporter_display
+        reporter_display: reporter_display,
+        stratifiers: stratifiers.map do |stratifier|
+          { code: stratifier.code, strata: stratifier.counts(denominator_patients, numerator_patients) }
+        end
       )
     end
 
+    # The population readers below take a Rook::ReportingPeriod or a Date
+    # Range, as #evaluate does, and wrap it before the predicates see it.
     def denominator(patients, period)
+      period = ReportingPeriod.wrap(period)
       patients.select { |p| in_denominator?(p, period) }
     end
 
     def numerator(patients, period)
+      period = ReportingPeriod.wrap(period)
       denominator(patients, period).select { |p| in_numerator?(p, period) }
     end
 
     # Denominator patients who need outreach (the care-gap worklist).
     def care_gaps(patients, period)
+      period = ReportingPeriod.wrap(period)
       denominator(patients, period).select { |p| care_gap?(p, period) }
     end
 

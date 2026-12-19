@@ -4,6 +4,7 @@ require "rook/reporting_period"
 require "rook/site_profile"
 require "rook/crs/population"
 require "rook/crs/measures"
+require "rook/stratification"
 
 module Rook
   module Crs
@@ -229,10 +230,13 @@ module Rook
         @population.unattributed_undetermined_encounters
       end
 
-      # One MeasureReport-backed result per distinct measure.
+      # One MeasureReport-backed result per distinct measure, stratified by
+      # AI/AN race and tribal affiliation (rook#133). Beneficiary class alone
+      # still decides the denominator; the strata only sort the patients the
+      # measure already counted. No site stratifier: a report covers one site.
       def results
         @results ||= @measures.values.uniq(&:id).map do |measure|
-          measure.evaluate(denominator_base, @period)
+          measure.evaluate(denominator_base, @period, stratifiers: stratifiers)
         end
       end
 
@@ -419,6 +423,10 @@ module Rook
 
         raise ArgumentError, "site_profile version must be a non-empty String with no edge whitespace " \
                              "or invisible characters"
+      end
+
+      def stratifiers
+        [ Rook::Stratification.race_aian_stratifier, Rook::Stratification.tribal_affiliation_stratifier ]
       end
 
       def determined_patients
