@@ -20,10 +20,10 @@ module Rook
     # report-extract row lineage. Anything else shaped as a fact raises
     # RejectedError; a fact is never skipped for being malformed.
     #
-    # Only the supplemental file supplies these facts. A resource carrying the
-    # document_extracted channel tag (Rook::ExtractedEvidence.document_extracted?)
-    # is never a fact, whatever its shape: it is not parsed and passes through
-    # as is. A tagged Patient is never joined to: its identifiers match no row,
+    # A resource carrying the document_extracted channel tag
+    # (Rook::ExtractedEvidence.document_extracted?) is never a fact, whatever
+    # its shape: it is not parsed and passes through as is. Untagged facts are
+    # still recognised by shape, whatever feed they came from. A tagged Patient is never joined to: its identifiers match no row,
     # and it is always unknown and marked, confirmed or not.
     #
     # A fact resolves to a Patient when that Patient's +identifier+ has an
