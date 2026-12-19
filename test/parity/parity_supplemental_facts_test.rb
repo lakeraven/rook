@@ -21,16 +21,23 @@ class ParitySupplementalFactsTest < Minitest::Test
   REPORT_JSON = File.join(ROOT, "features/parity/report/parity_table.json").freeze
   COMMITTED_CAUSES = File.join(ROOT, "features/parity/mismatch_causes.yml").freeze
   GOLDEN = File.join(ROOT, "features/parity/golden/crs-v26-2025-01-01_2025-12-31.json").freeze
-  GOLDEN_SHA256 = "6eed61f36537a7466509b38f5cf388316999195dc776b3c2316e762ec1e18426"
+  GOLDEN_SHA256 = "3e9e2d4d2717508ba69eb7f6e013d38df848b81a57363182eb76dc17a46238d9"
 
   # The rpms numbers today; every other platform must carry the same ones.
   COUNTS = {
     "Poor Glycemic Control" => { "numerator" => 2, "denominator" => 5, "exclusion" => 0 },
     "Good Glycemic Control" => { "numerator" => 1, "denominator" => 5, "exclusion" => 0 },
     "Controlling High Blood Pressure" => { "numerator" => 3, "denominator" => 4, "exclusion" => 0 },
-    "Depression Screening 12-17" => { "numerator" => 3, "denominator" => 3, "exclusion" => 0 },
-    "Depression Screening 18+" => { "numerator" => 1, "denominator" => 14, "exclusion" => 0 }
+    "Depression Screening 12-17" => { "numerator" => 3, "denominator" => 4, "exclusion" => 0 },
+    "Depression Screening 18+" => { "numerator" => 1, "denominator" => 15, "exclusion" => 0 },
+    "Dental Access" => { "numerator" => 2, "denominator" => 21, "exclusion" => 0 },
+    "Dental Sealants" => { "numerator" => 0, "denominator" => 3, "exclusion" => 0 },
+    "Topical Fluoride" => { "numerator" => 0, "denominator" => 4, "exclusion" => 0 }
   }.freeze
+
+  # Dental Sealants and Topical Fluoride have empty CRS numerators, so they
+  # read "not yet shown to match CRS" by design.
+  NOT_YET_SHOWN = [ "Dental Sealants", "Topical Fluoride" ].freeze
 
   def test_renderer_systems_are_the_terminology_constants
     assert_same T::SUPPLEMENTAL_FACT_SYSTEM, RENDERER::SUPPLEMENTAL_FACT_SYSTEM
@@ -83,7 +90,8 @@ class ParitySupplementalFactsTest < Minitest::Test
 
     rows.each do |row|
       measure = row.fetch("measure")
-      assert_equal TABLE::MATCHES_CRS, row.fetch("crs_parity"), measure
+      crs_parity = NOT_YET_SHOWN.include?(measure) ? TABLE::NOT_YET_CRS : TABLE::MATCHES_CRS
+      assert_equal crs_parity, row.fetch("crs_parity"), measure
       expected = COUNTS.fetch(measure)
       RENDERER::PLATFORMS.each do |platform|
         cell = row.fetch("cells").fetch(platform)

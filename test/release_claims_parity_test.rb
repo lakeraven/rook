@@ -191,10 +191,18 @@ class ReleaseClaimsParityTest < Minitest::Test
 
   # --- B. proven_measures: single source of truth ---------------------------
 
-  # rook#255: every platform matches CRS, so the committed table proves all
-  # five measures. The pre-#255 fixture still proves none.
-  def test_proven_measures_is_every_measure_for_committed_table
-    assert_equal TABLE::MEASURES, proven(committed_table)
+  # rook#255: every platform matches CRS, so the committed table proves each
+  # measure whose row reads matches CRS. Dental Sealants and Topical Fluoride
+  # have empty CRS numerators and stay unproven. The pre-#255 fixture still
+  # proves none.
+  def test_proven_measures_is_every_measure_the_committed_table_reads_as_matching_crs
+    table = committed_table
+    matching = table.fetch("measures").select { |entry| entry.fetch("crs_parity") == TABLE::MATCHES_CRS }
+                    .map { |entry| entry.fetch("measure") }
+    refute_empty matching
+    refute_includes matching, "Dental Sealants"
+    refute_includes matching, "Topical Fluoride"
+    assert_equal matching, proven(table)
     assert_equal [], proven(fixture_table)
     assert_equal [], proven(base_table)
   end
