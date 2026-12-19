@@ -2,6 +2,7 @@
 
 require "fhir_models"
 require "rook/reporting_period"
+require "rook/source_coverage"
 require "rook/definitions/fhir_measure"
 
 module Rook
@@ -20,7 +21,17 @@ module Rook
   # human-readable reason) on the Ruby object only. The summary MeasureReport
   # stays clean of subject-level data (mrt-2); patient-level evidence will
   # land later as a proper subject-list MeasureReport (rook#92).
+  #
+  # A measure whose inputs no loaded source supplies is "could not
+  # determine" (rook#158): built by .could_not_determine, it names its
+  # +missing_elements+ (Rook::SourceCoverage::ELEMENTS ids) and its
+  # MeasureReport has status "error" and no population count or
+  # measureScore. Its #denominator, #numerator, #rate and #rate_percent raise
+  # NotDeterminedError, never 0, 0.0 or nil.
   class MeasureResult
+    # Raised when a count or rate is read from a could-not-determine result.
+    class NotDeterminedError < StandardError; end
+
     MEASURE_POPULATION_SYSTEM = Definitions::FhirMeasure::MEASURE_POPULATION_SYSTEM
     IMPROVEMENT_NOTATION_SYSTEM = "http://terminology.hl7.org/CodeSystem/measure-improvement-notation"
     IMPROVEMENT_NOTATIONS = %i[increase decrease].freeze
@@ -84,6 +95,43 @@ module Rook
       report = FHIR::MeasureReport.new(attributes)
 
       new(measure: measure, period: period, measure_report: report, care_gaps: care_gaps)
+    end
+
+    # The result of a measure that cannot be determined for the whole site
+    # because no loaded source supplies +missing_elements+ (a non-empty Array
+    # of Rook::SourceCoverage::ELEMENTS ids). Its MeasureReport cites the
+    # measure and period a counted result would, with status "error" and no
+    # count or score.
+    def self.could_not_determine(measure:, period:, missing_elements:)
+      missing_elements = validate_missing_elements!(missing_elements)
+      period = ReportingPeriod.wrap(period)
+      reference, numerator_clause, denominator_clause = measure_reference(measure)
+      group = {
+        population: [
+          population_entry("denominator", nil, denominator_clause),
+          population_entry("numerator", nil, numerator_clause)
+        ].map { |entry| entry.except(:count) }
+      }
+      group[:code] = { coding: [ { system: Definitions::FhirMeasure::CLAUSE_ID_SYSTEM, code: numerator_clause } ] } if numerator_clause
+      report = FHIR::MeasureReport.new(
+        status: "error",
+        type: "summary",
+        measure: reference,
+        period: period.to_fhir_period,
+        group: [ group ]
+      )
+
+      new(measure: measure, period: period, measure_report: report, missing_elements: missing_elements)
+    end
+
+    # +missing_elements+ in Rook::SourceCoverage::ELEMENTS order; raises
+    # ArgumentError unless it is a non-empty Array of element ids.
+    def self.validate_missing_elements!(missing_elements)
+      unless missing_elements.is_a?(Array) && !missing_elements.empty?
+        raise ArgumentError, "missing_elements must be a non-empty Array, got #{missing_elements.inspect}"
+      end
+
+      SourceCoverage.ordered(missing_elements)
     end
 
     # [the MeasureReport's `measure`, the numerator clause id, the denominator clause id]: for a
@@ -171,28 +219,49 @@ module Rook
     # the denominator is nonzero (a zero denominator legitimately omits the
     # score). Anything else raises ArgumentError — loudly, instead of the
     # readers silently coercing a wrong-shape report to 0 / 0.0.
-    def initialize(measure:, period:, measure_report:, care_gaps: [])
+    #
+    # With non-empty +missing_elements+ the result could not be determined:
+    # the report must instead have status "error" and carry no population
+    # count and no measureScore, and +care_gaps+ must be empty.
+    def initialize(measure:, period:, measure_report:, care_gaps: [], missing_elements: [])
       @measure = measure
       @period = period
       @measure_report = measure_report
       @care_gaps = care_gaps.freeze
-      validate_report_shape!
+      if missing_elements.is_a?(Array) && missing_elements.empty?
+        @missing_elements = [].freeze
+        validate_report_shape!
+      else
+        @missing_elements = MeasureResult.validate_missing_elements!(missing_elements).freeze
+        validate_undetermined_shape!
+      end
     end
 
-    attr_reader :measure, :period, :measure_report, :care_gaps
+    attr_reader :measure, :period, :measure_report, :care_gaps, :missing_elements
 
     alias_method :to_fhir, :measure_report
 
+    def could_not_determine?
+      !@missing_elements.empty?
+    end
+
+    def determined?
+      !could_not_determine?
+    end
+
     def denominator
+      ensure_determined!
       population_count("denominator")
     end
 
     def numerator
+      ensure_determined!
       population_count("numerator")
     end
 
     # Proportion in 0.0..1.0, projected from the MeasureReport's measureScore.
     def rate
+      ensure_determined!
       group&.measureScore&.value.to_f
     end
 
@@ -201,6 +270,30 @@ module Rook
     end
 
     private
+
+    def ensure_determined!
+      return if determined?
+
+      raise NotDeterminedError,
+            "could not determine #{measure_name}: no loaded source supplies " \
+            "#{@missing_elements.map { |element| SourceCoverage::ELEMENTS.fetch(element) }.join(', ')}"
+    end
+
+    def measure_name
+      measure.respond_to?(:title) ? measure.title : measure.to_s
+    end
+
+    def validate_undetermined_shape!
+      raise ArgumentError, "a could-not-determine result carries no care gaps" unless @care_gaps.empty?
+      raise ArgumentError, "a could-not-determine MeasureReport must have status error" unless measure_report.status == "error"
+
+      Array(measure_report.group).each do |entry|
+        raise ArgumentError, "a could-not-determine MeasureReport carries no measureScore" unless entry.measureScore.nil?
+        next if Array(entry.population).all? { |population| population.count.nil? }
+
+        raise ArgumentError, "a could-not-determine MeasureReport carries no population count"
+      end
+    end
 
     def validate_report_shape!
       raise ArgumentError, "MeasureReport must have a group" if group.nil?

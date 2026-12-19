@@ -1,7 +1,9 @@
 # frozen_string_literal: true
 
 require "cgi/escape"
+require "rook/measure_result"
 require "rook/provenance"
+require "rook/source_coverage"
 
 module Rook
   module Crs
@@ -19,6 +21,14 @@ module Rook
     # counted patient) also reads NOT_VERIFIED for every measure, whatever the
     # table says, and states each reason on an "Incomplete: " line (one line
     # saying no reason was given when the report gives none).
+    #
+    # A report built with a coverage (rook#158) adds a "Source coverage"
+    # section after the measures: each data element and the ids of the loaded
+    # sources supplying it, or none, then each source that failed to load. A
+    # could-not-determine result's row names the elements no source supplies
+    # and is always not verified; it never shows a count, a rate or n/a, and
+    # the parity table is not read for it. When the no-A1c list cannot be
+    # determined, its section says so instead of listing patients.
     class ReportRenderer
       BANNER = "Synthetic data. Targets CRS 26.0. Logic for 5 measures is encoded from the previous " \
                "CRS release's specification and not yet updated for 26.0. Compared with a CRS 26.0 recording on " \
@@ -36,6 +46,8 @@ module Rook
       UNDETERMINED_HEADING = "Could not determine"
       NO_UNDETERMINED = "No undetermined encounters."
       NO_CODE = "(no code)"
+      COULD_NOT_DETERMINE = "could not determine"
+      COVERAGE_HEADING = "Source coverage"
 
       def initialize(report, sources:, parity_table:, provenance: nil)
         @report = report
@@ -57,6 +69,7 @@ module Rook
         end
         @report.results.each { |result| lines << measure_line(result) }
         lines << ""
+        lines.concat(coverage_lines)
         lines.concat(undetermined_lines)
         lines.push(unplaced_bp_text, "") if unplaced_bp?
         lines.concat(patient_list_lines)
@@ -80,6 +93,7 @@ module Rook
           "<p>#{h "Period: #{period_start} to #{period_end}"}</p>",
           *incomplete_html,
           measures_table_html,
+          coverage_html,
           undetermined_html,
           unplaced_bp_html,
           patient_list_html,
@@ -102,6 +116,8 @@ module Rook
         end
 
         def matches?(result)
+          return false unless result.determined?
+
           platform = shared_platform
           return false unless platform
 
@@ -195,8 +211,15 @@ module Rook
       end
 
       def measure_line(result)
+        return "#{plain(result.measure.title)} #{not_determined_text(result)} #{NOT_VERIFIED}" if result.could_not_determine?
+
         "#{plain(result.measure.title)} #{result.numerator} #{result.denominator} " \
           "#{rate_text(result)} #{status_text(result)}"
+      end
+
+      def not_determined_text(result)
+        labels = result.missing_elements.map { |element| Rook::SourceCoverage::ELEMENTS.fetch(element) }
+        "#{COULD_NOT_DETERMINE} (no source for #{labels.join(', ')})"
       end
 
       def rate_text(result)
@@ -206,7 +229,7 @@ module Rook
       end
 
       def status_text(result)
-        return NOT_VERIFIED if unverifiable? || !report_complete?
+        return NOT_VERIFIED if result.could_not_determine? || unverifiable? || !report_complete?
 
         @parity.matches?(result) ? MATCHES : NOT_VERIFIED
       end
@@ -327,10 +350,37 @@ module Rook
         @report.period.end_date.iso8601
       end
 
+      def coverage
+        @report.coverage
+      end
+
+      def coverage_lines
+        return [] if coverage.nil?
+
+        [ COVERAGE_HEADING, *coverage.to_s.split("\n").map { |line| plain(line) }, "" ]
+      end
+
+      def coverage_html
+        return if coverage.nil?
+
+        rows = coverage.rows.map do |element, ids|
+          "<tr><td>#{h Rook::SourceCoverage::ELEMENTS.fetch(element)}</td>" \
+            "<td>#{h(ids.empty? ? 'none' : ids.join(', '))}</td></tr>"
+        end
+        failed = coverage.failed_sources.map do |descriptor|
+          "<li>#{h "failed to load: #{descriptor.id} (supplies nothing)"}</li>"
+        end
+        html = "<h2>#{h COVERAGE_HEADING}</h2>\n<table>\n<thead>\n<tr><th>#{h "Data element"}</th>" \
+               "<th>#{h "Supplied by"}</th></tr>\n</thead>\n<tbody>\n#{rows.join("\n")}\n</tbody>\n</table>"
+        failed.empty? ? html : "#{html}\n<ul>\n#{failed.join("\n")}\n</ul>"
+      end
+
       def patient_list_lines
         lines = [ NO_A1C_HEADING ]
         patients = no_a1c_patients
-        if patients.empty?
+        if patients.is_a?(String)
+          lines << plain(patients)
+        elsif patients.empty?
           lines << "The list is empty."
         else
           patients.each { |patient| lines << "#{plain(patient.id)} #{plain(display_name(patient))}" }
@@ -338,8 +388,12 @@ module Rook
         lines
       end
 
+      # The list's patients, or the reason (a String) the report cannot
+      # determine the list.
       def no_a1c_patients
         @report.patient_list(NO_A1C_LIST)
+      rescue Rook::MeasureResult::NotDeterminedError => error
+        error.message
       end
 
       def display_name(patient)
@@ -359,6 +413,11 @@ module Rook
       end
 
       def measure_row_html(result)
+        if result.could_not_determine?
+          return "<tr><td>#{h result.measure.title}</td><td colspan=\"3\">#{h not_determined_text(result)}</td>" \
+                 "<td>#{h NOT_VERIFIED}</td></tr>"
+        end
+
         "<tr><td>#{h result.measure.title}</td><td>#{h result.numerator}</td>" \
           "<td>#{h result.denominator}</td><td>#{h rate_text(result)}</td>" \
           "<td>#{h status_text(result)}</td></tr>"
@@ -367,6 +426,7 @@ module Rook
       def patient_list_html
         heading = "<h2>#{h NO_A1C_HEADING}</h2>"
         patients = no_a1c_patients
+        return "#{heading}\n<p>#{h patients}</p>" if patients.is_a?(String)
         return "#{heading}\n<p>#{h "The list is empty."}</p>" if patients.empty?
 
         items = patients.map { |patient|
