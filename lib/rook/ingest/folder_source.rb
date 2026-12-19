@@ -54,7 +54,10 @@ module Rook
     # Before any phase, the ledger-verified files are read and validated
     # with nothing registered: each append mapping's ledger files placed on
     # the grid whose size and digest match, and each replace mapping's
-    # newest ledger snapshot that does ("held"). Each of these claims its
+    # newest ledger snapshot that does ("held"). An append ledger week
+    # sharing a visit or id with an earlier such week kept in its mapping
+    # fails there ("restates a visit already loaded from <file>") and
+    # claims nothing. Each of these claims its
     # visits and ids in a claim index listing every claimant per key. Each
     # replace mapping with a held snapshot then chooses once, in name
     # order, the newest new snapshot that restates nothing another
@@ -333,7 +336,8 @@ module Rook
 
       # Places an append mapping's ledger weeks on the grid (the earliest
       # anchors it, and a later one off it or on a week already placed
-      # fails) and checks them in period order. Nothing is registered.
+      # fails) and checks them in period order; a checked week restating an
+      # earlier one kept fails. Nothing is registered.
       def verify_append_ledger(plan, names)
         mapping = plan.mapping
         placed = []
@@ -347,7 +351,21 @@ module Rook
           resources = check(mapping, entry)
           Accepted.new(entry: entry, resources: resources) if resources
         end
-        Verified.new(placed: placed, accepted: checked)
+        Verified.new(placed: placed, accepted: keep_unrestated(mapping, checked))
+      end
+
+      # The checked ledger weeks, in period order, that share no visit or
+      # (resourceType, id) with an earlier week kept; the others fail.
+      def keep_unrestated(mapping, checked)
+        seen = {}
+        checked.select do |item|
+          entry = item.entry
+          keys = claim_keys(item.resources)
+          earlier = keys.lazy.filter_map { |key| seen[key] }.first
+          next log(entry.file, mapping.name, :failed, "restates a visit already loaded from #{earlier.file}", entry.period) if earlier
+
+          keys.each { |key| seen[key] ||= entry }
+        end
       end
 
       # First phase: registers the checked ledger weeks not refused, in
@@ -428,11 +446,14 @@ module Rook
       # its resources in +tables+ (the reserved tables unless given), so a
       # file of another mapping restating one fails.
       def reserve(entry, resources, tables = @reserved)
-        resources.each do |resource|
-          [ [ :ids, resource_key(resource) ], [ :visits, Ingest.visit_key(resource) ] ].each do |table, key|
-            tables[table][key] = tables[table].fetch(key, []) | [ entry ] if key
-          end
-        end
+        claim_keys(resources).each { |table, key| tables[table][key] = tables[table].fetch(key, []) | [ entry ] }
+      end
+
+      # The [table, key] pairs for the ids and visits of +resources+, in
+      # resource order, ids first.
+      def claim_keys(resources)
+        resources.flat_map { |resource| [ [ :ids, resource_key(resource) ], [ :visits, Ingest.visit_key(resource) ] ] }
+          .select(&:last)
       end
 
       # New snapshots newer than the newest ledger period are admitted
