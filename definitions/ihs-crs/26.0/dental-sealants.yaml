@@ -1,0 +1,136 @@
+schema_version: "1"
+kind: "topic"
+program: "ihs-crs"
+release: "26.0"
+slug: "dental-sealants"
+source:
+  file: "GPRAMeasuresV260.txt"
+  sha256: "eb9e00ad82a4847bcbefdb92e46e53f6f36f27fc31bce33c21ce052bf1fdc909"
+  extractor:
+    tool: "rook measure-definitions"
+    version: "1.0.0"
+section: "2.2.2"
+title: "Dental Sealants"
+group: "Dental Group"
+owner_program: null
+national_reporting:
+  id: "dental-sealants#national-reporting"
+  section: "2.2.2.2"
+  page: 28
+  pdf_page: 31
+  marker: null
+  text: "NATIONAL (included in IHS Performance Report; reported to OMB and Congress)"
+  taxonomies: []
+  codes: []
+denominators:
+  - id: "dental-sealants#denominator-1"
+    section: "2.2.2.3"
+    page: 28
+    pdf_page: 31
+    marker: "GPRA"
+    text: "User Population patients ages 2 through 15 years. Broken down by age groups 2, 3 through 5, 6 through 9, 10 through 12, and 13 through 15."
+    taxonomies: []
+    codes: []
+numerators:
+  - id: "dental-sealants#numerator-1"
+    section: "2.2.2.4"
+    page: 28
+    pdf_page: 31
+    marker: "GPRA"
+    text: "Patients with at least one or more intact dental sealants."
+    taxonomies: []
+    codes: []
+  - id: "dental-sealants#numerator-2"
+    section: "2.2.2.4"
+    page: 28
+    pdf_page: 31
+    marker: null
+    text: "Count only (no percentage comparison to denominator). For patients meeting the User Population definition, the total number of dental sealants during the Report Period. Broken down by age group 2 through 15 years. Note: This numerator does not include refusals."
+    taxonomies: []
+    codes: []
+definitions:
+  - id: "dental-sealants#definition-intact-dental-sealant"
+    section: "2.2.2.5"
+    page: 29
+    pdf_page: 32
+    marker: null
+    text: "Intact Dental Sealant • Any of the following documented during the Report Period: − RPMS Dental/ADA codes 1351, 1352, 1353, D1351, D1352, D1353 − CPT D1351, D1352, D1353 • Or any of the following documented during the past three years from the end of the Report Period: − IHS Dental Tracking code 0007 If both RPMS Dental/ADA CDT and CPT codes are found on the same visit, only the RPMS Dental/ADA CDT code will be counted. IHS Dental Tracking code 0007 will be counted regardless of whether another sealant code is submitted on the same visit or date of service. For the count measure, only two sealants per tooth and only one repair (RPMS Dental/ADA CDT code 1353, D1353 or CPT D1353) per tooth will be counted during the Report Period. Each tooth is identified by the data element Operative Site in RPMS."
+    taxonomies: []
+    codes:
+      - label: "RPMS Dental/ADA codes"
+        code: "1351"
+        through: null
+      - label: "RPMS Dental/ADA codes"
+        code: "1352"
+        through: null
+      - label: "RPMS Dental/ADA codes"
+        code: "1353"
+        through: null
+      - label: "RPMS Dental/ADA codes"
+        code: "D1351"
+        through: null
+      - label: "RPMS Dental/ADA codes"
+        code: "D1352"
+        through: null
+      - label: "RPMS Dental/ADA codes"
+        code: "D1353"
+        through: null
+      - label: "CPT"
+        code: "D1351"
+        through: null
+      - label: "CPT"
+        code: "D1352"
+        through: null
+      - label: "CPT"
+        code: "D1353"
+        through: null
+      - label: "IHS Dental Tracking code"
+        code: "0007"
+        through: null
+      - label: "IHS Dental Tracking code"
+        code: "0007"
+        through: null
+      - label: "RPMS Dental/ADA CDT code"
+        code: "1353"
+        through: null
+      - label: "RPMS Dental/ADA CDT code"
+        code: "D1353"
+        through: null
+      - label: "CPT"
+        code: "D1353"
+        through: null
+target:
+  id: "dental-sealants#target"
+  section: "2.2.2.6"
+  page: 29
+  pdf_page: 32
+  marker: null
+  text: "During GPRA Year 2026, achieve the target rate of 11.8% for the proportion of patients with at least one or more intact dental sealants."
+  taxonomies: []
+  codes: []
+patient_lists:
+  - id: "dental-sealants#patient-list-1"
+    section: "2.2.2.7"
+    page: 29
+    pdf_page: 32
+    marker: null
+    text: "List of User Pop patients ages 2 through 15 years with intact dental sealant."
+    taxonomies: []
+    codes: []
+  - id: "dental-sealants#patient-list-2"
+    section: "2.2.2.7"
+    page: 29
+    pdf_page: 32
+    marker: null
+    text: "List of User Pop patients ages 2 through 15 without intact dental sealant."
+    taxonomies: []
+    codes: []
+  - id: "dental-sealants#patient-list-3"
+    section: "2.2.2.7"
+    page: 29
+    pdf_page: 32
+    marker: null
+    text: "Patients who received dental sealants during Report Period."
+    taxonomies: []
+    codes: []
+notes: []

@@ -35,4 +35,10 @@ Gem::Specification.new do |spec|
   spec.add_dependency "fhir_models", "~> 4.3"
   # Run.load relies on JSON.parse(allow_duplicate_key: false), which json 2.13 added.
   spec.add_dependency "json", ">= 2.13"
+  # .xlsx report extracts (#194): lib/rook/ingest/xlsx_table.rb inflates the
+  # zip with rubyzip under a byte budget and pull-parses sheet XML with
+  # Nokogiri, so formulas are seen (never evaluated) and nothing is trusted
+  # from declared sizes. A higher-level reader (roo, rubyXL) hides those details.
+  spec.add_dependency "nokogiri", ">= 1.18", "< 2"
+  spec.add_dependency "rubyzip", "~> 3.0"
 end

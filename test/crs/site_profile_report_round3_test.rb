@@ -88,14 +88,47 @@ class CrsSiteProfileReportRound3Test < Minitest::Test
   # -- H4 -------------------------------------------------------------------
 
   def test_versioned_encounter_reference_still_excludes_an_er_blood_pressure
+    [ "Encounter/E-ER", "Encounter/E-ER/_history/2" ].each do |reference|
+      record = er_bp_record(reference, version: "2")
+      assert_empty record.last_day_bps(PERIOD), reference
+      assert_equal 0, record.unresolved_bp_readings(PERIOD), reference
+    end
+  end
+
+  # rook#251: a versioned reference to an encounter with no meta.versionId is
+  # unplaced. It is reported as unresolved and still never counts.
+  def test_versioned_reference_to_an_unversioned_er_encounter_is_unresolved
+    record = er_bp_record("Encounter/E-ER/_history/2", version: nil)
+    assert_empty record.last_day_bps(PERIOD)
+    assert_equal 1, record.unresolved_bp_readings(PERIOD)
+  end
+
+  def er_bp_record(reference, version:)
     encounter = { "resourceType" => "Encounter", "id" => "E-ER", "status" => "finished",
-                  "class" => { "code" => Rook::Crs::PatientRecord::BP_EXCLUDED_CLASSES.first } }
+                  "class" => { "code" => Rook::Crs::PatientRecord::BP_EXCLUDED_CLASSES.first },
+                  "period" => { "start" => "2025-06-01" } }
+    encounter["meta"] = { "versionId" => version } if version
     record = Rook::Crs::PatientRecord.new(patient_resource("P-BP"))
     record.add_encounter(encounter)
-    [ "Encounter/E-ER", "Encounter/E-ER/_history/2" ].each do |reference|
-      observation = { "encounter" => { "reference" => reference } }
-      assert record.send(:bp_excluded_setting?, observation), reference
-    end
+    record.add_observation(bp_observation(reference))
+    record
+  end
+
+  def bp_observation(reference)
+    loinc = Rook::Crs::Terminology::LOINC
+    {
+      "resourceType" => "Observation", "id" => "P-BP-bp", "status" => "final",
+      "code" => { "coding" => [ { "system" => loinc, "code" => "85354-9" } ] },
+      "subject" => { "reference" => "Patient/P-BP" },
+      "effectiveDateTime" => "2025-06-01",
+      "encounter" => { "reference" => reference },
+      "component" => [
+        { "code" => { "coding" => [ { "system" => loinc, "code" => "8480-6" } ] },
+          "valueQuantity" => { "value" => 124 } },
+        { "code" => { "coding" => [ { "system" => loinc, "code" => "8462-4" } ] },
+          "valueQuantity" => { "value" => 80 } }
+      ]
+    }
   end
 
   # -- H5 -------------------------------------------------------------------

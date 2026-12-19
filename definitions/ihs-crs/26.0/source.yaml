@@ -1,0 +1,13 @@
+schema_version: "1"
+kind: "source"
+program: "ihs-crs"
+release: "26.0"
+title: "IHS Clinical Reporting System (BGP), National GPRA/GPRAMA Report, Performance Measure List and Definitions, Version 26.0, March 2026"
+publisher: "Indian Health Service, Office of Information Technology (public U.S. government document)"
+url: "https://www.ihs.gov/sites/crs/themes/responsive2017/display_objects/documents/crsv26/GPRAMeasuresV260.pdf"
+page_count: 100
+pdf_sha256: "3f30ad4409e88c352be53e79082e77cc225f5462a09eaf5aa4441ca84586a4a4"
+rendering:
+  file: "GPRAMeasuresV260.txt"
+  tool: "pdftotext -layout"
+  version: "poppler 24.02.0"

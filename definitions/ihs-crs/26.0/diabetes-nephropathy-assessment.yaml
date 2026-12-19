@@ -1,0 +1,392 @@
+schema_version: "1"
+kind: "topic"
+program: "ihs-crs"
+release: "26.0"
+slug: "diabetes-nephropathy-assessment"
+source:
+  file: "GPRAMeasuresV260.txt"
+  sha256: "eb9e00ad82a4847bcbefdb92e46e53f6f36f27fc31bce33c21ce052bf1fdc909"
+  extractor:
+    tool: "rook measure-definitions"
+    version: "1.0.0"
+section: "2.1.5"
+title: "Diabetes: Nephropathy Assessment"
+group: "Diabetes Group"
+owner_program: null
+national_reporting:
+  id: "diabetes-nephropathy-assessment#national-reporting"
+  section: "2.1.5.2"
+  page: 22
+  pdf_page: 25
+  marker: null
+  text: "NATIONAL (included in IHS Performance Report; reported to OMB and Congress)"
+  taxonomies: []
+  codes: []
+denominators:
+  - id: "diabetes-nephropathy-assessment#denominator-1"
+    section: "2.1.5.3"
+    page: 22
+    pdf_page: 25
+    marker: "GPRA"
+    text: "User Pop Diabetic patients, defined as User Population patients diagnosed with diabetes prior to the Report Period, and at least two visits during the Report Period, and two DM-related visits ever or DM entry on the Problem List."
+    taxonomies: []
+    codes: []
+  - id: "diabetes-nephropathy-assessment#denominator-2"
+    section: "2.1.5.3"
+    page: 22
+    pdf_page: 25
+    marker: null
+    text: "Active Diabetic patients, defined as Active Clinical patients diagnosed with diabetes prior to the Report Period, and at least two visits during the Report Period, and two DM-related visits ever or DM entry on the Problem List."
+    taxonomies: []
+    codes: []
+numerators:
+  - id: "diabetes-nephropathy-assessment#numerator-1"
+    section: "2.1.5.4"
+    page: 22
+    pdf_page: 25
+    marker: "GPRA"
+    text: "Patients with nephropathy assessment, defined as an estimated Glomerular Filtration Rate (GFR) with result and a Quantitative Urine Albumin- to-Creatinine Ratio (UACR) during the Report Period or with evidence of diagnosis or treatment of end-stage renal disease (ESRD) at any time before the end of the Report Period."
+    taxonomies: []
+    codes: []
+definitions:
+  - id: "diabetes-nephropathy-assessment#definition-diabetes"
+    section: "2.1.5.5"
+    page: 22
+    pdf_page: 25
+    marker: null
+    text: "Diabetes First DM POV recorded in the V POV file or Problem List Entry where the status is not Deleted with Date of Onset or Date Entered prior to the Report Period: • ICD-9: 250.00 through 250.93 or ICD-10: E10.* through E13.* [SURVEILLANCE DIABETES] • SNOMED data set PXRM DIABETES (Problem List only)"
+    taxonomies:
+      - "SURVEILLANCE DIABETES"
+    codes:
+      - label: "ICD-9"
+        code: "250.00"
+        through: "250.93"
+      - label: "ICD-10"
+        code: "E10.*"
+        through: "E13.*"
+  - id: "diabetes-nephropathy-assessment#definition-estimated-gfr"
+    section: "2.1.5.5"
+    page: 22
+    pdf_page: 25
+    marker: null
+    text: "Estimated GFR • Site-populated taxonomy BGP GPRA ESTIMATED GFR TAX • LOINC taxonomy: 33914-3, 48642-3, 48643-1, 50044-7, 50210-4, 50384-7, 62238-1, 69405-9, 70969-1, 77147-7, 88293-6, 88294-4, 94677-2, 98979-8, 98980-6, 102097-3 [BGP ESTIMATED GFR LOINC]"
+    taxonomies:
+      - "BGP ESTIMATED GFR LOINC"
+    codes:
+      - label: "LOINC taxonomy"
+        code: "33914-3"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "48642-3"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "48643-1"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "50044-7"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "50210-4"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "50384-7"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "62238-1"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "69405-9"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "70969-1"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "77147-7"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "88293-6"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "88294-4"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "94677-2"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "98979-8"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "98980-6"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "102097-3"
+        through: null
+  - id: "diabetes-nephropathy-assessment#definition-urine-albumin-to-creatinine-ratio"
+    section: "2.1.5.5"
+    page: 22
+    pdf_page: 25
+    marker: null
+    text: "Urine Albumin-to-Creatinine Ratio • Current Procedural Terminology (CPT) 82043 WITH 82570 • LOINC taxonomy: 14585-4, 14959-1, 30000-4, 32294-1, 77253-3, 89998-9, 9318-7 [BGP QUANT UACR LOINC] • Site-populated taxonomy BGP QUANT UACR TESTS Note: Check with your laboratory supervisor to confirm that the names added to the taxonomy reflect quantitative test values."
+    taxonomies:
+      - "BGP QUANT UACR LOINC"
+    codes:
+      - label: "Current Procedural Terminology (CPT)"
+        code: "82043"
+        through: null
+      - label: "Current Procedural Terminology (CPT)"
+        code: "82570"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "14585-4"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "14959-1"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "30000-4"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "32294-1"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "77253-3"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "89998-9"
+        through: null
+      - label: "LOINC taxonomy"
+        code: "9318-7"
+        through: null
+  - id: "diabetes-nephropathy-assessment#definition-esrd"
+    section: "2.1.5.5"
+    page: 23
+    pdf_page: 26
+    marker: null
+    text: "ESRD • ESRD diagnosis or treatment defined as any of the following ever: − CPT 36145 (old code), 36147, 36800, 36810, 36815, 36818, 36819, 36820, 36821, 36831 through 36833, 50300, 50320, 50340, 50360, 50365, 50370, 50380, 90951 through 90970 or old codes 90918 through 90925, 90935, 90937, 90939 (old code), 90940, 90945, 90947, 90989, 90993, 90997, 90999, 99512, 3066F, G0257, G9231, M1187, M1188, S2065, S9339 [BGP ESRD CPTS] – Diagnosis (POV or Problem List entry where the status is not Deleted): • ICD-9: 585.6, V42.0, V45.1 (old code), V45.11, V45.12, V56.*; ICD- 10: I12.0, I13.11, I13.2, N18.5, N18.6, N19., Z48.22, Z49.*, Z91.15, Z94.0, Z99.2 [BGP ESRD PMS DXS] • SNOMED data set PXRM END STAGE RENAL DISEASE (Problem List only) − Procedure ICD-9: 38.95, 39.27, 39.42, 39.43, 39.53, 39.93 through 39.95, 54.98, 55.6*; ICD-10 5A1D70Z, 5A1D80Z, 5A1D90Z [BGP ESRD PROCS]"
+    taxonomies:
+      - "BGP ESRD CPTS"
+      - "BGP ESRD PMS DXS"
+      - "BGP ESRD PROCS"
+    codes:
+      - label: "CPT"
+        code: "36145"
+        through: null
+      - label: "CPT"
+        code: "36147"
+        through: null
+      - label: "CPT"
+        code: "36800"
+        through: null
+      - label: "CPT"
+        code: "36810"
+        through: null
+      - label: "CPT"
+        code: "36815"
+        through: null
+      - label: "CPT"
+        code: "36818"
+        through: null
+      - label: "CPT"
+        code: "36819"
+        through: null
+      - label: "CPT"
+        code: "36820"
+        through: null
+      - label: "CPT"
+        code: "36821"
+        through: null
+      - label: "CPT"
+        code: "36831"
+        through: "36833"
+      - label: "CPT"
+        code: "50300"
+        through: null
+      - label: "CPT"
+        code: "50320"
+        through: null
+      - label: "CPT"
+        code: "50340"
+        through: null
+      - label: "CPT"
+        code: "50360"
+        through: null
+      - label: "CPT"
+        code: "50365"
+        through: null
+      - label: "CPT"
+        code: "50370"
+        through: null
+      - label: "CPT"
+        code: "50380"
+        through: null
+      - label: "CPT"
+        code: "90951"
+        through: "90970"
+      - label: "CPT"
+        code: "90918"
+        through: "90925"
+      - label: "CPT"
+        code: "90935"
+        through: null
+      - label: "CPT"
+        code: "90937"
+        through: null
+      - label: "CPT"
+        code: "90939"
+        through: null
+      - label: "CPT"
+        code: "90940"
+        through: null
+      - label: "CPT"
+        code: "90945"
+        through: null
+      - label: "CPT"
+        code: "90947"
+        through: null
+      - label: "CPT"
+        code: "90989"
+        through: null
+      - label: "CPT"
+        code: "90993"
+        through: null
+      - label: "CPT"
+        code: "90997"
+        through: null
+      - label: "CPT"
+        code: "90999"
+        through: null
+      - label: "CPT"
+        code: "99512"
+        through: null
+      - label: "CPT"
+        code: "3066F"
+        through: null
+      - label: "CPT"
+        code: "G0257"
+        through: null
+      - label: "CPT"
+        code: "G9231"
+        through: null
+      - label: "CPT"
+        code: "M1187"
+        through: null
+      - label: "CPT"
+        code: "M1188"
+        through: null
+      - label: "CPT"
+        code: "S2065"
+        through: null
+      - label: "CPT"
+        code: "S9339"
+        through: null
+      - label: "ICD-9"
+        code: "585.6"
+        through: null
+      - label: "ICD-9"
+        code: "V42.0"
+        through: null
+      - label: "ICD-9"
+        code: "V45.1"
+        through: null
+      - label: "ICD-9"
+        code: "V45.11"
+        through: null
+      - label: "ICD-9"
+        code: "V45.12"
+        through: null
+      - label: "ICD-9"
+        code: "V56.*"
+        through: null
+      - label: "ICD-10"
+        code: "I12.0"
+        through: null
+      - label: "ICD-10"
+        code: "I13.11"
+        through: null
+      - label: "ICD-10"
+        code: "I13.2"
+        through: null
+      - label: "ICD-10"
+        code: "N18.5"
+        through: null
+      - label: "ICD-10"
+        code: "N18.6"
+        through: null
+      - label: "ICD-10"
+        code: "N19."
+        through: null
+      - label: "ICD-10"
+        code: "Z48.22"
+        through: null
+      - label: "ICD-10"
+        code: "Z49.*"
+        through: null
+      - label: "ICD-10"
+        code: "Z91.15"
+        through: null
+      - label: "ICD-10"
+        code: "Z94.0"
+        through: null
+      - label: "ICD-10"
+        code: "Z99.2"
+        through: null
+      - label: "Procedure ICD-9"
+        code: "38.95"
+        through: null
+      - label: "Procedure ICD-9"
+        code: "39.27"
+        through: null
+      - label: "Procedure ICD-9"
+        code: "39.42"
+        through: null
+      - label: "Procedure ICD-9"
+        code: "39.43"
+        through: null
+      - label: "Procedure ICD-9"
+        code: "39.53"
+        through: null
+      - label: "Procedure ICD-9"
+        code: "39.93"
+        through: "39.95"
+      - label: "Procedure ICD-9"
+        code: "54.98"
+        through: null
+      - label: "Procedure ICD-9"
+        code: "55.6*"
+        through: null
+      - label: "ICD-10"
+        code: "5A1D70Z"
+        through: null
+      - label: "ICD-10"
+        code: "5A1D80Z"
+        through: null
+      - label: "ICD-10"
+        code: "5A1D90Z"
+        through: null
+target:
+  id: "diabetes-nephropathy-assessment#target"
+  section: "2.1.5.6"
+  page: 23
+  pdf_page: 26
+  marker: null
+  text: "During GPRA Year 2026, achieve the target rate of 44.8% for the proportion of patients with diagnosed diabetes who are assessed for nephropathy."
+  taxonomies: []
+  codes: []
+patient_lists:
+  - id: "diabetes-nephropathy-assessment#patient-list-1"
+    section: "2.1.5.7"
+    page: 23
+    pdf_page: 26
+    marker: null
+    text: "List of diabetic patients with nephropathy assessment."
+    taxonomies: []
+    codes: []
+  - id: "diabetes-nephropathy-assessment#patient-list-2"
+    section: "2.1.5.7"
+    page: 23
+    pdf_page: 26
+    marker: null
+    text: "List of diabetic patients without nephropathy assessment."
+    taxonomies: []
+    codes: []
+notes: []
