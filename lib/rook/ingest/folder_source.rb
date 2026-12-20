@@ -23,8 +23,10 @@ module Rook
     # fails.
     #
     # +run+ returns a Run: its +each_resource+ yields the resources of the
-    # active files, its +log+ is a RunLog, and its +ledger+ is a new
-    # LoadLedger (the given one is never changed). A new file is read once
+    # active files, its +log+ is a RunLog, its +ledger+ is a new
+    # LoadLedger (the given one is never changed), and its
+    # +supplied_elements+ are those of the mappings with an active file and
+    # no failed file or missing week (rook#158). A new file is read once
     # (size and SHA-256 recorded), validated in full by TabularFeed, then
     # re-hashed; a different size or digest fails it as changed while
     # loading. A file whose bytes equal those of a ledger file or a file
@@ -117,21 +119,39 @@ module Rook
       PERIOD_DAYS = 7
 
       # One run's outcome. +each_resource+ makes it a feed for
-      # Rook::Ingest.load.
+      # Rook::Ingest.load. +supplied_elements+ (rook#158) is the data
+      # elements of the mappings with at least one active file in this run,
+      # no failed file in this run's log and no missing period, in
+      # Rook::SourceCoverage::ELEMENTS order: a mapping with no file loaded,
+      # a failed file or a missing week supplies nothing.
       class Run
         attr_reader :source, :log, :ledger
 
-        def initialize(source:, log:, ledger:, resources:)
+        def initialize(source:, log:, ledger:, resources:, mappings:)
           @source = source
           @log = log
           @ledger = ledger
           @resources = resources.freeze
+          @mappings = mappings
         end
 
         def each_resource(&block)
           return enum_for(:each_resource) unless block
 
           @resources.each(&block)
+        end
+
+        def supplied_elements
+          complete = @mappings.select { |mapping| complete?(mapping.name) }
+          Rook::SourceCoverage.ordered(complete.flat_map(&:supplied_elements))
+        end
+
+        private
+
+        def complete?(name)
+          !log.active(name).empty? &&
+            log.entries.none? { |entry| entry.status == :failed && entry.mapping == name } &&
+            log.missing_periods.none? { |gap| gap[:mapping] == name }
         end
       end
 
@@ -237,7 +257,7 @@ module Rook
           folder: File.realpath(@folder), found: names, entries: ordered_entries,
           active: @active, missing_periods: @gaps
         )
-        Run.new(source: @source, log: log, ledger: @ledger.with(@added), resources: resources)
+        Run.new(source: @source, log: log, ledger: @ledger.with(@added), resources: resources, mappings: @mappings)
       end
 
       private

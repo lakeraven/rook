@@ -3,6 +3,7 @@
 require "date"
 require "yaml"
 require_relative "supplemental_vocabulary"
+require "rook/source_coverage"
 
 module Rook
   module Ingest
@@ -37,6 +38,8 @@ module Rook
     # +procedure+, and +blood_pressure+. A lab reads +value+ and +unit+; other kinds leave those
     # nil. A blood_pressure reads +systolic+, +diastolic+ and +unit+ and
     # shares the encounter entry's patient and date columns. A mapping may mix kinds and still has one entry per kind.
+    # +supplied_elements+ is the data elements its kinds declare in
+    # SUPPLIED_ELEMENTS (rook#158); a kind with no entry supplies nothing.
     #
     # +registration+ (rook#157) is the supplemental registration layout. It
     # reads +identifier_system+, +identifier+, +beneficiary_class+ and
@@ -103,6 +106,16 @@ module Rook
         "procedure" => PROCEDURE_KEYS,
         "blood_pressure" => BLOOD_PRESSURE_KEYS,
         "registration" => REGISTRATION_KEYS
+      }.freeze
+      # The canonical data elements (Rook::SourceCoverage::ELEMENTS) each
+      # resource kind supplies (rook#158). A kind with no entry supplies
+      # nothing. A report extract never supplies registration elements.
+      SUPPLIED_ELEMENTS = {
+        "encounter" => [ "encounters" ].freeze,
+        "encounter_diagnosis" => [ "diagnoses" ].freeze,
+        "lab" => [ "lab-results" ].freeze,
+        "procedure" => [ "procedures" ].freeze,
+        "blood_pressure" => [ "vital-signs" ].freeze
       }.freeze
       # Every codes value on a lab or procedure system column must be this URI.
       LAB_SYSTEM_URI = "http://loinc.org"
@@ -172,6 +185,12 @@ module Rook
 
       def columns
         @names
+      end
+
+      # The data elements this mapping's resource kinds supply, per
+      # SUPPLIED_ELEMENTS, in Rook::SourceCoverage::ELEMENTS order.
+      def supplied_elements
+        Rook::SourceCoverage.ordered(@resources.flat_map { |resource| SUPPLIED_ELEMENTS.fetch(resource.kind, []) })
       end
 
       def column_type(name)

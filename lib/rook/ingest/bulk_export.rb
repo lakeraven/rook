@@ -7,6 +7,7 @@ require "time"
 require "uri"
 require "fhir_models"
 require "rook/source_descriptor"
+require "rook/source_coverage"
 require_relative "resource_feed"
 
 module Rook
@@ -18,7 +19,9 @@ module Rook
     # Rook::Ingest.load once with a ResourceFeed. Any failure returns a result
     # whose +resources+ is nil and whose report is +"could not read: ..."+:
     # a partial export is never loaded. +Result+ is frozen. +resources+ is the
-    # array Rook::Ingest.load returned.
+    # array Rook::Ingest.load returned. SUPPLIED_ELEMENTS declares the data
+    # elements an export supplies by resource type (rook#158), and
+    # +Result#supplied_elements+ is what a loaded export carried.
     #
     # The token comes from +token_provider+ (one +call+ per +run+, before any
     # request). This slice does not obtain tokens (#177). A nil, non-String,
@@ -230,9 +233,114 @@ module Rook
       # mutation of the gem list cannot widen or alter this allowlist.
       RESOURCE_TYPES = FHIR::RESOURCES.map { |type| type.dup.freeze }.freeze
 
+      OBSERVATION_CATEGORY_SYSTEM = "http://terminology.hl7.org/CodeSystem/observation-category"
+      # Rook::Crs::Terminology::LOINC and PREGNANCY_STATUS_LOINC, inlined so
+      # ingest does not load the CRS engine; a test keeps them in lockstep.
+      LOINC_SYSTEM = "http://loinc.org"
+      PREGNANCY_STATUS_CODE = "82810-3"
+
+      # The canonical data elements (Rook::SourceCoverage::ELEMENTS) each
+      # resource type supplies (rook#158). Condition is keyed further by
+      # :category, the code of its first category's first coding (whatever
+      # its system), as the engine splits visit diagnoses from the problem
+      # list. Observation is keyed further: :category by its
+      # OBSERVATION_CATEGORY_SYSTEM code, and :code by [system, code] of its
+      # first code coding, because the engine reads the pregnancy-status
+      # Observation by that code whatever its category. An Observation
+      # supplies the union of both. A type, category or code with no entry
+      # supplies nothing. A vendor export is never the declared source of the
+      # IHS registration elements, even when a Patient carries them.
+      SUPPLIED_ELEMENTS = {
+        "Patient" => [ "patient-demographics" ].freeze,
+        "Encounter" => [ "encounters" ].freeze,
+        "Condition" => {
+          category: {
+            "encounter-diagnosis" => [ "diagnoses" ].freeze,
+            "problem-list-item" => [ "problem-list" ].freeze
+          }.freeze
+        }.freeze,
+        "AllergyIntolerance" => [ "allergies" ].freeze,
+        "Procedure" => [ "procedures" ].freeze,
+        "Immunization" => [ "immunizations" ].freeze,
+        "Observation" => {
+          category: {
+            "laboratory" => [ "lab-results" ].freeze,
+            "vital-signs" => [ "vital-signs" ].freeze,
+            "survey" => [ "screenings" ].freeze,
+            "exam" => [ "screenings" ].freeze
+          }.freeze,
+          code: {
+            [ LOINC_SYSTEM, PREGNANCY_STATUS_CODE ].freeze => [ "pregnancy-status" ].freeze
+          }.freeze
+        }.freeze
+      }.freeze
+
+      # The data elements of the resources present (resource Hashes as
+      # Rook::Ingest.load returns them), per SUPPLIED_ELEMENTS, in
+      # Rook::SourceCoverage::ELEMENTS order.
+      def self.supplied_elements(resources)
+        Rook::SourceCoverage.ordered(resources.flat_map { |resource| resource_elements(resource) })
+      end
+
+      def self.resource_elements(resource)
+        type = resource["resourceType"]
+        declared = SUPPLIED_ELEMENTS.fetch(type, [])
+        case type
+        when "Condition" then condition_category_elements(resource, declared.fetch(:category))
+        when "Observation"
+          observation_category_elements(resource, declared.fetch(:category)) +
+            observation_code_elements(resource, declared.fetch(:code))
+        else declared
+        end
+      end
+      private_class_method :resource_elements
+
+      def self.condition_category_elements(resource, table)
+        categories = resource["category"]
+        coding = first_coding(categories.is_a?(Array) ? categories.first : nil)
+        coding ? table.fetch(coding["code"], []) : []
+      end
+      private_class_method :condition_category_elements
+
+      def self.observation_category_elements(resource, table)
+        categories = resource["category"]
+        return [] unless categories.is_a?(Array)
+
+        categories.flat_map do |category|
+          codings(category).flat_map do |coding|
+            next [] unless coding["system"] == OBSERVATION_CATEGORY_SYSTEM
+
+            table.fetch(coding["code"], [])
+          end
+        end
+      end
+      private_class_method :observation_category_elements
+
+      def self.observation_code_elements(resource, table)
+        coding = first_coding(resource["code"])
+        coding ? table.fetch([ coding["system"], coding["code"] ], []) : []
+      end
+      private_class_method :observation_code_elements
+
+      # coding[0] of a CodeableConcept Hash when it is a Hash; nil otherwise.
+      def self.first_coding(concept)
+        codings = concept.is_a?(Hash) ? concept["coding"] : nil
+        coding = codings.is_a?(Array) ? codings.first : nil
+        coding.is_a?(Hash) ? coding : nil
+      end
+      private_class_method :first_coding
+
+      # The Hash codings of a CodeableConcept Hash; [] for anything else.
+      def self.codings(concept)
+        codings = concept.is_a?(Hash) ? concept["coding"] : nil
+        codings.is_a?(Array) ? codings.grep(Hash) : []
+      end
+      private_class_method :codings
+
       # Immutable outcome of one +run+. +loaded?+ is true only when +error+
       # is nil. On failure +resources+, +patient_count+, and
-      # +transaction_time+ are nil.
+      # +transaction_time+ are nil. +supplied_elements+ is
+      # BulkExport.supplied_elements of +resources+ when loaded, [] otherwise.
       class Result
         attr_reader :resources, :patient_count, :transaction_time, :error, :report, :provenance
 
@@ -248,6 +356,10 @@ module Rook
 
         def loaded?
           error.nil?
+        end
+
+        def supplied_elements
+          loaded? ? BulkExport.supplied_elements(resources) : []
         end
       end
 
