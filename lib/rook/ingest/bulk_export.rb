@@ -133,18 +133,40 @@ module Rook
     # is invalid. A non-empty array fails with "manifest lists deleted
     # resources, which this slice does not apply".
     #
-    # +max_wait+ is a finite non-negative number. It caps the total
-    # Retry-After delay. The run fails with "timed out" before sleeping past
-    # that cap. A missing or unparseable Retry-After (including an HTTP-date,
-    # which this slice does not parse) waits 5 seconds. A value below 1 waits
-    # 1 second. A 3xx is a failure and is not followed.
+    # +types+ is the list of resource types to export. It defaults to
+    # +DEFAULT_TYPES+, the types the measures read. It must be a non-empty
+    # Array of unique Strings from +RESOURCE_TYPES+, must include +Patient+,
+    # and must not include +OperationOutcome+; otherwise the constructor
+    # raises ArgumentError. The kick-off sends it as one +_type+ parameter,
+    # comma-separated, in the given order. A manifest +output+ entry of any
+    # other type fails while the manifest is validated, before any download,
+    # with +"output N (Type) was not requested"+. +provenance[:types]+ is the
+    # frozen requested list, on success and on failure.
+    #
+    # A kick-off or status poll answered 429 or 503 means the server is busy.
+    # Its body is ignored. Rook waits the Retry-After delay, logs
+    # "bulk export: server busy (<status>), waiting <n>s", and sends the same
+    # request again with the same headers. Downloads are not retried: a busy
+    # download fails like any other non-200 download.
+    #
+    # +max_wait+ is a finite non-negative number. It caps the total wait of
+    # one +run+: every Retry-After delay, whether from a 202 poll or from a
+    # busy kick-off or poll, counts against the same budget. The run fails
+    # with "timed out waiting for the export" before a wait would push the
+    # total past that cap, so it never sleeps past it. Retry-After is either
+    # delay-seconds (digits only) or an HTTP-date. An HTTP-date waits the
+    # whole seconds from +clock.call+ to that date, rounded up; a clock that
+    # raises or returns a non-Time fails the run by class only. A missing or
+    # unparseable Retry-After waits 5 seconds. A delay below 1 (including a
+    # date at or before the clock) waits 1 second. A 3xx is a failure and is
+    # not followed.
     #
     # Not handled in this slice: obtaining tokens (#177), +$export+ job
-    # DELETE/cancel, +_type+ filters, streaming large files to disk, applying
-    # manifest +deleted+ entries, retrying HTTP 429 or 503, HTTP-date
-    # Retry-After, an overall wall-clock deadline and request-count cap,
-    # checking the manifest +request+ against the kick-off, and verifying
-    # chunked downloads without a manifest +count+ (they fail closed today).
+    # DELETE/cancel, streaming large files to disk, applying manifest
+    # +deleted+ entries, retrying downloads, an overall wall-clock deadline
+    # and request-count cap, checking the manifest +request+ against the
+    # kick-off, and verifying chunked downloads without a manifest +count+
+    # (they fail closed today).
     # The default transport is Net::HTTP with open and read timeouts and
     # default TLS verification. It passes the unbracketed hostname to
     # Net::HTTP and does not follow redirects. Specs inject a transport;
@@ -153,6 +175,13 @@ module Rook
       DEFAULT_MAX_WAIT = 3600
       DEFAULT_RETRY_AFTER = 5
       MIN_RETRY_AFTER = 1
+      # Statuses that mean the server is busy; the request is sent again.
+      BUSY_STATUSES = [ 429, 503 ].freeze
+      # Resource types the measures read. Requested by default via +_type+.
+      DEFAULT_TYPES = %w[
+        Patient Encounter Condition Observation Procedure Immunization
+        MedicationRequest Location Organization Practitioner
+      ].map(&:freeze).freeze
       # Manifest transactionTime may lead the clock by at most this many seconds.
       MAX_FUTURE_SKEW = 300
       MAX_NAMED_ISSUE_CODES = 5
@@ -369,9 +398,26 @@ module Rook
       # Transport failure whose message is the original exception class only.
       class TransportError < StandardError; end
 
+      # Total seconds waited in one +run+, against +max_wait+. A new budget is
+      # made per run, so a BulkExport run again starts from zero.
+      class WaitBudget
+        def initialize(limit)
+          @limit = limit
+          @spent = 0
+        end
+
+        def allows?(seconds)
+          @spent + seconds <= @limit
+        end
+
+        def spend(seconds)
+          @spent += seconds
+        end
+      end
+
       def initialize(base_url:, group_id:, source:, token_provider:,
         transport: HttpTransport.new, sleeper: Kernel.method(:sleep),
-        logger: nil, max_wait: DEFAULT_MAX_WAIT, clock: -> { Time.now })
+        logger: nil, max_wait: DEFAULT_MAX_WAIT, clock: -> { Time.now }, types: DEFAULT_TYPES)
         @base_url = normalize_base_url(base_url)
         @origin = origin_of(URI.parse(@base_url))
         @group_id = validate_group_id(group_id)
@@ -382,6 +428,7 @@ module Rook
         @logger = logger
         @max_wait = validate_max_wait(max_wait)
         @clock = validate_clock(clock)
+        @types = validate_types(types)
       end
 
       def run(since: nil)
@@ -451,8 +498,9 @@ module Rook
       private
 
       def execute(since, token)
-        status_url = request_kickoff(token, since)
-        manifest = poll_status(status_url, token, since)
+        budget = WaitBudget.new(@max_wait)
+        status_url = request_kickoff(token, since, budget)
+        manifest = poll_status(status_url, token, since, budget)
         resources = download_all(manifest, token)
         commit(resources, manifest.fetch(:transaction_time), since)
       end
@@ -470,8 +518,8 @@ module Rook
         token.is_a?(String) && !token.strip.empty? && !token.match?(TOKEN_BREAK)
       end
 
-      def request_kickoff(token, since)
-        response = get(kickoff_url(since), kickoff_headers(token))
+      def request_kickoff(token, since, budget)
+        response = get_when_not_busy(kickoff_url(since), kickoff_headers(token), budget)
         fail!(kickoff_error(response)) unless response.status == 202
 
         location = header(response.headers, "content-location")
@@ -487,7 +535,7 @@ module Rook
       end
 
       def kickoff_url(since)
-        params = [ [ "_outputFormat", NDJSON_MEDIA ] ]
+        params = [ [ "_outputFormat", NDJSON_MEDIA ], [ "_type", @types.join(",") ] ]
         params << [ "_since", since ] if since
         "#{@base_url}/Group/#{escape_path_segment(@group_id)}/$export?#{URI.encode_www_form(params)}"
       end
@@ -509,19 +557,15 @@ module Rook
         "kick-off failed"
       end
 
-      def poll_status(status_url, token, since)
-        waited = 0
+      def poll_status(status_url, token, since, budget)
         loop do
-          response = get(status_url, status_headers(token))
+          response = get_when_not_busy(status_url, status_headers(token), budget)
           case response.status
           when 200
             return accept_manifest(response.body, since)
           when 202
             seconds = retry_after_seconds(response.headers)
-            fail!("timed out waiting for the export") if waited + seconds > @max_wait
-            log("bulk export: export in progress, waiting #{seconds}s")
-            wait(seconds)
-            waited += seconds
+            wait_within_budget(budget, seconds, "bulk export: export in progress, waiting #{seconds}s")
           else
             fail!(status_error(response))
           end
@@ -545,14 +589,48 @@ module Rook
         "status poll failed"
       end
 
+      # Send the same request, with the same headers, until the answer is not
+      # 429 or 503. A busy answer's body is ignored; its Retry-After delay is
+      # waited within the run's budget.
+      def get_when_not_busy(url, headers, budget)
+        loop do
+          response = get(url, headers)
+          return response unless BUSY_STATUSES.include?(response.status)
+
+          seconds = retry_after_seconds(response.headers)
+          wait_within_budget(budget, seconds, "bulk export: server busy (#{response.status}), waiting #{seconds}s")
+        end
+      end
+
+      # Checked before sleeping, so a large delay never starts.
+      def wait_within_budget(budget, seconds, message)
+        fail!("timed out waiting for the export") unless budget.allows?(seconds)
+
+        log(message)
+        wait(seconds)
+        budget.spend(seconds)
+      end
+
       def retry_after_seconds(headers)
         raw = header(headers, "retry-after")
         return DEFAULT_RETRY_AFTER if raw.nil?
 
         text = raw.strip
-        return DEFAULT_RETRY_AFTER unless text.match?(/\A-?\d+\z/)
+        return at_least_min_retry(Integer(text, 10)) if text.match?(/\A-?\d+\z/)
 
-        seconds = Integer(text, 10)
+        date = http_date(text)
+        return DEFAULT_RETRY_AFTER if date.nil?
+
+        at_least_min_retry((date.to_r - current_time.to_r).ceil)
+      end
+
+      def http_date(text)
+        Time.httpdate(text)
+      rescue ArgumentError
+        nil
+      end
+
+      def at_least_min_retry(seconds)
         seconds < MIN_RETRY_AFTER ? MIN_RETRY_AFTER : seconds
       end
 
@@ -653,6 +731,7 @@ module Rook
         type = entry["type"]
         fail!("output #{index} type is invalid") unless resource_type?(type)
         fail!("output #{index} (#{type}) is an error file") if type == "OperationOutcome"
+        fail!("output #{index} (#{type}) was not requested") unless @types.include?(type)
 
         url = entry["url"]
         fail!("output #{index} (#{type}) url is invalid") unless url.is_a?(String) && http_url?(url)
@@ -840,6 +919,7 @@ module Rook
           group_id: frozen_copy(@group_id),
           since: frozen_copy(since),
           transaction_time: frozen_copy(transaction_time),
+          types: @types,
           status: status
         }.freeze
       end
@@ -897,6 +977,20 @@ module Rook
         end
 
         token_provider
+      end
+
+      def validate_types(types)
+        unless types.is_a?(Array) && !types.empty? && types.all? { |type| requestable_type?(type) }
+          raise ArgumentError, "types must be a non-empty Array of FHIR resource type names"
+        end
+        raise ArgumentError, "types must not repeat a type" unless types.uniq.length == types.length
+        raise ArgumentError, "types must include Patient" unless types.include?("Patient")
+
+        types.map { |type| type.dup.freeze }.freeze
+      end
+
+      def requestable_type?(type)
+        resource_type?(type) && type != "OperationOutcome"
       end
 
       def validate_clock(clock)
