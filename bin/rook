@@ -1,0 +1,8 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+# The Rook site runner (ADR 0003). See docs/runner/desktop.md.
+$LOAD_PATH.unshift File.expand_path("../lib", __dir__)
+require "rook/runner"
+
+exit Rook::Runner::CLI.start(ARGV)

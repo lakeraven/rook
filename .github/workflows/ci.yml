@@ -26,6 +26,22 @@ jobs:
 
   test:
     runs-on: ubuntu-latest
+    # The runner's PostgreSQL publisher is tested against a throwaway database
+    # (test/runner/publishers_test.rb). Synthetic rows only.
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: rook_runner
+          POSTGRES_PASSWORD: ci-only
+          POSTGRES_DB: rook_site
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U rook_runner -d rook_site"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      ROOK_RUNNER_TEST_DB: "host=localhost port=5432 dbname=rook_site user=rook_runner"
+      PGPASSWORD: ci-only
     steps:
       - uses: actions/checkout@v4
       - name: Set up Ruby
