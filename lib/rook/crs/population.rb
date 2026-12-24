@@ -103,10 +103,16 @@ module Rook
         # Records are keyed by the id's text, but ids are exact: Patients 1 and
         # "1" are two patients, and no reference can say which one it means.
         # Such a key keeps one record, could-not-determine (fail closed).
+        # Copies sharing a key collapse into one record built from the last;
+        # if any copy is supplemental-undetermined, so is the record, whatever
+        # the order (fail closed).
         patients = (by_type["Patient"] || []).reject { |p| p.fetch("id").to_s.empty? }
         records = patients.group_by { |p| p.fetch("id").to_s }.transform_values do |same_key|
           record = PatientRecord.new(same_key.last)
-          record.mark_undetermined! if same_key.map { |p| p.fetch("id") }.uniq.size > 1
+          if same_key.map { |p| p.fetch("id") }.uniq.size > 1 ||
+             same_key.any? { |p| PatientRecord.supplemental_undetermined?(p) }
+            record.mark_undetermined!
+          end
           record
         end
         {
