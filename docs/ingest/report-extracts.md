@@ -16,6 +16,11 @@ vitals mappings are `etc/report_mappings/samples/labs.csv`,
 `etc/report_mappings/samples/vitals.csv` (a header and two synthetic rows
 each, patient ids `pt-0001` and `pt-0002`).
 
+The standard supplemental registration file is read by the same
+`TabularFeed` through a `registration` mapping, but on the `:supplemental`
+channel and joined to Patients by identifier; see
+[supplemental-file.md](supplemental-file.md).
+
 ## Mapping file
 
 `ReportMapping.load` reads the file with `File.binread`, forces UTF-8, and

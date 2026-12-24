@@ -4,6 +4,7 @@ require "date"
 
 require "rook/crs/terminology"
 require "rook/site_profile"
+require "rook/ingest/supplemental_vocabulary"
 require "rook/extracted_evidence"
 
 module Rook
@@ -99,8 +100,21 @@ module Rook
         by_type = resources.group_by { |r| r["resourceType"] }
         # A Patient with a blank or nil id gets no record: no reference can
         # resolve to it, so nothing attaches to it and it joins no membership.
+        # Records are keyed by the id's text, but ids are exact: Patients 1 and
+        # "1" are two patients, and no reference can say which one it means.
+        # Such a key keeps one record, could-not-determine (fail closed).
+        # Copies sharing a key collapse into one record built from the last;
+        # if any copy is supplemental-undetermined, so is the record, whatever
+        # the order (fail closed).
         patients = (by_type["Patient"] || []).reject { |p| p.fetch("id").to_s.empty? }
-        records = patients.to_h { |p| [ p.fetch("id").to_s, PatientRecord.new(p) ] }
+        records = patients.group_by { |p| p.fetch("id").to_s }.transform_values do |same_key|
+          record = PatientRecord.new(same_key.last)
+          if same_key.map { |p| p.fetch("id") }.uniq.size > 1 ||
+             same_key.any? { |p| PatientRecord.supplemental_undetermined?(p) }
+            record.mark_undetermined!
+          end
+          record
+        end
         {
           "Encounter" => :add_encounter, "Condition" => :add_condition,
           "Observation" => :add_observation, "Procedure" => :add_procedure,
@@ -157,7 +171,14 @@ module Rook
         @procedures = []
         @immunizations = []
         @allergy_intolerances = []
-        @undetermined = false
+        @undetermined = self.class.supplemental_undetermined?(patient)
+      end
+
+      # True when the supplemental join marked the Patient: no supplemental
+      # registration row resolved to it, so its registration facts are unknown.
+      # A lone Hash extension (not an Array) is read too: fail closed.
+      def self.supplemental_undetermined?(patient)
+        marked?(patient, Rook::Ingest::SupplementalJoin::UNDETERMINED_EXTENSION)
       end
 
       # Cancelled / entered-in-error visits never count (CRS does not count
@@ -178,20 +199,32 @@ module Rook
       end
 
       # True when a counted Encounter carries the site profile's undetermined
-      # marker: its clinic or class could not be derived, so the patient is
-      # neither in nor out of any measure and is held out of all of them.
+      # marker (its clinic or class could not be derived), or the Patient
+      # carries the supplemental join's undetermined marker. Either way the
+      # patient is neither in nor out of any measure and is held out of all
+      # of them.
       def undetermined?
         @undetermined == true
       end
 
+      # Holds the patient out of every measure: its facts cannot be known.
+      def mark_undetermined!
+        @undetermined = true
+      end
+
       def self.undetermined_encounter?(encounter)
-        # A lone Hash extension (not an Array) is read too: fail closed.
-        extensions = encounter["extension"]
+        marked?(encounter, Rook::SiteProfile::UNDETERMINED_EXTENSION)
+      end
+
+      # A lone Hash extension (not an Array) is read too: fail closed.
+      def self.marked?(resource, url)
+        extensions = resource["extension"]
         extensions = [ extensions ] if extensions.is_a?(Hash)
         extensions.is_a?(Array) && extensions.any? do |entry|
-          entry.is_a?(Hash) && entry["url"] == Rook::SiteProfile::UNDETERMINED_EXTENSION
+          entry.is_a?(Hash) && entry["url"] == url
         end
       end
+      private_class_method :marked?
 
       def add_condition(r) = @conditions << r
       def add_observation(r) = @observations << r
