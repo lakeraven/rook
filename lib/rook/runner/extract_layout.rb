@@ -78,12 +78,16 @@ module Rook
         table = parse(text)
         header_index = header_row_index(table)
         positions = locate_columns(table[header_index])
+        last_position = positions.values.max
         rows = []
         seen_keys = {}
         table.drop(header_index + 1).each_with_index do |cells, offset|
           next if cells.all? { |c| c.nil? || c.strip.empty? }
 
           row_number = offset + 1
+          if cells.size <= last_position
+            raise RejectedFile.new("row #{row_number}: fewer cells than the header (the line may be cut short)", row: row_number)
+          end
           row = convert_row(cells, positions, row_number)
           if @key
             key_value = row[@key]
@@ -154,6 +158,8 @@ module Rook
         text = bytes.force_encoding(Encoding::UTF_8)
         text = bytes.dup.force_encoding(Encoding::Windows_1252).encode(Encoding::UTF_8) unless text.valid_encoding?
         text
+      rescue EncodingError
+        raise RejectedFile, "the file is not UTF-8 or Windows-1252"
       rescue SystemCallError => e
         raise RejectedFile, "could not read the file (#{e.class.name.split('::').last})"
       end

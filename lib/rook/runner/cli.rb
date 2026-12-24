@@ -41,6 +41,11 @@ module Rook
       rescue SiteConfig::ConfigError, ExtractLayout::InvalidLayoutError => e
         @err.puts "configuration error: #{e.message}"
         CONFIG_ERROR
+      rescue StandardError => e
+        # Anything unexpected is a run that could not finish (2), never Ruby's
+        # default exit 1, which a scheduler would read as a partial load.
+        @err.puts "#{command} failed: #{describe_error(e)}"
+        FAILED
       end
 
       private
@@ -60,26 +65,23 @@ module Rook
         print_statuses(statuses)
         code = exit_code(statuses)
         if code == FAILED
-          log_run(publisher, config, started, code, statuses)
           @out.puts "load: nothing published; the previous tables are unchanged"
+          log_run(publisher, config, started, code, statuses)
           return code
         end
 
         report = WeeklyProviderReport.new(encounters: data["encounters"], appointments: data["appointments"], rules: config.rules)
         tables = Tables.build(report, data, statuses)
-        where = publisher.publish(tables)
-        log_run(publisher, config, started, code, statuses)
+        begin
+          where = publisher.publish(tables)
+        rescue StandardError => e
+          @err.puts "load failed: #{describe_error(e)}; the previous tables are unchanged"
+          return FAILED
+        end
         print_comparison(tables)
         @out.puts "load: published #{tables.size} tables to #{where}"
+        log_run(publisher, config, started, code, statuses)
         code
-      rescue SystemCallError, PostgresPublisher::PublishError => e
-        @err.puts "load failed: #{e.message}; the previous tables are unchanged"
-        FAILED
-      rescue StandardError => e
-        raise unless defined?(PG::Error) && e.is_a?(PG::Error)
-
-        @err.puts "load failed: database error (#{e.class.name.split('::').last}); the previous tables are unchanged"
-        FAILED
       end
 
       def status(config)
@@ -117,7 +119,25 @@ module Rook
         OK
       end
 
+      # The run log is written after the tables. When it cannot be written,
+      # the tables (or their absence) stand and only the log is missing a line.
       def log_run(publisher, config, started, code, statuses)
+        write_run_log(publisher, config, started, code, statuses)
+      rescue StandardError => e
+        @err.puts "warning: the run log could not be written (#{describe_error(e)}); the tables above stand as reported"
+      end
+
+      def describe_error(error)
+        if defined?(PG::Error) && error.is_a?(PG::Error)
+          "database error (#{error.class.name.split('::').last})"
+        elsif error.is_a?(SystemCallError) || error.is_a?(PostgresPublisher::PublishError)
+          error.message
+        else
+          error.class.name.split("::").last
+        end
+      end
+
+      def write_run_log(publisher, config, started, code, statuses)
         publisher.append_run_log(
           started_at: started.iso8601, finished_at: Time.now.iso8601, site: config.site, command: "load",
           exit_code: code, files_loaded: statuses.count { |s| s.status == "loaded" },

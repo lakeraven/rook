@@ -9,8 +9,9 @@ What it does today:
 - Reads every CSV file in each configured folder through a declared layout.
   It only reads the folders; it never moves, renames or deletes a file.
 - Checks each file whole before using it. A renamed or missing column, a bad
-  date or number, or a repeated row key rejects that file and names the column
-  and row. The message never repeats the cell's contents.
+  date or number, a repeated row key, a row cut short, or text that is neither
+  UTF-8 nor Windows-1252 rejects that file and names the column and row. The
+  message never repeats the cell's contents.
 - Computes completed visits, no-shows and work RVUs per provider per week
   (Monday to Sunday).
 - Compares them with the numbers the site already published, when those are
@@ -99,7 +100,7 @@ bin/rook status site.yml   # show the last run
 |---|---|
 | 0 | every file loaded |
 | 1 | some files rejected, the rest loaded |
-| 2 | nothing loaded for encounters or appointments; previous tables kept |
+| 2 | nothing loaded for encounters or appointments, or the run could not finish; previous tables kept |
 | 3 | configuration error |
 
 A scheduler (Windows Task Scheduler, cron) can run `load` unattended and tell
@@ -121,7 +122,9 @@ The same tables, with the same columns, go to either output: files in
   range.
 
 The run log gets one line per run: `<folder>/run_log.csv`, or the `run_log`
-table.
+table. It is written after the tables; if it cannot be written (the file is
+open in another program), the run warns and keeps its exit code, and the
+tables stand as reported.
 
 The published tables are counts per provider and week. They hold no patient
 identifiers. The extracts they come from do, so the folders must sit on an

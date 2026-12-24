@@ -115,23 +115,30 @@ module Rook
         end
 
         encounters.each do |row|
-          entry = acc[[ self.class.week_start(row["visit_date"]), row["provider_id"].to_s ]]
+          entry = acc[accumulator_key(row)]
           entry[:name] ||= row["provider_name"]
           entry[:department] ||= row["department"]
           entry[:visits] += 1 if row["appt_status"] == completed
         end
         appointments.each do |row|
-          entry = acc[[ self.class.week_start(row["visit_date"]), row["provider_id"].to_s ]]
+          entry = acc[accumulator_key(row)]
           entry[:name] ||= row["provider_name"]
           entry[:no_shows] += 1 if row["appt_status"] == no_show
           entry[:rvus] += (row["work_rvu"] || 0) if row["appt_status"] == completed
         end
 
-        acc.sort.map do |(week, provider_id), e|
+        acc.sort_by { |key, _| key.map(&:to_s) }.map do |(week, provider_id, _name), e|
           ProviderWeek.new(week_start: week, provider_id: provider_id, provider_name: e[:name],
                            department: e[:department], completed_visits: e[:visits],
                            no_shows: e[:no_shows], work_rvus: e[:rvus])
         end
+      end
+
+      # A provider is its ID. Rows with a blank ID are told apart by name, so
+      # two providers missing an ID are never merged into one.
+      def accumulator_key(row)
+        id = row["provider_id"].to_s
+        [ self.class.week_start(row["visit_date"]), id, id.empty? ? row["provider_name"].to_s : nil ]
       end
 
       # Published counts arrive as decimals; show a whole number as one.

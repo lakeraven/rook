@@ -82,6 +82,17 @@ class Rook::Runner::PublishersTest < Minitest::Test
     end
   end
 
+  def test_postgres_drops_check_tables_a_later_run_does_not_publish
+    with_database do |conn, publisher|
+      check = [ { week_start: Date.new(2026, 11, 9), our_all_visits: 12, our_listed_visits: 12, our_not_listed_visits: 0,
+                  published_total: 12, total_check: "Match", exact_all_visits: 12, exact_not_listed_visits: 0 } ]
+      publisher.publish(TABLES.merge("clinic_week_check" => check))
+      publisher.publish(TABLES)
+      assert_nil conn.exec_params("SELECT to_regclass($1) AS t", [ "#{@schema}.clinic_week_check" ]).getvalue(0, 0)
+      refute_nil conn.exec_params("SELECT to_regclass($1) AS t", [ "#{@schema}.clinic_week" ]).getvalue(0, 0)
+    end
+  end
+
   private
 
   def config(publish_yaml)

@@ -30,8 +30,14 @@ module Rook
 
         current = File.join(@folder, CURRENT)
         previous = File.join(@folder, ".previous-#{SecureRandom.hex(6)}")
-        File.rename(current, previous) if File.directory?(current)
-        File.rename(staging, current)
+        moved = File.directory?(current)
+        File.rename(current, previous) if moved
+        begin
+          File.rename(staging, current)
+        rescue SystemCallError
+          File.rename(previous, current) if moved && !File.exist?(current)
+          raise
+        end
         FileUtils.rm_rf(previous)
         current
       ensure

@@ -15,6 +15,7 @@ module Rook
       ROLES = %w[encounters appointments published_provider_week published_clinic_week].freeze
       REQUIRED_ROLES = %w[encounters appointments].freeze
       TOP_KEYS = %w[site sources publish publish_folder rules].freeze
+      SOURCE_KEYS = %w[folder layout].freeze
       PUBLISH_KEYS = {
         "csv" => %w[kind folder],
         "postgres" => %w[kind host port dbname user schema read_role]
@@ -85,6 +86,10 @@ module Rook
         list.to_h do |role, entry|
           raise ConfigError, "sources.#{role}: give a folder and a layout" unless entry.is_a?(Hash)
 
+          unknown_keys = entry.keys - SOURCE_KEYS
+          raise ConfigError, "sources.#{role}: unknown setting #{unknown_keys.first}" unless unknown_keys.empty?
+          raise ConfigError, "sources.#{role}.folder: name the folder" if entry["folder"].to_s.strip.empty?
+
           folder = resolve(entry["folder"].to_s)
           raise ConfigError, "sources.#{role}.folder: folder not found" unless File.directory?(folder)
 
@@ -148,6 +153,9 @@ module Rook
           raise ConfigError, "rules.match_providers_by must be id or name"
         end
         raise ConfigError, "rules.small_count must be a whole number" unless rules["small_count"].is_a?(Integer)
+        unless rules["rvu_tolerance"].is_a?(Numeric) && !rules["rvu_tolerance"].negative?
+          raise ConfigError, "rules.rvu_tolerance must be a number, 0 or more"
+        end
 
         rules.transform_values { |v| v.is_a?(String) ? v.freeze : v }.freeze
       end

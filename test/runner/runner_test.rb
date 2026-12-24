@@ -4,6 +4,7 @@ require "test_helper"
 require "rook/runner"
 require "tmpdir"
 require "stringio"
+require "minitest/mock"
 
 # The site runner on a tiny synthetic site: two providers, two weeks.
 class Rook::Runner::RunnerTest < Minitest::Test
@@ -146,6 +147,88 @@ class Rook::Runner::RunnerTest < Minitest::Test
     code = Rook::Runner::CLI.new(out: StringIO.new, err: err).run([ "load", File.join(@dir, "site.yml") ])
     assert_equal 3, code
     assert_includes err.string, "unknown layout"
+  end
+
+  # --- failure paths ---------------------------------------------------------
+
+  def test_a_row_cut_short_rejects_the_file_and_names_the_row
+    path = write("encounters/e.csv", ENC_HEADER, enc("C1", "11/09/2026", "Completed", "P1"), "C2,SYN0002,11/09/2026,Completed")
+    error = assert_raises(Rook::Runner::ExtractLayout::RejectedFile) { layout("epic_encounter_core").read(path) }
+    assert_equal 2, error.row
+    assert_includes error.message, "fewer cells than the header"
+  end
+
+  def test_a_byte_neither_utf8_nor_windows_1252_rejects_only_that_file
+    seed_site
+    File.binwrite(File.join(@dir, "encounters/z.csv"), "#{ENC_HEADER}
+C99,SYN0001,11/10/2026,Completed,D1,Dept \x81,P1,X\n".b)
+    code, out = cli("load")
+    assert_equal Rook::Runner::CLI::PARTIAL, code
+    assert_match(%r{rejected encounters/z.csv: the file is not UTF-8 or Windows-1252}, out)
+  end
+
+  def test_blank_provider_ids_stay_separate_providers
+    report = Rook::Runner::WeeklyProviderReport.new(
+      encounters: [ erow("2026-11-09", "Completed", nil, name: "Provider, A"), erow("2026-11-09", "Completed", nil, name: "Provider, B"),
+                    erow("2026-11-10", "Completed", nil, name: "Provider, B") ],
+      appointments: [], rules: rules("match_providers_by" => "name")
+    )
+    assert_equal [ [ "Provider, A", 1 ], [ "Provider, B", 2 ] ], report.provider_weeks.map { |r| [ r.provider_name, r.completed_visits ] }.sort
+    checks = report.compare_providers([ pub("2026-11-09", nil, 1, 0, nil, name: "Provider, A"), pub("2026-11-09", nil, 2, 0, nil, name: "Provider, B") ])
+    assert_equal [ "Match", "Match" ], checks.map { |c| c[:visits_check] }
+  end
+
+  def test_a_source_without_a_folder_is_a_configuration_error
+    seed_site
+    File.write(File.join(@dir, "site.yml"), File.read(File.join(@dir, "site.yml")).sub("{ folder: appointments,", "{ fodler: appointments,"))
+    code, out = cli("check")
+    assert_equal Rook::Runner::CLI::CONFIG_ERROR, code
+    assert_includes out, "sources.appointments"
+  end
+
+  def test_a_non_numeric_rvu_tolerance_is_a_configuration_error
+    seed_site
+    File.write(File.join(@dir, "site.yml"), File.read(File.join(@dir, "site.yml")) + "rules: { rvu_tolerance: lots }\n")
+    code, out = cli("load")
+    assert_equal Rook::Runner::CLI::CONFIG_ERROR, code
+    assert_includes out, "rules.rvu_tolerance"
+  end
+
+  def test_an_unexpected_error_exits_failed_not_partial
+    seed_site
+    File.write(File.join(@dir, "site.yml"),
+               File.read(File.join(@dir, "site.yml")).sub("publish_folder: out", "publish: { kind: postgres, host: 127.0.0.1, port: 1, dbname: none }"))
+    code, out = cli("status")
+    assert_equal Rook::Runner::CLI::FAILED, code
+    assert_includes out, "status failed"
+  end
+
+  def test_a_failed_swap_puts_the_previous_tables_back
+    seed_site
+    assert_equal 0, cli("load").first
+    before = File.read(File.join(@dir, "out/current/provider_week.csv"))
+    real = File.method(:rename)
+    calls = 0
+    fail_second = lambda do |from, to|
+      calls += 1
+      raise Errno::EACCES, to if calls == 2
+
+      real.call(from, to)
+    end
+    code = File.stub(:rename, fail_second) { cli("load").first }
+    assert_equal Rook::Runner::CLI::FAILED, code
+    assert_equal before, File.read(File.join(@dir, "out/current/provider_week.csv"))
+    assert_empty Dir.glob(File.join(@dir, "out/.previous-*"))
+  end
+
+  def test_a_run_log_failure_after_publish_does_not_claim_nothing_changed
+    seed_site
+    FileUtils.mkdir_p(File.join(@dir, "out/run_log.csv"))
+    code, out = cli("load")
+    assert_equal Rook::Runner::CLI::OK, code
+    assert File.exist?(File.join(@dir, "out/current/provider_week.csv"))
+    assert_includes out, "the run log could not be written"
+    refute_includes out, "previous tables are unchanged"
   end
 
   private

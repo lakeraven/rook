@@ -8,8 +8,9 @@ module Rook
     # (ADR 0003, #161). Meant for a database on localhost or a site server.
     #
     # - One transaction per run: every table is dropped, recreated and filled,
-    #   then committed together. A failed run rolls back and leaves the
-    #   previous tables.
+    #   any table this run did not produce is dropped, and all of it is
+    #   committed together. A failed run rolls back and leaves the previous
+    #   tables.
     # - The run log is a table that is appended to, never replaced.
     # - When a read role is configured, it gets USAGE on the schema and SELECT
     #   on each table, and nothing else.
@@ -44,6 +45,9 @@ module Rook
               copy_rows(conn, table, columns.keys, rows)
               conn.exec("GRANT SELECT ON #{table} TO #{ident(conn, @read_role)}") if @read_role
             end
+            # A table this run did not produce (no published numbers this
+            # time) is dropped, so the schema holds exactly this run's set.
+            (Tables::SCHEMA.keys - tables.keys).each { |name| conn.exec("DROP TABLE IF EXISTS #{qualified(conn, name)}") }
           end
         end
         describe
