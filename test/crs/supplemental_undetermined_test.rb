@@ -84,6 +84,61 @@ class SupplementalUndeterminedTest < Minitest::Test
     assert_includes report.memberships.dig(POOR, :denominator), "P1"
   end
 
+  # rook#157: build_records keeps one record per id from the last Patient copy;
+  # if any copy carries the supplemental undetermined marker, the merge must
+  # fail closed (not only when the last copy is marked).
+  def test_duplicate_patient_id_marker_on_first_copy_is_undetermined
+    report = report_for_duplicate_p1(marked_on: :first)
+    assert p1_record(report).undetermined?, "marker on the first copy"
+  end
+
+  def test_duplicate_patient_id_marker_on_first_copy_is_in_undetermined_patients
+    assert_equal [ "P1" ], report_for_duplicate_p1(marked_on: :first).undetermined_patients
+  end
+
+  def test_duplicate_patient_id_marker_on_first_copy_is_in_no_membership
+    report = report_for_duplicate_p1(marked_on: :first)
+    report.memberships.each do |label, populations|
+      refute_includes populations[:denominator], "P1", "#{label} denominator"
+      refute_includes populations[:numerator], "P1", "#{label} numerator"
+    end
+    CANONICAL_LABELS.each do |label|
+      refute report.in_denominator?("P1", label), "#{label} denominator"
+      refute report.in_numerator?("P1", label), "#{label} numerator"
+    end
+  end
+
+  def test_duplicate_patient_id_marker_on_last_copy_is_undetermined
+    report = report_for_duplicate_p1(marked_on: :last)
+    assert p1_record(report).undetermined?, "marker on the last copy"
+  end
+
+  def test_duplicate_patient_id_marker_on_last_copy_is_in_undetermined_patients
+    assert_equal [ "P1" ], report_for_duplicate_p1(marked_on: :last).undetermined_patients
+  end
+
+  def test_duplicate_patient_id_marker_on_last_copy_is_in_no_membership
+    report = report_for_duplicate_p1(marked_on: :last)
+    report.memberships.each do |label, populations|
+      refute_includes populations[:denominator], "P1", "#{label} denominator"
+      refute_includes populations[:numerator], "P1", "#{label} numerator"
+    end
+  end
+
+  def test_duplicate_patient_id_neither_copy_marked_stays_determined
+    report = report_for_duplicate_p1(marked_on: :neither)
+    refute p1_record(report).undetermined?
+    assert_empty report.undetermined_patients
+    assert_includes report.memberships.dig(POOR, :denominator), "P1"
+    assert_includes report.memberships.dig(GOOD, :denominator), "P1"
+  end
+
+  def test_duplicate_patient_id_neighbour_unmarked_stays_determined
+    report = report_for_duplicate_p1(marked_on: :first)
+    refute report.patient_records.find { |record| record.id == "P2" }.undetermined?
+    assert_includes report.memberships.dig(POOR, :denominator), "P2"
+  end
+
   private
 
   # Two qualifying GPRA diabetic patients, P1 and P2, mapped through the
@@ -103,5 +158,32 @@ class SupplementalUndeterminedTest < Minitest::Test
       resource.merge("extension" => resource["extension"] + [ MARKER.dup ])
     end
     Rook::Crs::NationalGpraReport.new(period: PERIOD, resources: resources)
+  end
+
+  # Two Patient resources with the same string id, as after a supplemental join
+  # that could not resolve one row. +marked_on+ is :first, :last, or :neither.
+  def report_for_duplicate_p1(marked_on:, a1c: 7.2)
+    resources = population(a1c: a1c)
+    p1_index = resources.index { |resource| resource["resourceType"] == "Patient" && resource["id"] == "P1" }
+    p1 = resources[p1_index]
+    unmarked = p1.dup
+    marked = p1.merge("extension" => p1["extension"] + [ MARKER.dup ])
+    copies = case marked_on
+    when :first then [ marked, unmarked ]
+    when :last then [ unmarked, marked ]
+    when :neither then [ unmarked.dup, unmarked.dup ]
+    else
+               raise ArgumentError, "marked_on must be :first, :last, or :neither"
+    end
+    resources = resources.dup
+    resources[p1_index] = copies.shift
+    resources.insert(p1_index + 1, *copies)
+    Rook::Crs::NationalGpraReport.new(period: PERIOD, resources: resources)
+  end
+
+  def p1_record(report)
+    records = report.patient_records.select { |record| record.id == "P1" }
+    assert_equal 1, records.size, "one record for duplicate Patient id P1"
+    records.first
   end
 end
