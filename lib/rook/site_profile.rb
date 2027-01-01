@@ -3,6 +3,8 @@
 require "yaml"
 require "rook/crs/terminology"
 require "rook/site_profile/application"
+require "rook/site_profile/validation"
+require "rook/site_profile/beneficiary"
 
 module Rook
   # A versioned YAML map from a non-RPMS site's own codes to the IHS clinic
@@ -39,7 +41,18 @@ module Rook
   # +class+ and is counted on +Application#undetermined+. Determining an
   # encounter drops a prior undetermined extension; leaving one undetermined
   # replaces that extension instead of stacking it.
+  #
+  # An optional +beneficiary+ section (rook#174, see +Beneficiary+) lists
+  # ordered rules, each a +registration_field+ (a Patient extension by +url+,
+  # its value mapped through +values+) or a +roster+ (inline Patient id
+  # entries), that establish a two-digit IHS beneficiary classification.
+  # +apply+ then writes the canonical beneficiary fact with the rule, source,
+  # and version that set it, or fails closed: no canonical fact and a "could
+  # not determine" extension, counted on +Application#beneficiary_undetermined+.
+  # Without the section, Patients are left untouched.
   class SiteProfile
+    include Validation
+
     class InvalidProfileError < StandardError; end
 
     SOURCES = %w[department location encounter_type].freeze
@@ -74,7 +87,7 @@ module Rook
     # Larger files are rejected before they are read.
     MAX_PROFILE_BYTES = 1024 * 1024
 
-    TOP_LEVEL_KEYS = %w[version clinic_map].freeze
+    TOP_LEVEL_KEYS = %w[version clinic_map beneficiary].freeze
     CLINIC_MAP_KEYS = %w[source system entries].freeze
     ENTRY_KEYS = %w[code ihs_clinic service_category].freeze
     CODE_URI_PREFIXES = %w[http:// https:// urn:].freeze
@@ -227,23 +240,28 @@ module Rook
       @source = require_source(clinic_map["source"])
       @system = require_system(clinic_map["system"])
       @by_code = parse_entries(clinic_map["entries"])
+      @beneficiary = Beneficiary.new(data["beneficiary"], @version) if data.key?("beneficiary")
     end
 
     def apply(resources)
       raise ArgumentError, "resources must be an Array" unless resources.is_a?(Array)
 
       counts = Hash.new(0)
+      beneficiary_counts = Hash.new(0)
       applied = resources.map do |resource|
         copy = deep_copy(resource)
         mark = apply_resource(copy)
         counts[mark] += 1 if mark
+        reason = apply_beneficiary(copy)
+        beneficiary_counts[reason] += 1 if reason
         copy
       end
 
       Application.new(
         version: @version,
         resources: applied,
-        undetermined: undetermined_list(counts)
+        undetermined: undetermined_list(counts),
+        beneficiary_undetermined: beneficiary_undetermined_list(beneficiary_counts)
       )
     end
 
@@ -255,13 +273,6 @@ module Rook
       end
 
       value
-    end
-
-    def require_known_keys(entry, allowed, what)
-      unknown = entry.keys - allowed
-      return if unknown.empty?
-
-      raise InvalidProfileError, "unknown #{what} key #{unknown.first.inspect}"
     end
 
     def require_source(value)
@@ -280,16 +291,6 @@ module Rook
       end
 
       value.dup.freeze
-    end
-
-    def absolute_uri?(uri)
-      return false unless uri.is_a?(String)
-
-      prefix = CODE_URI_PREFIXES.find { |candidate| uri.start_with?(candidate) }
-      return false unless prefix
-      return false if uri.delete_prefix(prefix).empty?
-
-      !uri.match?(/[[:space:]]/) && !uri.match?(OTHER_CHAR)
     end
 
     def parse_entries(raw)
@@ -338,22 +339,6 @@ module Rook
       value.dup.freeze
     end
 
-    # +invisible+ rejects +\p{C}+ (control, format, private use, unassigned,
-    # surrogate) and the line and paragraph separators. Used for the profile version and entry codes.
-    def freeze_token(value, what, invisible: false)
-      unless value.is_a?(String) && !value.empty?
-        raise InvalidProfileError, "#{what} must be a non-empty string"
-      end
-      if value.match?(EDGE_WHITESPACE)
-        raise InvalidProfileError, "#{what} must not have leading or trailing whitespace"
-      end
-      if invisible && value.match?(OTHER_CHAR)
-        raise InvalidProfileError, "#{what} must not contain an invisible character"
-      end
-
-      value.dup.freeze
-    end
-
     def apply_resource(resource)
       return unless encounter?(resource)
 
@@ -367,6 +352,14 @@ module Rook
         write_undetermined(resource, reason)
         [ reason, code ]
       end
+    end
+
+    # Patients only, and only when the profile has a beneficiary section.
+    def apply_beneficiary(resource)
+      return unless @beneficiary
+      return unless resource.is_a?(Hash) && resource["resourceType"] == "Patient"
+
+      @beneficiary.apply(resource)
     end
 
     def encounter?(resource)
@@ -517,13 +510,6 @@ module Rook
       end
     end
 
-    # A lone Hash extension reads as a one-element list; anything but a Hash
-    # or Array is nil.
-    def extension_list(extensions)
-      extensions = [ extensions ] if extensions.is_a?(Hash)
-      extensions.is_a?(Array) ? extensions : nil
-    end
-
     def undetermined_extension?(entry)
       entry.is_a?(Hash) && entry["url"] == UNDETERMINED_EXTENSION
     end
@@ -580,6 +566,11 @@ module Rook
         Undetermined.new(code: code&.dup&.freeze, reason: reason, count: count)
       end
       rows.sort_by { |row| [ row.reason, row.code.nil? ? 0 : 1, row.code.to_s ] }.freeze
+    end
+
+    def beneficiary_undetermined_list(counts)
+      counts.map { |reason, count| BeneficiaryUndetermined.new(reason: reason, count: count) }
+            .sort_by(&:reason).freeze
     end
 
     def deep_copy(object)
