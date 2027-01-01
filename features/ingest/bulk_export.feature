@@ -24,3 +24,21 @@ Feature: Bulk FHIR $export into Rook
   Scenario: The token is never logged
     When Rook runs a group-level $export that fails
     Then no log line or error message contains the test token
+
+  Scenario: The kick-off asks only for the resource types the measures need
+    When Rook runs a group-level $export
+    Then the kick-off request carries _type "Patient,Encounter,Condition,Observation,Procedure,Immunization,MedicationRequest,Location,Organization,Practitioner"
+
+  Scenario: A busy server is polled again after Retry-After
+    Given the status poll answers 429 with Retry-After 2 once
+    When Rook runs a group-level $export
+    Then Rook waited 2 seconds before polling again
+    And Rook holds the 3 patients' resources from source channel "primary_fhir"
+
+  Scenario: A server that stays busy past the wait limit loads nothing
+    Given the status poll answers 503 with Retry-After 2 every time
+    And the export may wait at most 5 seconds
+    When Rook runs a group-level $export
+    Then the load fails naming "timed out"
+    And Rook holds no resources from this export
+    And the report says "could not read", not 0 patients

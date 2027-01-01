@@ -931,15 +931,6 @@ class Rook::Ingest::BulkExportTest < Minitest::Test
     assert_empty fake.requests
   end
 
-  def test_status_poll_429_fails_without_second_poll
-    fake = server
-    fake.configure_status_rate_limited(retry_after: 1)
-    result = run_export(fake)
-
-    assert_failure(result)
-    assert_equal 1, fake.status_poll_requests.size
-  end
-
   def test_ipv6_base_url_loads_when_status_and_outputs_share_origin
     fake = server(base_url: "https://[2001:db8::1]/r4", patient_count: 1)
     result = run_export(fake)
@@ -1213,12 +1204,469 @@ class Rook::Ingest::BulkExportTest < Minitest::Test
     end
   end
 
+  # --- rook#64 second slice: _type on the kick-off -------------------------
+
+  EXPECTED_DEFAULT_TYPES = %w[
+    Patient Encounter Condition Observation Procedure Immunization
+    MedicationRequest Location Organization Practitioner
+  ].freeze
+
+  INVALID_TYPES_CASES = {
+    nil: nil,
+    not_an_array: "Patient",
+    empty: [],
+    non_string: [ "Patient", :Observation ],
+    unknown_resource_type: %w[Patient NotAType],
+    lowercase_resource_type: %w[patient],
+    duplicate: %w[Patient Observation Patient],
+    operation_outcome: %w[Patient OperationOutcome],
+    without_patient: %w[Observation Condition]
+  }.freeze
+
+  def test_default_types_constant_is_frozen_list_in_order
+    types = Rook::Ingest::BulkExport::DEFAULT_TYPES
+
+    assert_equal EXPECTED_DEFAULT_TYPES, types
+    assert types.frozen?
+    types.each { |type| assert type.frozen?, "#{type} should be frozen" }
+  end
+
+  def test_kickoff_sends_default_types_as_one_type_parameter
+    fake = server
+    result = run_export(fake)
+
+    assert result.loaded?, result.error
+    params = kickoff_query_params(fake.kickoff_requests.first)
+    type_values = params.select { |key, _| key == "_type" }.map(&:last)
+    assert_equal [ EXPECTED_DEFAULT_TYPES.join(",") ], type_values
+    assert_equal [ "application/fhir+ndjson" ],
+      params.select { |key, _| key == "_outputFormat" }.map(&:last)
+    refute(params.any? { |key, _| key == "_since" })
+  end
+
+  def test_kickoff_sends_custom_types_in_given_order
+    fake = server
+    result = run_export(fake, types: %w[Patient Observation])
+
+    assert result.loaded?, result.error
+    params = kickoff_query_params(fake.kickoff_requests.first)
+    assert_equal [ "Patient,Observation" ], params.select { |key, _| key == "_type" }.map(&:last)
+  end
+
+  def test_incremental_kickoff_sends_type_since_and_output_format
+    since = "2026-01-01T00:00:00Z"
+    fake = server
+    result = run_export(fake, since: since)
+
+    assert result.loaded?, result.error
+    params = kickoff_query_params(fake.kickoff_requests.first)
+    assert_equal [ EXPECTED_DEFAULT_TYPES.join(",") ], params.select { |key, _| key == "_type" }.map(&:last)
+    assert_equal [ since ], params.select { |key, _| key == "_since" }.map(&:last)
+    assert_equal [ "application/fhir+ndjson" ],
+      params.select { |key, _| key == "_outputFormat" }.map(&:last)
+  end
+
+  def test_constructor_accepts_custom_valid_types
+    export = build_export(types: %w[Patient Observation])
+
+    assert_instance_of Rook::Ingest::BulkExport, export
+  end
+
+  INVALID_TYPES_CASES.each do |name, value|
+    define_method("test_constructor_rejects_types_#{name}") do
+      # A valid list must be accepted, so the rejection below is about the
+      # value and not about an unknown keyword.
+      build_export(types: %w[Patient Observation])
+
+      error = assert_raises(ArgumentError) { build_export(types: value) }
+      assert_includes error.message, "types"
+      refute_includes error.message, "unknown keyword"
+    end
+  end
+
+  def test_manifest_output_type_not_requested_fails_before_any_download
+    fake = server(observation_per_patient: 1)
+    log = MessageLogger.new
+    result = run_export(fake, types: %w[Patient], logger: log)
+
+    assert_failure(result)
+    assert_includes result.error, "output 2 (Observation) was not requested"
+    assert_empty fake.download_requests
+    assert_equal %w[Patient], result.provenance[:types]
+  end
+
+  def test_manifest_output_type_outside_default_types_fails_before_any_download
+    fake = server
+    fake.configure_additional_output_type("Medication")
+    result = run_export(fake)
+
+    assert_failure(result)
+    assert_includes result.error, "output 2 (Medication) was not requested"
+    assert_empty fake.download_requests
+  end
+
+  def test_invalid_manifest_type_keeps_type_is_invalid_message_with_types
+    fake = server
+    fake.configure_hostile_manifest_output_type
+    result = run_export(fake, types: %w[Patient Observation])
+
+    assert_failure(result)
+    assert_includes result.error, "output 1 type is invalid"
+    refute_includes result.error, "was not requested"
+  end
+
+  def test_operation_outcome_output_keeps_error_file_message_with_types
+    fake = server
+    fake.configure_manifest_operation_outcome_output
+    result = run_export(fake, types: %w[Patient Observation])
+
+    assert_failure(result)
+    assert_includes result.error, "output 1 (OperationOutcome) is an error file"
+    refute_includes result.error, "was not requested"
+    assert_empty fake.download_requests
+  end
+
+  def test_provenance_types_on_success_is_the_requested_list
+    fake = server
+    result = run_export(fake)
+
+    assert result.loaded?, result.error
+    assert_equal EXPECTED_DEFAULT_TYPES, result.provenance[:types]
+    assert result.provenance[:types].frozen?
+  end
+
+  def test_provenance_types_on_failure_is_the_requested_list
+    fake = server
+    fake.configure_kickoff_operation_outcome
+    result = run_export(fake, types: %w[Patient Condition])
+
+    assert_failure(result)
+    assert_equal %w[Patient Condition], result.provenance[:types]
+    assert result.provenance[:types].frozen?
+  end
+
+  # --- rook#64 second slice: busy server (429 / 503) ------------------------
+
+  [ 429, 503 ].each do |code|
+    define_method("test_kickoff_#{code}_is_sent_again_after_retry_after") do
+      fake = server(patient_count: 3)
+      fake.configure_kickoff_busy([ [ code, "2" ] ])
+      waits = []
+      result = run_export(fake, sleeper: ->(sec) { waits << sec })
+
+      assert result.loaded?, result.error
+      assert_equal 3, result.patient_count
+      assert_equal [ 2 ], waits
+      kickoffs = fake.kickoff_requests
+      assert_equal 2, kickoffs.size
+      assert_equal kickoffs.first[:url], kickoffs.last[:url]
+      assert_equal kickoffs.first[:headers], kickoffs.last[:headers]
+      kickoffs.each do |request|
+        assert_equal "Bearer #{TEST_TOKEN}", request[:headers]["authorization"]
+      end
+    end
+
+    define_method("test_status_poll_#{code}_is_polled_again_after_retry_after") do
+      fake = server(patient_count: 3)
+      fake.configure_status_busy([ [ code, "2" ] ])
+      waits = []
+      result = run_export(fake, sleeper: ->(sec) { waits << sec })
+
+      assert result.loaded?, result.error
+      assert_equal 3, result.patient_count
+      assert_equal [ 2 ], waits
+      polls = fake.status_poll_requests
+      assert_equal 2, polls.size
+      assert_equal polls.first[:url], polls.last[:url]
+      assert_equal polls.first[:headers], polls.last[:headers]
+      polls.each do |request|
+        assert_equal "Bearer #{TEST_TOKEN}", request[:headers]["authorization"]
+      end
+    end
+
+    define_method("test_download_#{code}_is_not_retried") do
+      fake = server(patient_count: 3)
+      fake.configure_download_busy(resource_type: "Patient", status: code, retry_after: "1")
+      waits = []
+      result = run_export(fake, sleeper: ->(sec) { waits << sec })
+
+      assert_failure(result)
+      assert_equal 1, fake.requests_to_url(fake.output_url_for("Patient")).size
+      assert_empty waits
+    end
+  end
+
+  def test_kickoff_busy_operation_outcome_body_is_ignored
+    fake = server
+    fake.configure_kickoff_busy([ [ 503, "1" ] ], operation_outcome_body: true)
+    waits = []
+    result = run_export(fake, sleeper: ->(sec) { waits << sec })
+
+    assert result.loaded?, result.error
+    assert_equal [ 1 ], waits
+  end
+
+  def test_status_busy_operation_outcome_body_is_ignored
+    fake = server
+    fake.configure_status_busy([ [ 429, "1" ] ], operation_outcome_body: true)
+    waits = []
+    result = run_export(fake, sleeper: ->(sec) { waits << sec })
+
+    assert result.loaded?, result.error
+    assert_equal [ 1 ], waits
+  end
+
+  def test_kickoff_busy_without_retry_after_waits_default
+    fake = server
+    fake.configure_kickoff_busy([ [ 429, nil ] ])
+    waits = []
+    result = run_export(fake, sleeper: ->(sec) { waits << sec })
+
+    assert result.loaded?, result.error
+    assert_equal [ 5 ], waits
+  end
+
+  def test_kickoff_busy_twice_then_accepted_makes_three_kickoffs
+    fake = server
+    fake.configure_kickoff_busy([ [ 429, "1" ], [ 503, "2" ] ])
+    waits = []
+    result = run_export(fake, sleeper: ->(sec) { waits << sec })
+
+    assert result.loaded?, result.error
+    assert_equal [ 1, 2 ], waits
+    assert_equal 3, fake.kickoff_requests.size
+  end
+
+  def test_status_always_503_fails_timed_out_within_max_wait
+    fake = server
+    fake.configure_status_busy([ [ 503, "2" ] ], repeat: true)
+    waits = []
+    result = run_export(fake, max_wait: 5, sleeper: ->(sec) { waits << sec })
+
+    assert_equal [ 2, 2 ], waits
+    assert_failure(result)
+    assert_includes result.error, "timed out"
+    assert_equal 3, fake.status_poll_requests.size
+    assert_empty fake.download_requests
+  end
+
+  def test_kickoff_busy_wait_counts_against_the_same_max_wait
+    fake = server(poll_delays: [ 3 ])
+    fake.configure_kickoff_busy([ [ 429, "3" ] ])
+    waits = []
+    result = run_export(fake, max_wait: 5, sleeper: ->(sec) { waits << sec })
+
+    assert_equal [ 3 ], waits
+    assert_failure(result)
+    assert_includes result.error, "timed out"
+    assert_equal 2, fake.kickoff_requests.size
+  end
+
+  def test_busy_and_in_progress_waits_share_budget_up_to_max_wait
+    fake = server(poll_delays: [ 2 ])
+    fake.configure_status_busy([ [ 503, "2" ] ])
+    waits = []
+    result = run_export(fake, max_wait: 4, sleeper: ->(sec) { waits << sec })
+
+    assert result.loaded?, result.error
+    assert_equal [ 2, 2 ], waits
+  end
+
+  def test_busy_wait_log_lines_name_status_and_wait_without_urls_or_token
+    fake = server
+    fake.configure_kickoff_busy([ [ 503, "3" ] ])
+    fake.configure_status_busy([ [ 429, "2" ] ])
+    log = MessageLogger.new
+    result = run_export(fake, logger: log)
+
+    assert result.loaded?, result.error
+    assert(log.messages.any? { |m| m.include?("429") && m.match?(/\b2\s*s/) },
+      "expected a busy log line naming 429 and the 2s wait, got #{log.messages.inspect}")
+    assert(log.messages.any? { |m| m.include?("503") && m.match?(/\b3\s*s/) },
+      "expected a busy log line naming 503 and the 3s wait, got #{log.messages.inspect}")
+    assert_no_busy_leaks(result, log, fake)
+  end
+
+  def test_busy_timeout_failure_surfaces_carry_no_urls_or_token
+    fake = server
+    fake.configure_status_busy([ [ 429, "2" ] ], repeat: true)
+    log = MessageLogger.new
+    result = run_export(fake, max_wait: 3, logger: log)
+
+    assert_failure(result)
+    assert_includes result.error, "timed out"
+    assert(log.messages.any? { |m| m.include?("429") })
+    assert_no_busy_leaks(result, log, fake)
+  end
+
+  # --- rook#64 second slice: Retry-After as an HTTP-date --------------------
+
+  HTTP_DATE_PLUS_10 = "Mon, 15 Jun 2026 12:00:10 GMT"
+  HTTP_DATE_PLUS_15 = "Mon, 15 Jun 2026 12:00:15 GMT"
+  HTTP_DATE_PLUS_60 = "Mon, 15 Jun 2026 12:01:00 GMT"
+  HTTP_DATE_AT_CLOCK = "Mon, 15 Jun 2026 12:00:00 GMT"
+  HTTP_DATE_BEFORE_CLOCK = "Mon, 15 Jun 2026 11:59:00 GMT"
+
+  class SyntheticClockError < StandardError; end
+
+  def test_202_http_date_retry_after_waits_seconds_until_date
+    fake = server(poll_delays: [ HTTP_DATE_PLUS_10 ])
+    waits = []
+    result = run_export(fake, sleeper: ->(sec) { waits << sec })
+
+    assert result.loaded?, result.error
+    assert_equal [ 10 ], waits
+  end
+
+  def test_http_date_retry_after_rounds_fractional_seconds_up
+    fake = server(poll_delays: [ HTTP_DATE_PLUS_10 ])
+    waits = []
+    clock = -> { Time.iso8601("2026-06-15T12:00:00.5Z") }
+    result = run_export(fake, clock: clock, sleeper: ->(sec) { waits << sec })
+
+    assert result.loaded?, result.error
+    assert_equal [ 10 ], waits
+  end
+
+  def test_status_429_http_date_retry_after_waits_seconds_until_date
+    fake = server
+    fake.configure_status_busy([ [ 429, HTTP_DATE_PLUS_10 ] ])
+    waits = []
+    result = run_export(fake, sleeper: ->(sec) { waits << sec })
+
+    assert result.loaded?, result.error
+    assert_equal [ 10 ], waits
+  end
+
+  def test_kickoff_503_http_date_retry_after_waits_seconds_until_date
+    fake = server
+    fake.configure_kickoff_busy([ [ 503, HTTP_DATE_PLUS_15 ] ])
+    waits = []
+    result = run_export(fake, sleeper: ->(sec) { waits << sec })
+
+    assert result.loaded?, result.error
+    assert_equal [ 15 ], waits
+  end
+
+  def test_http_date_at_clock_waits_minimum
+    fake = server(poll_delays: [ HTTP_DATE_AT_CLOCK ])
+    waits = []
+    result = run_export(fake, sleeper: ->(sec) { waits << sec })
+
+    assert result.loaded?, result.error
+    assert_equal [ Rook::Ingest::BulkExport::MIN_RETRY_AFTER ], waits
+  end
+
+  def test_http_date_before_clock_waits_minimum
+    fake = server
+    fake.configure_status_busy([ [ 503, HTTP_DATE_BEFORE_CLOCK ] ])
+    waits = []
+    result = run_export(fake, sleeper: ->(sec) { waits << sec })
+
+    assert result.loaded?, result.error
+    assert_equal [ Rook::Ingest::BulkExport::MIN_RETRY_AFTER ], waits
+  end
+
+  def test_http_date_beyond_max_wait_fails_timed_out_before_sleeping
+    fake = server(poll_delays: [ HTTP_DATE_PLUS_60 ])
+    waits = []
+    result = run_export(fake, max_wait: 30, sleeper: ->(sec) { waits << sec })
+
+    assert_empty waits
+    assert_failure(result)
+    assert_includes result.error, "timed out"
+  end
+
+  def test_http_date_beyond_remaining_budget_fails_timed_out
+    fake = server(poll_delays: [ 20, HTTP_DATE_PLUS_15 ])
+    waits = []
+    result = run_export(fake, max_wait: 30, sleeper: ->(sec) { waits << sec })
+
+    assert_equal [ 20 ], waits
+    assert_failure(result)
+    assert_includes result.error, "timed out"
+  end
+
+  [ "soon", "2026-06-15T12:00:10Z", "+5", "1.5" ].each_with_index do |raw, index|
+    define_method("test_retry_after_not_seconds_or_http_date_waits_default_#{index + 1}") do
+      fake = server
+      fake.configure_status_busy([ [ 429, raw ] ])
+      waits = []
+      result = run_export(fake, sleeper: ->(sec) { waits << sec })
+
+      assert result.loaded?, result.error
+      assert_equal [ Rook::Ingest::BulkExport::DEFAULT_RETRY_AFTER ], waits
+    end
+  end
+
+  def test_clock_failure_during_http_date_fails_closed_by_class_only
+    marker = "SYNTHETIC-CLOCK-DETAIL"
+    fake = server(poll_delays: [ HTTP_DATE_PLUS_10 ])
+    waits = []
+    clock = -> { raise SyntheticClockError, marker }
+    log = MessageLogger.new
+    result = run_export(fake, clock: clock, logger: log, sleeper: ->(sec) { waits << sec })
+
+    assert_empty waits
+    assert_failure(result)
+    assert_includes result.error, "clock failed"
+    assert_includes result.error, "SyntheticClockError"
+    blob = [ result.error, result.report, result.provenance.inspect, *log.messages ].join("\n")
+    refute_includes blob, marker
+    assert_equal 1, fake.status_poll_requests.size
+    assert_empty fake.download_requests
+  end
+
+  def test_clock_failure_during_busy_http_date_fails_closed_by_class_only
+    marker = "SYNTHETIC-CLOCK-DETAIL"
+    fake = server
+    fake.configure_status_busy([ [ 429, HTTP_DATE_PLUS_10 ] ])
+    waits = []
+    clock = -> { raise SyntheticClockError, marker }
+    result = run_export(fake, clock: clock, sleeper: ->(sec) { waits << sec })
+
+    assert_empty waits
+    assert_failure(result)
+    assert_includes result.error, "clock failed"
+    assert_includes result.error, "SyntheticClockError"
+    refute_includes result.error, marker
+    assert_equal 1, fake.status_poll_requests.size
+  end
+
   private
 
   class RaisingLogger
     def info(_message)
       raise "logger exploded"
     end
+  end
+
+  # Records log messages without Logger formatting, so numbers in the
+  # timestamp or pid cannot satisfy a log assertion.
+  class MessageLogger
+    attr_reader :messages
+
+    def initialize
+      @messages = []
+    end
+
+    def info(message)
+      @messages << message.to_s
+    end
+  end
+
+  def kickoff_query_params(request)
+    refute_nil request, "expected a kick-off request"
+    URI.decode_www_form(URI.parse(request[:url]).query.to_s)
+  end
+
+  def assert_no_busy_leaks(result, log, fake)
+    blob = [ result.error, result.report, result.provenance.inspect, *log.messages ].compact.join("\n")
+    refute_includes blob, TEST_TOKEN
+    refute_includes blob, fake.base_url
+    refute_includes blob, "$bulk-status"
+    refute_includes blob, "$export"
+    refute_includes blob, "https://"
   end
 
   def server(**kwargs)
@@ -1244,7 +1692,7 @@ class Rook::Ingest::BulkExportTest < Minitest::Test
   def run_export(fake, **export_kwargs)
     build_export(
       fake: fake,
-      **export_kwargs.slice(:sleeper, :logger, :max_wait, :token_provider, :base_url)
+      **export_kwargs.slice(:sleeper, :logger, :max_wait, :token_provider, :base_url, :types, :clock)
     ).run(since: export_kwargs[:since])
   end
 

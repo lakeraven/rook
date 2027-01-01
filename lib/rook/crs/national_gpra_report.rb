@@ -2,6 +2,8 @@
 
 require "rook/reporting_period"
 require "rook/site_profile"
+require "rook/source_coverage"
+require "rook/measure_result"
 require "rook/crs/population"
 require "rook/crs/measures"
 
@@ -50,6 +52,22 @@ module Rook
     # master. #influenza_undetermined_age_patients lists the
     # User Population patients with no usable birth date (in no influenza
     # denominator, so on no list).
+    #
+    # An optional +coverage:+ (a Rook::SourceCoverage, rook#158) says which
+    # loaded source supplies each data element. A measure whose
+    # #required_elements include one no loaded source supplies could not be
+    # determined for the whole site: its entry in #results, #dental_results
+    # or #influenza_results is a MeasureResult.could_not_determine naming the
+    # uncovered elements, #memberships maps its label to
+    # { could_not_determine: [...] }, its membership queries and patient lists
+    # raise MeasureResult::NotDeterminedError, and #incomplete_reasons gives
+    # one line per such measure. The site-wide readers of an undetermined
+    # measure raise too: #unresolved_bp_readings for Controlling High Blood
+    # Pressure; #influenza_undetermined_age_patients,
+    # #undetermined_influenza_records and #unclassified_immunizations when any
+    # influenza measure is; #undetermined_dental_records when any dental
+    # measure is. Covered measures evaluate as without
+    # coverage; with +coverage: nil+ nothing changes.
     class NationalGpraReport
       MEASURES = {
         "Diabetes: Glycemic Control" => -> { Measures::PoorGlycemicControl.new },
@@ -113,7 +131,7 @@ module Rook
       VISIBLE_VERSION_CHAR = /(?![\p{M}])[[:graph:]]/
       private_constant :HIDDEN_VERSION_CHAR, :VISIBLE_VERSION_CHAR
 
-      def initialize(period:, resources: nil, site_profile: nil)
+      def initialize(period:, resources: nil, site_profile: nil, coverage: nil)
         if resources.nil? == site_profile.nil?
           raise ArgumentError, "give exactly one of resources: or site_profile:"
         end
@@ -121,9 +139,13 @@ module Rook
           raise ArgumentError, "site_profile: must be a Rook::SiteProfile::Application, " \
                                "got #{site_profile.class}"
         end
+        unless coverage.nil? || coverage.is_a?(Rook::SourceCoverage)
+          raise ArgumentError, "coverage: must be a Rook::SourceCoverage, got #{coverage.class}"
+        end
 
         validate_version!(site_profile) if site_profile
         @site_profile = site_profile
+        @coverage = coverage
         @population = Population.new(site_profile ? site_profile.resources : resources)
         @period = ReportingPeriod.wrap(period)
         @measures = MEASURES.transform_values(&:call)
@@ -131,7 +153,7 @@ module Rook
         @influenza_measures = INFLUENZA_MEASURES.transform_values(&:call)
       end
 
-      attr_reader :period
+      attr_reader :period, :coverage
 
       # False when a patient whose DEMO status could not be read (CRS 26.0
       # §1.2.1) is in a denominator: those patients are counted as before,
@@ -152,7 +174,16 @@ module Rook
       end
 
       def incomplete_reasons
-        demo_status_reasons + unconfirmed_extracted_reasons
+        demo_status_reasons + unconfirmed_extracted_reasons + coverage_reasons
+      end
+
+      # One reason per distinct measure no loaded source can feed, in
+      # MEASURES (aliases collapsed), DENTAL_MEASURES, INFLUENZA_MEASURES order.
+      def coverage_reasons
+        labelled_measures.filter_map do |label, measure|
+          missing = missing_elements(measure)
+          not_determined_text(label, missing) unless missing.empty?
+        end
       end
 
       # Extracted evidence nobody confirmed: excluded from every measure and
@@ -231,36 +262,35 @@ module Rook
 
       # One MeasureReport-backed result per distinct measure.
       def results
-        @results ||= @measures.values.uniq(&:id).map do |measure|
-          measure.evaluate(denominator_base, @period)
-        end
+        @results ||= @measures.values.uniq(&:id).map { |measure| evaluate(measure) }
       end
 
       # One MeasureResult per dental measure, in DENTAL_MEASURES label order.
       def dental_results
-        @dental_results ||= @dental_measures.values.map do |measure|
-          measure.evaluate(denominator_base, @period)
-        end
+        @dental_results ||= @dental_measures.values.map { |measure| evaluate(measure) }
       end
 
       # Dental records, across every patient record in the set (held-out
       # patients included), that a dental measure would read but that carry no
-      # date. They never satisfy a numerator.
+      # date. They never satisfy a numerator. Raises NotDeterminedError while
+      # any dental measure is undetermined.
       def undetermined_dental_records
+        @dental_measures.each_value { |measure| ensure_determined!(measure) }
         @population.patients.sum(&:undetermined_dental_record_count)
       end
 
       # One MeasureResult per influenza measure, in INFLUENZA_MEASURES order.
       def influenza_results
-        @influenza_results ||= @influenza_measures.values.map do |measure|
-          measure.evaluate(denominator_base, @period)
-        end
+        @influenza_results ||= @influenza_measures.values.map { |measure| evaluate(measure) }
       end
 
       # Ids (Strings, resource order) of determined User Population patients
       # whose birthDate is missing or not a parseable FHIR date: in no
-      # influenza denominator, "cannot determine age".
+      # influenza denominator, "cannot determine age". This and the next two
+      # readers raise NotDeterminedError while any influenza measure is
+      # undetermined.
       def influenza_undetermined_age_patients
+        ensure_influenza_determined!
         determined_patients.select { |p| p.user_population?(@period) && !p.birth_date_known? }.map { |p| p.id.to_s }
       end
 
@@ -268,6 +298,7 @@ module Rook
       # the set (held-out patients included), with no parseable date. They
       # never satisfy a numerator.
       def undetermined_influenza_records
+        ensure_influenza_determined!
         @population.patients.sum(&:undetermined_influenza_record_count)
       end
 
@@ -275,6 +306,7 @@ module Rook
       # CVX coding carrying a String code: Rook cannot tell whether they are
       # influenza, so they never count.
       def unclassified_immunizations
+        ensure_influenza_determined!
         @population.patients.sum(&:unclassified_immunization_count)
       end
 
@@ -295,10 +327,15 @@ module Rook
       end
 
       # Population membership of every canonical parity label, computed once:
-      # { label => { denominator: [patient ids], numerator: [patient ids] } }.
+      # { label => { denominator: [patient ids], numerator: [patient ids] } }, or
+      # { label => { could_not_determine: [missing element ids] } } for a
+      # measure no loaded source can feed.
       # Alias labels are not repeated; they collapse onto their canonical label.
       def memberships
         @memberships ||= (MEASURES.keys - PARITY_LABEL_ALIASES.keys).to_h do |label|
+          missing = missing_elements(@measures.fetch(label))
+          next [ label, { could_not_determine: missing } ] unless missing.empty?
+
           [ label, { denominator: membership(label, :denominator), numerator: membership(label, :numerator) } ]
         end
       end
@@ -314,9 +351,11 @@ module Rook
       # In-period BP readings with no resolvable encounter (rook#251), summed
       # over the determined patients in the Controlling High Blood Pressure
       # denominator. They never count, and fail the numerator closed when
-      # dated after the last resolved reading.
+      # dated after the last resolved reading. Raises NotDeterminedError while
+      # that measure is undetermined.
       def unresolved_bp_readings
         measure = @measures.fetch("Controlling High Blood Pressure")
+        ensure_determined!(measure)
         measure.denominator(denominator_base, @period).sum { |p| p.unresolved_bp_readings(@period) }
       end
 
@@ -328,6 +367,7 @@ module Rook
       def patient_list(name)
         if name == "diabetic patients without a documented A1c"
           measure = @measures.fetch("Poor Glycemic Control")
+          ensure_determined!(measure)
           measure.denominator(denominator_base, @period)
                  .reject { |patient| patient.a1c_documented?(@period) }
         elsif INFLUENZA_PATIENT_LIST_SPECS.key?(name)
@@ -361,6 +401,45 @@ module Rook
 
       private
 
+      # The elements +measure+ requires that no loaded source supplies, in
+      # Rook::SourceCoverage::ELEMENTS order; [] without coverage.
+      def missing_elements(measure)
+        return [] if @coverage.nil?
+
+        @coverage.uncovered(measure.required_elements)
+      end
+
+      def evaluate(measure)
+        missing = missing_elements(measure)
+        return measure.evaluate(denominator_base, @period) if missing.empty?
+
+        Rook::MeasureResult.could_not_determine(measure: measure, period: @period, missing_elements: missing)
+      end
+
+      # A measure no loaded source can feed has no patient in or out of it.
+      def ensure_determined!(measure)
+        missing = missing_elements(measure)
+        return if missing.empty?
+
+        raise Rook::MeasureResult::NotDeterminedError, not_determined_text(measure.title, missing)
+      end
+
+      def ensure_influenza_determined!
+        @influenza_measures.each_value { |measure| ensure_determined!(measure) }
+      end
+
+      def not_determined_text(name, missing)
+        "could not determine #{name}: no loaded source supplies " \
+          "#{missing.map { |element| Rook::SourceCoverage::ELEMENTS.fetch(element) }.join(', ')}"
+      end
+
+      # { label => measure } for each distinct measure this report runs, in
+      # MEASURES (aliases collapsed), DENTAL_MEASURES, INFLUENZA_MEASURES order.
+      def labelled_measures
+        @labelled_measures ||= @measures.except(*PARITY_LABEL_ALIASES.keys)
+                                        .merge(@dental_measures, @influenza_measures)
+      end
+
       # { with:, without:, undetermined: } PatientRecords of one influenza
       # stratum, in resource order, from the same measure and denominator base
       # the rate uses. One predicate splits them, so the lists cannot drift:
@@ -369,6 +448,7 @@ module Rook
         @influenza_partitions ||= {}
         @influenza_partitions[label] ||= begin
           measure = @influenza_measures.fetch(label)
+          ensure_determined!(measure)
           with = measure.numerator(denominator_base, @period)
           in_with = with.to_set.compare_by_identity
           others = measure.denominator(denominator_base, @period).reject { |patient| in_with.include?(patient) }
@@ -396,10 +476,10 @@ module Rook
       end
 
       # Ids of every patient in the denominator of any measure this report
-      # runs, over denominator_base.
+      # runs and can determine, over denominator_base.
       def denominator_patient_ids
-        all_measures = @measures.values.uniq(&:id) + @dental_measures.values + @influenza_measures.values
-        all_measures.each_with_object(Set.new) do |measure, ids|
+        determined = labelled_measures.values.select { |measure| missing_elements(measure).empty? }
+        determined.each_with_object(Set.new) do |measure, ids|
           measure.denominator(denominator_base, @period).each { |patient| ids << patient.id }
         end
       end
@@ -442,6 +522,7 @@ module Rook
             end
           end
         end
+        ensure_determined!(measure)
         patients =
           case population_kind
           when :denominator then measure.denominator(denominator_base, @period)

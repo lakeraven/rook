@@ -25,6 +25,8 @@ module BulkExportWorld
     @bulk_logger = Logger.new(@bulk_log_io)
     @export_fail_mode = nil
     @bulk_since = nil
+    @bulk_waits = []
+    @bulk_max_wait = 3600
     @fake = FakeBulkFhirServer.new(
       patient_count: @patient_count || 3,
       transaction_time: TRANSACTION_TIME
@@ -46,9 +48,9 @@ module BulkExportWorld
       source: bulk_source,
       token_provider: @token_provider,
       transport: @fake.transport,
-      sleeper: ->(_seconds) { },
+      sleeper: ->(seconds) { @bulk_waits << seconds },
       logger: @bulk_logger,
-      max_wait: 3600,
+      max_wait: @bulk_max_wait,
       clock: BulkExportWorld::FIXED_EXPORT_CLOCK
     )
     @bulk_result = export.run(since: @bulk_since)
@@ -88,6 +90,18 @@ end
 
 Given("the status poll returns an OperationOutcome error") do
   @export_fail_mode = :status_operation_outcome
+end
+
+Given("the status poll answers {int} with Retry-After {int} once") do |status, seconds|
+  @fake.configure_status_busy([ [ status, seconds.to_s ] ])
+end
+
+Given("the status poll answers {int} with Retry-After {int} every time") do |status, seconds|
+  @fake.configure_status_busy([ [ status, seconds.to_s ] ], repeat: true)
+end
+
+Given("the export may wait at most {int} seconds") do |seconds|
+  @bulk_max_wait = seconds
 end
 
 When("Rook runs a group-level $export") do
@@ -142,6 +156,30 @@ Then("the kick-off request carries _since {string}") do |instant|
   encoded = URI.encode_www_form_component(instant)
   bulk_assert kickoff[:url].include?("_since=#{encoded}"),
     "expected kick-off URL to include _since=#{encoded}, got #{kickoff[:url].inspect}"
+end
+
+Then("the kick-off request carries _type {string}") do |types|
+  kickoff = @fake.kickoff_requests.last
+  bulk_assert kickoff, "expected a kick-off request"
+  params = URI.decode_www_form(URI.parse(kickoff[:url]).query.to_s)
+  values = params.select { |key, _| key == "_type" }.map(&:last)
+  bulk_assert values == [ types ],
+    "expected one _type parameter #{types.inspect}, got #{values.inspect}"
+end
+
+Then("Rook waited {int} seconds before polling again") do |seconds|
+  bulk_assert @bulk_waits == [ seconds ],
+    "expected the export to wait #{[ seconds ].inspect}, got #{@bulk_waits.inspect} " \
+    "(report #{@bulk_result&.report.inspect})"
+  polls = @fake.status_poll_requests.size
+  bulk_assert polls == 2, "expected 2 status polls (busy, then complete), got #{polls}"
+end
+
+Then("the load fails naming {string}") do |reason|
+  bulk_assert @bulk_result, "expected a bulk export result"
+  bulk_assert !@bulk_result.loaded?, "expected load to fail"
+  bulk_assert @bulk_result.error.to_s.include?(reason),
+    "expected error to name #{reason.inspect}, got #{@bulk_result.error.inspect}"
 end
 
 Then("the load fails naming the error") do
