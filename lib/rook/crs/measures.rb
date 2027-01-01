@@ -26,6 +26,18 @@ module Rook
         def definition_program = "ihs-crs"
       end
 
+      # The canonical data elements (Rook::SourceCoverage::ELEMENTS) a measure
+      # reads, from its class's frozen REQUIRED_ELEMENTS (rook#158). Every
+      # element whose evidence can place a patient in or out of a population
+      # is listed, so a missing one fails the measure closed.
+      module RequiredElements
+        def required_elements = self.class::REQUIRED_ELEMENTS
+      end
+
+      # PatientRecord#user_population? reads birth and death (alive at period
+      # end), the IHS beneficiary class, GPRA community and qualifying visits.
+      USER_POPULATION_ELEMENTS = %w[patient-demographics ihs-beneficiary-class gpra-community encounters].freeze
+
       # The User Population criteria (§1.2.3.1, National GPRA/GPRAMA Reporting)
       # every class encodes through PatientRecord#user_population?.
       USER_POPULATION_CRITERIA = %w[
@@ -53,6 +65,10 @@ module Rook
       # convention). CPT 3046F counts as > 9.
       class PoorGlycemicControl < MeasureDefinition
         include DefinitionProgram
+        include RequiredElements
+
+        # Diabetes POVs and Problem List; A1c labs and CPT band procedures.
+        REQUIRED_ELEMENTS = (USER_POPULATION_ELEMENTS + %w[diagnoses problem-list lab-results procedures]).freeze
 
         implements "diabetes-glycemic-control#denominator-1", release: "26.0"
         implements "diabetes-glycemic-control#numerator-2", release: "26.0"
@@ -89,6 +105,10 @@ module Rook
       # and 3051F count in the < 8 numerator (§2.1.2.5).
       class GoodGlycemicControl < MeasureDefinition
         include DefinitionProgram
+        include RequiredElements
+
+        # Diabetes POVs and Problem List; A1c labs and CPT band procedures.
+        REQUIRED_ELEMENTS = (USER_POPULATION_ELEMENTS + %w[diagnoses problem-list lab-results procedures]).freeze
 
         implements "diabetes-glycemic-control#denominator-1", release: "26.0"
         implements "diabetes-glycemic-control#numerator-4", release: "26.0"
@@ -129,6 +149,12 @@ module Rook
       # dated after the last resolved one fails the numerator closed (rook#251).
       class ControllingHighBloodPressure < MeasureDefinition
         include DefinitionProgram
+        include RequiredElements
+
+        # Hypertension and ESRD diagnoses; the hypertension Problem List
+        # entries; BP readings; the pregnancy-status Observation the
+        # current-pregnancy exclusion reads.
+        REQUIRED_ELEMENTS = (USER_POPULATION_ELEMENTS + %w[diagnoses problem-list vital-signs pregnancy-status]).freeze
 
         implements "controlling-high-blood-pressure-million-hearts#denominator-1", release: "26.0"
         implements "controlling-high-blood-pressure-million-hearts#numerator-1", release: "26.0"
@@ -179,6 +205,11 @@ module Rook
       # applied per User Population age stratum (12–17 and 18+).
       class DepressionScreening < MeasureDefinition
         include DefinitionProgram
+        include RequiredElements
+
+        # Screening and BH observations; screening and mood-disorder POVs;
+        # screening CPT procedures.
+        REQUIRED_ELEMENTS = (USER_POPULATION_ELEMENTS + %w[diagnoses screenings procedures]).freeze
 
         implements "depression-screening#denominator-3", release: "26.0"
         implements "depression-screening#denominator-4", release: "26.0"
@@ -251,6 +282,10 @@ module Rook
       # (DENTSRVD^BGP0D211).
       class DentalAccess < MeasureDefinition
         include DefinitionProgram
+        include RequiredElements
+
+        # Dental visit POVs; PCC exam 30 observations; V DENTAL and CPT procedures.
+        REQUIRED_ELEMENTS = (USER_POPULATION_ELEMENTS + %w[diagnoses screenings procedures]).freeze
 
         implements "access-to-dental-services#denominator-1", release: "26.0"
         implements "access-to-dental-services#numerator-1", release: "26.0"
@@ -287,6 +322,10 @@ module Rook
       # SEAL/SEALR/SEALDEV^BGP0D3A).
       class DentalSealants < MeasureDefinition
         include DefinitionProgram
+        include RequiredElements
+
+        # V DENTAL and CPT sealant procedures.
+        REQUIRED_ELEMENTS = (USER_POPULATION_ELEMENTS + %w[procedures]).freeze
 
         implements "dental-sealants#denominator-1", release: "26.0"
         implements "dental-sealants#numerator-1", release: "26.0"
@@ -323,6 +362,10 @@ module Rook
       # in the period (TF^BGP0D3A; I11^BGP0D3 BGPN3 is the TF count > 0).
       class TopicalFluoride < MeasureDefinition
         include DefinitionProgram
+        include RequiredElements
+
+        # Topical fluoride POVs; V DENTAL and CPT procedures.
+        REQUIRED_ELEMENTS = (USER_POPULATION_ELEMENTS + %w[diagnoses procedures]).freeze
 
         implements "topical-fluoride#denominator-1", release: "26.0"
         implements "topical-fluoride#numerator-1", release: "26.0"
@@ -364,6 +407,11 @@ module Rook
       # via CPTREFT^BGP0UTL1; FLU^BGP0D37 returns 1 or 3).
       class InfluenzaImmunization < MeasureDefinition
         include DefinitionProgram
+        include RequiredElements
+
+        # Influenza POVs; Anaphylaxis contraindications (AllergyIntolerance);
+        # CPT vaccines and refusals; Immunizations.
+        REQUIRED_ELEMENTS = (USER_POPULATION_ELEMENTS + %w[diagnoses allergies procedures immunizations]).freeze
 
         implements "influenza#denominator-3", release: "26.0"
         implements "influenza#denominator-4", release: "26.0"

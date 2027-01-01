@@ -1,0 +1,41 @@
+# The standard supplemental registration file (rook#157), layout version 1.
+#
+# A site that sends Bulk FHIR on the primary_fhir channel also sends this one
+# small CSV on the supplemental channel. It carries the IHS registration facts
+# vendor FHIR exports do not: the beneficiary classification and the
+# eligibility status. Site staff: see docs/ingest/supplemental-file.md.
+#
+# Every column is required, every cell is required, and each patient appears
+# on at most one row. Column order does not matter; the header names do.
+# A copy of the header line is in ihs-registration-template.csv.
+name: ihs-registration
+version: "1"
+columns:
+  # The identifier system (an absolute URI: http://, https:// or urn:) of the
+  # patient identifier below, exactly as it appears in Patient.identifier.system
+  # of the Bulk FHIR export. At most 256 visible ASCII characters.
+  - name: patient_identifier_system
+    type: text
+  # The patient's identifier value under that system, exactly as it appears in
+  # Patient.identifier.value of the Bulk FHIR export. 1 to 64 visible ASCII
+  # characters, no spaces.
+  - name: patient_identifier
+    type: text
+  # The IHS beneficiary classification: exactly two digits (for example 01).
+  - name: beneficiary_class
+    type: text
+  # The IHS eligibility status, one letter: C (CHS and direct), D (direct only),
+  # I (ineligible) or P (pending verification).
+  - name: eligibility_status
+    type: text
+    codes:
+      C: https://terminology.lakeraven.com/CodeSystem/ihs-eligibility-status
+      D: https://terminology.lakeraven.com/CodeSystem/ihs-eligibility-status
+      I: https://terminology.lakeraven.com/CodeSystem/ihs-eligibility-status
+      P: https://terminology.lakeraven.com/CodeSystem/ihs-eligibility-status
+resources:
+  - kind: registration
+    identifier_system: patient_identifier_system
+    identifier: patient_identifier
+    beneficiary_class: beneficiary_class
+    eligibility: eligibility_status

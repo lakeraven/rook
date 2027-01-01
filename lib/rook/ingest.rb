@@ -6,6 +6,7 @@ require "rook/ingest/ndjson_feed"
 require "rook/ingest/resource_feed"
 require "rook/ingest/report_mapping"
 require "rook/ingest/tabular_feed"
+require "rook/ingest/supplemental_join"
 require "rook/ingest/load_ledger"
 require "rook/ingest/run_log"
 require "rook/ingest/folder_source"
@@ -24,7 +25,13 @@ module Rook
   # extra-FHIR attributes UDS reporting requires but vendor FHIR APIs don't
   # expose, normalized into FHIR shapes by per-platform adapters, and a
   # +:report_extract+ channel — a site-pulled tabular export mapped to FHIR by
-  # a declared ReportMapping (Rook::Ingest::TabularFeed).
+  # a declared ReportMapping (Rook::Ingest::TabularFeed). The standard
+  # supplemental registration file is a TabularFeed with a +registration+
+  # mapping on the +:supplemental+ channel; Rook::Ingest::SupplementalJoin
+  # joins its rows to the primary Patients after +load+. Only the sources the
+  # run declares as its supplemental registration file supply those values: a
+  # fact-shaped resource from any other feed is ignored. Identifiers join only
+  # as exact Strings ("0012" is not "12").
   #
   # Provenance contract (rook#72): each feed carries a SourceDescriptor, and
   # every resource a feed emits is stamped with that source's URI in
